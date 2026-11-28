@@ -149,6 +149,8 @@ const OPDRACHT_KOP = [
   '  Hoort een uitvoerrij bij precies één app uit OVIS Code, geef dan --app <id> mee (ids: werkvoorraad.py apps; droog toetsen: werkvoorraad.py',
   '  apps --label <label>): dan landt het rapport bij die app in OVIS Code (besluit nr 321, wv3720). Een review- of actieplanlabel (fable-9-…,',
   '  ap3-c22-…) krijgt de app vanzelf als het restant met een app-voorvoegsel begint. Werk aan het geheel (pod, n8n, wachters, meer apps): geen --app.',
+  '  Een scherm of knop in de Socev-app zelf (Voor jou, Vandaag te doen, actielijstje, gesprek) is --app socev-app, ook als de pod meebouwt; een',
+  '  App uit Apps (Gambia, Tabula, Calendar …) is die app (wv4409: 21–28-11 landden zulke rapporten zonder app in de machinekamer).',
   '- Nee: in het actieplan (01_Ontwikkeling/Fable-reviews 2026-11/Actieplan.md, bak C, of § ideeën voor later) bij dat id "besluit David <datum>: nee"',
   '  (kolom aanvullen, tabel niet herschikken; via mk-scripts/veilig), niets bouwen.',
   '- Anders (alleen toelichting) of een toelichting bij Ja/Nee: Davids woorden bij dat ene voorstel. Pas het voorstel daarop aan; is het niet',
