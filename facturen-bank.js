@@ -843,6 +843,18 @@ function eigenBetaling(tx, f, k, ctx) {
   if (lt && !lt.deel && levIbans(lt.leverancier).size && !levIbans(lt.leverancier).has(tegen)) return false;
   return true;
 }
+// wv4406: een factuur die al betaald binnenkwam (betaald_vooraf: iDEAL bij de bestelling, vaak via een betaaldienst met diens eigen IBAN) koppelt
+// automatisch aan de afschrijving die zijn kenmerk of nummer noemt (ook vastgeplakt, noemtDeel) en precies zijn bedrag is. Hier speelt geen
+// fraudevraag: op grond van deze koppeling wordt niets betaald, de bank bevestigt alleen de bewering "al betaald"; zonder koppeling kwam er
+// na de vervaldatum een kaart "betaling nakijken". Niet als de tegenpartij aantoonbaar een andere bekende leverancier is.
+function voorafBetaaldBewijs(tx, f, k, ctx) {
+  if (!k || k.methode !== 'kenmerk' || k.facturen.length !== 1 || k.verzamel || !f || f.betaalspoor !== 'betaald_vooraf' || richtingVan(tx) !== 'af') return false;
+  if (!(teBetalen(f) > 0 && teBetalen(f) === -tx.bedrag_centen)) return false;
+  const ref = referentieStukken(tx);
+  if (!noemtFactuur(ref, f) && !noemtDeel(ref, f)) return false;
+  const lt = leverancierBijTx(tx, ctx);
+  return !(lt && !lt.deel && lt.leverancier.id !== f.leverancier);
+}
 // Stukken van de omschrijving en het kenmerk, elk genormaliseerd (alleen letters en cijfers). Een factuurnummer moet een heel stuk zijn
 // (geen deel van een langer getal); een lang betalingskenmerk (≥ 12) mag ook met spaties ertussen staan.
 // David 20-11-2026 (Nmbrs, Holding): het machtigingskenmerk van een incasso is een klant- of contractnummer, geen factuurverwijzing. Zet de
@@ -870,6 +882,21 @@ function noemtVia(ref, f) {
   return null;
 }
 function noemtFactuur(ref, f) { return noemtVia(ref, f) !== null; }
+// wv4406 (David 28-11-2026: een kaart "betaling nakijken" voor een Lidl-factuur die allang betaald was): een betaaldienst (Rabo Smart Pay,
+// Mollie) plakt het betalingskenmerk vast aan zijn eigen referentie, als voorvoegsel ("<kenmerk>1153813700ID01") of als achtervoegsel
+// ("8152944717384285<kenmerk>"). Een kenmerk van alleen cijfers (≥ KENMERK_DEEL_MIN) telt dan ook als het het begin of het eind van één
+// langer stuk is; midden in een stuk niet, en niet het machtigingskenmerk van een incasso. Bewust zwakker dan noemtVia: alleen in
+// matchTransactie stap (1b), samen met exact bedrag en precies één factuur; nooit voor "dubbel betaald" of "kenmerk klopt, bedrag niet".
+const KENMERK_DEEL_MIN = 8;
+function noemtDeel(ref, f) {
+  const n = normNummer(f && f.kenmerk);
+  if (!n || n.length < KENMERK_DEEL_MIN || !/^\d+$/.test(n)) return false;
+  for (const s of ref.stukken) {
+    if (s.length <= n.length || (ref.mach && s === ref.mach)) continue;
+    if (s.startsWith(n) || s.endsWith(n)) return true;
+  }
+  return false;
+}
 // wv1317 (David 26-10-2026): een betaling ruim vóór de factuurdatum is geen betaling van die factuur, tenzij de omschrijving het nummer
 // noemt (stap 1). Gemeten op 153 zekere paren (kenmerk + bedrag) uit het FV2-archief: 2 vóór de factuurdatum (4 en 6 dagen), 0 meer
 // dan 7 dagen. Zo koppelde de huur van september en oktober aan de factuur van november (voorstel 1 en 2, 25-10).
@@ -980,6 +1007,10 @@ function matchTransactie(tx, facturen, ctx) {
     if (exact.length === 1) uit.push(kandidaat('kenmerk', exact, 0.98 * datumFactor(tx, exact[0]), tx));
     else if (genoemd.length > 1 && som === bedrag) uit.push(kandidaat('kenmerk', genoemd, 0.95 * Math.min.apply(null, genoemd.map((f) => datumFactor(tx, f))), tx, { verzamel: true }));
     else uit.push(kandidaat('kenmerk', [opDatum(genoemd)[0]], 0.6, tx, { reden: 'kenmerk klopt, bedrag niet' }));
+  } else {
+    // (1b) wv4406: kenmerk vastgeplakt aan de referentie van een betaaldienst (noemtDeel) — alleen bij exact bedrag en precies één factuur
+    const deel = eur.filter((f) => teBetalen(f) === bedrag && noemtDeel(ref, f));
+    if (deel.length === 1) uit.push(kandidaat('kenmerk', deel, 0.98 * datumFactor(tx, deel[0]), tx, { deel: true }));
   }
   // (2) IBAN + exact bedrag
   if (tegen) {
@@ -1751,7 +1782,8 @@ function bankcontrole(inv) {
     const kand = matchTransactie(tx, (fPerEnt.get(tx.entiteit) || []).filter((f) => !voldaan(f)), ctx).filter((x) => !los(tx.id, x.facturen));
     const k = kand[0];
     if (!k || k.ter_bevestiging) return;
-    if (!k.facturen.every((fid) => fMap.has(fid) && (tegenpartijGeborgd(tx, fMap.get(fid), ctx) || eigenBetaling(tx, fMap.get(fid), k, ctx)))) return;
+    if (!k.facturen.every((fid) => fMap.has(fid) && (tegenpartijGeborgd(tx, fMap.get(fid), ctx) || eigenBetaling(tx, fMap.get(fid), k, ctx) ||
+      voorafBetaaldBewijs(tx, fMap.get(fid), k, ctx)))) return;
     if (kand[1] && kand[1].zekerheid >= k.zekerheid - 0.05 && kand[1].facturen.join() !== k.facturen.join()) return;
     const eigenaar = eigenaarVan(tx, k.facturen);
     for (const fid of k.facturen) {
@@ -2249,7 +2281,7 @@ module.exports = {
   // signalen
   maakSignaal, signaalSleutel, afhandelSignaal, terugvraagTekst, bandTekst, signaalUitleg,
   // uitleg (wv1317)
-  VOORUIT_MARGE, vooruitBetaald, andereFactuurGenoemd, referentieStukken, voorstelSleutel, voorstelUitleg, zekerheidTekst, leerRegel, vervalRegel, VERVAL_TEKST,
+  VOORUIT_MARGE, vooruitBetaald, andereFactuurGenoemd, referentieStukken, noemtDeel, voorafBetaaldBewijs, KENMERK_DEEL_MIN, voorstelSleutel, voorstelUitleg, zekerheidTekst, leerRegel, vervalRegel, VERVAL_TEKST,
   // feitkaarten (wv1323)
   feitUitleg,
 };

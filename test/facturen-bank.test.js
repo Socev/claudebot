@@ -1730,3 +1730,55 @@ test('wv3912 M3: geen storno bij een andere tegenpartij, ander bedrag, > 10 dage
   const terugInc = tx({ boekdatum: '2026-10-12', bedrag_centen: 8800, incassant_id: 'NL00ZZZTEST0000000501' });
   assert.deepEqual(soorten(controle({ transacties: [inc, terugInc], facturen: [f], koppelingen: k })), ['teruggeboekt']);
 });
+
+// ═════════════════════════════ wv4406: kenmerk vastgeplakt door een betaaldienst (alle waarden verzonnen) ═════════════════════════════
+
+const PSP_RABO = maakIban('NL', 'TEST', '0000009901'), PSP_MOLLIE = maakIban('NL', 'TEST', '0000009902');
+test('wv4406 kenmerk als voorvoegsel (Rabo Smart Pay) en als achtervoegsel (Mollie) + exact bedrag → betaald_vooraf automatisch gekoppeld', () => {
+  const f1 = fac({ id: 'p1', leverancier: 'lx', nummer: '7300112233', kenmerk: '4412093857', incl: 4599, betaalspoor: 'betaald_vooraf', factuurdatum: '2026-10-04' });
+  const f2 = fac({ id: 'p2', leverancier: 'ly', nummer: '000044551', kenmerk: '000222731', incl: 119900, betaalspoor: 'betaald_vooraf', factuurdatum: '2026-10-05' });
+  const t1 = tx({ boekdatum: '2026-10-03', bedrag_centen: -4599, tegenpartij_iban: PSP_RABO, tegenpartij_naam: 'webshop.nl via Rabo Smart P', kenmerk: '03-10-2026',
+    omschrijving: '44120938577720193300ID01 0099123456789012 44120938577720193300ID01 webshop.nlKenmerk: 03-10-2026 10:12 0099123456789012' });
+  const t2 = tx({ boekdatum: '2026-10-07', bedrag_centen: -119900, tegenpartij_iban: PSP_MOLLIE, tegenpartij_naam: 'Winkel via Stichting Mo', kenmerk: '05-10-2026',
+    omschrijving: 'aa11bb22cc33dd44ee55ff66aa77bb88 7261938405172634000222731 winkel.nl WinkelKenmerk: 05-10-2026 13:08 726193' });
+  assert.equal(B.noemtDeel(B.referentieStukken(t1), f1), true);
+  assert.equal(B.noemtDeel(B.referentieStukken(t2), f2), true);
+  assert.equal(B.matchTransactie(Object.assign({}, t1, { bedrag_centen: -1 }), [f1], {}).length, 0, 'geen heel stuk: zonder exact bedrag geen kandidaat');
+  const r = controle({ transacties: [t1, t2], facturen: [f1, f2] });
+  assert.deepEqual(r.koppelingen.map((k) => [k.transactie, k.factuur, k.methode]), [[t1.id, 'p1', 'kenmerk'], [t2.id, 'p2', 'kenmerk']]);
+  assert.deepEqual(r.betaalspoor.map((b) => [b.factuur, b.naar]), [['p1', 'betaald_gezien'], ['p2', 'betaald_gezien']]);
+  assert.deepEqual(r.voorstellen, []);
+  // zelf te betalen (geen bewering "al betaald") naar een onbekende rekening: geen automatische koppeling, wel een voorstel (de kaart vervalt dan ook)
+  const f3 = Object.assign({}, f1, { id: 'p3', betaalspoor: 'te_betalen' });
+  const r3 = controle({ transacties: [t1], facturen: [f3] });
+  assert.deepEqual(r3.koppelingen, []);
+  assert.deepEqual(r3.voorstellen.map((v) => [v.transactie, v.facturen, v.methode, v.deel]), [[t1.id, ['p3'], 'kenmerk', true]]);
+});
+
+test('wv4406 negatief: kenmerk midden in een stuk, ander bedrag, te kort kenmerk of twee facturen die passen → geen deelmatch', () => {
+  const f = fac({ id: 'q1', leverancier: 'lx', kenmerk: '4412093857', incl: 4599, betaalspoor: 'betaald_vooraf', factuurdatum: '2026-10-04' });
+  const midden = tx({ boekdatum: '2026-10-03', bedrag_centen: -4599, tegenpartij_iban: PSP_RABO, omschrijving: '9944120938577720ID01 webshop.nl' });
+  assert.equal(B.noemtDeel(B.referentieStukken(midden), f), false);
+  assert.equal(B.matchTransactie(midden, [f], {}).length, 0);
+  assert.deepEqual(controle({ transacties: [midden], facturen: [f] }).koppelingen, []);
+  // voorvoegsel klopt, bedrag niet: geen kandidaat (ook geen "kenmerk klopt, bedrag niet")
+  const ander = tx({ boekdatum: '2026-10-03', bedrag_centen: -4600, tegenpartij_iban: PSP_RABO, omschrijving: '44120938577720193300ID01 webshop.nl' });
+  assert.equal(B.noemtDeel(B.referentieStukken(ander), f), true);
+  assert.equal(B.matchTransactie(ander, [f], {}).length, 0);
+  const ra = controle({ transacties: [ander], facturen: [f] });
+  assert.deepEqual([ra.koppelingen, ra.voorstellen], [[], []]);
+  // korter dan 8 cijfers of met letters: telt niet als deel
+  const kort = fac({ id: 'q2', leverancier: 'lx', kenmerk: '4412093', incl: 4599, betaalspoor: 'betaald_vooraf' });
+  const letters = fac({ id: 'q3', leverancier: 'lx', kenmerk: 'AB12093857', incl: 4599, betaalspoor: 'betaald_vooraf' });
+  const t = tx({ boekdatum: '2026-10-03', bedrag_centen: -4599, omschrijving: '44120938577720193300ID01 AB120938571234' });
+  assert.equal(B.noemtDeel(B.referentieStukken(t), kort), false);
+  assert.equal(B.noemtDeel(B.referentieStukken(t), letters), false);
+  // twee facturen met hetzelfde bedrag passen allebei: niet gokken
+  const g1 = fac({ id: 'q4', leverancier: 'lx', kenmerk: '44120938', incl: 4599, betaalspoor: 'betaald_vooraf', factuurdatum: '2026-10-04' });
+  const g2 = fac({ id: 'q5', leverancier: 'lx', kenmerk: '20193300', incl: 4599, betaalspoor: 'betaald_vooraf', factuurdatum: '2026-10-04' });
+  const t2 = tx({ boekdatum: '2026-10-03', bedrag_centen: -4599, omschrijving: '44120938577720193300 x' });
+  assert.equal(B.matchTransactie(t2, [g1, g2], {}).length, 0);
+  // het machtigingskenmerk van een incasso telt niet als stuk
+  const inc = tx({ boekdatum: '2026-10-03', bedrag_centen: -4599, is_incasso: true, machtiging: '44120938577720', omschrijving: '44120938577720 maandtermijn' });
+  assert.equal(B.noemtDeel(B.referentieStukken(inc), f), false);
+});
