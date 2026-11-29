@@ -44,6 +44,22 @@ const kopie2 = JSON.parse(JSON.stringify(C.APPS)); kopie2.push(Object.assign({},
 toets('A kruisproef: dubbel id en dubbel Pages-project geven een fout', C.toets(kopie2).some((f) => /dubbel/.test(f)) && C.toets(kopie2).some((f) => /Pages-project/.test(f)));
 toets('A label → app op voorvoegsel + "-" of einde', C.appVanLabel('machinekamer:texere-x') === 'texere' && C.appVanLabel('machinekamer:texere') === 'texere' &&
   C.appVanLabel('machinekamer:texerex') === null && C.appVanLabel('socev:texere-x') === null && C.appVanLabel('machinekamer:onzin') === null);
+// wv4423 (idee 40, meetpunt 4): OVIS Docs, fin-datahub en Socev zelf in het register; Socev zelf met een uitsluitlijst
+toets('A wv4423 labels die hun klussen echt dragen vallen bij de juiste app', C.appVanLabel('machinekamer:ovis-docs-delen-openbaar') === 'ovis-docs' && C.appVanLabel('machinekamer:docs-delen-toets-ghawa') === 'ovis-docs' &&
+  C.appVanLabel('machinekamer:fin-datahub-holding-2022') === 'fin-datahub' && C.appVanLabel('machinekamer:fin-reeksen-vaste-voorrang') === 'fin-datahub' && C.appVanLabel('machinekamer:fin-leessleutel-route') === 'fin-datahub' &&
+  C.appVanLabel('machinekamer:ochtend-3c127-bericht-bij-wakker-worden') === 'socev-zelf' && C.appVanLabel('machinekamer:mailconcepten-3c200-schrijfstijl') === 'socev-zelf' &&
+  C.appVanLabel('machinekamer:wachters-3c160-eerste-stap-klaar') === 'socev-zelf' && C.appVanLabel('machinekamer:meldingen-3c174-opnieuw-proberen-knop') === 'socev-zelf' &&
+  C.appVanLabel('machinekamer:managers-3c175-socev-mening-bij-grondregel') === 'socev-zelf', 'labels');
+toets('A wv4423 "fin-" zelf is Financiën, niet de datahub; leusdocs blijft leusdocs', C.appVanLabel('machinekamer:fin-sure-reis') === null && C.appVanLabel('machinekamer:fin-beinvloedbaar') === null &&
+  C.appVanLabel('machinekamer:leusdocs-fto-2026-11-30') === 'leusdocs' && C.appVanLabel('machinekamer:financien-x') === 'financien');
+toets('A wv4423 Socev zelf: storing, nacontrole, nameting, herstel, onderhoud, kaart en ronde blijven in de machinekamer',
+  ['seintjes-3c16-nacontrole-soort', 'seintjes-herstel', 'seintjes-herstel-nameting-wk2', 'managers-kaart-ciso-2026-11-23', 'managers-afwerkronde', 'ochtend-storing-bericht', 'wachters-onderhoud-nacht',
+   'meldingen-natoets-pixel', 'managers-herzegel-wv3313', 'managers-bundel-x'].every((l) => C.appVanLabel('machinekamer:' + l) === null) &&
+  C.appVanLabel('machinekamer:Ochtend-NACONTROLE') === null, 'uitsluiting');
+toets('A wv4423 uitsluitlijst: alleen Socev zelf heeft er een (rest van het register ongewijzigd); veld wordt getoetst', C.APPS.filter((a) => a.niet).map((a) => a.id).join() === 'socev-zelf' &&
+  C.toets(C.APPS.map((a) => a.id === 'socev-zelf' ? Object.assign({}, a, { niet: [] }) : a)).some((f) => /niet ongeldig/.test(f)) &&
+  C.toets(C.APPS.map((a) => a.id === 'socev-zelf' ? Object.assign({}, a, { niet: ['Hoofdletter'] }) : a)).some((f) => /niet ongeldig/.test(f)));
+toets('A wv4423 Socev zelf is te vinden op naam (doorgeefluik #app:)', C.appVanNaam('Socev zelf') === 'socev-zelf' && C.appVanNaam('OVIS Docs') === 'ovis-docs' && C.appVanNaam('Financiële datahub') === 'fin-datahub');
 toets('A kanaal/sessie exact: hoofdletter, leeg, verzonnen = null', C.idVanKanaal('code-texere') === 'texere' && C.idVanKanaal('code-Texere') === null &&
   C.idVanKanaal('code-') === null && C.idVanKanaal('code-onzin') === null && C.idVanSessie('ovis-code-pot') === 'pot' && C.idVanSessie('ovis-code-') === null &&
   C.idVanSessie('ovis-code-POT') === null && C.idVanSessie('ovis-code-pot ') === null);
