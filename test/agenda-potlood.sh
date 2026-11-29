@@ -3,6 +3,8 @@
 #   Nieuw (samenvoegen, filters, bron verplicht), nooit dubbel, plafond per dag en per ronde, weggehaald = klopt niet en komt niet
 #   terug, overgenomen alleen bij nu_in agenda (review MOET 2), fail-closed, kaart-herkansing, verlopen, proefmodus, grenzen.
 # Kruisproef: AP_MOD=<kopie zonder registercontrole> bash test/agenda-potlood.sh moet rood zijn.
+# wv4421: werkdag (rooster) en uitnodigingen (gaat), bk = weggehaald blijft weg. Kruisproef: AP_MOD=<kopie zonder werkdagregel, zonder
+#   gaat-filter of zonder bk-controle> → rood.
 # wv3813 (v2): ❌ = klopt niet via correlatie_id (verzonnen logrij), vertrek- en voorbereidblokken uit een nep-agenda (verzonnen afspraken):
 #   juiste tijd, geen dubbel, weg als de afspraak weg/verplaatst is, weggehaald komt niet terug, geen David/Werk-titel in een blok,
 #   fail-closed, eigen registerrij, gedeeld plafond. Kruisproef: AP_MOD=<kopie zonder ❌-stap of zonder blokregister> → rood.
@@ -38,9 +40,11 @@ function nepLuik() {
   };
   return L;
 }
+// wv4421: standaardrooster = elke dag een roosterrij van een ander (David vrij), zodat de v2-gevallen vanaf thuis blijven gelden
+const VRIJ = async (van, tot) => { const u = []; for (let d = van; d <= tot; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) u.push({ feed: 'rooster-tg-artsen', soort: 'dienst', titel: 'XX', begin_datum: d, eind_datum: d }); return u; };
 function maak(regels, L, extra) {
   const oordelen = [];
-  const m = M.maak(Object.assign({ registerPad: REG, gevonden: async () => ({ ok: true, regels: regels() }), luik: L.f, oordeel: async (id, o) => { oordelen.push([id, o]); return { status: 200 }; },
+  const m = M.maak(Object.assign({ registerPad: REG, rooster: VRIJ, gevonden: async () => ({ ok: true, regels: regels() }), luik: L.f, oordeel: async (id, o) => { oordelen.push([id, o]); return { status: 200 }; },
     staatPad: path.join(TMP, (extra && extra.naam || 'p') + '.json') }, extra || {}));
   m.oordelen = oordelen; return m;
 }
@@ -187,7 +191,8 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
 
   // ── wv3813: blokken ──
   const N = require(path.join(process.argv[2], 'agenda-narekenen.js'));
-  const e = (id, kal, start, eind, extra) => Object.assign({ event_id: id, kalender: kal, start, einde: eind, hele_dag: false, status: 'confirmed', titel: 'Geheim ' + id, locatie: '', omschrijving: '' }, extra || {});
+  const e = (id, kal, start, eind, extra) => Object.assign({ event_id: id, kalender: kal, start, einde: eind, hele_dag: false, status: 'confirmed', titel: 'Geheim ' + id, locatie: '', omschrijving: '',
+    uitnodiging: { org_zelf: true, org_david: false, antwoord_david: kal === 'HAGRO' ? 'accepted' : '', deelnemers: 0 } }, extra || {});
   // verzonnen afspraken (geen echte agenda); NU = ma 23-11-2026
   const AG = () => [
     e('h1', 'HAGRO', '2026-11-25T19:30:00+01:00', '2026-11-25T21:00:00+01:00', { titel: 'HAGRO proefvergadering', locatie: 'Proefplein 1, Amersfoort' }),
@@ -205,7 +210,7 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
   {
     let agenda = AG(); let faal = false; let vraag = [];
     const L = nepLuik();
-    const m = maak(() => [], L, { naam: 'blok', registerPad: REG2, mutatiesRonde: 10, plafondDag: 10, agenda: async (b) => { vraag.push(b); if (faal) throw new Error('x'); return { events: agenda }; } });
+    const m = maak(() => [], L, { naam: 'blok', registerPad: REG2, mutatiesRonde: 10, plafondDag: 10, agenda: async (b) => { vraag.push(b); if (faal) throw new Error('x'); return { velden: 2, events: agenda }; } });
     let u = await m.ronde({ nu: NU });
     const pl = blokAct(L, 'socev_plaatsen');
     const rmA = N.reisMin('blaricum', 'amersfoort'), rmU = N.reisMin('leusden', 'utrecht');
@@ -257,7 +262,7 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
   {
     // registerpoort: zonder rij agenda-socev-blokken wordt de agenda niet eens gelezen
     const L = nepLuik(); let gelezen = 0;
-    const m = maak(() => [], L, { naam: 'blokreg', agenda: async () => { gelezen++; return { events: AG() }; } });
+    const m = maak(() => [], L, { naam: 'blokreg', agenda: async () => { gelezen++; return { velden: 2, events: AG() }; } });
     const u = await m.ronde({ nu: NU });
     toets('blokken zonder eigen registerrij → agenda niet gelezen, niets', gelezen === 0 && u.blok_nieuw === 0 && L.log.every((x) => x.actie === 'socev_lijst'), u);
     toets('info: blokken uit', m.info().blokken === false);
@@ -268,7 +273,7 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
     const RR = [r(201, '2026-11-26', { hele_dag: false, begin: '19:30', precisie: 'minuut', onderwerp: 'Proef-ALV praktijk', stuk_pad: '10_Zakelijk/Proef/agenda alv.md' }),
       r(202, '2026-11-27', { hele_dag: false, begin: '12:00', precisie: 'minuut', onderwerp: 'Proeflunch', stuk_pad: '10_Zakelijk/Proef/lunch.md' }),
       r(203, '2026-11-30', { hele_dag: false, begin: '09:00', precisie: 'minuut', onderwerp: 'Proefoverleg prive', stuk_pad: '20_Prive/Proef/x.md' })];
-    const m = maak(() => RR, L, { naam: 'blokpot', registerPad: REG2, agenda: async () => ({ events: AG() }) });
+    const m = maak(() => RR, L, { naam: 'blokpot', registerPad: REG2, agenda: async () => ({ velden: 2, events: AG() }) });
     const u1 = await m.ronde({ nu: NU });
     toets('gedeelde rem: 2 potloden (4 schrijfacties), nog geen blok', u1.nieuw === 2 && u1.blok_nieuw === 0 && u1.mutaties === 4, u1);
     const u2 = await m.ronde({ nu: NU + UUR });
@@ -284,10 +289,111 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
     // proefmodus: blokken met SOCEV PROEF, ook zonder registerrij
     const L = nepLuik();
     const m = M.maak({ proef: true, registerPad: path.join(TMP, 'bestaat-niet.json'), gevonden: async () => ({ ok: true, regels: [] }), luik: L.f, oordeel: async () => ({}),
-      staatPad: path.join(TMP, 'blokproef.json'), agenda: async () => ({ events: AG().filter((x) => x.event_id === 'h1') }) });
+      staatPad: path.join(TMP, 'blokproef.json'), rooster: VRIJ, agenda: async () => ({ velden: 2, events: AG().filter((x) => x.event_id === 'h1') }) });
     const u = await m.ronde({ nu: NU });
     const pl = acties(L, 'socev_plaatsen');
     toets('proef: blokken SOCEV PROEF ✏️', u.blok_nieuw === 2 && pl.every((x) => x.titel.indexOf('SOCEV PROEF ✏️ ') === 0), pl.map((x) => x.titel));
+  }
+
+  // ── wv4421: werkdag (rooster) en uitnodigingen (verzonnen afspraken en rooster) ──────────────────────────────────────────────
+  {
+    const G = M.gaat;
+    const u = (x) => ({ kalender: 'David', uitnodiging: Object.assign({ org_zelf: false, org_david: false, antwoord_david: '', deelnemers: 0 }, x) });
+    toets('gaat: eigen invoer ja, accepted ja', G(u({ org_zelf: true })) && G(u({ antwoord_david: 'accepted', deelnemers: 3 })) && G(Object.assign(u({ org_zelf: true }), { kalender: 'Werk' })));
+    toets('gaat: needsAction/tentative/declined nee, ook als organisator-kopie', !G(u({ antwoord_david: 'needsAction' })) && !G(u({ antwoord_david: 'tentative' })) && !G(u({ antwoord_david: 'declined', org_zelf: true })));
+    toets('gaat: andermans afspraak zonder eigen antwoord nee; zonder veld nee', !G(u({})) && !G({ kalender: 'David' }));
+    toets('gaat: HAGRO alleen met Davids accepted (org_zelf van de groepsagenda telt niet)', !G(Object.assign(u({ org_zelf: true }), { kalender: 'HAGRO' })) && G(Object.assign(u({ antwoord_david: 'accepted' }), { kalender: 'HAGRO' })));
+    const rj = (d, t) => ({ feed: 'rooster-tg-artsen', soort: 'dienst', titel: t, begin_datum: d, eind_datum: d });
+    const W = M.werkdagen([rj('2026-11-25', 'DS'), rj('2026-11-26', 'DS 8-13'), rj('2026-11-27', 'DS tot 13u'), rj('2026-11-24', 'XX'), { sb_kalender_tijdlijn: rj('2026-11-30', 'DS') }], '2026-11-24', '2026-12-01');
+    toets('werkdagen: DS standaardtijd wo, tijd uit de titel, tot-tijd, vrij, weekend vrij, gat onbekend, omhulsel',
+      W.get('2026-11-25').s === 'werk' && W.get('2026-11-25').begin === '09:00' && W.get('2026-11-25').eind === '18:30'
+      && W.get('2026-11-26').begin === '08:00' && W.get('2026-11-26').eind === '13:00' && W.get('2026-11-27').begin === '06:00' && W.get('2026-11-27').eind === '13:00'
+      && W.get('2026-11-24').s === 'vrij' && W.get('2026-11-28').s === 'vrij' && W.get('2026-12-01').s === 'onbekend' && W.get('2026-11-30').s === 'werk', Array.from(W));
+    toets('werkdagen: rooster onleesbaar = alles onbekend', Array.from(M.werkdagen(null, '2026-11-24', '2026-11-28').values()).every((x) => x.s === 'onbekend'));
+
+    // rooster: wo 25-11 DS, do 26-11 DS, vr 27-11 "DS tot 13u", di 1-12 geen enkele rij (onbekend), rest een ander
+    let roosterFaal = false, gat = ['2026-12-01'], ds = { '2026-11-25': 'DS', '2026-11-26': 'DS', '2026-11-27': 'DS tot 13u' };
+    const ROOSTER = async (van, tot) => { if (roosterFaal) throw new Error('db weg'); const out = []; for (let d = van; d <= tot; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) if (gat.indexOf(d) < 0) out.push(rj(d, ds[d] || 'XX')); return out; };
+    const inv = (a) => ({ uitnodiging: { org_zelf: false, org_david: false, antwoord_david: a, deelnemers: 4 } });
+    const AW = () => [
+      e('a1', 'David', '2026-11-26T14:00:00+01:00', '2026-11-26T15:00:00+01:00', { locatie: 'Utrecht' }),           // tijdens dienst → vanaf Leusden
+      e('a2', 'David', '2026-11-26T20:30:00+01:00', '2026-11-26T21:30:00+01:00', { locatie: 'Amersfoort' }),        // > 2 u na dienst → thuis
+      e('a3', 'Werk', '2026-11-25T12:00:00+01:00', '2026-11-25T13:00:00+01:00', { locatie: 'Proefweg 1, Leusden' }), // praktijkplaats → geen blok
+      e('a4', 'David', '2026-11-27T15:00:00+01:00', '2026-11-27T16:00:00+01:00', { locatie: 'Utrecht' }),           // ≤ 2 u na "tot 13u" → Leusden
+      e('a5', 'David', '2026-12-01T10:00:00+01:00', '2026-12-01T11:00:00+01:00', { locatie: 'Utrecht' }),           // rooster onbekend → niets
+      e('u1', 'David', '2026-11-30T09:00:00+01:00', '2026-11-30T10:00:00+01:00', Object.assign({ locatie: 'Hilversum' }, inv('needsAction'))),
+      e('u2', 'David', '2026-11-30T11:00:00+01:00', '2026-11-30T12:00:00+01:00', Object.assign({ locatie: 'Hilversum' }, inv('tentative'))),
+      e('u3', 'David', '2026-11-30T13:00:00+01:00', '2026-11-30T14:00:00+01:00', Object.assign({ locatie: 'Amersfoort' }, inv('declined'))),
+      e('u4', 'David', '2026-11-30T15:00:00+01:00', '2026-11-30T16:00:00+01:00', Object.assign({ locatie: 'Utrecht' }, inv('accepted'))),
+      e('u5', 'Werk', '2026-12-02T10:00:00+01:00', '2026-12-02T11:00:00+01:00', { locatie: 'Hilversum', uitnodiging: { org_zelf: false, org_david: false, antwoord_david: '', deelnemers: 2 } }),
+      e('h2', 'HAGRO', '2026-12-03T19:00:00+01:00', '2026-12-03T21:00:00+01:00', { titel: 'Proef-ALV coöperatie', locatie: 'Amersfoort', omschrijving: 'Stuk: https://app.socev.dev/10_Zakelijk/HAGRO/proef.md',
+        uitnodiging: { org_zelf: true, org_david: false, antwoord_david: '', deelnemers: 0 } }),
+    ];
+    let agenda = AW(), velden = 2;
+    const L = nepLuik();
+    const m = maak(() => [], L, { naam: 'werk', registerPad: REG2, mutatiesRonde: 10, plafondDag: 10, rooster: ROOSTER, agenda: async () => ({ velden, events: agenda }) });
+    let x = await m.ronde({ nu: NU });
+    const pl = blokAct(L, 'socev_plaatsen');
+    const rmLU = N.reisMin('leusden', 'utrecht'), rmBU = N.reisMin('blaricum', 'utrecht'), rmBA = N.reisMin('blaricum', 'amersfoort');
+    const vt = (dag, hh, rm) => { const m0 = Math.floor((hh * 60 - rm) / 5) * 5; return dag + 'T' + String(Math.floor(m0 / 60)).padStart(2, '0') + ':' + String(m0 % 60).padStart(2, '0'); };
+    toets('werkdag: afspraak tijdens de dienst → vertrek vanaf de praktijk, niet van huis', pl.some((y) => y.start === vt('2026-11-26', 14, rmLU) && y.eind === '2026-11-26T14:00' && /de praktijk \(Leusden; je werkt die dag\)/.test(y.omschrijving))
+      && !pl.some((y) => /2026-11-26T1[0-4]/.test(y.start) && /thuis/.test(y.omschrijving)), pl);
+    toets('werkdag: ≤ 2 u na "DS tot 13u" → vanaf de praktijk', pl.some((y) => y.start === vt('2026-11-27', 15, rmLU) && /de praktijk/.test(y.omschrijving)), pl);
+    toets('werkdag: ruim na de dienst → vanaf thuis', pl.some((y) => y.start === vt('2026-11-26', 20.5, rmBA) && /thuis \(Blaricum\)/.test(y.omschrijving)), pl);
+    toets('werkdag: afspraak in de praktijkplaats → geen vertrekblok', !pl.some((y) => /2026-11-25T1[01]/.test(y.start)), pl);
+    toets('rooster onbekend → geen vertrekblok die dag', !pl.some((y) => /^2026-12-01T/.test(y.start)), pl);
+    toets('uitnodiging needsAction/tentative/declined → geen blok', !pl.some((y) => /^2026-11-30T(0[89]|1[0-3]):/.test(y.start) || /Hilversum/.test(y.titel)), pl);
+    toets('geaccepteerd → blok; geweigerde vorige afspraak is geen vertrekpunt', pl.some((y) => y.start === vt('2026-11-30', 15, rmBU) && /thuis/.test(y.omschrijving)), pl);
+    toets('andermans afspraak zonder eigen antwoord → geen blok', !pl.some((y) => /^2026-12-02T/.test(y.start)), pl);
+    toets('HAGRO zonder Davids accepted → geen vertrek en geen voorbereiden', !pl.some((y) => /Proef-ALV|^2026-12-0[23]/.test(y.titel + ' ' + y.start)), pl);
+    toets('tellers: niet_gaat 5, geen rooster_fout', x.niet_gaat === 5 && !x.rooster_fout, x);
+    const st0 = JSON.parse(fs.readFileSync(path.join(TMP, 'werk.json'), 'utf8'));
+    toets('elk blok draagt bk (geen titel)', Object.values(st0.items).every((y) => /^[0-9a-f]{24}$/.test(y.bk || '')), st0.items);
+
+    // fail-closed: luik zonder velden-marker of met een afspraak zonder uitnodiging → geen blokmutatie
+    const nB = () => blokAct(L, 'socev_plaatsen').length + blokAct(L, 'socev_verwijderen').length;
+    let n0 = nB(); velden = undefined; agenda = [];
+    x = await m.ronde({ nu: NU + UUR });
+    toets('oud luik (geen velden) → agenda_fout, niets weg', x.agenda_fout === 1 && nB() === n0, x);
+    velden = 2; agenda = AW().map((y) => (y.event_id === 'a2' ? Object.assign({}, y, { uitnodiging: undefined }) : y));
+    x = await m.ronde({ nu: NU + 2 * UUR });
+    toets('afspraak zonder uitnodiging-veld → agenda_fout, niets weg', x.agenda_fout === 1 && nB() === n0, x);
+    // rooster onleesbaar → geen vertrekblok weg, geen nieuw
+    velden = 2; agenda = AW(); roosterFaal = true;
+    x = await m.ronde({ nu: NU + 3 * UUR });
+    toets('rooster onleesbaar → rooster_fout, bestaande vertrekblokken blijven', x.rooster_fout === 1 && nB() === n0, x);
+    roosterFaal = false;
+  }
+  {
+    // overgang: eerst (oud gedrag, David vrij) vertrek vanaf thuis; dan blijkt het een werkdag → oud blok weg, nieuw vanaf de praktijk
+    let ds = {};
+    const rj = (d, t) => ({ feed: 'rooster-tg-artsen', soort: 'dienst', titel: t, begin_datum: d, eind_datum: d });
+    let gat = [];
+    const ROOSTER = async (van, tot) => { const out = []; for (let d = van; d <= tot; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) if (gat.indexOf(d) < 0) out.push(rj(d, ds[d] || 'XX')); return out; };
+    const agenda = [e('a1', 'David', '2026-11-26T14:00:00+01:00', '2026-11-26T15:00:00+01:00', { locatie: 'Utrecht' }),
+      e('a6', 'David', '2026-11-27T14:00:00+01:00', '2026-11-27T15:00:00+01:00', { locatie: 'Utrecht' })];
+    const L = nepLuik();
+    const m = maak(() => [], L, { naam: 'overgang', registerPad: REG2, mutatiesRonde: 10, plafondDag: 10, rooster: ROOSTER, agenda: async () => ({ velden: 2, events: agenda }) });
+    await m.ronde({ nu: NU });
+    const thuis = Array.from(L.events.values()).filter((y) => /Utrecht/.test(y.titel));
+    toets('overgang: eerst 2 vertrekblokken vanaf thuis', thuis.length === 2, thuis);
+    // rooster van vr 27-11 wordt onbekend: dat blok blijft staan
+    gat = ['2026-11-27']; ds = { '2026-11-26': 'DS' };
+    let x = await m.ronde({ nu: NU + UUR });
+    const nu26 = Array.from(L.events.values()).filter((y) => /^2026-11-26T/.test(y.start));
+    toets('overgang: thuisblok vervalt, nieuw blok vanaf de praktijk', x.blok_vervallen === 1 && x.blok_nieuw === 1 && nu26.length === 1 && nu26[0].start === '2026-11-26T' + (function () { const m0 = Math.floor((14 * 60 - N.reisMin('leusden', 'utrecht')) / 5) * 5; return String(Math.floor(m0 / 60)).padStart(2, '0') + ':' + String(m0 % 60).padStart(2, '0'); })(), [x, nu26]);
+    toets('rooster onbekend: bestaand vertrekblok blijft staan', Array.from(L.events.values()).some((y) => /^2026-11-27T/.test(y.start)), Array.from(L.events.values()));
+    // David haalt het praktijkblok weg; rooster weer "vrij" (andere vertrekplaats = andere sleutel) → komt niet terug (bk)
+    L.events.delete(nu26[0].event_id); ds = {}; gat = [];
+    x = await m.ronde({ nu: NU + 2 * UUR });
+    const x2 = await m.ronde({ nu: NU + 3 * UUR });
+    toets('weggehaald blok komt niet terug onder een andere vertrekplaats (bk)', x.blok_weg === 1 && x.blok_nieuw === 0 && x2.blok_nieuw === 0 && !Array.from(L.events.values()).some((y) => /^2026-11-26T/.test(y.start)), [x, x2]);
+    // blok van vóór v4 (zonder bk) weggehaald → die soort op die afspraakdag nooit meer
+    const sp = path.join(TMP, 'overgang.json'); const st = JSON.parse(fs.readFileSync(sp, 'utf8'));
+    const it27 = Object.values(st.items).find((y) => y.s === 'blok' && y.adag === '2026-11-27'); delete it27.bk; fs.writeFileSync(sp, JSON.stringify(st));
+    L.events.delete(it27.ev); ds = { '2026-11-27': 'DS' };
+    x = await m.ronde({ nu: NU + 4 * UUR });
+    toets('oud blok zonder bk weggehaald → geen nieuw vertrekblok die dag', x.blok_weg === 1 && x.blok_nieuw === 0 && !Array.from(L.events.values()).some((y) => /^2026-11-27T/.test(y.start)), x);
   }
 
   // ── wv3978: alleen afspraken waar David zelf bij moet zijn (verzonnen namen en stukken) ──────────────────────────────────────

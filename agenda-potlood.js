@@ -36,6 +36,20 @@
  * modelfout = deze ronde geen modelvragen meer (na 3 fouten op dezelfde vondst = nee). Nee wordt onthouden (s.oordeel, alleen code en dag, geen titels) en nooit opnieuw gevraagd.
  * Kaart en potlood dragen de titel van het model (zonder RE:/FW:) en de wat-zin ("Gesprek met X over Y, bij Z"); in de gedeelde HAGRO-agenda
  * alleen de titel (n8n staat daar alleen een HAGRO-stuklink toe).
+ *
+ * v4 (wv4421, David 29-11-2026: "een afspraak op een werkdag, en dan een potloodafspraak voor de reistijd vanaf huis naar die afspraak. Terwijl
+ * ik op werk zit. Ook: veel dingen waar ik voor uitgenodigd ben, ga ik niet naar toe, zoals de ALV van HE"; gemeten: 3 van 5 blokken vertrek
+ * vanaf thuis op een DS-dag, 2 bij de HCE-ALV in de HAGRO-groepsagenda; Codex-ontwerpreview 2× NO-GO → MOET 1–3 + 1–2 verwerkt):
+ *  - gaat(e): alleen afspraken waar David heen gaat doen mee (doel, vertrekpunt én voorbereiden). Het lees-luik geeft per afspraak
+ *    uitnodiging { org_zelf, org_david, antwoord_david, deelnemers } (velden >= 2; geen namen of adressen). Davids eigen antwoord telt
+ *    (alleen accepted = ja); zonder eigen antwoord: David/Werk = ja als eigen invoer (org_zelf of org_david), HAGRO (groepsagenda = informatie)
+ *    = nee. Antwoord zonder velden-marker of een afspraak zonder uitnodiging-object = agenda_fout (geen enkele blokmutatie).
+ *  - werkdag (o.rooster → tijdlijn feed rooster-tg-artsen, "DS" = David werkt; tijd in de titel gaat voor, anders zijn standaardtijden uit de
+ *    skill praktijk-werkrooster): afspraak tijdens de dienst of ≤ 2 u erna → vertrek vanaf de praktijk (Leusden) of een vorige afspraak die
+ *    ná dienstbegin eindigt. Rooster onbekend of onleesbaar voor die dag = geen nieuw vertrekblok en bestaande vertrekblokken van die dag
+ *    blijven staan (fail-closed, nooit "niet meer gewenst" op een gat).
+ *  - weggehaald = nooit terug, ook als de vertrekplaats, reistijd of tijd verandert: elk blok draagt bk = sha van het event_id van de afspraak
+ *    (of de potloodsleutel); een weggehaald blok zonder bk (van vóór v4) blokkeert die soort op die afspraakdag.
  */
 const fs = require('fs');
 const path = require('path');
@@ -48,6 +62,9 @@ const PROEF = 'SOCEV PROEF ';
 // een proefreeks vulde de rem in 20 minuten)
 const STANDAARD = { plafondDag: 5, mutatiesRonde: 4, maxActief: 30, dagen: 45, kaartPogingen: 2, blokDagen: 14, minReis: 15, vorigeMaxMin: 180, thuis: 'blaricum' };
 const BLOK_KAL = ['David', 'Werk', 'HAGRO'];   // Gezin niet: kan voor een gezinslid zijn
+// wv4421: Davids diensttijden op Tolgaarde als het rooster alleen "DS" zegt (skill praktijk-werkrooster, richttijden); praktijk = Leusden
+const DIENST = { 1: ['06:00', '18:00'], 2: ['06:00', '15:30'], 3: ['09:00', '18:30'], 4: ['07:30', '17:30'], 5: ['06:00', '17:00'], 0: ['08:00', '18:00'], 6: ['08:00', '18:00'] };
+const PRAKTIJK = 'leusden', NA_DIENST_MIN = 120, ROOSTER_FEED = 'rooster-tg-artsen';
 const VERGADER = /(vergader|overleg|\balv\b|bestuur|hagro|beraad|\bmt\b|maatschap)/i;
 const WD = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 const CORR = /^ag-\d{1,15}$/;
@@ -216,6 +233,14 @@ function verzoeken(k, proef, oo) {
 
 // ── wv3813: blokken ──────────────────────────────────────────────────────────────────────────────────────────
 function klokAms(ms) { return new Date(ms).toLocaleTimeString('nl-NL', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+// tzOff(dag, hhmm) → "+01:00"/"+02:00": de Amsterdamse offset op dat lokale moment (twee stappen, zoals lokaalMs in agenda-narekenen)
+function tzOff(dag, hhmm) {
+  const g = Date.parse(dag + 'T' + hhmm + ':00Z');
+  const off = (ms) => { const k = klokAms(ms).split(':'); const d = dagAms(ms); let m = (Number(k[0]) * 60 + Number(k[1])) - (new Date(ms).getUTCHours() * 60 + new Date(ms).getUTCMinutes());
+    if (d > new Date(ms).toISOString().slice(0, 10)) m += 1440; else if (d < new Date(ms).toISOString().slice(0, 10)) m -= 1440; return m; };
+  const m = off(g - off(g) * 60000);
+  return (m < 0 ? '-' : '+') + String(Math.floor(Math.abs(m) / 60)).padStart(2, '0') + ':' + String(Math.abs(m) % 60).padStart(2, '0');
+}
 function wd(dag) { return WD[new Date(dag + 'T12:00:00Z').getUTCDay()]; }
 function vorigeWerkdag(dag) { let d = plusDagen(dag, -1); while (new Date(d + 'T12:00:00Z').getUTCDay() % 6 === 0) d = plusDagen(d, -1); return d; }
 function hoofd(p) { return String(p).replace(/(^|\s)\S/g, (c) => c.toUpperCase()); }
@@ -228,9 +253,57 @@ function linkUit(t) {
   return stukLink(pad);
 }
 
-/* afspraken(events, van, tot, o) → [{ kal, a, b, dag, begin, plaats, link, titel }] — puur; alleen met tijd, David/Werk/HAGRO, geen eigen ✏️. */
+/*
+ * gaat(e) → true | false — puur (wv4421). Gaat David naar deze afspraak? Zonder uitnodiging-object: false (de ronde maakt daar al agenda_fout van).
+ */
+function gaat(e) {
+  const u = e && e.uitnodiging && typeof e.uitnodiging === 'object' ? e.uitnodiging : null;
+  if (!u) return false;
+  const ant = typeof u.antwoord_david === 'string' ? u.antwoord_david : '';
+  if (ant) return ant === 'accepted';                       // uitgenodigd: alleen geaccepteerd telt (needsAction, tentative, declined = nee)
+  if (e.kalender === 'HAGRO') return false;                 // groepsagenda zonder eigen antwoord = informatie
+  return u.org_zelf === true || u.org_david === true;       // eigen invoer in de eigen of Werk-agenda
+}
+/* agendaCompleet(a) → true als het luik de uitnodigingsvelden meegeeft voor elke afspraak die meetelt (wv4421, review MOET 3). */
+function agendaCompleet(a) {
+  if (!a || !(Number(a.velden) >= 2) || !Array.isArray(a.events)) return false;
+  return a.events.every((e) => !e || e.status === 'cancelled' || BLOK_KAL.indexOf(e.kalender) < 0 || e.hele_dag === true
+    || (e.uitnodiging && typeof e.uitnodiging === 'object'));
+}
+/*
+ * werkdagen(rijen, van, tot) → Map(dag → { s: 'werk', begin, eind } | { s: 'vrij' } | { s: 'onbekend' }) — puur (wv4421).
+ * rijen = sb_kalender_tijdlijn (of null = niet te lezen → alles onbekend). DS-rij = werkdag; roosterrijen zonder DS = vrij; weekend zonder rijen = vrij.
+ */
+function werkdagen(rijen, van, tot) {
+  const uit = new Map();
+  const lijst = Array.isArray(rijen) ? rijen.map((r) => (r && r.sb_kalender_tijdlijn && !r.feed ? r.sb_kalender_tijdlijn : r))
+    .filter((r) => r && r.feed === ROOSTER_FEED && r.status !== 'vervallen' && typeof r.begin_datum === 'string') : null;
+  for (let d = van; d <= tot; d = plusDagen(d, 1)) {
+    if (!lijst) { uit.set(d, { s: 'onbekend' }); continue; }
+    const op = lijst.filter((r) => r.begin_datum <= d && d <= (r.eind_datum || r.begin_datum));
+    const ds = op.find((r) => /^DS\b/.test(String(r.titel || '').trim()));
+    const wdg = new Date(d + 'T12:00:00Z').getUTCDay();
+    if (ds) {
+      const st = DIENST[wdg];
+      let begin = st[0], eind = st[1];
+      const t = String(ds.titel).trim().slice(2);
+      const hm = (h, m) => String(Number(h)).padStart(2, '0') + ':' + (m || '00');
+      const m1 = /(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|tot)\s*(\d{1,2})(?:[:.](\d{2}))?/.exec(t);
+      const m2 = /\btot\s*(\d{1,2})(?:[:.](\d{2}))?/i.exec(t);
+      if (m1 && Number(m1[1]) < 24 && Number(m1[3]) < 24 && Number(m1[3]) > Number(m1[1])) { begin = hm(m1[1], m1[2]); eind = hm(m1[3], m1[4]); }
+      else if (m2 && Number(m2[1]) < 24) eind = hm(m2[1], m2[2]);
+      uit.set(d, { s: 'werk', begin, eind });
+    } else if (op.length || wdg % 6 === 0) uit.set(d, { s: 'vrij' });
+    else uit.set(d, { s: 'onbekend' });
+  }
+  return uit;
+}
+
+/* afspraken(events, van, tot, o) → [{ id, kal, a, b, dag, begin, plaats, link, titel }] — puur; alleen met tijd, David/Werk/HAGRO, geen eigen ✏️,
+ * en (wv4421) alleen waar David heen gaat (gaat). o.telNiet(n) krijgt het aantal afspraken dat daardoor afviel. */
 function afspraken(events, van, tot, o) {
   const uit = [];
+  let niet = 0;
   for (const e of Array.isArray(events) ? events : []) {
     if (!e || e.status === 'cancelled' || BLOK_KAL.indexOf(e.kalender) < 0 || e.hele_dag === true) continue;
     if (typeof e.start !== 'string' || e.start.indexOf('T') < 0) continue;
@@ -240,14 +313,18 @@ function afspraken(events, van, tot, o) {
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
     const dag = dagAms(a);
     if (dag < van || dag > tot) continue;
-    uit.push({ kal: e.kalender, a, b: b > a ? b : a, dag, begin: klokAms(a), plaats: N ? N.plaatsVan(e.locatie || '') : null, link: linkUit(e.omschrijving), titel: kort(t, 80) });
+    if (!gaat(e)) { niet++; continue; }
+    uit.push({ id: String(e.event_id || ''), kal: e.kalender, a, b: b > a ? b : a, dag, begin: klokAms(a), plaats: N ? N.plaatsVan(e.locatie || '') : null, link: linkUit(e.omschrijving), titel: kort(t, 80) });
   }
+  if (o && typeof o.telNiet === 'function') o.telNiet(niet);
   return uit.sort((x, y) => x.a - y.a);
 }
 
 /*
  * blokken(afs, potloden, vandaag, o) → Map(sleutel → { t, dag, adag, start, eind, titel, omschrijving }) — puur.
  * potloden: kandidaten() van de actieve potloden (onderwerp, begin, stuk_pad, soort).
+ * wv4421: o.werk = werkdagen() (ontbreekt = alles onbekend: geen vertrekblokken); elk blok draagt bk (afspraak-identiteit, geen titel).
+ * uit.onzeker = Set van dagen waarop het rooster onbekend is (daar ruimt de ronde geen vertrekblok op).
  */
 function blokken(afs, potloden, vandaag, o) {
   o = Object.assign({}, STANDAARD, o || {});
@@ -255,31 +332,44 @@ function blokken(afs, potloden, vandaag, o) {
   const van = plusDagen(vandaag, 1), tot = plusDagen(vandaag, o.blokDagen);
   const uit = new Map();
   const weg = 'Klopt niet: haal dit blok hier weg; dan komt het niet terug.';
+  const werk = o.werk instanceof Map ? o.werk : new Map();
+  uit.onzeker = new Set();
   // vertrek
   for (const x of N ? afs : []) {
     if (!x.plaats || x.dag < van || x.dag > tot) continue;
-    const vorige = afs.filter((y) => y !== x && y.dag === x.dag && y.b <= x.a && x.a - y.b <= o.vorigeMaxMin * 60000 && y.plaats).sort((p, q) => q.b - p.b)[0];
-    const vanaf = vorige ? vorige.plaats : o.thuis;
+    const w = werk.get(x.dag) || { s: 'onbekend' };
+    if (w.s === 'onbekend') { uit.onzeker.add(x.dag); continue; }   // wv4421: rooster onbekend = geen vertrekblok (fail-closed)
+    let vorige = afs.filter((y) => y !== x && y.dag === x.dag && y.b <= x.a && x.a - y.b <= o.vorigeMaxMin * 60000 && y.plaats).sort((p, q) => q.b - p.b)[0];
+    let vanaf = vorige ? vorige.plaats : o.thuis, praktijk = false;
+    if (w.s === 'werk') {
+      // wv4421: tijdens de dienst of direct erna vertrekt hij van de praktijk (of van een afspraak die ná dienstbegin eindigde), niet van huis
+      const dB = Date.parse(x.dag + 'T' + w.begin + ':00' + tzOff(x.dag, w.begin)), dE = Date.parse(x.dag + 'T' + w.eind + ':00' + tzOff(x.dag, w.eind));
+      if (x.a >= dB && x.a <= dE + NA_DIENST_MIN * 60000) {
+        if (!(vorige && vorige.b > dB)) { vorige = null; vanaf = PRAKTIJK; praktijk = true; }
+      }
+    }
     if (!vanaf || vanaf === x.plaats) continue;
     const rm = N.reisMin(vanaf, x.plaats);
     if (!(rm >= o.minReis)) continue;
     const v = Math.floor((x.a - rm * 60000) / 300000) * 300000;
     if (dagAms(v) !== x.dag) continue;
     const sl = sha('v|' + x.dag + '|' + x.begin + '|' + x.plaats + '|' + vanaf + '|' + rm);
-    uit.set(sl, { t: 'v', dag: x.dag, adag: x.dag, start: x.dag + 'T' + klokAms(v), eind: x.dag + 'T' + x.begin,
+    uit.set(sl, { t: 'v', dag: x.dag, adag: x.dag, bk: sha('v|' + (x.id || x.dag + '|' + x.begin)), start: x.dag + 'T' + klokAms(v), eind: x.dag + 'T' + x.begin,
       titel: kort(pre + 'Vertrek naar ' + hoofd(x.plaats) + ' (± ' + rm + ' min)', 200),
       omschrijving: ['Potlood van Socev: vertrektijd voor je afspraak van ' + x.begin + ' in ' + hoofd(x.plaats) + '.',
-        'Reistijd geschat (hemelsbreed, zonder verkeer) vanaf ' + (vorige ? 'je vorige afspraak in ' + hoofd(vanaf) : 'thuis (' + hoofd(vanaf) + ')') + '.', weg].join('\n') });
+        'Reistijd geschat (hemelsbreed, zonder verkeer) vanaf ' + (vorige ? 'je vorige afspraak in ' + hoofd(vanaf)
+          : praktijk ? 'de praktijk (' + hoofd(vanaf) + '; je werkt die dag)' : 'thuis (' + hoofd(vanaf) + ')') + '.', weg].join('\n') });
   }
   // voorbereiden: HAGRO-afspraak, afspraak met app-stuklink, of vergader-potlood met stuk onder 10_Zakelijk/
   const voor = [];
   for (const x of afs) {
-    if (x.kal === 'HAGRO') voor.push({ adag: x.dag, begin: x.begin, titel: x.titel, link: x.link });
-    else if (x.link) voor.push({ adag: x.dag, begin: x.begin, titel: null, link: x.link });   // MOET 1: geen David/Werk-titel in een blok
+    const bk = sha('b|' + (x.id || x.dag + '|' + x.begin));
+    if (x.kal === 'HAGRO') voor.push({ adag: x.dag, begin: x.begin, titel: x.titel, link: x.link, bk });
+    else if (x.link) voor.push({ adag: x.dag, begin: x.begin, titel: null, link: x.link, bk });   // MOET 1: geen David/Werk-titel in een blok
   }
   for (const k of Array.isArray(potloden) ? potloden : []) {
     if (!k || k.soort !== 'afspraak' || !k.begin || typeof k.stuk_pad !== 'string' || k.stuk_pad.indexOf('10_Zakelijk/') !== 0 || !VERGADER.test(k.onderwerp || '')) continue;
-    voor.push({ adag: k.dag, begin: k.begin, titel: kort(k.onderwerp, 80), link: stukLink(k.stuk_pad) });
+    voor.push({ adag: k.dag, begin: k.begin, titel: kort(k.onderwerp, 80), link: stukLink(k.stuk_pad), bk: sha('b|p|' + k.sleutel) });
   }
   for (const x of voor) {
     if (x.adag < van || x.adag > tot) continue;
@@ -288,7 +378,7 @@ function blokken(afs, potloden, vandaag, o) {
     const sl = sha('b|' + x.adag + '|' + x.begin);
     if (uit.has(sl)) { const y = uit.get(sl); if (!y.link && x.link) { y.link = x.link; } continue; }
     const wanneer = wd(x.adag) + ' ' + x.adag.slice(8, 10) + '-' + x.adag.slice(5, 7) + ' ' + x.begin;
-    uit.set(sl, { t: 'b', dag, adag: x.adag, start: dag, eind: plusDagen(dag, 1), link: x.link,
+    uit.set(sl, { t: 'b', dag, adag: x.adag, bk: x.bk, start: dag, eind: plusDagen(dag, 1), link: x.link,
       titel: kort(pre + 'Voorbereiden: ' + (x.titel ? x.titel + ' (' + wd(x.adag) + ' ' + x.begin + ')' : 'afspraak van ' + wanneer), 200), wanneer });
   }
   for (const y of uit.values()) {
@@ -347,7 +437,7 @@ function maak(o) {
     s.oordeel = s.oordeel && typeof s.oordeel === 'object' ? s.oordeel : {};
     for (const [sl, x] of Object.entries(s.oordeel)) if (!x || typeof x !== 'object' || !(x.dag >= vandaag)) delete s.oordeel[sl];
     const tel = { nieuw: 0, weg: 0, overgenomen: 0, verlopen: 0, kaart: 0, kaart_fout: 0, fout: 0, mutaties: 0, afgewezen: 0, blok_nieuw: 0, blok_weg: 0, blok_vervallen: 0,
-      niet_david: 0, model: 0, model_fout: 0 };
+      niet_david: 0, model: 0, model_fout: 0, niet_gaat: 0 };
     const uit = (x) => { laatste = Object.assign({ op: new Date(nu).toISOString() }, x); log(laatste); return laatste; };
 
     // 1. lezen, fail-closed
@@ -366,8 +456,18 @@ function maak(o) {
     if (blokAan) {
       let a = null;
       try { a = await o.agenda({ actie: 'agenda', start: vandaag, end: plusDagen(vandaag, o.blokDagen + 1), met_hagro: true }); } catch (e) { a = null; }
-      if (a && Array.isArray(a.events) && !a.fout && !(Array.isArray(a.fouten) && a.fouten.length)) afs = afspraken(a.events, plusDagen(vandaag, 1), plusDagen(vandaag, o.blokDagen), o);
-      else tel.agenda_fout = 1;
+      // wv4421 (review MOET 3): zonder uitnodigingsvelden (oud luik, of één afspraak zonder) is de lezing onvolledig: geen enkele blokmutatie
+      if (a && Array.isArray(a.events) && !a.fout && !(Array.isArray(a.fouten) && a.fouten.length) && agendaCompleet(a)) {
+        afs = afspraken(a.events, plusDagen(vandaag, 1), plusDagen(vandaag, o.blokDagen), Object.assign({}, o, { telNiet: (n) => { tel.niet_gaat = n; } }));
+      } else tel.agenda_fout = 1;
+    }
+    // wv4421: Davids rooster (alleen lezen); onleesbaar = alle dagen onbekend → geen nieuw vertrekblok en geen vertrekblok weg
+    let werk = null;
+    if (afs) {
+      let rij = null;
+      if (typeof o.rooster === 'function') { try { rij = await o.rooster(vandaag, plusDagen(vandaag, o.blokDagen + 1)); } catch (e) { rij = null; } }
+      if (!Array.isArray(rij)) { tel.rooster_fout = 1; rij = null; }
+      werk = werkdagen(rij, vandaag, plusDagen(vandaag, o.blokDagen + 1));
     }
 
     // 1b. wv3813: ❌ op de kaart = klopt niet (gericht op de open correlatie-id's; leesfout = overslaan, geen conclusie)
@@ -495,18 +595,26 @@ function maak(o) {
         const k = rs.length ? kandidaten(rs.map((r) => Object.assign({}, r, { nu_in: null })), plusDagen(it.dag, -1), { dagen: 1 })[0] : null;
         if (k) pot.push(k);
       }
-      const gewenst = blokken(afs, pot, vandaag, o);
+      const gewenst = blokken(afs, pot, vandaag, Object.assign({}, o, { werk }));
       for (const [sl, it] of Object.entries(s.items)) {
         if (it.s !== 'blok') continue;
         if (it.adag < vandaag || it.dag < vandaag) { it.s = 'verlopen'; it.op = vandaag; tel.verlopen++; continue; }
         if (it.adag === vandaag) continue;                         // buiten het venster van de wens: laten staan
         const ev = inKal.get(String(it.ev));
         if (!ev) { it.s = 'weg'; it.op = vandaag; tel.blok_weg++; continue; }   // David haalde het weg: komt nooit terug
-        if (gewenst.has(sl) || !magMuteren() || String(ev.titel || '').indexOf(mark) !== 0) continue;
+        if (gewenst.has(sl)) { if (!it.bk && gewenst.get(sl).bk) it.bk = gewenst.get(sl).bk; continue; }
+        if (it.t === 'v' && gewenst.onzeker.has(it.adag)) continue;   // wv4421: rooster onbekend die dag: niets concluderen
+        if (!magMuteren() || String(ev.titel || '').indexOf(mark) !== 0) continue;
         tel.mutaties++;
         let a = null;
         try { a = await o.luik({ actie: 'socev_verwijderen', event_id: String(it.ev), aanleiding: 'potlood wv3813: afspraak weg of verplaatst' }); } catch (e) { a = null; }
         if (a && a.ok === true) { it.s = 'vervallen'; it.op = vandaag; tel.blok_vervallen++; } else tel.fout++;
+      }
+      // wv4421 (review MOET 2 / 2e ronde 1–2): weggehaald = nooit terug, ook onder een nieuwe sleutel (andere vertrekplaats of tijd)
+      const wegBk = new Set(), wegDag = { v: new Set(), b: new Set() };
+      for (const it of Object.values(s.items)) {
+        if (it.s !== 'weg' || (it.t !== 'v' && it.t !== 'b')) continue;
+        if (it.bk) wegBk.add(it.bk); else wegDag[it.t].add(it.adag);   // van vóór v4: die soort op die afspraakdag nooit meer
       }
       const lijstB = Array.from(gewenst.entries()).sort((x, y) => (x[1].start < y[1].start ? -1 : x[1].start > y[1].start ? 1 : 0));
       const actiefB = Object.values(s.items).filter((x) => x.s === 'potlood' || x.s === 'blok').length;
@@ -514,12 +622,13 @@ function maak(o) {
       for (const [sl, b] of lijstB) {
         if (ruimte <= 0 || !magMuteren()) break;
         if (s.items[sl] && s.items[sl].s !== 'vervallen') continue;   // staat al, of weggehaald/verlopen: nooit opnieuw
+        if ((b.bk && wegBk.has(b.bk)) || wegDag[b.t].has(b.adag)) continue;
         tel.mutaties++;
         let a = null;
         try { a = await o.luik({ actie: 'socev_plaatsen', titel: b.titel, start: b.start, eind: b.eind, omschrijving: b.omschrijving.slice(0, 800),
           aanleiding: 'potlood wv3813 (' + (b.t === 'v' ? 'vertrek' : 'voorbereiden') + ')', sta_overlap_toe: true }); } catch (e) { a = null; }
         if (!a || a.ok !== true || !a.event_id || a.dubbel === true) { tel.fout++; continue; }
-        s.items[sl] = { s: 'blok', t: b.t, ev: String(a.event_id), dag: b.dag, adag: b.adag, op: vandaag };
+        s.items[sl] = { s: 'blok', t: b.t, ev: String(a.event_id), dag: b.dag, adag: b.adag, bk: b.bk, op: vandaag };
         s.dagen[vandaag] = (s.dagen[vandaag] || 0) + 1;
         ruimte--; tel.blok_nieuw++;
         schrijfStaat(o.staatPad, s);
@@ -539,5 +648,5 @@ function maak(o) {
   return { ronde, info, vandaagVol };
 }
 
-module.exports = { maak, kandidaten, verzoeken, stukLink, registerAan, afspraken, blokken, afwijsFilters, linkUit, nietVoorDavid, modelPrompt, modelUit, zonderRe, MODEL_SYSTEEM, MODEL_SCHEMA,
+module.exports = { maak, kandidaten, verzoeken, stukLink, registerAan, afspraken, blokken, afwijsFilters, gaat, agendaCompleet, werkdagen, tzOff, linkUit, nietVoorDavid, modelPrompt, modelUit, zonderRe, MODEL_SYSTEEM, MODEL_SCHEMA,
   MARK, PROEF, STANDAARD, REGISTER_RIJ, BLOK_RIJ };

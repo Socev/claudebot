@@ -31099,6 +31099,8 @@ const agendaPotlood = (function () {
       },
       model: function (systeem, prompt, schema) { return harvesterClaude(systeem, prompt, schema, { timeoutMs: 120000 }); },
       agenda: function (body) { return appAgendaApi(body, { timeoutMs: 60000 }); },
+      // wv4421: Davids rooster (tijdlijn, feed rooster-tg-artsen; dezelfde bron als agenda-narekenen); fout = geen vertrekblokken
+      rooster: function (van, tot) { return appSbRpc('sb_kalender_tijdlijn', { p_van: van, p_tot: tot }, 20000); },
       afwijzingen: async function (filters) {
         const set = new Set();
         for (const f of filters) {
@@ -31110,7 +31112,7 @@ const agendaPotlood = (function () {
       staatPad: path.join(KLOKKEN_DIR, 'agenda-potlood.json'),
       log: function (x) { schrijfLog(nu() + ' agenda-potlood ' + velden({ ok: x.ok, nieuw: x.nieuw, weg: x.weg, overgenomen: x.overgenomen, verlopen: x.verlopen, kaart: x.kaart, kaart_fout: x.kaart_fout, fout: x.fout || 0, mutaties: x.mutaties,
         afgewezen: x.afgewezen || 0, blok_nieuw: x.blok_nieuw || 0, blok_weg: x.blok_weg || 0, blok_vervallen: x.blok_vervallen || 0, agenda_fout: x.agenda_fout || 0, afwijs_fout: x.afwijs_fout || 0,
-        niet_david: x.niet_david || 0, model: x.model || 0, model_fout: x.model_fout || 0 })); },
+        niet_david: x.niet_david || 0, model: x.model || 0, model_fout: x.model_fout || 0, niet_gaat: x.niet_gaat || 0, rooster_fout: x.rooster_fout || 0 })); },
     });
   } catch (e) { logError('agenda-potlood', e); return null; }
 })();
