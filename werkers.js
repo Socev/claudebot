@@ -62,7 +62,10 @@ const N8N = [
   {"id": "n8n-vmFrhWxNc7KrpdIL", "naam": "Teams extractie + consolidatie", "soort": "wachter", "n8n": "vmFrhWxNc7KrpdIL", "sessie": "hoofd", "skill": "teams-conversatie-consolidatie", "model": "pod-standaard", "hartslag": [], "uitkomst": "vault + Bericht (hoofd)"},
   {"id": "n8n-eS05MJkluKyINPls", "naam": "Teams meelezen", "soort": "routine", "n8n": "eS05MJkluKyINPls", "model": "claude-sonnet-5-5", "hartslag": ["teams"], "uitkomst": "Supabase teams_berichten + Bericht (machinekamer)"},
   {"id": "n8n-gNfADWC3tXqGpgBo", "naam": "Tokenboekhouding (nachtelijk)", "soort": "routine", "n8n": "gNfADWC3tXqGpgBo", "sessie": "tokenmeting", "model": "pod-standaard", "hartslag": [], "uitkomst": "n8n-datatabel"},
-  {"id": "n8n-fyOInqi5keQTUG5Y", "naam": "UI Manager", "soort": "manager", "n8n": "fyOInqi5keQTUG5Y", "sessie": "ui-manager", "skill": "ui-manager", "model": "claude-sonnet-5-5", "hartslag": ["ui_manager"], "uitkomst": "box + ≤ 1 kaart + Bericht (machinekamer)", "manager": "ui"},
+  {"id": "n8n-fyOInqi5keQTUG5Y", "naam": "UI Manager", "soort": "manager", "n8n": "fyOInqi5keQTUG5Y", "sessie": "ui-manager", "skill": "ui-manager", "model": "claude-sonnet-5-5", "hartslag": ["ui_manager"], "uitkomst": "box + ≤ 1 kaart + Bericht (machinekamer)", "manager": "ui", "bewust_uit": true},
+  // wv4416 (DM12): UI Manager uit sinds 28-11 (deel van de Design Manager-ronde); de schaduw-heartbeat is tijdelijk (parallelweek wv3904,
+  // 25-11 t/m 1-12) en hoort daarna uit: bewust_uit geeft alleen een bevinding als hij uit staat, dus nu en straks stil.
+  {"id": "n8n-EglnMrMfAhjpveAQ", "naam": "Heartbeat - schaduw 08:00 (parallelweek wv3904, tijdelijk)", "soort": "wachter", "n8n": "EglnMrMfAhjpveAQ", "sessie": "heartbeat-schaduw", "model": "pod-standaard", "hartslag": [], "uitkomst": "alleen Data Table heartbeat_schaduw (niets naar David)", "bewust_uit": true},
   {"id": "n8n-7PzT2InwDZQo1acS", "naam": "MrLean", "soort": "manager", "n8n": "7PzT2InwDZQo1acS", "sessie": "mrlean", "skill": "mrlean", "model": "claude-sonnet-5-5", "hartslag": ["mrlean"], "uitkomst": "box + Voor jou-kaarten (voorstellen) + Bericht (machinekamer)", "manager": "mrlean"},
   {"id": "n8n-sYkXgXKcZx4nDndO", "naam": "Vault-Conciërge", "soort": "manager", "n8n": "sYkXgXKcZx4nDndO", "sessie": "vault-concierge", "skill": "vault-concierge", "model": "claude-opus-5-5", "hartslag": ["vault_concierge"], "uitkomst": "meldingenbestand + zondagsbriefing"},
   {"id": "n8n-gxtTrqieHdEFSMmy", "naam": "Voor jou-beheer", "soort": "wachter", "n8n": "gxtTrqieHdEFSMmy", "sessie": "voor-jou", "skill": "voor-jou-beheer", "model": "claude-sonnet-5-5", "hartslag": ["voor_jou"], "uitkomst": "Voor jou + Bericht (machinekamer)"},
@@ -156,6 +159,9 @@ const POD = [
   // wv3871 (DM12): weekcontrole van OVIS Crisis stempelde sinds 21-11 zonder werker
   { id: 'crisis-bronnen', naam: 'OVIS Crisis weekcontrole (bronnen en interne nummers)', soort: 'wachter', trigger: 'tikker', rooster: 'elke maandag 06:00 (werkvoorraadrij)',
     model: 'claude-sonnet-5-5', hartslag: ['crisis_bronnen'], uitkomst: 'stil bij gelijk; box-rij of vraag aan David bij een verschil', bron: 'mk-scripts/crisis-bewaking/ronde.py run (wv3726)' },
+  // wv4416 (DM12): de Strateeg (OVIS Beleggen, fictief geld) stempelt 'strateeg-dag' sinds 23-11 zonder werker
+  { id: 'strateeg', naam: 'OVIS Beleggen › Strateeg (oefenen met fictief geld)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke minuut; dagronde 07:00, kwartier 09:01–22:01, avond 22:05',
+    model: 'geen', hartslag: ['strateeg-dag'], uitkomst: 'fictieve boeken in de eigen strateeg-databank (nooit een echte order); box-rij bij een fout', bron: 'server.js strateegApp → strateeg.js (wv3993)' },
 ];
 
 // ── actieve n8n-workflows die geen werker zijn (kanaal, luik, JIMMY) ──
