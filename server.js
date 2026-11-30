@@ -10596,16 +10596,18 @@ async function ochtendBufferZet(bron, datum, tekst) {
 function loketTellersVerversen(a) {
   if (!AN) return Promise.resolve();
   if (appNieuwsTellersBezig) return appNieuwsTellersBezig;
-  appNieuwsTellersBezig = loketTellersReken(a).finally(function () { appNieuwsTellersBezig = null; });
+  appNieuwsTellersBezig = loketTellersReken().finally(function () { appNieuwsTellersBezig = null; });
   return appNieuwsTellersBezig;
 }
-async function loketTellersReken(a) {
+async function loketTellersReken() {
   const fouten = [], zet = [];
   try {
     if (!facturenRoutes) fouten.push('facturen');
     else {
       const fdb = facturenOpen();
-      const rol = facturenRoutes.rolVoor(fdb, { ingang: 'app', wie: 'david (' + String((a && (a.naam || a.id)) || 'loket').slice(0, 60) + ')' });
+      // wv3881 (review Codex MOET 1, weerlegd en toch dichtgezet): ingang 'app' = altijd de eigenaar met alle entiteiten (facturen.js rolVoor);
+      // de telling hangt daardoor niet af van wie de gedeelde telling startte. Praktijkmanagers (ingang fac) komen nooit bij het loket.
+      const rol = facturenRoutes.rolVoor(fdb, { ingang: 'app', wie: 'david (loket)' });
       const x = facturenRoutes.app(fdb, { methode: 'GET', pad: '/app/facturen', d: {}, rol: rol, primair: rolPrimair() });
       const t = x && x.status === 200 && x.j && x.j.tellers;
       if (t && Number.isInteger(t.beoordelen) && Number.isInteger(t.signalen)) zet.push({ app: 'facturen', onderwerp: 'te-doen', laan: 'teller', aantal: t.beoordelen + t.signalen, doel: { scherm: 'facturen' } });
