@@ -496,7 +496,7 @@ const regenUur = (h) => (i, u) => { if (i === h) { u.pop = 0.8; u.rain = { '1h':
     toets('17 server.js: stap weer-ochtend om 06:40 in de keten, in-proces, limiet 3 min, 2 pogingen', /\{ naam: 'weer-ochtend', start_na: \[6, 40\], limiet_min: 3, pogingen: 2, inProces: true,/.test(sv));
     toets('17 server.js: sleutel via de Management-API (vault.decrypted_secrets), niet uit process.env', /WEER_SLEUTEL_NAAM = 'openweathermap_api_key'/.test(sv) && /select decrypted_secret as w from vault\.decrypted_secrets where name = '" \+ WEER_SLEUTEL_NAAM/.test(sv) && !/process\.env\.[A-Z_]*(OPENWEATHER|OWM)/i.test(sv));
     toets('17 server.js: plekken in de databank afgerond op 1 decimaal', /round\(lat::numeric, 1\)::float8 as lat, round\(lon::numeric, 1\)::float8 as lon from secondbrain\.locatie_plekken/.test(sv));
-    toets('17 server.js: buffer-rij bron weer met teruglezen', /data: \{ bron: 'weer', datum: datum, tekst: tekst \}/.test(sv) && /rij na het schrijven niet teruggelezen/.test(sv));
+    toets('17 server.js: buffer-rij bron weer met teruglezen', /ochtendBufferZet\('weer', datum, tekst\)/.test(sv) && /rij na het schrijven niet teruggelezen/.test(fs.readFileSync('app-nieuws.js', 'utf8')));
     toets('17 server.js: /health.weer', /weer: typeof weerInfo === 'function' \? weerInfo\(\)/.test(sv));
     const blok = sv.slice(sv.indexOf('const WEER_SLEUTEL_NAAM'), sv.indexOf('function weerInfo'));
     toets('17 server.js: geen url of foutmelding van fetch in een log in het weerblok', !/schrijfLog\([^)]*url/i.test(blok) && !/logError\([^)]*url/i.test(blok));

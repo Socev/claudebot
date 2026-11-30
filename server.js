@@ -4855,7 +4855,7 @@ function handleRequest(req, res) {
       ophalen: typeof ophalen !== 'undefined' && ophalen ? ophalen.info() : { aan: false },   // wv3254: vaste ophaalroute (motor, scherm, tellers; geen url's)
       osint: typeof osintInfo === 'function' ? osintInfo() : { aan: false },   // wv2694: OVIS OSINT (osint.py in deze release? venv of systeem-python; geen zoektermen)
       ah_bonnen: typeof ahInfo === 'function' ? ahInfo() : { module: false },   // wv2703: AH-kassabonnen (gekoppeld, laatste ronde; geen token)
-      app_nieuws: typeof appNieuwsInfo === 'function' ? appNieuwsInfo() : { aan: false },   // wv3689: redactie-loket (aantallen per laan, schaduwfouten; geen tekst)
+      app_nieuws: typeof appNieuwsInfo === 'function' ? appNieuwsInfo() : { aan: false },   // wv3689: redactie-loket (aantallen per laan, loketfouten bij de bufferregel; geen tekst)
       pakjes: typeof pakjesInfo === 'function' ? pakjesInfo() : { aan: false },   // wv2593: OVIS Pakjes (aantallen, laatste ronde; geen codes, winkels of postcodes)
       memorylane_publiek: (function () { if (!memorylanePubliek) return { aan: false }; try { return Object.assign(memorylanePubliek.health(), { token: mlPubTokenSoort }); } catch (e) { return { fout: true }; } })(),   // wv2636: alleen aantallen; wv2738: token eigen|pod|null (nog niet gebruikt)
       memorylane_delen: memorylaneDelenInfo(),   // wv2114: herinneringen, stukken per status, laatste tik; geen inhoud (links weg sinds wv4115)
@@ -10422,7 +10422,6 @@ const BP = (function () { try { return require(path.join(__dirname, 'briefing-pu
 const APP_BRIEFING_PUNTEN = path.join(APP_DATA, 'briefing-punten.json');
 const APP_BRIEFING_PUNT_PER_UUR = 200;
 const APP_BRIEFING_PUNT_ID = /^p[a-f0-9]{12}(-\d{1,3})?$/;
-const BRIEFING_CORRECTIE_FILTER = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: 'briefing_correctie' }] };
 let appBriefingPuntKeten = Promise.resolve();
 function appBriefingVaultBestaat(pad) {
   try { return fs.existsSync(path.join(VAULT, pad + '.md')) || fs.existsSync(path.join(VAULT, pad)); } catch (e) { return false; }
@@ -10450,20 +10449,12 @@ function appBriefingPuntenVoor(b) {
   } catch (e) { logError('briefing-punten', e); standen = null; }
   return { blokken: b.p.blokken, punten: b.p.punten.length, standen: standen };
 }
-async function appBriefingCorrectieRij(datum, tekst) {
-  const body = { filter: BRIEFING_CORRECTIE_FILTER, data: { bron: 'briefing_correctie', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const j = await appN8nZend('GET', '/data-tables/' + APP_MELD_TABEL + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(BRIEFING_CORRECTIE_FILTER)));
-  const l = (Array.isArray(j && j.data) ? j.data : []).filter(function (r) { return r && r.bron === 'briefing_correctie' && r.datum === datum && String(r.tekst || '') === tekst; });
-  if (!l.length) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('briefing_correctie', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron briefing_correctie via de ene schrijver ochtendBufferZet (redactie-loket)
 // alleen binnen appBriefingPuntKeten aanroepen; geeft true als de rij voor morgen klopt
 async function appBriefingCorrectieDoor(dag) {
   const sl = BP.editieSleutel('briefing', dag);
   let ok = true;
-  try { await appBriefingCorrectieRij(BP.volgendeDag(dag), BP.correctieTekst(appBriefingPuntenLees(), sl, dag)); }
+  try { await ochtendBufferZet('briefing_correctie', BP.volgendeDag(dag), BP.correctieTekst(appBriefingPuntenLees(), sl, dag)); }
   catch (e) { ok = false; logError('briefing-correctie', e); }
   try {
     const m = appBriefingPuntenLees();
@@ -10522,16 +10513,18 @@ async function appBriefingPuntZet(dag, punt, stand) {
 // ── wv3689 (besluitenpagina nr 159 = 2C59, David Ja 21-11 12:40): redactie-loket "nieuws uit je Apps", fase 1 ──
 // Ontwerp mk-scripts/wv3689/ontwerp-redactie-loket.md (Codex GO-MET-WIJZIGINGEN, MOET 1+2 verwerkt); logica in app-nieuws.js (puur).
 // Een App meldt per onderwerp één regel (loketMeld); bijwerken i.p.v. herhalen, vanzelf weg; lanen editie/teller/kaart. Staat in
-// APP_DATA/app-nieuws.json (600), alle schrijvers in één keten. Fase 1 = schaduw: de zes oude schrijvers naar ochtend_buffer blijven
-// precies zoals ze waren en melden na hun geslaagde teruglezing dezelfde regel ook bij het loket (loketSchaduw; een fout daar raakt de
-// oude weg nooit). De tegeltellers Facturen en Pakjes rekent de pod zelf uit dezelfde bronnen als de app; de app toont nog het oude
-// getal en meldt elk paar (oud, nieuw) via POST /app/nieuws/schaduw. Het loket laat nooit zelf iets weg op inhoud (nooit filteren).
-// Routes: GET /app/nieuws[?alles=1], GET /app/nieuws/tellers, POST /app/nieuws/gezien, POST /app/nieuws/schaduw; POST /nieuws/meld (geheim).
+// APP_DATA/app-nieuws.json (600), alle schrijvers in één keten. Sinds fase 2f (wv3881, 30-11, na een schaduwweek 23–29-11 zonder
+// onverklaard verschil) is er één weg naar ochtend_buffer: ochtendBufferZet (eerst de bufferrij, daarna dezelfde regel in het loket; een
+// fout bij het loket raakt de bufferrij nooit). De tegeltellers (Facturen, Pakjes, Beleggen, Vastgoed, Gezondheid) leest de app alleen nog
+// uit GET /app/nieuws/tellers; de schaduwroute is weg. Het loket laat nooit zelf iets weg op inhoud (nooit filteren).
+// Routes: GET /app/nieuws[?alles=1], GET /app/nieuws/tellers, POST /app/nieuws/gezien; POST /nieuws/meld (geheim).
 const AN = (function () { try { return require(path.join(__dirname, 'app-nieuws.js')); } catch (e) { console.error('app-nieuws.js:', e.message); return null; } })();
 const APP_NIEUWS = path.join(APP_DATA, 'app-nieuws.json');
-const APP_NIEUWS_TELLER_MS = 60 * 1000;
+// wv3881: geen tijdrem meer (was 60 s): de schaduw zag op 29-11 twee keer een tegel die tot een minuut achterliep na een nieuwe factuur
+// (facturen-ronde). De telling kost ms (sqlite + pakjesbestand + beleggen); een aanroep die binnenkomt terwijl er al een loopt, wacht op die.
+let appNieuwsTellersBezig = null;
 let appNieuwsKeten = Promise.resolve();
-const appNieuwsStand = { tellersOp: 0, tellersFout: null, schaduwFout: 0 };
+const appNieuwsStand = { tellersFout: null, loketFout: 0 };
 function appNieuwsLees() { return AN.normaal(appLeesStreng(APP_NIEUWS, AN.leeg())); }
 // fn(staat, nu) → { staat, ... }; schrijft alleen als de staat veranderde; altijd binnen de keten (één schrijver)
 function appNieuwsWijzig(fn) {
@@ -10586,19 +10579,27 @@ function loketBezoek(app, tekst, slot) {
     .then(function (r) { schrijfLog(nu() + ' app-nieuws bezoek ' + velden({ app: app, uitkomst: r && r.uitkomst })); })
     .catch(function (e) { logError('app-nieuws-bezoek', e); });
 }
-// Fase 1: dezelfde regel die een oude schrijver net in ochtend_buffer zette, ook in het loket. Nooit await-en in de oude weg; nooit gooien.
-function loketSchaduw(bron, datum, tekst) {
-  if (!AN) return;
+// wv3881 (fase 2f): de ene schrijver naar n8n-tabel ochtend_buffer voor mail, weer, contactringen, promedico, geld en briefing_correctie
+// (vervangt de zes kopieën mailSluitOchtend/weerRijZet/crRijZet/promedicoRijZet/geldRijZet/appBriefingCorrectieRij; zelfde HTTP-aanroepen,
+// bewezen in test/app-nieuws.test.js). Eerst de bufferrij (upsert, na 2 s nog één keer, teruglezen; gooit zoals de oude kopieën), pas daarna
+// dezelfde regel in het loket. Die loketregel wordt nooit ge-await en gooit nooit: een fout daar raakt het ochtendbericht niet.
+async function ochtendBufferZet(bron, datum, tekst) {
+  if (!AN) throw new Error('app-nieuws.js ontbreekt');
+  if (!Object.hasOwn(AN.BUFFER_BRONNEN, bron)) throw new Error('onbekende bufferbron');   // vóór het schrijven: geen rij voor een bron die n8n niet kent
+  await AN.bufferZet(appN8nZend, APP_MELD_TABEL, bron, datum, tekst);
   let m;
-  try { m = AN.schaduwAanmelding(bron, datum, tekst); } catch (e) { appNieuwsStand.schaduwFout++; logError('app-nieuws-schaduw', e); return; }
-  loketMeld(m).catch(function (e) { appNieuwsStand.schaduwFout++; logError('app-nieuws-schaduw', e); });
+  try { m = AN.bufferAanmelding(bron, datum, tekst); } catch (e) { appNieuwsStand.loketFout++; logError('app-nieuws-buffer', e); return; }
+  loketMeld(m).catch(function (e) { appNieuwsStand.loketFout++; logError('app-nieuws-buffer', e); });
 }
-// Tellers uit dezelfde bronnen als de app (Facturen: overzicht.tellers.beoordelen + signalen met de rol van de app; Pakjes: vandaagTeller).
+// Tellers voor de tegels (Facturen: overzicht.tellers.beoordelen + signalen met de rol van de app; Pakjes: vandaagTeller; Beleggen; Vastgoed).
 // Een bron die nu niet te lezen is laat zijn oude regel staan en staat in fout; nooit een verzonnen 0.
-async function loketTellersVerversen(a) {
-  if (!AN) return;
-  if (Date.now() - appNieuwsStand.tellersOp < APP_NIEUWS_TELLER_MS) return;
-  appNieuwsStand.tellersOp = Date.now();
+function loketTellersVerversen(a) {
+  if (!AN) return Promise.resolve();
+  if (appNieuwsTellersBezig) return appNieuwsTellersBezig;
+  appNieuwsTellersBezig = loketTellersReken(a).finally(function () { appNieuwsTellersBezig = null; });
+  return appNieuwsTellersBezig;
+}
+async function loketTellersReken(a) {
   const fouten = [], zet = [];
   try {
     if (!facturenRoutes) fouten.push('facturen');
@@ -10638,7 +10639,6 @@ async function loketTellersVerversen(a) {
 function appNieuwsAan(res) { if (!AN) { appWeiger(res, 404, 'het loket zit niet in deze versie van de pod', 'app-nieuws ontbreekt'); return false; } return true; }
 appStaat.tellers.nieuws = [];
 appStaat.tellers.nieuws_gezien = [];
-appStaat.tellers.nieuws_schaduw = [];
 async function appNieuwsRoute(req, res, a) {
   if (!appNieuwsAan(res)) return;
   res._app.stil = true;
@@ -10666,18 +10666,6 @@ async function appNieuwsGezienRoute(req, res, a, d) {
   catch (e) { if (e && e.loket) return appWeiger(res, 400, 'ongeldig verzoek', 'nieuws gezien velden'); logError('app-nieuws', e); return appWeiger(res, 500, 'opslaan lukte niet', 'app-nieuws.json schrijven'); }
   res._app.reden = 'nieuws gezien ' + u.gezet;
   appStuur(res, 200, { ok: true, gezet: u.gezet });
-}
-async function appNieuwsSchaduwRoute(req, res, a, d) {
-  if (!appNieuwsAan(res)) return;
-  res._app.stil = true;
-  if (!appTeller('nieuws_schaduw', 300, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens nieuws schaduw');
-  const app = String((d && d.app) || '');
-  if (app !== 'facturen' && app !== 'pakjes' && app !== 'beleggen') return appWeiger(res, 400, 'onbekende app', 'nieuws schaduw app');   // wv3815: beleggen erbij
-  const dag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
-  let u;
-  try { u = await appNieuwsWijzig(function (s, nu) { return AN.schaduwTel(s, dag, app, d.oud, d.nieuw, nu); }); }
-  catch (e) { if (e && e.loket) return appWeiger(res, 400, 'ongeldig verzoek', 'nieuws schaduw velden'); logError('app-nieuws', e); return appWeiger(res, 500, 'opslaan lukte niet', 'app-nieuws.json schrijven'); }
-  appStuur(res, 200, { ok: true, gelijk: u.gelijk });
 }
 // wv3815 (fase 2, punt g): schuif per App onder ⚙ — { app, editie?, teller?, bundel? } (aan/uit); alleen Davids eigen instelling.
 appStaat.tellers.nieuws_instel = [];
@@ -10751,7 +10739,7 @@ function appNieuwsInfo() {
     const s = appNieuwsLees(), nu = Date.now(), l = AN.lijst(s, {}, nu);
     const per = {}; l.forEach(function (r) { per[r.laan] = (per[r.laan] || 0) + 1; });
     const ed = s.edities || {};
-    return { aan: true, regels: per, ongezien: l.filter(function (r) { return !r.gezien_op; }).length, schaduw_fout: appNieuwsStand.schaduwFout, teller_fout: appNieuwsStand.tellersFout,
+    return { aan: true, regels: per, ongezien: l.filter(function (r) { return !r.gezien_op; }).length, loket_fout: appNieuwsStand.loketFout, teller_fout: appNieuwsStand.tellersFout,
       ochtend: ed.ochtend || null, avond: ed.avond || null };   // wv3815: laatste editie (dag, op, aantal; geen tekst)
   } catch (e) { return { aan: true, fout: true }; }
 }
@@ -18633,7 +18621,6 @@ function handleApp(req, res) {
         if (route === 'GET /app/nieuws') return appNieuwsRoute(req, res, a);   // wv3689: redactie-loket
         if (route === 'GET /app/nieuws/tellers') return appNieuwsTellersRoute(req, res, a);   // wv3689
         if (route === 'POST /app/nieuws/gezien') return appNieuwsGezienRoute(req, res, a, d);   // wv3689
-        if (route === 'POST /app/nieuws/schaduw') return appNieuwsSchaduwRoute(req, res, a, d);   // wv3689 fase 1
         if (route === 'POST /app/nieuws/instel') return appNieuwsInstelRoute(req, res, a, d);   // wv3815 fase 2: schuif per App
         if (route === 'POST /app/broedstoof/voorrang') return appBroedstoofVoorrang(req, res, reg, a, s, d);
         if (route === 'POST /app/broedstoof/knop') return appBroedstoofKnop(req, res, reg, a, s, d);   // wv3731
@@ -26721,16 +26708,7 @@ const mailSluit = (function () {
 // later gedeclareerde const dan niet (gemeten 15-11); in de pod zelf is het gewoon de module
 function mailSluitMod() { try { return mailSluit; } catch (e) { return null; } }
 function mailSluitInfo() { if (!mailSluit) return { aan: false }; try { return mailSluit.info(); } catch (e) { return { aan: true, fout: true }; } }
-const MAIL_SLUIT_FILTER = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: 'mail' }] };
-async function mailSluitOchtend(datum, tekst) {
-  const body = { filter: MAIL_SLUIT_FILTER, data: { bron: 'mail', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const j = await appN8nZend('GET', '/data-tables/' + APP_MELD_TABEL + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(MAIL_SLUIT_FILTER)));
-  const l = (Array.isArray(j && j.data) ? j.data : []).filter(function (r) { return r && r.bron === 'mail' && r.datum === datum && r.tekst === tekst; });
-  if (!l.length) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('mail', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron mail via de ene schrijver ochtendBufferZet (redactie-loket)
 const mailSluitStand = { dag: '', pogingen: 0, ochtendPogingen: 0, bezig: false };
 async function mailSluitTik() {
   if (!mailSluit || mailSluitStand.bezig || !rolPrimair()) return;
@@ -26762,7 +26740,7 @@ async function mailSluitTik() {
     const o = mailSluit.ochtendOpen();
     if (o && mailSluitStand.ochtendPogingen < 6) {
       mailSluitStand.ochtendPogingen++;
-      try { await mailSluitOchtend(t.datum, o.tekst); mailSluit.ochtendGezet(); schrijfLog(nu() + ' mail-sluit ochtendregel gezet n=' + o.draden.length); }
+      try { await ochtendBufferZet('mail', t.datum, o.tekst); mailSluit.ochtendGezet(); schrijfLog(nu() + ' mail-sluit ochtendregel gezet n=' + o.draden.length); }
       catch (e) {
         logError('mail-sluit-ochtend', e);
         if (mailSluitStand.ochtendPogingen >= 6 && mailSluit.boxNieuw('ochtend-' + t.datum)) {
@@ -27932,16 +27910,7 @@ async function weerSleutel() {
   weerSleutelCache = { w: w || null, tot: Date.now() + (w ? 10 : 2) * 60 * 1000 };
   return weerSleutelCache.w;
 }
-const WEER_FILTER = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: 'weer' }] };
-async function weerRijZet(datum, tekst) {
-  const body = { filter: WEER_FILTER, data: { bron: 'weer', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const j = await appN8nZend('GET', '/data-tables/' + APP_MELD_TABEL + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(WEER_FILTER)));
-  const l = (Array.isArray(j && j.data) ? j.data : []).filter(function (r) { return r && r.bron === 'weer' && r.datum === datum && r.tekst === tekst; });
-  if (!l.length) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('weer', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron weer via de ene schrijver ochtendBufferZet (redactie-loket)
 const weerOchtend = (function () {
   const p = path.join(__dirname, 'weer-ochtend.js');
   if (!fs.existsSync(p)) return null;
@@ -27968,7 +27937,7 @@ const weerOchtend = (function () {
         try { j = await r.json(); } catch (e) { j = null; }
         return { status: r.status, json: j };
       },
-      bufferZet: weerRijZet, boxRij: function (t) { return ovisBoxRij(t); },
+      bufferZet: function (datum, tekst) { return ochtendBufferZet('weer', datum, tekst); }, boxRij: function (t) { return ovisBoxRij(t); },
       // wv2605: avondseintje via dezelfde weg als POST /bericht (hoofdkanaal, soort dag = met seintje); sleutel = één per avond
       melden: async function (tekst, sl) {
         const r = await berichtIntern({ kanaal: 'hoofd', bron: 'weer-avond', klasse: 'normaal', soort: 'dag', tekst: tekst, sleutel: sl });
@@ -28115,16 +28084,7 @@ async function crPost(wf, naam, sleutel, geheim, body) {
   }
   throw new Error('luik niet gevonden');
 }
-const CR_FILTER = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: 'contactringen' }] };
-async function crRijZet(datum, tekst) {
-  const body = { filter: CR_FILTER, data: { bron: 'contactringen', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const j = await appN8nZend('GET', '/data-tables/' + APP_MELD_TABEL + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(CR_FILTER)));
-  const l = (Array.isArray(j && j.data) ? j.data : []).filter(function (r) { return r && r.bron === 'contactringen' && r.datum === datum && r.tekst === tekst; });
-  if (!l.length) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('contactringen', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron contactringen via de ene schrijver ochtendBufferZet (redactie-loket)
 const contactringen = (function () {
   const p = path.join(__dirname, 'contactringen.js');
   if (!fs.existsSync(p)) return null;
@@ -28133,7 +28093,7 @@ const contactringen = (function () {
       ringTekst: async function () { return VV().lees(path.join(VAULT, '20_Prive', 'Contactringen.md'), 'utf8', { max: 200000 }); },   // geen symlink volgen
       contacten: function (q) { return crPost(CR_CONTACTEN_WF, 'Webhook zoek', 'crContactenUrl', process.env.SUPABASE_RPC_CONTACTEN, { q: q, limiet: 10 }); },
       datums: function (ids) { return crPost(CR_WA_WF, null, 'crWaUrl', process.env.N8N_WEBHOOK_WHATSAPP, { sessie: 'nl', datums_voor: ids }); },
-      bufferZet: crRijZet, boxRij: function (t) { return ovisBoxRij(t); },
+      bufferZet: function (datum, tekst) { return ochtendBufferZet('contactringen', datum, tekst); }, boxRij: function (t) { return ovisBoxRij(t); },
       log: function (o) { schrijfLog(nu() + ' contactringen ' + velden(o)); } });
   } catch (e) { logError('contactringen', e); return null; }
 })();
@@ -31173,16 +31133,7 @@ async function appPromedico(req, res, a, route) {
 // t/m + 13), schrijft drie pagina's "<week> - botsingen" (alleen labels, tijden, zekerheid; nooit HIS- of Google-tekst) en zet zekere
 // botsingen (a patiënt geboekt / b spreekuur open) zelf in één rij ochtend_buffer bron promedico (briefing 07:00: "Overige bron").
 // Register nooit-twee-keer: PROMEDICO_AGENDA_DIR/gemeld.json (eerst buffer, dan register). /health.promedico_agenda.botsingen = aantallen.
-const PB_FILTER = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: 'promedico' }] };
-async function promedicoRijZet(datum, tekst) {
-  const body = { filter: PB_FILTER, data: { bron: 'promedico', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const j = await appN8nZend('GET', '/data-tables/' + APP_MELD_TABEL + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(PB_FILTER)));
-  const l = (Array.isArray(j && j.data) ? j.data : []).filter(function (r) { return r && r.bron === 'promedico' && r.datum === datum && r.tekst === tekst; });
-  if (!l.length) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('promedico', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron promedico via de ene schrijver ochtendBufferZet (redactie-loket)
 const promedicoBotsingen = (function () {
   const p = path.join(__dirname, 'promedico-botsingen.js');
   if (!fs.existsSync(p)) return null;
@@ -31194,7 +31145,7 @@ const promedicoBotsingen = (function () {
       spiegelStempel: function (datum) {
         try { const s = JSON.parse(fs.readFileSync(path.join(NACHTKETEN_DIR, datum + '.json'), 'utf8')); return s && s.stappen && s.stappen['ovis-agenda'] || null; } catch (e) { return null; }
       },
-      bufferZet: promedicoRijZet,
+      bufferZet: function (datum, tekst) { return ochtendBufferZet('promedico', datum, tekst); },
       vv: { lees: function (q) { return VV().lees(q, 'utf8', { max: 400000 }); }, schrijf: function (q, inhoud) { return VV().schrijf(q, inhoud); },
         wegAlsGelijk: function (q, sha) { return VV().wegAlsGelijk(q, sha); } },
       lijst: function (m) { return fs.readdirSync(m); },
@@ -38112,14 +38063,7 @@ async function geldRijLees() {
   const l = Array.isArray(j && j.data) ? j.data : [];
   return l.filter(function (r) { return r && r.bron === 'geld'; }).sort(function (x, y) { return String(x.datum) < String(y.datum) ? 1 : -1; })[0] || null;
 }
-async function geldRijZet(datum, tekst) {
-  const body = { filter: GELD_FILTER, data: { bron: 'geld', datum: datum, tekst: tekst }, returnData: true };
-  const poging = function () { return appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows/upsert', body); };
-  await poging().catch(function () { return new Promise(function (ok) { setTimeout(ok, 2000); }).then(poging); });
-  const rij = await geldRijLees();   // teruglezen: staat hij er echt, met deze datum en tekst?
-  if (!rij || rij.datum !== datum || rij.tekst !== tekst) throw new Error('rij na het schrijven niet teruggelezen');
-  loketSchaduw('geld', datum, tekst);   // wv3689 fase 1
-}
+// wv3881 (fase 2f): de bufferrij bron geld via de ene schrijver ochtendBufferZet (redactie-loket); geldRijLees blijft voor de ronde
 // De kaart. Geen paden, wv-nummers of verwijzingen (mk_voor_jou_zet weigert die); de stappen staan in de kaart zelf.
 function geldKaart(s, peil) {
   const sl = 'geld-' + crypto.createHash('sha256').update(String(s.sleutel)).digest('hex').slice(0, 12);
@@ -38208,7 +38152,7 @@ async function geldBriefingRonde(o) {
   // eerste keer = nog nooit een maand gedaan (een eerdere fout schrijft ook het geheugen, dus niet op "bestand bestaat" toetsen)
   const n = F.briefingNieuw(j, s.gemeld || {}, { eersteKeer: !s.laatste_peil && !s.gemeld });
   const tekst = F.briefingTekst(n.nieuw);
-  if (tekst) { try { await geldRijZet(morgen, tekst); } catch (e) { return fout('regel in de ochtendbuffer niet gezet (' + String(e.message || e).slice(0, 40) + ')', s); } }
+  if (tekst) { try { await ochtendBufferZet('geld', morgen, tekst); } catch (e) { return fout('regel in de ochtendbuffer niet gezet (' + String(e.message || e).slice(0, 40) + ')', s); } }
   // geheugen direct na de gelukte rij (Fable #2): anders rekent de volgende avond opnieuw en komt er een tweede blok
   const kaarten = n.nieuw.filter(function (x) { return x.kaart; }).map(function (x) { return geldKaart(x, vandaag); });
   Object.assign(s, { maand_klaar: M, laatste_peil: vandaag, blok_datum: tekst ? morgen : null, regels: n.nieuw.length, gemeld: n.gemeld,

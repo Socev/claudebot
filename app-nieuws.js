@@ -154,7 +154,8 @@ function gezien(staat, lijstIn, nu) {
   });
   return { staat: s, gezet: n };
 }
-// opruimen: vervallen regels 14 dagen na vervallen, geziene zonder vervaldatum 30 dagen na zien; ongeziene levende nooit. Schaduw 14 dagen.
+// opruimen: vervallen regels 14 dagen na vervallen, geziene zonder vervaldatum 30 dagen na zien; ongeziene levende nooit. Schaduw (fase 1,
+// sinds wv3881 niet meer bijgeschreven) 14 dagen, daarna vanzelf weg.
 function opruim(staat, nu) {
   const s = normaal(staat);
   let weg = 0;
@@ -170,17 +171,8 @@ function opruim(staat, nu) {
   Object.keys(s.schaduw).forEach(function (d) { if (d < grens) delete s.schaduw[d]; });
   return { staat: s, weg: weg };
 }
-// schaduwtelling (fase 1): per dag per App hoe vaak het oude en het loketgetal gelijk waren
-function schaduwTel(staat, dag, app, oud, nieuw, nu) {
-  const s = normaal(staat);
-  if (!DAG_RE.test(dag) || !APP_RE.test(app) || !Number.isInteger(oud) || !Number.isInteger(nieuw) || oud < 0 || nieuw < 0) throw fout('ongeldige schaduwtelling');
-  const d = s.schaduw[dag] = s.schaduw[dag] || {};
-  const a = d[app] = d[app] || { gelijk: 0, verschil: 0, laatst: null };
-  if (oud === nieuw) a.gelijk++; else { a.verschil++; a.laatst = { oud: oud, nieuw: nieuw, op: iso(nu) }; }
-  return { staat: s, gelijk: oud === nieuw };
-}
-
-// De oude bufferbronnen (fase 1 schaduw): welke App, en mocht n8n hem vandaag al aan het taalmodel geven (restcategorie/promptblok)?
+// De bufferbronnen van ochtend_buffer (sinds fase 2f, wv3881, de ene weg via ochtendBufferZet in server.js): welke App, en mag n8n hem aan
+// het taalmodel geven (restcategorie/promptblok)?
 const BUFFER_BRONNEN = {
   mail: { app: 'mail', taalmodel: true },
   weer: { app: 'socev', taalmodel: false },
@@ -189,14 +181,13 @@ const BUFFER_BRONNEN = {
   geld: { app: 'financien', taalmodel: false },
   briefing_correctie: { app: 'socev', taalmodel: true },
 };
-function schaduwAanmelding(bron, datum, tekst) {
+function bufferAanmelding(bron, datum, tekst) {
   const b = Object.hasOwn(BUFFER_BRONNEN, bron) ? BUFFER_BRONNEN[bron] : null;
   if (!b) throw fout('onbekende bufferbron');
   return { app: b.app, onderwerp: bron, laan: 'editie', datum: datum, tekst: tekst, editie: 'ochtend', taalmodel: b.taalmodel, buffer: bron };
 }
-// De ene schrijver naar n8n-tabel ochtend_buffer (fase 2 vervangt hiermee de zes kopieën). zend(methode, pad, body) = appN8nZend.
-// Precies de 8 regels die mailSluitOchtend/weerRijZet/crRijZet/promedicoRijZet/geldRijZet/appBriefingCorrectieRij elk hebben: upsert op
-// bron, bij een fout na 2 s nog één keer, dan teruglezen (limit 5, filter op bron) en eisen dat de rij met deze datum en tekst er staat.
+// De ene schrijver naar n8n-tabel ochtend_buffer (sinds fase 2f, wv3881: vervangt de zes kopieën). zend(methode, pad, body) = appN8nZend.
+// Upsert op bron, bij een fout na 2 s nog één keer, dan teruglezen (limit 5, filter op bron) en eisen dat de rij met deze datum en tekst er staat.
 async function bufferZet(zend, tabel, bron, datum, tekst, wacht) {
   if (!BRON_RE.test(String(bron)) || !DAG_RE.test(String(datum)) || typeof tekst !== 'string') throw fout('ongeldige bufferrij');
   const filter = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: bron }] };
@@ -346,5 +337,5 @@ function bezoekAanmelding(staat, app, zin, nu) {
   return { app: app, onderwerp: BEZOEK_ONDERWERP, laan: 'bezoek', tekst: regels.join('\n'), doel: { scherm: app }, vervalt: iso(nu + BEZOEK_VERVALT_MS) };
 }
 
-module.exports = { bezoekAanmelding, BEZOEK_ONDERWERP, ooit, overgezet, pakjesAanmeldingen, dagAms, leeg, normaal, meld, lijst, tellers, gezien, opruim, schaduwTel, schaduwAanmelding, bufferZet, pakjesVandaag, eindeDagErna,
+module.exports = { bezoekAanmelding, BEZOEK_ONDERWERP, ooit, overgezet, pakjesAanmeldingen, dagAms, leeg, normaal, meld, lijst, tellers, gezien, opruim, bufferAanmelding, bufferZet, pakjesVandaag, eindeDagErna,
   BUFFER_BRONNEN, MAX_ONGEZIEN, MAX_TEKST, editieRegels, editieTekst, editieMarkeer, avondMoment, instelZet, appNaam, EDITIE_MAX };

@@ -86,14 +86,8 @@ test('pakjesVandaag = vandaagTeller van de app (src/pakjes.ts)', function () {
   assert.strictEqual(AN.pakjesVandaag(null), 0);
 });
 
-// ── gelijke uitvoer: de generieke bufferZet doet voor elk van de zes bronnen exact dezelfde HTTP-aanroepen als de oude kopie ──
-function knipFunctie(naam) {
-  const i = SRV.indexOf('async function ' + naam + '(');
-  assert.ok(i >= 0, naam + ' gevonden');
-  const j = SRV.indexOf('\n}\n', i);
-  return SRV.slice(i, j + 2);
-}
-function knipRegel(begin) { const i = SRV.indexOf(begin); assert.ok(i >= 0, begin); return SRV.slice(i, SRV.indexOf('\n', i) + 1); }
+// ── wv3881 (fase 2f): de ene bufferschrijver. Tot 29-11 bewees deze toets dat AN.bufferZet voor elk van de zes bronnen exact dezelfde
+// HTTP-aanroepen deed als de oude kopie (mailSluitOchtend … appBriefingCorrectieRij); die kopieën zijn weg, de aanroepen staan hier vast. ──
 function nepZend(bron, datum, tekst, eersteFaalt) {
   const calls = [];
   let n = 0;
@@ -105,42 +99,32 @@ function nepZend(bron, datum, tekst, eersteFaalt) {
   };
   return { zend: zend, calls: calls };
 }
-const OUD = [
-  ['mailSluitOchtend', 'mail', ['const MAIL_SLUIT_FILTER = ']],
-  ['weerRijZet', 'weer', ['const WEER_FILTER = ']],
-  ['crRijZet', 'contactringen', ['const CR_FILTER = ']],
-  ['promedicoRijZet', 'promedico', ['const PB_FILTER = ']],
-  ['appBriefingCorrectieRij', 'briefing_correctie', ['const BRIEFING_CORRECTIE_FILTER = ']],
-  ['geldRijZet', 'geld', ['const GELD_FILTER = '], ['geldRijLees']],
-];
-for (const [fn, bron, consts, extra] of OUD) {
+function verwacht(tabel, bron, datum, tekst, faalt) {
+  const filter = { type: 'and', filters: [{ columnName: 'bron', condition: 'eq', value: bron }] };
+  const post = ['POST', '/data-tables/' + tabel + '/rows/upsert', { filter: filter, data: { bron: bron, datum: datum, tekst: tekst }, returnData: true }];
+  return (faalt ? [post, post] : [post]).concat([['GET', '/data-tables/' + tabel + '/rows?limit=5&filter=' + encodeURIComponent(JSON.stringify(filter)), null]]);
+}
+const BRONNEN6 = ['mail', 'weer', 'contactringen', 'promedico', 'briefing_correctie', 'geld'];
+for (const bron of BRONNEN6) {
   for (const faalt of [false, true]) {
-    test('gelijke uitvoer ' + bron + (faalt ? ' (eerste poging faalt)' : ''), async function () {
+    test('bufferZet: vaste aanroepen ' + bron + (faalt ? ' (eerste poging faalt)' : ''), async function () {
       const datum = '2026-11-22', tekst = 'Verzonnen regel voor ' + bron + ' * met "tekens" & zo.';
-      const oud = nepZend(bron, datum, tekst, faalt), nieuw = nepZend(bron, datum, tekst, faalt);
-      const schaduw = [];
-      const ctx = { appN8nZend: oud.zend, APP_MELD_TABEL: 'TABELNEP', loketSchaduw: function () { schaduw.push([].slice.call(arguments)); },
-        setTimeout: function (f) { return setTimeout(f, 1); }, Promise: Promise, JSON: JSON, encodeURIComponent: encodeURIComponent, Array: Array, String: String, Error: Error };
-      vm.createContext(ctx);
-      vm.runInContext(consts.map(knipRegel).join('') + (extra || []).map(knipFunctie).join('\n') + knipFunctie(fn) + '\nthis.__f = ' + fn + ';', ctx);
-      await ctx.__f(datum, tekst);
-      await AN.bufferZet(nieuw.zend, 'TABELNEP', bron, datum, tekst, function () { return Promise.resolve(); });
-      assert.deepStrictEqual(nieuw.calls, oud.calls);
-      assert.deepStrictEqual(schaduw, [[bron, datum, tekst]], 'oude schrijver meldt na teruglezen bij het loket');
+      const z = nepZend(bron, datum, tekst, faalt);
+      await AN.bufferZet(z.zend, 'TABELNEP', bron, datum, tekst, function () { return Promise.resolve(); });
+      assert.deepStrictEqual(z.calls, verwacht('TABELNEP', bron, datum, tekst, faalt));
     });
   }
 }
-test('oude schrijver: teruglezen mislukt = geen schaduwregel', async function () {
-  const schaduw = [];
-  const ctx = { appN8nZend: async function (m) { return m === 'GET' ? { data: [] } : {}; }, APP_MELD_TABEL: 'T', loketSchaduw: function () { schaduw.push(1); },
-    setTimeout: setTimeout, Promise: Promise, JSON: JSON, encodeURIComponent: encodeURIComponent, Array: Array, String: String, Error: Error };
-  vm.createContext(ctx);
-  vm.runInContext(knipRegel('const WEER_FILTER = ') + knipFunctie('weerRijZet') + '\nthis.__f = weerRijZet;', ctx);
-  await assert.rejects(ctx.__f('2026-11-22', 'x'), /teruggelezen/);
-  assert.strictEqual(schaduw.length, 0);
+test('server.js: de zes oude kopieën zijn weg, elke bron gaat via ochtendBufferZet', function () {
+  ['mailSluitOchtend', 'weerRijZet', 'crRijZet', 'promedicoRijZet', 'geldRijZet', 'appBriefingCorrectieRij', 'loketSchaduw', 'appNieuwsSchaduwRoute'].forEach(function (f) {
+    assert.ok(!new RegExp('\\b' + f + '\\(|: ' + f + '\\b').test(SRV), f + ' wordt nog gedefinieerd of aangeroepen in server.js');
+  });
+  const n = (SRV.match(/ochtendBufferZet\('(mail|weer|contactringen|promedico|briefing_correctie|geld)'/g) || []).map(function (x) { return x.slice(18, -1); }).sort();
+  assert.deepStrictEqual(n, BRONNEN6.slice().sort(), 'elke bron precies één aanroeper');
+  assert.ok(!/nieuws\/schaduw/.test(SRV), 'schaduwroute weg');
 });
 
-// ── het serverblok in een vm: schaduw, tellers, routes ──
+// ── het serverblok in een vm: bufferschrijver, tellers, routes ──
 function laadBlok(o) {
   const i = SRV.indexOf('// ── wv3689 (besluitenpagina nr 159 = 2C59');
   const j = SRV.indexOf('\n// ── fase 5a: tabs Agents en Bestanden');
@@ -166,28 +150,41 @@ function laadBlok(o) {
     berichtIntern: o.stuur || function () { throw new Error('geen bericht in de toets'); },
   };
   vm.createContext(ctx);
-  vm.runInContext(SRV.slice(i, j) + '\nthis.__x = { loketSchaduw, loketMeld, loketTellersVerversen, appNieuwsRoute, appNieuwsTellersRoute, appNieuwsGezienRoute, appNieuwsSchaduwRoute, appNieuwsInfo, appNieuwsInstelRoute, loketOchtendEditie, loketAvondTik, loketOvergang, loketPakjesMeld, keten: function () { return appNieuwsKeten; } };', ctx);
+  vm.runInContext(SRV.slice(i, j) + '\nthis.__x = { ochtendBufferZet, loketMeld, loketTellersVerversen, appNieuwsRoute, appNieuwsTellersRoute, appNieuwsGezienRoute, appNieuwsInfo, appNieuwsInstelRoute, loketOchtendEditie, loketAvondTik, loketOvergang, loketPakjesMeld, keten: function () { return appNieuwsKeten; } };', ctx);
   return { x: ctx.__x, dir: dir, fouten: fouten, antwoorden: antwoorden };
 }
 const nepRes = function () { return { _app: {} }; };
 // wv3882: serverblok-toetsen draaien met de echte klok (Date.now()); vaste datums vervielen na een dag (tijdbom, rood op main sinds 24-11)
 const VANDAAG = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
-test('serverblok: schaduw schrijft de regel, routes tonen hem, gezien haalt hem weg, tellers uit de bronnen', async function () {
-  const b = laadBlok({
+// nep-n8n voor ochtend_buffer: upsert op bron, teruglezen geeft de rij; faal = elke POST gooit
+function nepTabel(faal) {
+  const rijen = {}, calls = [];
+  return { calls: calls, rijen: rijen, zend: async function (m, p, body) {
+    calls.push([m, p, body === undefined ? null : JSON.parse(JSON.stringify(body))]);
+    if (m === 'POST') { if (faal) throw new Error('nep 503'); rijen[body.data.bron] = Object.assign({}, body.data); return {}; }
+    const f = JSON.parse(decodeURIComponent(p.split('filter=')[1])), bron = f.filters[0].value;
+    return { data: rijen[bron] ? [rijen[bron]] : [] };
+  } };
+}
+test('serverblok: bufferschrijver zet de rij en daarna de loketregel, routes tonen hem, gezien haalt hem weg, tellers uit de bronnen', async function () {
+  const nt = nepTabel(false), zendTel = nt.calls;
+  const b = laadBlok({ zend: nt.zend,
     facturenRoutes: { rolVoor: function () { return { soort: 'eigenaar' }; }, app: function (fdb, v) { assert.strictEqual(v.pad, '/app/facturen'); return { status: 200, j: { ok: true, tellers: { beoordelen: 3, signalen: 2, wachtrij: 9 } } }; } },
     pakjes: { lijst: function () { return { status: 200, body: { ok: true, lopend: [{ stand: 'vandaag' }, { stand: 'onderweg' }] } }; } },
     beleggenApp: { app: function (v) { assert.strictEqual(v.pad, '/app/beleggen/teller'); return { status: 200, body: { ok: true, totaal: 4 } }; } },
     vastgoedApp: { nieuwAantal: function () { return 2; } },
   });
-  b.x.loketSchaduw('geld', VANDAAG, 'Verzonnen geldregel.');
-  b.x.loketSchaduw('onbekend', VANDAAG, 'x');   // onbekende bron: gelogd, niets geschreven, geen gooi
+  await b.x.ochtendBufferZet('geld', VANDAAG, 'Verzonnen geldregel.');
+  await assert.rejects(b.x.ochtendBufferZet('onbekend', VANDAAG, 'x'), /onbekende bufferbron/);   // vóór het schrijven geweigerd
+  assert.strictEqual(zendTel.filter(function (c) { return c[2] && c[2].data && c[2].data.bron === 'onbekend'; }).length, 0, 'geen rij voor een onbekende bron');
   await b.x.keten();
   const s = JSON.parse(fs.readFileSync(path.join(b.dir, 'app-nieuws.json'), 'utf8'));
   assert.deepStrictEqual(Object.keys(s.regels), ['financien/geld']);
   assert.strictEqual(s.regels['financien/geld'].taalmodel, false);
   assert.strictEqual(s.regels['financien/geld'].buffer, 'geld');
   assert.strictEqual((fs.statSync(path.join(b.dir, 'app-nieuws.json')).mode & 0o777).toString(8), '600');
-  assert.strictEqual(b.fouten.length, 1);
+  assert.deepStrictEqual(nt.rijen.geld, { bron: 'geld', datum: VANDAAG, tekst: 'Verzonnen geldregel.' }, 'bufferrij staat er');
+  assert.strictEqual(b.fouten.length, 0);
   await b.x.appNieuwsTellersRoute({ url: '/app/nieuws/tellers' }, nepRes(), { id: 'a1' });
   assert.deepStrictEqual(b.antwoorden.pop(), [200, { ok: true, tellers: { facturen: 5, pakjes: 1, beleggen: 4, vastgoed: 2 }, fout: null }]);
   await b.x.appNieuwsRoute({ url: '/app/nieuws' }, nepRes(), { id: 'a1' });
@@ -201,19 +198,46 @@ test('serverblok: schaduw schrijft de regel, routes tonen hem, gezien haalt hem 
   assert.ok(!a[1].regels.some(function (r) { return r.sleutel === 'financien/geld'; }), 'na zien weg');
   await b.x.appNieuwsGezienRoute({}, nepRes(), { id: 'a1' }, { sleutels: 'kapot' });
   assert.strictEqual(b.antwoorden.pop()[0], 400);
-  await b.x.appNieuwsSchaduwRoute({}, nepRes(), { id: 'a1' }, { app: 'pakjes', oud: 1, nieuw: 1 });
-  await b.x.appNieuwsSchaduwRoute({}, nepRes(), { id: 'a1' }, { app: 'facturen', oud: 4, nieuw: 5 });
-  assert.deepStrictEqual(b.antwoorden.slice(-2).map(function (x) { return x[1].gelijk; }), [true, false]);
   const info = b.x.appNieuwsInfo();
-  assert.strictEqual(info.aan, true); assert.strictEqual(info.schaduw_fout, 1);
+  assert.strictEqual(info.aan, true); assert.strictEqual(info.loket_fout, 0);
 });
 test('serverblok: bron niet leesbaar = oude regel blijft, fout gemeld, geen verzonnen 0', async function () {
   let n = 2;
   const b = laadBlok({ facturenRoutes: null, pakjes: { lijst: function () { if (n === null) throw new Error('nep stuk'); return { body: { lopend: Array(n).fill({ stand: 'vandaag' }) } }; } } });
   await b.x.loketTellersVerversen({ id: 'a' });
   n = null;
-  await b.x.appNieuwsTellersRoute({ url: '/' }, nepRes(), { id: 'a' });   // binnen 60 s: geen nieuwe telling
+  await b.x.appNieuwsTellersRoute({ url: '/' }, nepRes(), { id: 'a' });   // wv3881: telt opnieuw, pakjes faalt → de oude regel blijft staan
   assert.deepStrictEqual(b.antwoorden.pop()[1].tellers, { pakjes: 2 });
+});
+
+test('serverblok: bufferrij mislukt = gooit, geen loketregel (zoals de oude kopieën)', async function () {
+  const nt = nepTabel(true);
+  const b = laadBlok({ zend: nt.zend });
+  await assert.rejects(b.x.ochtendBufferZet('weer', VANDAAG, 'Verzonnen weer.'), /teruggelezen|nep 503/);
+  await b.x.keten();
+  assert.ok(!fs.existsSync(path.join(b.dir, 'app-nieuws.json')) || !Object.keys(JSON.parse(fs.readFileSync(path.join(b.dir, 'app-nieuws.json'), 'utf8')).regels).length);
+  assert.strictEqual(nt.calls.filter(function (c) { return c[0] === 'POST'; }).length, 2, 'na 2 s nog één poging');
+});
+test('serverblok: loket weigert de regel = bufferrij staat, geen gooi, loket_fout telt', async function () {
+  const nt = nepTabel(false);
+  const b = laadBlok({ zend: nt.zend });
+  const lang = 'x'.repeat(AN.MAX_TEKST + 1);   // het loket kort nooit in en weigert; de buffer kent die grens niet
+  await b.x.ochtendBufferZet('mail', VANDAAG, lang);
+  await b.x.keten();
+  assert.strictEqual(nt.rijen.mail.tekst, lang);
+  assert.strictEqual(b.x.appNieuwsInfo().loket_fout, 1);
+  assert.ok(b.fouten.some(function (f) { return /^app-nieuws-buffer/.test(f); }));
+});
+
+test('serverblok: tellers zonder tijdrem — gelijktijdig = één telling, direct daarna = nieuwe telling (wv3881)', async function () {
+  let n = 1, keer = 0;
+  const b = laadBlok({ facturenRoutes: null, pakjes: { lijst: function () { keer++; return { body: { lopend: Array(n).fill({ stand: 'vandaag' }) } }; } } });
+  await Promise.all([b.x.loketTellersVerversen({ id: 'a' }), b.x.loketTellersVerversen({ id: 'a' })]);
+  assert.strictEqual(keer, 1, 'gelijktijdig: één telling');
+  n = 3;
+  await b.x.appNieuwsTellersRoute({ url: '/' }, nepRes(), { id: 'a' });
+  assert.strictEqual(keer, 2);
+  assert.deepStrictEqual(b.antwoorden.pop()[1].tellers, { pakjes: 3 }, 'meteen het nieuwe getal');
 });
 
 // ── wv3815 fase 2: edities, schuif ──
@@ -298,23 +322,26 @@ test('serverblok: ochtendeditie zet één rij bron apps (teruggelezen) en markee
   assert.strictEqual(u.al_gedaan, true); assert.strictEqual(u.detail.te_laat, true);
 });
 test('serverblok: avondeditie met nepklok — dag zonder nieuws = geen bericht; met nieuws één bericht, daarna niet nog eens; buiten het venster niets', async function () {
+  // wv3881: datums rond vandaag (loketMeld rekent met de echte klok; vaste 23-11 verviel 25-11 = rood op main)
+  const plus = function (n) { const d = new Date(VANDAAG + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const D1 = plus(-1), D2 = VANDAAG, D3 = plus(1);
   const berichten = [], log = [];
   const stuur = function (d) { berichten.push(d); return Promise.resolve({ status: 200, j: { ok: true } }); };
   const b = laadBlok({ stuur: stuur, log: log });
-  let u = await b.x.loketAvondTik({ proef: true, ams: klok('2026-11-22', 20, 35), stuur: stuur });
+  let u = await b.x.loketAvondTik({ proef: true, ams: klok(D1, 20, 35), stuur: stuur });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(u)), { regels: 0, bericht: false }); assert.strictEqual(berichten.length, 0, 'dag zonder nieuws: geen avondeditie');
-  u = await b.x.loketAvondTik({ proef: true, ams: klok('2026-11-22', 21, 0), stuur: stuur });
+  u = await b.x.loketAvondTik({ proef: true, ams: klok(D1, 21, 0), stuur: stuur });
   assert.strictEqual(u, null, 'die avond al gedaan');
-  await b.x.loketMeld({ app: 'facturen', onderwerp: 'c', laan: 'editie', datum: '2026-11-23', editie: 'avond', tekst: 'Verzonnen avondregel.' });
-  u = await b.x.loketAvondTik({ proef: true, ams: klok('2026-11-23', 23, 10), stuur: stuur });
+  await b.x.loketMeld({ app: 'facturen', onderwerp: 'c', laan: 'editie', datum: D2, editie: 'avond', tekst: 'Verzonnen avondregel.' });
+  u = await b.x.loketAvondTik({ proef: true, ams: klok(D2, 23, 10), stuur: stuur });
   assert.strictEqual(u, null, 'stille uren: niets'); assert.strictEqual(berichten.length, 0);
-  u = await b.x.loketAvondTik({ proef: true, ams: klok('2026-11-23', 20, 30), stuur: stuur });
+  u = await b.x.loketAvondTik({ proef: true, ams: klok(D2, 20, 30), stuur: stuur });
   assert.strictEqual(u.bericht, true); assert.strictEqual(berichten.length, 1);
   assert.strictEqual(berichten[0].bron, 'apps-avond'); assert.strictEqual(berichten[0].kanaal, 'hoofd'); assert.strictEqual(berichten[0].soort, 'dag');
   assert.strictEqual(berichten[0].tekst, '📬 Uit je Apps (avond)\n\n• Facturen: Verzonnen avondregel.');
-  u = await b.x.loketAvondTik({ proef: true, ams: klok('2026-11-23', 20, 35), stuur: stuur });
+  u = await b.x.loketAvondTik({ proef: true, ams: klok(D2, 20, 35), stuur: stuur });
   assert.strictEqual(u, null); assert.strictEqual(berichten.length, 1, 'niet twee keer');
-  const n = await b.x.loketAvondTik({ ams: klok('2026-11-24', 20, 35), stuur: stuur });
+  const n = await b.x.loketAvondTik({ ams: klok(D3, 20, 35), stuur: stuur });
   assert.strictEqual(n, null, 'zonder proef en niet echt: niets');
 });
 test('serverblok: schuif-route zet instel, schuif teller uit = geen getal', async function () {

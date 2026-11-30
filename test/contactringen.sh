@@ -215,7 +215,7 @@ const NR = /\d{8,}/;
   const sv = fs.readFileSync('server.js', 'utf8');
   toets('server.js: stap contactringen na weer-ochtend, in-proces, 5 min', /naam: 'contactringen', start_na: \[6, 40\], na: \['weer-ochtend'\], limiet_min: 5, pogingen: 2, inProces: true/.test(sv));
   toets('server.js: datumvraag alleen met datums_voor en sessie nl', /datums: function \(ids\) \{ return crPost\(CR_WA_WF, null, 'crWaUrl', process\.env\.N8N_WEBHOOK_WHATSAPP, \{ sessie: 'nl', datums_voor: ids \}\); \}/.test(sv));
-  toets('server.js: bron contactringen in ochtend_buffer, teruggelezen', /bron: 'contactringen', datum: datum, tekst: tekst/.test(sv) && /rij na het schrijven niet teruggelezen/.test(sv));
+  toets('server.js: bron contactringen in ochtend_buffer, teruggelezen', /ochtendBufferZet\('contactringen', datum, tekst\)/.test(sv) && /rij na het schrijven niet teruggelezen/.test(fs.readFileSync('app-nieuws.js', 'utf8')));
 
   toets('uitrol.sh: contactringen.js optioneel in de release', /RELEASE_OPTIONEEL="[^"]*\bcontactringen\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')));
   toets('CI: test/contactringen.sh in build.yml', /run: bash test\/contactringen\.sh/.test(fs.readFileSync('.github/workflows/build.yml', 'utf8')));
