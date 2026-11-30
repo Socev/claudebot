@@ -181,6 +181,13 @@ test('wat-als dividend: 15% dividendbelasting, verrekend met de rekening-courant
   assert.strictEqual(groot.uitbetaald_c, 8500000 - 3000000, 'wat niet te verrekenen is, wordt uitbetaald');
   assert.strictEqual(h.leningDetail('rc').lening.saldo.bedrag_c, 3000000, 'het register is niet veranderd');
   assert.strictEqual(post(h, 'wat-als', { soort: 'dividend', lening: 'taxi', bedrag: '1000' }).status, 400, 'alleen de rekening-courant van de Holding met jou');
+  assert.strictEqual(post(h, 'wat-als', { soort: 'dividend', lening: 'bestaat-niet', bedrag: '1000' }).status, 404, 'review ZOU 1: nooit stil een andere lening');
+  const box = r.body.regels.find((x) => /Box 2/.test(x.tekst));
+  assert.strictEqual(box.zeker, false, 'review MOET 2: het box 2-bedrag hangt af van ander inkomen');
+  assert.match(box.tekst, /enige box 2-inkomen/);
+  const r27 = post(h, 'wat-als', { soort: 'dividend', bedrag: '1000', op: '2027-01-15' }).body;
+  assert.strictEqual(r27.getallen.tarief_zeker, false, 'review MOET 1: ander belastingjaar');
+  assert.ok(r27.regels.filter((x) => /dividendbelasting in|Box 2/.test(x.tekst)).every((x) => !x.zeker && /nog niet nagelezen/.test(x.tekst)));
   assert.strictEqual(h.leningDetail('rc').wat_als.dividend, true);
   assert.notStrictEqual(h.leningDetail('taxi').wat_als.dividend, true);
 });
@@ -206,6 +213,13 @@ test('kwijtingsverklaring bij een kwijtschelding (op proef) als stuk; de stand v
   assert.strictEqual(s.hoofdsom, 20000);
   assert.strictEqual(s.rente_pct, 4);
   assert.strictEqual(Math.round(s.stand * 100), h.leningDetail('woninglening').lening.saldo.bedrag_c, 'zelfde stand als het scherm');
+  // review MOET 3: een afgeloste woninglening = stand 0 (niet null, anders toont Vastgoed de oude vault-stand)
+  const st = start(); st.leningen[0].status = 'afgelost'; st.versie = 'f7b';
+  const map2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hl-f7-'));
+  fs.writeFileSync(path.join(map2, 'startvulling.json'), JSON.stringify(st));
+  const h2 = HL.maak({ map: map2, nu: NU, entiteit: () => null });
+  const s2 = h2.woningStand('2026-11-30');
+  assert.ok(s2 && s2.stand === 0 && s2.stand_bron === 'afgelost', JSON.stringify(s2));
 });
 
 test('server.js en Vastgoed: routes, Socev-luik en de woninglening uit HoldingLener', () => {

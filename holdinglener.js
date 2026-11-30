@@ -3077,7 +3077,7 @@ function maak(o) {
         const g = { voor_c: voor, na_c: na, schema: rA.termijnen ? { voor: rA, na: rB, rente_minder_c: rA.rente_c - rB.rente_c } : null, zelfde_termijn: null, rente_per_jaar_minder_c: null };
         z(`${A.naam}: het saldo gaat op ${nlDag(op)} van ${geldTekst(voor)} naar ${geldTekst(na)}. Dit is alleen uitgerekend: er verandert niets in je register.`);
         if (rA.termijnen && rB.termijn_c != null) {
-          z(`Zo rekent de app een extra aflossing (zoals bij Aflossing in de lening): de looptijd blijft, de termijn gaat van ${geldTekst(rA.termijn_c)} naar ${geldTekst(rB.termijn_c)} per termijn. Nog te betalen rente tot ${nlDag(rB.laatste)}: ${geldTekst(rB.rente_c)} in plaats van ${geldTekst(rA.rente_c)} — ${geldTekst(rA.rente_c - rB.rente_c)} minder.`);
+          z(`Zo rekent de app een extra aflossing (zoals bij Aflossing in de lening): de looptijd blijft, de termijn gaat van ${geldTekst(rA.termijn_c)} naar ${geldTekst(rB.termijn_c)} per termijn.${rA.rente_c > 0 ? ` Nog te betalen rente tot ${nlDag(rB.laatste)}: ${geldTekst(rB.rente_c)} in plaats van ${geldTekst(rA.rente_c)} — ${geldTekst(rA.rente_c - rB.rente_c)} minder.` : ''}`);
           const v = delenVan(B, op).map((d) => d.v).pop();
           if (ren != null && ren > 0 && v && v.vorm === 'annuitair' && rA.termijn_c) {
             const zt = zelfdeTermijn(na, rA.termijn_c, ren, v.periode_mnd || 1);
@@ -3103,8 +3103,10 @@ function maak(o) {
       }
       // dividend
       const w0 = wereldMet([]);
-      let R = x.lening ? w0.leningen.get(String(x.lening)) : null;
-      if (!R) R = Array.from(w0.leningen.values()).find((L) => watAlsKan(L, w0.partijen).dividend === true) || null;
+      // review Codex ZOU 1: een opgegeven lening die niet bestaat = 404 (nooit stil een andere kiezen)
+      let R = null;
+      if (x.lening != null && x.lening !== '') { R = w0.leningen.get(String(x.lening)) || null; if (!R) throw new Fout(404, 'deze lening staat niet in het register'); }
+      else R = Array.from(w0.leningen.values()).find((L) => watAlsKan(L, w0.partijen).dividend === true) || null;
       if (!R) throw new Fout(404, 'geen lopende rekening-courant van de Holding met jou in het register');
       const kanD = watAlsKan(R, w0.partijen).dividend;
       if (kanD !== true) throw new Fout(400, kanD);
@@ -3118,11 +3120,14 @@ function maak(o) {
       const kand = { id: 2e9, staat: 'bevestigd', soort: 'aflossing', op, lening: R.id, bedrag_c: verrekend, geheel: 0, gegevens: { bank: false }, reden: 'wat-als dividend', gemaakt_op: tijd, gemaakt_door: 'david', betekenis: [] };
       const w1 = verrekend > 0 ? wereldMet([kand]) : w0;
       const ge = normOp(N, 'vast:excessief', op.slice(0, 7)), e0 = excessief(w0, op), e1 = excessief(w1, op);
-      z(`De Holding keert ${geldTekst(bedrag_c)} dividend uit op ${nlDag(op)}. Ze houdt ${DIV.dbel_pct}% dividendbelasting in (${geldTekst(dbel)}) en draagt die binnen een maand af; er blijft ${geldTekst(netto)} voor jou.`, DIV.bron_db);
+      // review Codex MOET 1: de tarieven zijn van ${DIV.jaar}; een ander jaar = niet zeker (nog niet nagelezen)
+      const ditJaar = op.slice(0, 4) === String(DIV.jaar), jaarNz = ditJaar ? '' : ` (tarieven van ${DIV.jaar}; voor ${op.slice(0, 4)} nog niet nagelezen)`;
+      (ditJaar ? z : nz)(`De Holding keert ${geldTekst(bedrag_c)} dividend uit op ${nlDag(op)}. Ze houdt ${DIV.dbel_pct}% dividendbelasting in (${geldTekst(dbel)}) en draagt die binnen een maand af; er blijft ${geldTekst(netto)} voor jou${jaarNz}.`, DIV.bron_db);
       z(verrekend > 0 ? `Verrekend met ${R.naam}: de stand gaat van ${geldTekst(stand)} naar ${geldTekst(na)}${uit > 0 ? `; de rest, ${geldTekst(uit)}, krijg je uitbetaald` : ''}. Er gaat geen geld over de bank voor het verrekende deel.`
         : `${R.naam} staat niet in jouw nadeel (${geldTekst(stand)}): er valt niets te verrekenen; je krijgt ${geldTekst(netto)} uitbetaald.`);
-      z(`Box 2 (${DIV.jaar}): ${DIV.box2_laag_pct.toString().replace('.', ',')}% tot ${geldTekst(DIV.box2_grens_c)}, daarboven ${DIV.box2_hoog_pct}% = ${geldTekst(box2)} over dit dividend. De ingehouden ${geldTekst(dbel)} verreken je als voorheffing; in je aangifte komt er ± ${geldTekst(box2 - dbel)} bij.`, DIV.bron_ab);
-      nz('Met Cynthia als fiscale partner mag je het box 2-inkomen verdelen; of dat hier voordeel geeft, hangt af van jullie andere box 2-inkomen. Ook ander dividend in hetzelfde jaar telt mee voor de grens van het lage tarief.', DIV.bron_ab);
+      // review Codex MOET 2: het bedrag hangt af van ander box 2-inkomen en de partnerverdeling → altijd niet zeker, met de aanname erbij
+      nz(`Box 2${ditJaar ? ` (${DIV.jaar})` : jaarNz}: ${DIV.box2_laag_pct.toString().replace('.', ',')}% tot ${geldTekst(DIV.box2_grens_c)}, daarboven ${DIV.box2_hoog_pct}%. Als dit dividend je enige box 2-inkomen in ${op.slice(0, 4)} is: ${geldTekst(box2)}; de ingehouden ${geldTekst(dbel)} verreken je als voorheffing, dus in je aangifte komt er ± ${geldTekst(box2 - dbel)} bij. Heb je dat jaar ander box 2-inkomen, dan kan meer onder de ${DIV.box2_hoog_pct}% vallen.`, DIV.bron_ab);
+      nz('Met Cynthia als fiscale partner mag je het box 2-inkomen verdelen; of dat hier voordeel geeft, hangt af van jullie andere box 2-inkomen.', DIV.bron_ab);
       if (ren != null && ren > 0 && verrekend > 0) nz(`Rente op de rekening-courant: ${String(ren).replace('.', ',')}% over ${geldTekst(verrekend)} minder is ± ${geldTekst(rond(verrekend * ren / 100))} per jaar. Rekent je overeenkomst over de gemiddelde stand van 1 januari en 31 december, dan scheelt het over ${op.slice(0, 4)} de helft daarvan.`, 'berekening HoldingLener');
       if (h && h.bedrag_c > gr.waarde) z(`De grens van ${geldTekst(gr.waarde)} gaat over de hoogste stand van het jaar (${geldTekst(h.bedrag_c)} op ${nlDag(h.op)}): over ${op.slice(0, 4)} blijft rente verschuldigd. ${na <= gr.waarde ? `Na de verrekening kan hij in ${Number(op.slice(0, 4)) + 1} onder de grens blijven, als hij het hele jaar niet hoger komt.` : `Ook daarna staat hij nog ${geldTekst(na - gr.waarde)} boven de grens.`}`, gr.bron);
       else z(na <= gr.waarde ? `Daarna staat hij ${geldTekst(gr.waarde - na)} onder de grens van ${geldTekst(gr.waarde)}.` : `Daarna staat hij nog ${geldTekst(na - gr.waarde)} boven de grens van ${geldTekst(gr.waarde)}.`, gr.bron);
@@ -3130,7 +3135,7 @@ function maak(o) {
       z('Uitkeren mag alleen uit het vrije eigen vermogen, en het bestuur keurt de uitkering pas goed als de Holding daarna haar opeisbare schulden kan blijven betalen (uitkeringstoets). Jij besluit als aandeelhouder en als bestuurder; leg beide besluiten op papier.', DIV.bron_bw);
       z('Boekhouding: het dividend gaat uit het eigen vermogen van de Holding, niet uit de winst; de vordering op jou wordt kleiner met het verrekende deel.');
       return { ok: true, soort, op, bedrag_c, lening: { id: R.id, naam: R.naam }, getallen: { bruto_c: bedrag_c, dividendbelasting_c: dbel, netto_c: netto, stand_voor_c: stand, verrekend_c: verrekend, uitbetaald_c: uit, stand_na_c: na,
-        box2_c: box2, box2_bij_c: box2 - dbel, excessief_voor_c: e0, excessief_na_c: e1, grens_c: gr.waarde, hoogste: h }, regels: u, telt: false };
+        box2_c: box2, box2_bij_c: box2 - dbel, box2_aanname: 'enige box 2-inkomen dat jaar, geen partnerverdeling', tarief_jaar: DIV.jaar, tarief_zeker: ditJaar, excessief_voor_c: e0, excessief_na_c: e1, grens_c: gr.waarde, hoogste: h }, regels: u, telt: false };
     }, false);
   }
   // wv4448: de kwijtingsverklaring bij een kwijtschelding als eigen stuk (pdf en Word in Bestanden), Nederlands of Engels; beide tekenen
@@ -3167,7 +3172,9 @@ function maak(o) {
     const dag = isoGoed(String(dagIn || '')) ? String(dagIn) : vandaagVan();
     const w = wereld(false);
     const L = w.leningen.get('woninglening') || Array.from(w.leningen.values()).find((y) => y.soort === 'woninglening' && LOPEND.has(y.status));
-    if (!L || !LOPEND.has(L.status)) return null;
+    if (!L) return null;
+    // review Codex MOET 3: een beëindigde woninglening (afgelost, kwijtgescholden …) is stand 0, geen ontbrekende bron (anders de oude vault-stand)
+    if (!LOPEND.has(L.status)) { const e = leningSaldo(L, dag); const v0 = L.voorwaarden[0] || {}; return { hoofdsom: v0.hoofdsom_c != null ? v0.hoofdsom_c / 100 : null, ingang: v0.vanaf || null, rente_pct: renteGetal(v0.rente), stand: 0, stand_op: e.op || null, stand_bron: L.status, bron: 'HoldingLener', lening: L.id }; }
     const s = leningSaldo(L, dag);
     if (s.bedrag_c == null) return null;
     const v = L.voorwaarden.filter((y) => y.vanaf <= dag).sort((a, b) => (a.vanaf < b.vanaf ? -1 : 1));
