@@ -427,6 +427,26 @@ function regelVan(L, partijen, dag, kant) {
     // wv4442: levenscyclus (alleen bevestigde gebeurtenissen; een open proef staat er als merkje naast)
     afgeboekt_c: L.afgeboekt_c || 0, dubieus: L.dubieus ? { op: L.dubieus.op } : null, proef: L.proef_open || null,
     overgesloten_naar: L.overgesloten_naar || null, ontstaan_uit: L.ontstaan_uit || null, uit_logboek: L.herkomst === 'gebeurtenis',
+    // wv4449 (zakelijk overzicht, David 30-11-2026 15:57): kale kolommen voor de tabel; alleen gelezen uit de voorwaarden en het schema
+    ...tabelVelden(L, dag),
+  };
+}
+// Hoofdsom (som van de delen; één onbekend = onbekend), ingang (vroegste voorwaarde of uitbetaling), einde (laatste termijn of einddatum),
+// de eerstvolgende termijn (alle delen op die dag samen, zonder een losse vervaldatum) en de periode van de eerste voorwaarde.
+function tabelVelden(L, dag) {
+  const delen = delenVan(L, dag), hoofd = delen.map((d) => d.v)[0] || null;
+  const hs = delen.map((d) => (d.v.hoofdsom_c != null ? d.v.hoofdsom_c : null));
+  const ingang = [].concat(L.voorwaarden.map((v) => v.vanaf), L.verloop.filter((x) => x.soort === 'uitbetaling').map((x) => x.op)).filter((x) => isoGoed(x || '')).sort()[0] || null;
+  const eindes = delen.map((d) => (d.sch.regels.length ? d.sch.regels[d.sch.regels.length - 1].op : d.v.einde || null));
+  let tOp = null, tC = null;
+  if (LOPEND.has(L.status)) {
+    for (const d of delen) { const x = d.sch.regels.find((y) => y.op > dag && y.termijn > 0); if (x && (!tOp || x.op < tOp)) tOp = x.op; }
+    if (tOp) { tC = 0; for (const d of delen) for (const x of d.sch.regels) if (x.op === tOp) tC += x.termijn; }
+  }
+  return {
+    kenmerk: L.kenmerk || null, hoofdsom_c: hs.length && hs.every((x) => x !== null) ? hs.reduce((a, x) => a + x, 0) : null, ingang,
+    einde: eindes.length && eindes.every(Boolean) ? eindes.sort().pop() : null, termijn_c: tC, termijn_op: tOp,
+    periode_mnd: hoofd ? Math.max(1, Number(hoofd.periode_mnd) || 1) : null, maximum_c: hoofd && hoofd.maximum_c != null ? hoofd.maximum_c : null,
   };
 }
 const geldTekst = (c) => { const v = Math.abs(c) / 100, [h, d] = v.toFixed(2).split('.'); return `${c < 0 ? '− ' : ''}€ ${h.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${d === '00' ? '' : ',' + d}`; };
@@ -2980,6 +3000,7 @@ function maak(o) {
       if (m) return { status: 200, body: leningDetail(m[1]), reden: 'holdinglener lening' };
       if (post && pad === '/app/holdinglener/gezien') return { status: 200, body: handmatig(v.body), reden: 'holdinglener handmatig gezien' };
       if (post && pad === '/app/holdinglener/nieuw') { const b = v.body && typeof v.body === 'object' ? v.body : {}; return { status: 200, body: nieuw(b), reden: 'holdinglener nieuw ' + String(b.actie || '').slice(0, 12) }; }   // wv4443
+      if (post && pad === '/app/holdinglener/peil') return { status: 200, body: peil(v.body), reden: 'holdinglener peil' };   // wv4449
       if (post && pad === '/app/holdinglener/wat-als') return { status: 200, body: watAls(v.body), reden: 'holdinglener wat-als ' + String((v.body || {}).soort || '').slice(0, 10) };   // wv4448
       if (post && pad === '/app/holdinglener/norm') return { status: 200, body: normBesluit(v.body), reden: 'holdinglener norm ' + String((v.body || {}).actie || '').slice(0, 4) };   // wv4445: Davids Ja/Nee
       if (post && pad === '/app/holdinglener/gebeurtenis') { const b = v.body && typeof v.body === 'object' ? Object.assign({}, v.body, { wie: 'david' }) : {}; return { status: 200, body: gebeurtenis(b), reden: 'holdinglener gebeurtenis ' + String(b.actie || '').slice(0, 12) }; }
@@ -3197,16 +3218,32 @@ function maak(o) {
     const soort = String(x.soort || '');
     if (!rapportMaker || !rapportMaker.RAPPORTEN[soort]) throw new Fout(400, 'soort is een van: ' + Object.keys(rapportMaker ? rapportMaker.RAPPORTEN : {}).join(', '));
     const dag = vandaagVan(), nuJaar = Number(dag.slice(0, 4));
-    const jaar = x.jaar === undefined || x.jaar === null || x.jaar === '' ? nuJaar - 1 : Number(x.jaar);
+    const jaar = x.jaar === undefined || x.jaar === null || x.jaar === '' ? (soort === 'stand' ? nuJaar : nuJaar - 1) : Number(x.jaar);
     if (!Number.isInteger(jaar) || jaar < 2015 || jaar > nuJaar) throw new Fout(400, `jaar tussen 2015 en ${nuJaar}`);
     let positie = String(x.positie || (soort === 'aangifte' ? 'prive' : ''));
     if (!POSITIE_IDS.has(positie)) throw new Fout(400, 'positie is een van: ' + POSITIES.map((p) => p.id).join(', '));
     const lening = x.lening === undefined || x.lening === null || x.lening === '' ? null : String(x.lening);
     if (lening !== null && !/^[a-z0-9-]{1,60}$/.test(lening)) throw new Fout(400, 'lening (id) ongeldig');
-    return { soort, jaar, positie, lening, dag, fin: rapportMaker.FIN_ENT[positie] || null };
+    // wv4449: de leningenstand op één peildatum (standaard vandaag in dit jaar, anders 31-12 van het jaar)
+    const op = soort === 'stand' ? peilDag(x.op, jaar === nuJaar ? dag : `${jaar}-12-31`) : null;
+    return { soort, jaar: op ? Number(op.slice(0, 4)) : jaar, positie, lening, dag, op, fin: rapportMaker.FIN_ENT[positie] || null };
   }
-  function rapport(b) {
-    const inv = rapportInvoer(b);
+  // wv4449: een peildatum uit de app; tussen 1-1-2015 en tien jaar vooruit (een saldo in de toekomst volgt het schema)
+  function peilDag(x, standaard) {
+    if (x === undefined || x === null || x === '') return standaard;
+    const op = String(x), nuJaar = Number(vandaagVan().slice(0, 4));
+    if (!isoGoed(op) || op < '2015-01-01' || Number(op.slice(0, 4)) > nuJaar + 10) throw new Fout(400, `peildatum als jjjj-mm-dd tussen 2015 en ${nuJaar + 10}`);
+    return op;
+  }
+  // wv4449: het saldo van elke lening en de totalen per positie op één peildatum, met de rekenweg van de rapporten (een afgesloten lening telt
+  // vóór haar einde mee, een lening die nog niet liep niet). Alleen lezen.
+  function peil(b) {
+    if (!rapportMaker) throw new Fout(404, 'de peildatum zit niet in deze versie van de pod');
+    const dag = vandaagVan(), op = peilDag(b && b.op, dag);
+    return Object.assign({ ok: true, vandaag: dag }, rapport({ soort: '_peil', positie: 'groep', jaar: Number(op.slice(0, 4)), op }, true));
+  }
+  function rapport(b, intern) {
+    const inv = intern ? Object.assign({ dag: vandaagVan(), lening: null }, b) : rapportInvoer(b);
     bijwerken();
     const W0 = wereld(false), Wb = wereld(false);
     const bank = metBankstand(Wb.leningen);
@@ -3217,7 +3254,7 @@ function maak(o) {
     const N = metDb((db) => normenLees(db), false);
     const jr = Array.isArray(b && b.jr) ? b.jr : null;
     return rapportMaker.maak(Object.assign({}, inv, { W0, Wb: bank && bank.ok ? Wb : null, bankOp: bank && bank.ok ? bank.op : null, kop, N, jr,
-      jrFout: b && b.jr_fout ? String(b.jr_fout).slice(0, 120) : null, H: { leningSaldo, schemaSamen, delenVan, hoogsteStand, kantVan, LOPEND, POSITIES, normOp } }));
+      jrFout: b && b.jr_fout ? String(b.jr_fout).slice(0, 120) : null, H: { leningSaldo, schemaSamen, delenVan, hoogsteStand, kantVan, LOPEND, POSITIES, normOp, regelVan } }));
   }
   const rapportSoorten = () => (rapportMaker ? Object.entries(rapportMaker.RAPPORTEN).map(([id, naam]) => ({ id, naam })) : []);
   function info() {   // alleen aantallen, nooit een naam of bedrag (voor /health)
@@ -3234,7 +3271,7 @@ function maak(o) {
       }, false);
     } catch (e) { return { aan: true, fout: true }; }
   }
-  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal, watAls, kwijtingVan, woningStand,
+  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, peil, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal, watAls, kwijtingVan, woningStand,
     ecbNodig, ecbBij, ecbMislukt, ecbStand, renteRonde, renteGemeld, renteGesloten, boxGemeld, normVoorstel, normBesluit, normen, rapport, rapportInvoer, rapportSoorten };
 }
 

@@ -10,10 +10,12 @@
 //   aansluiting het saldo en de rente uit de app naast de posten in de jaarrekening (financiële databank), met een verschillenlijst
 //   aangifte    blad voor de aangifte (privé): eigenwoningschuld 31-12 met rente, box 3 per 1-1, schuld aan de eigen bv naast de grens
 //   saldo       saldobevestiging voor leningen tussen eigen partijen: één blad per lening waarop beide kanten tekenen
+//   stand       wv4449: de tabel van het scherm (Apps › HoldingLener) op één peildatum, per richting met een totaalregel ("Naar Excel")
+// Daarnaast soort '_peil' (geen rapport): het saldo van elke lening en de totalen per positie op één peildatum, voor de peildatum op het scherm.
 // Alles is een concept voor de boekhouder; fiscaal onzeker staat er als "niet zeker" met de bron. Er gaat niets naar buiten.
 
 const RAPPORTEN = {
-  overzicht: 'Leningenoverzicht', rc: 'Rekening-courantstaat', dossier: 'Dossier per lening',
+  stand: 'Leningenstand', overzicht: 'Leningenoverzicht', rc: 'Rekening-courantstaat', dossier: 'Dossier per lening',
   aansluiting: 'Aansluiting met de jaarrekening', aangifte: 'Blad voor de aangifte (privé)', saldo: 'Saldobevestiging',
 };
 const FIN_ENT = { holding: 'HOLD', tolgaarde: 'TG', praktijkhouders: 'PHBV', groenhouten: 'GH' };
@@ -120,6 +122,7 @@ function maak(ctx) {
     }
     return n ? { bedrag_c: Math.max(0, c), soort: 'verloop', zeker: false, bron: v0 && !L.verloop.some((x) => x.soort === 'uitbetaling') ? 'hoofdsom min afgelost volgens het verloop' : 'uitbetaald min afgelost volgens het verloop' } : s;
   }
+  const valutaNietP = (L) => L.valuta && L.valuta !== 'EUR';
   const bestondIn = (L) => { const st = startVan(L), eind = eindVan(L); return (!st || st <= E) && (!eind || eind >= B); };
   // Schemaregels in [van, tot] (tot een afgesloten lening sluit; een slotaflossing op de einddag vervangt de termijn van die dag)
   function schemaIn(L0, van, tot) {
@@ -215,6 +218,38 @@ function maak(ctx) {
     return { s0, s1, verstrekt, afgelost, afgeboekt, kwijt, overig, bijgeschreven, rente_c: renteBer, betaald_c: betaald, betaald_niet: betaaldNiet, gemiddeld_c: gemiddeld, verschil_c: verschil, binnen_c: binnen,
       rente_pct: (H.delenVan(versie(L, E), E)[0] || { v: {} }).v.rente };
   }
+  // ── wv4449: één peildatum (scherm en "Naar Excel") ──
+  // mee = de lening liep op die dag (niet "nog niet", niet afgesloten met saldo 0). Totalen zoals het scherm: alleen euro's, niet wat in de
+  // rekening-courant zit, een onbekend saldo telt niet mee (en wordt geteld).
+  const OP = ctx.op || dag;
+  const opSaldo = (L) => { const s = saldoOp(L, OP); return { s, mee: !(s.bedrag_c === 0 && (s.soort === 'nog niet' || s.soort === 'afgesloten')) }; };
+  const grensVan = (L, sc) => {   // de rentegrens van een rekening-courant: de hoogste stand van het jaar tot de peildatum telt (zoals Aandacht)
+    const g = L.voorwaarden.find((v) => v.grens_c != null);
+    if (!g) return null;
+    const h = H.hoogsteStand(L, OP.slice(0, 4), OP);
+    return { grens_c: g.grens_c, boven: (sc != null && sc > g.grens_c) || !!(h && h.bedrag_c > g.grens_c), hoogste: h || null };
+  };
+  if (ctx.soort === '_peil') {
+    const posities = H.POSITIES.map((P) => {
+      const rijen = {};
+      let v = 0, sch = 0, onb = 0;
+      const andere = new Map();
+      for (const L of W0.leningen.values()) {
+        const k = H.kantVan(L, P.id, partijen);
+        if (!k) continue;
+        const { s, mee } = opSaldo(L);
+        const gr = grensVan(L, s.bedrag_c);
+        rijen[L.id] = { mee, bedrag_c: s.bedrag_c === undefined ? null : s.bedrag_c, soort: s.soort || null, op: s.op || null, zeker: s.zeker !== false, bron: s.bron || null,
+          grens: gr ? { grens_c: gr.grens_c, boven: gr.boven, hoogste: gr.hoogste } : null };
+        if (!mee || k === 'binnen' || L.in_lening) continue;
+        if (s.bedrag_c === null || s.bedrag_c === undefined) { onb++; continue; }
+        if (valutaNietP(L)) { const a = andere.get(L.valuta) || { valuta: L.valuta, te_vorderen_c: 0, schuldig_c: 0 }; a[k === 'vordering' ? 'te_vorderen_c' : 'schuldig_c'] += s.bedrag_c; andere.set(L.valuta, a); continue; }
+        if (k === 'vordering') v += s.bedrag_c; else sch += s.bedrag_c;
+      }
+      return { positie: P.id, te_vorderen_c: v, schuldig_c: sch, netto_c: v - sch, onbekend: onb, andere_valuta: Array.from(andere.values()), rijen };
+    });
+    return { op: OP, posities };
+  }
   // ── per rapport ──
   const pos = ctx.positie, eigenNaam = posNaam(pos);
   const leningen = Array.from(W0.leningen.values()).sort((a, b) => (a.volgorde - b.volgorde) || (a.naam < b.naam ? -1 : 1));
@@ -225,7 +260,35 @@ function maak(ctx) {
   const samenvatting = {};
   let titel = '', md = '';
 
-  if (ctx.soort === 'overzicht') {
+  if (ctx.soort === 'stand') {
+    titel = `Leningenstand ${eigenNaam} per ${dagNl(OP)}`;
+    md += kop(titel);
+    const STATUS = { afgelost: 'afgelost', omgezet: 'omgezet', vervallen: 'vervallen', overgesloten: 'overgesloten', opgeeist: 'opgeëist', kwijtgescholden: 'kwijtgescholden' };
+    const TEKEN = { getekend: 'getekend', niet_getekend: 'niet getekend', contract_volgt: 'contract volgt', geen_contract: 'geen contract' };
+    const rijen = leningen.map((L) => ({ L, kant: kantIn(L), ...opSaldo(L) })).filter((r) => r.kant && r.mee).map((r) => {
+      const R = H.regelVan(r.L, partijen, OP, r.kant), gr = grensVan(r.L, r.s.bedrag_c);
+      const status = [r.L.dubieus ? 'dubieus' : r.L.afgeboekt_c ? 'afgeboekt' : r.L.in_lening ? 'in rekening-courant' : TEKEN[r.L.teken] || (STATUS[r.L.status] && !H.LOPEND.has(r.L.status) && r.s.bedrag_c === 0 ? STATUS[r.L.status] : '')]
+        .concat(gr && gr.boven ? ['boven rentegrens'] : []).concat(r.s.zeker === false ? ['saldo niet zeker'] : []).filter(Boolean).join(', ');
+      const per = R.periode_mnd === 12 ? ' per jaar' : R.periode_mnd === 3 ? ' per kwartaal' : '';
+      return { ...r, R, cel: [R.kenmerk || '', r.L.naam, r.kant === 'schuld' ? naamVan(r.L.gever) : r.kant === 'vordering' ? naamVan(r.L.nemer) : `${naamVan(r.L.gever)} → ${naamVan(r.L.nemer)}`,
+        r.L.soort, R.hoofdsom_c != null ? eur(R.hoofdsom_c) : '', pct(R.rente) === '?' ? '' : pct(R.rente), dagNl(R.ingang), dagNl(R.einde),
+        R.termijn_c != null ? eur(R.termijn_c) + per : '', valutaNietP(r.L) ? `${r.L.valuta} ${eur(r.s.bedrag_c).replace('€\u00a0', '')}` : eur(r.s.bedrag_c),
+        R.volgende ? dagNl(R.volgende.op) : '', status] };
+    });
+    const KOP = ['Kenmerk', 'Lening', 'Tegenpartij', 'Soort', 'Hoofdsom', 'Rente', 'Ingang', 'Einde', 'Termijn', `Saldo ${dagNl(OP)}`, 'Volgende', 'Status'];
+    const somVan = (l) => { const t = l.filter((r) => !r.L.in_lening && !valutaNietP(r.L)); return t.some((r) => r.s.bedrag_c == null) ? null : t.reduce((a, r) => a + r.s.bedrag_c, 0); };
+    const totaal = (l) => ['', 'Totaal', '', '', '', '', '', '', '', eur(somVan(l)), '', l.some((r) => r.L.in_lening || valutaNietP(r.L)) ? 'zonder rc-delen en andere valuta' : ''];
+    md += `Positie: **${eigenNaam}** · peildatum **${dagNl(OP)}** · elke lening op deze dag (een stand uit de boekhouding of de bank van eerder staat erbij als "saldo niet zeker" als de bron het niet zeker zegt).\n\n`;
+    const v = rijen.filter((r) => r.kant === 'vordering'), sc = rijen.filter((r) => r.kant === 'schuld'), bi = rijen.filter((r) => r.kant === 'binnen');
+    for (const [naam, l] of [['Te vorderen', v], ['Schuldig', sc], ['Binnen de groep (valt weg)', bi]]) {
+      if (!l.length) continue;
+      md += `## ${naam}\n\n` + tabel(KOP, l.map((r) => r.cel).concat(naam.startsWith('Binnen') ? [] : [totaal(l)])) + '\n';
+    }
+    const tv = somVan(v), ts = somVan(sc);
+    md += `## Samen\n\n` + tabel(['Positie', 'Te vorderen', 'Schuldig', 'Netto'], [[eigenNaam, eur(tv), eur(ts), tv == null || ts == null ? '?' : eur(tv - ts)]]);
+    if (!rijen.length) md += `\nGeen lopende lening op ${dagNl(OP)}.\n`;
+    samenvatting.op = OP; samenvatting.leningen = rijen.length; samenvatting.te_vorderen_c = tv; samenvatting.schuldig_c = ts;
+  } else if (ctx.soort === 'overzicht') {
     titel = `Leningenoverzicht ${eigenNaam} ${J}`;
     const rijen = leningen.filter((L) => kantIn(L) && bestondIn(L));
     const regels = rijen.map((L) => ({ L, kant: kantIn(L), b: beweging(L), tegen: kantIn(L) === 'schuld' ? naamVan(L.gever) : kantIn(L) === 'vordering' ? naamVan(L.nemer) : `${naamVan(L.gever)} → ${naamVan(L.nemer)}` }));

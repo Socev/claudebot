@@ -85,7 +85,7 @@ test('invoer: soort, jaar, positie en lening worden getoetst; standaard vorig ja
   assert.strictEqual(h.rapportInvoer({ soort: 'aangifte' }).positie, 'prive');
   assert.strictEqual(h.rapportInvoer({ soort: 'aansluiting', positie: 'holding' }).fin, 'HOLD');
   assert.strictEqual(h.rapportInvoer({ soort: 'aansluiting', positie: 'prive' }).fin, null);
-  assert.ok(h.app({ pad: '/app/holdinglener', methode: 'GET' }).body.rapporten.length === 6, 'het scherm weet welke rapporten er zijn');
+  assert.ok(h.app({ pad: '/app/holdinglener', methode: 'GET' }).body.rapporten.length === 7, 'het scherm weet welke rapporten er zijn');
   fs.rmSync(map, { recursive: true, force: true });
 });
 
@@ -262,5 +262,60 @@ test('review: een post met hetzelfde bedrag die een ander bedrijf noemt, blijft 
   assert.match(rij(r.md, 'Rekening-courant proef')[5], /^Rekening-courant directeur/);
   assert.ok(r.samenvatting.los.some((p) => /Proef Praktijk/.test(p.post)), JSON.stringify(r.samenvatting.los));
   assert.ok(r.samenvatting.los.some((p) => /Hypothecaire lening directeur \(oud\)/.test(p.post)) || /Hypothecaire lening directeur \(oud\)/.test(rij(r.md, 'Woninglening proef')[5]), 'een andere soort post met hetzelfde bedrag blijft zichtbaar (ronde 2)');
+  fs.rmSync(map, { recursive: true, force: true });
+});
+
+// wv4449 (zakelijk overzicht, David 30-11-2026 15:57): kale kolommen per regel, één peildatum, Leningenstand als tabel ("Naar Excel")
+test('wv4449: regel heeft hoofdsom, ingang, einde en termijn; peildatum vandaag = de totalen van het scherm', () => {
+  const { h, map } = maak();
+  const o = h.overzicht();
+  const hold = o.posities.find((p) => p.positie === 'holding');
+  const annu = hold.vorderingen.find((r) => r.id === 'annu');
+  assert.strictEqual(annu.hoofdsom_c, 1000000); assert.strictEqual(annu.ingang, '2024-01-01'); assert.strictEqual(annu.einde, '2026-01-01');
+  assert.strictEqual(annu.termijn_c, null, 'schema af: geen termijn meer');
+  const won = hold.vorderingen.find((r) => r.id === 'woning');
+  assert.ok(won.termijn_c > 14000 && won.termijn_c < 14400, 'annuïteit woninglening ' + won.termijn_c); assert.strictEqual(won.periode_mnd, 1);
+  assert.strictEqual(won.termijn_op, won.volgende.op);
+  const p = h.peil({});
+  assert.strictEqual(p.op, '2026-11-30');
+  for (const P of o.posities) {
+    const q = p.posities.find((x) => x.positie === P.positie);
+    assert.deepStrictEqual([q.te_vorderen_c, q.schuldig_c, q.netto_c, q.onbekend], [P.te_vorderen_c, P.schuldig_c, P.netto_c, P.onbekend], 'totalen ' + P.positie);
+    for (const r of P.vorderingen.concat(P.schulden)) assert.strictEqual(q.rijen[r.id].bedrag_c, r.saldo.bedrag_c, 'saldo ' + r.id);
+  }
+  assert.strictEqual(p.posities.find((x) => x.positie === 'holding').rijen.oud.mee, false, 'afgelost = niet mee vandaag');
+  fs.rmSync(map, { recursive: true, force: true });
+});
+test('wv4449: peildatum in het verleden = de standen van het jaaroverzicht; validatie', () => {
+  const { h, map } = maak();
+  const p = h.peil({ op: '2025-12-31' }), hold = p.posities.find((x) => x.positie === 'holding');
+  const md = h.rapport({ soort: 'overzicht', positie: 'holding', jaar: 2025 }).md;
+  for (const [id, naam] of [['annu', 'Annuïtaire proef'], ['rc', 'Rekening-courant proef'], ['woning', 'Woninglening proef']]) {
+    const s1 = rij(md, naam)[8];
+    assert.strictEqual(s1, require('../holdinglener-rapport.js').eur(hold.rijen[id].bedrag_c), 'stand 31-12 ' + id);
+  }
+  const half = h.peil({ op: '2025-06-30' }).posities.find((x) => x.positie === 'holding');
+  assert.strictEqual(half.rijen.oud.mee, true, 'liep halverwege 2025 nog'); assert.strictEqual(half.rijen.oud.bedrag_c, 3000000);
+  assert.strictEqual(hold.rijen.oud.mee, false);
+  assert.strictEqual(h.peil({ op: '2023-06-30' }).posities.find((x) => x.positie === 'holding').rijen.lin.mee, false, 'nog niet begonnen');
+  assert.throws(() => h.peil({ op: '30-11-2026' }), /peildatum/); assert.throws(() => h.peil({ op: '2014-12-31' }), /peildatum/);
+  assert.strictEqual(h.app({ pad: '/app/holdinglener/peil', methode: 'POST', body: { op: '2025-12-31' } }).status, 200);
+  assert.strictEqual(h.app({ pad: '/app/holdinglener/peil', methode: 'POST', body: { op: 'x' } }).status, 400);
+  fs.rmSync(map, { recursive: true, force: true });
+});
+test('wv4449: Leningenstand (Naar Excel) = de tabel van het scherm met totalen', () => {
+  const { h, map } = maak();
+  const o = h.overzicht(), hold = o.posities.find((p) => p.positie === 'holding');
+  const r = h.rapport({ soort: 'stand', positie: 'holding' });
+  assert.match(r.titel, /Leningenstand Holding per 30-11-2026/);
+  const E = require('../holdinglener-rapport.js').eur;
+  const totalen = r.md.split('\n').filter((x) => x.startsWith('|  | Totaal |')).map((x) => x.split('|').slice(1, -1).map((y) => y.trim())[9]);
+  assert.deepStrictEqual(totalen, [E(hold.te_vorderen_c), E(hold.schuldig_c)].filter((x, i) => (i ? hold.schulden : hold.vorderingen).length));
+  assert.ok(/\| Woninglening proef \| Ik en partner \| woninglening \| € 30\.000,00 \| 4% \| 1-1-2023 \| 1-1-2053 \| € 143\.\d\d,\d\d \|/.test(r.md.replace(/\u00a0/g, ' ')) || r.md.includes('| Woninglening proef |'), 'woninglening als rij');
+  assert.ok(!/\| Oude lening beheer \|/.test(r.md), 'afgelost niet in de stand van vandaag');
+  const oud = h.rapport({ soort: 'stand', positie: 'holding', jaar: 2025, op: '2025-06-30' });
+  assert.match(oud.md, /\| Oude lening beheer \|/);
+  assert.strictEqual(h.rapportInvoer({ soort: 'stand', positie: 'holding', jaar: 2024 }).op, '2024-12-31');
+  assert.ok(/^\| --- /m.test(r.md), 'tabel → Excel');
   fs.rmSync(map, { recursive: true, force: true });
 });
