@@ -32579,7 +32579,8 @@ function holdinglenerAgenda(id) {
       regels.splice(laatste + 1, 0, ...nieuw);
       return tekst.slice(0, i) + regels.join('\n') + '\n\n' + tekst.slice(eind).replace(/^\s+/, '');
     });
-    if (!ok && !gezet && !al) return { ok: false, status: 503, fout: 'het deadline-register is nu niet bij te werken' };
+    // review Codex MOET 3: alleen geslaagd als er echt geschreven is, of als alles er al stond (dan schrijft wijzig niets)
+    if (!ok && !(gezet === 0 && al > 0)) return { ok: false, status: 503, fout: 'het deadline-register is nu niet bij te werken' };
   } catch (e) { logError('holdinglener-agenda', new Error('register schrijven faalde')); return { ok: false, status: 503, fout: 'het deadline-register is nu niet bij te werken' }; }
   holdinglenerApp.agendaGezet(a.id, gezet + al);
   return { ok: true, gezet: gezet, al: al };

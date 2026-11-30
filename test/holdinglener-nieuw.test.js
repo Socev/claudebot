@@ -241,6 +241,40 @@ test('een bestaande databank van fase 3 (zonder tabel nieuw): het formulier reke
   assert.strictEqual(v.body.nummer, '2026-2');
 });
 
+test('review Codex MOET 1: een getekende lening aan een nieuwe partij die eerder bij een concept ontstond, valt nooit weg', () => {
+  const { h } = maak();
+  const a = post(h, Object.assign({}, VADER, { nemer: undefined, nemer_nieuw: { naam: 'Kees Nieuwkomer', soort: 'persoon', bron: 'Contacten' } })).body;
+  const npId = ov(h).in_voorbereiding[0].nemer.id;
+  const b = post(h, Object.assign({}, VADER, { ingang: '2026-11-15', eerste: '2026-12-15', nemer: npId })).body;   // via het register gekozen (alleen de id)
+  assert.ok(b.id, JSON.stringify(b));
+  post(h, { actie: 'staat', id: a.id, naar: 'ingetrokken' });
+  post(h, { actie: 'staat', id: b.id, naar: 'ter_tekening' });
+  post(h, { actie: 'staat', id: b.id, naar: 'getekend' });
+  const r = pos(ov(h), 'holding').vorderingen.find((x) => x.id === b.lening);
+  assert.ok(r, 'de getekende lening staat in de totalen');
+  assert.strictEqual(r.tegenpartij.naam, 'Kees Nieuwkomer');
+});
+
+test('review Codex MOET 2: woningcontract volgt de partijvorm (maatschap als gever, twee personen als nemer)', () => {
+  const basis = { nummer: '2026-1', kenmerk: 'HL-X-2026-01', staat: 'ter_tekening', soort: 'woninglening', vorm: 'annuitair', bedrag_c: 1000000, valuta: 'EUR', rente: '4', ingang: '2026-12-01', termijnen: 1,
+    eerste: '2027-01-01', schema: [{ nr: 1, op: '2027-01-01', termijn: 1004000, rente: 4000, aflossing: 1000000, saldo: 0 }], vandaag: '2026-11-30',
+    gever: { vorm: 'maatschap', naam: 'Maatschap Proef', adres: 'Plein 2, Dorp', plaats: 'Dorp', kvk: '11112222', vertegenwoordiger: 'C Maat' },
+    nemer: { vorm: 'personen', naam: 'A Proef', naam2: 'B Proef', adres: 'Straat 1, Stad', plaats: 'Stad' } };
+  const md = CT.contract(basis).md;
+  assert.ok(!/besloten vennootschap/.test(md), 'een maatschap is geen bv');
+  assert.match(md, /een maatschap, gevestigd te Dorp/);
+  assert.match(md, /\*\*A Proef\*\* en \*\*B Proef\*\*, wonende te Straat 1/);
+});
+
+test('review Codex MOET 4: 2026-01 is hetzelfde nummer als 2026-1', () => {
+  const { h } = maak();
+  const r = post(h, Object.assign({}, VADER, { nummer: '2026-01' }));
+  assert.strictEqual(r.status, 400, 'het register heeft 2026-1 al bij deze gever');
+  const a = post(h, Object.assign({}, VADER, { nummer: '2026-05' })).body;
+  assert.strictEqual(a.nummer, '2026-5');
+  assert.strictEqual(post(h, Object.assign({}, VADER, { nummer: '2026-5' })).status, 400);
+});
+
 test('contracttekst los: woorden, partijvormen, vangnet', () => {
   assert.strictEqual(CT.bedragWoorden(823429, 'EUR'), 'achtduizend tweehonderdvierendertig euro en negenentwintig cent');
   assert.strictEqual(CT.woorden(22), 'tweeëntwintig');

@@ -217,10 +217,12 @@ function eigenWoning(x, V) {
   const g = x.gever, n = x.nemer, r = [];
   const laatste = x.schema[x.schema.length - 1].op;
   const per = PERIODE[x.periode_mnd] || PERIODE[1];
-  const gOm = ROL_ZAKELIJK.has(g.vorm) ? `de besloten vennootschap **${g.naam}**, gevestigd te ${g.plaats}, kantoor houdende te ${g.adres}, ingeschreven bij de Kamer van Koophandel onder nummer ${g.kvk}, hierbij rechtsgeldig vertegenwoordigd door haar bestuurder, ${g.vertegenwoordiger}, gemelde vennootschap hierna ook te noemen: “Schuldeiser”;`
-    : `**${g.naam}**, wonende te ${g.adres}, hierna ook te noemen: “Schuldeiser”;`;
+  // review Codex MOET 2: de omschrijving volgt de vorm van de partij (alleen een bv heet "de besloten vennootschap"; twee personen allebei)
+  const gOm = g.vorm === 'bv' ? `de besloten vennootschap **${g.naam}**, gevestigd te ${g.plaats}, kantoor houdende te ${g.adres}, ingeschreven bij de Kamer van Koophandel onder nummer ${g.kvk}, hierbij rechtsgeldig vertegenwoordigd door haar bestuurder, ${g.vertegenwoordiger}, gemelde vennootschap hierna ook te noemen: “Schuldeiser”;`
+    : g.vorm === 'persoon' ? `**${g.naam}**, wonende te ${g.adres}, hierna ook te noemen: “Schuldeiser”;` : `${omschrijving(g, 'Schuldeiser')};`;
   const nOm = n.vorm === 'echtpaar' ? `**${n.naam}** en **${n.naam2}**, in gemeenschap van goederen gehuwd, beiden wonende te ${n.adres}, hierna samen ook te noemen: “Schuldenaar”;`
-    : `**${n.naam}**, wonende te ${n.adres}${x.toestemming ? `, in gemeenschap van goederen gehuwd met **${x.toestemming}**` : ''}, hierna ook te noemen: “Schuldenaar”;`;
+    : n.vorm === 'persoon' ? `**${n.naam}**, wonende te ${n.adres}${x.toestemming ? `, in gemeenschap van goederen gehuwd met **${x.toestemming}**` : ''}, hierna ook te noemen: “Schuldenaar”;`
+      : `${omschrijving(n, 'Schuldenaar')};`;
   r.push(`# OVEREENKOMST VAN GELDLENING EIGEN WONING ${x.nummer}`, '');
   r.push(`Leningnummer ${x.nummer} · betalingskenmerk **${x.kenmerk}**`, '');
   r.push('**Ondergetekenden:**', '', `1. ${gOm}`, '', `2. ${nOm}`, '', 'ondergetekenden sub 1 en sub 2, hierna samen ook te noemen: “Partijen”.', '');

@@ -1446,6 +1446,12 @@ function maak(o) {
       kind('vervaldatum', 'vervaldata', 'lening, op, id');
       const logboek = db.prepare('SELECT op, lening, soort, tekst FROM logboek ORDER BY id DESC LIMIT 50').all();
       const nieuw = nieuwLees(db);
+      // review Codex MOET 1: de nieuwe partijen uit álle rijen (ook concept/ingetrokken), zodat een getekende lening nooit wegvalt
+      for (const r of nieuw) for (const k of ['gever', 'nemer']) {
+        const id = r.invoer[k], np = r.invoer.nieuwe_partij && r.invoer.nieuwe_partij[k];
+        if (np && /^np-[0-9a-f]{10}$/.test(id || '') && !partijen.has(id)) partijen.set(id, { id, naam: String(np.naam).slice(0, 200), soort: np.soort === 'bedrijf' ? 'bedrijf' : 'persoon',
+          positie: null, groep: null, kvk: np.kvk || null, toelichting: np.bron ? `uit ${np.bron} (nieuwe lening ${r.nummer})` : null, volgorde: 900, rekeningen: [], bank_tekst: [], bankgroep: null, nieuw: true });
+      }
       for (const r of nieuw) {
         if (r.staat !== 'getekend' && !concepten) continue;
         const L = nieuwLeningUit(r, partijen);
@@ -2049,10 +2055,11 @@ function maak(o) {
     for (const r of db.prepare('SELECT nummer FROM nieuw WHERE gever = ?').all(gever)) kijk(r.nummer);
     return `${jaar}-${max + 1}`;
   }
+  // review Codex MOET 4: numeriek vergelijken (2026-01 = 2026-1), ook tegen de nummers in het register
   function nummerBezet(db, w, gever, nummer, eigenId) {
-    if (db.prepare('SELECT 1 FROM nieuw WHERE gever = ? AND nummer = ? AND id IS NOT ?').get(gever, nummer, eigenId == null ? null : eigenId)) return true;
-    const re = new RegExp(`(^|[^0-9])${nummer.replace('-', '\\-')}(?![0-9])`);
-    for (const L of w.leningen.values()) if (L.gever === gever && L.herkomst !== 'app' && (re.test(L.id) || re.test(L.naam) || re.test(L.kenmerk || ''))) return true;
+    const [jj, nn] = nummer.split('-'), zelfde = (t) => { for (const m of String(t || '').matchAll(NUMMER_RE)) if (m[1] === jj && Number(m[2]) === Number(nn)) return true; return false; };
+    for (const r of db.prepare('SELECT id, nummer FROM nieuw WHERE gever = ?').all(gever)) if (r.id !== eigenId && zelfde(r.nummer)) return true;
+    for (const L of w.leningen.values()) if (L.gever === gever && L.herkomst !== 'app' && (zelfde(L.id) || zelfde(L.naam) || zelfde(L.kenmerk))) return true;
     return false;
   }
   const tekstIn = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -2081,8 +2088,11 @@ function maak(o) {
         if (!partijen.has(inv[k])) partijen.set(inv[k], { id: inv[k], naam, soort, positie: null, kvk: inv.nieuwe_partij[k].kvk, nieuw: true, rekeningen: [], bank_tekst: [] });
       } else {
         const id = String(x[k] || '');
-        if (id && partijen.has(id)) inv[k] = id;
-        else if (id) fouten.push(`${k}: onbekende partij`);
+        if (id && partijen.has(id)) {
+          inv[k] = id;
+          const p = partijen.get(id);   // review Codex MOET 1: een nieuwe partij uit een andere lening krijgt haar eigen momentopname mee
+          if (p.nieuw) inv.nieuwe_partij[k] = { naam: p.naam, soort: p.soort === 'bedrijf' ? 'bedrijf' : 'persoon', kvk: p.kvk || null, bron: null };
+        } else if (id) fouten.push(`${k}: onbekende partij`);
       }
     }
     if (inv.gever && inv.gever === inv.nemer) fouten.push('gever en nemer zijn dezelfde');
@@ -2197,8 +2207,9 @@ function maak(o) {
         const jaar = inv.ingang.slice(0, 4);
         let nummer = oud && oud.gever === inv.gever ? oud.nummer : volgendNummer(db, w, inv.gever, jaar);
         if (x.nummer != null && x.nummer !== '' && x.nummer !== nummer) {
-          const nn = String(x.nummer).trim();
-          if (!/^20\d{2}-\d{1,3}$/.test(nn)) throw new Fout(400, 'het nummer is JJJJ-n, bijvoorbeeld 2026-1');
+          const m = /^(20\d{2})-(\d{1,3})$/.exec(String(x.nummer).trim());
+          if (!m || Number(m[2]) < 1) throw new Fout(400, 'het nummer is JJJJ-n, bijvoorbeeld 2026-1');
+          const nn = `${m[1]}-${Number(m[2])}`;
           if (nummerBezet(db, w, inv.gever, nn, oud ? oud.id : null)) throw new Fout(400, `nummer ${nn} is bij deze gever al gebruikt`);
           nummer = nn;
         }
