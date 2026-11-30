@@ -1434,6 +1434,9 @@ async function bewijs(o) {
     }
     r = await vraag('GET', '/app/holdinglener', undefined, { pot: P.jar });
     toets('9 wv4440: /app/holdinglener met sessie voorbij de poort (404 zonder appHoldinglener in dit blok)', r.status === 404, r.status);
+    // wv4441: handmatig gezien (bank-stip) zonder sessie niet te zetten
+    r = await vraag('POST', '/app/holdinglener/gezien', { sleutel: 'woninglening:t2026-01-01', notitie: 'contant' }, {});
+    toets('9 wv4441: POST /app/holdinglener/gezien zonder sessie -> 401', r.status === 401, r.status);
     // wv2333 (OVIS Calendar): de tijdlijn is privé (agendatitels); zonder sessie niets, ook niet met een venster
     for (const pad of ['/app/kalender', '/app/kalender/2026-11-01/2026-11-30']) {
       r = await vraag('GET', pad, undefined, {});

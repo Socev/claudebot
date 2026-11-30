@@ -270,10 +270,10 @@ test('info() en gesprek(): info zonder namen of bedragen; gesprek dezelfde cijfe
 // server.js: route achter de app-sessie, grens in SMAL_GRENS, smalActie, /health, alleen bekende velden door, module in de uitrol
 test('server.js en uitrol: HoldingLener is gekoppeld', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route)) return typeof appHoldinglener === 'function'"));
+  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien') return typeof appHoldinglener === 'function'"));   // wv4441: + gezien
   assert.ok(/const SMAL_GRENS = \{[^\n]*holdinglener: 60/.test(s));
   assert.ok(s.includes("if (actie === 'holdinglener') return holdinglenerSmal(d);"));
-  assert.ok(s.includes("holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? holdinglenerApp.info() : { aan: false }"));
+  assert.ok(s.includes("holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? Object.assign(holdinglenerApp.info(), { tik:"));   // wv4441: + tik
   assert.ok(s.includes("['opdracht', 'positie', 'lening'].forEach"));
   assert.ok(!/logError\('holdinglener', e\)/.test(s), 'geen foutinhoud in de log');
   const u = fs.readFileSync(path.join(__dirname, '..', 'uitrol.sh'), 'utf8');

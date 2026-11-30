@@ -4780,7 +4780,7 @@ function handleRequest(req, res) {
       bandjes: bandjesInfo(),
       pma: typeof pmaInfo === 'function' ? pmaInfo() : { aan: false },   // wv3037: OVIS PMA (alleen aantallen: exports, regels, dagen, kwartalen)
       vastgoed: typeof vastgoedInfo === 'function' ? vastgoedInfo() : { aan: false },
-      holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? holdinglenerApp.info() : { aan: false },   // wv4440: OVIS HoldingLener (alleen aantallen)
+      holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? Object.assign(holdinglenerApp.info(), { tik: typeof holdinglenerTikStand !== 'undefined' ? holdinglenerTikStand : null }) : { aan: false },   // wv4440: OVIS HoldingLener (alleen aantallen); wv4441: tik
       nza: typeof nzaInfo === 'function' ? nzaInfo() : { aan: false },   // wv3099: OVIS NZa scherm (alleen of het aan staat + telling)   // wv3085: OVIS Vastgoed (alleen aantallen: objecten, feiten, stukken, aanroepen)
       beleggen: typeof beleggenInfo === 'function' ? beleggenInfo() : { aan: false },
       strateeg: typeof strateegApp !== 'undefined' && strateegApp ? Object.assign(strateegApp.info(), { segment: typeof segmentApp !== 'undefined' && segmentApp ? segmentApp.info() : { aan: false }, ideeen: typeof ideeenApp !== 'undefined' && ideeenApp ? ideeenApp.info() : { aan: false } }) : { aan: false },   // wv3993: Strateeg (fictief geld): stand, opzet, modus, laatste tik, aantal orders
@@ -18667,7 +18667,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/personeelsscherm' || /^POST \/app\/personeelsscherm\/(open|koppel|intrek|leeg|info|aanvraag|medisch|mededeling|vanzelf)$/.test(route)) return typeof appPersoneelsscherm === 'function' ? appPersoneelsscherm(req, res, a, route, d, s) : appWeiger(res, 404, 'onbekend', 'personeelsscherm');   // wv2991: OVIS Personeelsscherm fase 0
         if (route === 'GET /app/pma' || route === 'GET /app/pma/personeel' || /^POST \/app\/pma\/(controleer|inlees|intrek|code|koppel|rol|rooster|persoon)$/.test(route)) return typeof appPma === 'function' ? appPma(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pma');   // wv3037: OVIS PMA fase 1; wv3047: fase 2 (personeel)
         if (route === 'GET /app/vastgoed' || route === 'GET /app/vastgoed/kelder' || /^GET \/app\/vastgoed\/foto\/[0-9a-f-]{36}$/.test(route) || /^POST \/app\/vastgoed\/(dossier|ververs|beelden|aanroepen|woz-lees|woz-bewaar|woz-bezwaar|gezien|kelder-pdf|project-concept)$/.test(route)) return typeof appVastgoed === 'function' ? appVastgoed(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'vastgoed');   // wv3085: OVIS Vastgoed fase 1; wv3102: + WOZ-beschikking; wv4229: + concept-bezwaar
-        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route)) return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440: OVIS HoldingLener fase 1 (alleen lezen)
+        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien') return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440; wv4441: gezien (handmatig): OVIS HoldingLener fase 1 (alleen lezen)
         if (route === 'GET /app/nza' || route === 'POST /app/nza/stuk' || route === 'GET /app/nza/punten' || route === 'GET /app/nza/scorekaart' || route === 'POST /app/nza/zittingsmap') return typeof appNza === 'function' ? appNza(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza');   // wv3099: OVIS NZa scherm (alleen lezen); wv3676: tab Punten
         if (route === 'GET /app/nza/rechter' || route === 'POST /app/nza/rechter' || route === 'POST /app/nza/rechter/run') return typeof appNzaRechter === 'function' ? appNzaRechter(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-rechter');   // wv4376: tab Rechter
         if (route === 'GET /app/nza/vragen' || route === 'POST /app/nza/draad' || route === 'POST /app/nza/dubbelcheck') return typeof appNzaVragen === 'function' ? appNzaVragen(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-vragen');   // wv3156: tab Vragen; wv3157: Dubbelcheck
@@ -32384,21 +32384,27 @@ function vastgoedInfo() {
 //   POST /smal/holdinglener {secret, opdracht: kern | positie | lening, positie?, lening?}   Socev in het gewone gesprek (alleen lezen)
 // Audit/log: alleen route + vaste reden; nooit een naam of bedrag.
 const HOLDINGLENER_DIR = serverPad('holdinglener', process.env.HOLDINGLENER_DIR, '/opt/data/holdinglener', serverProefDeel('holdinglener'));
+// wv4441 (fase 2): de bank alleen lezen — zakelijk uit Facturen (alleen waar Facturen open mag: de primaire Olares-kant), privé uit de bank-lezer
+const HOLDINGLENER_BANK_ZAK = serverPad('holdinglener_bank_zakelijk', process.env.FACTUREN_DIR ? path.join(process.env.FACTUREN_DIR, 'facturen.sqlite') : '', '/opt/data/facturen/facturen.sqlite', serverProefDeel('facturen/facturen.sqlite'));
 const holdinglenerApp = (function () {
   const p = path.join(__dirname, 'holdinglener.js');
   if (!fs.existsSync(p)) return null;
   try {
     return require(p).maak({ map: HOLDINGLENER_DIR,
-      bankstand: function () { return require(path.join(__dirname, 'woning-bron.js')).bankstand(VAULT); } });
+      bankstand: function () { return require(path.join(__dirname, 'woning-bron.js')).bankstand(VAULT); },
+      bank: { get facturen() { return SERVER_ECHT && !facturenMagOpenen() ? null : HOLDINGLENER_BANK_ZAK; }, prive: VASTGOED_BANK } });
   } catch (e) { logError('holdinglener', new Error('laden faalde')); return null; }
 })();
-async function appHoldinglener(req, res, a, route) {
+async function appHoldinglener(req, res, a, route, d) {
   if (!holdinglenerApp) return appWeiger(res, 404, 'HoldingLener zit niet in deze versie van de pod', 'holdinglener ontbreekt');
   if (!appTeller('holdinglener', 600, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener');
+  const post = route.indexOf('POST ') === 0;
+  if (post && !appTeller('holdinglener-gezien', 60, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener gezien');
   let u;
-  try { u = holdinglenerApp.app({ pad: route.replace(/^GET /, ''), methode: 'GET' }); }
+  try { u = holdinglenerApp.app({ pad: route.replace(/^(GET|POST) /, ''), methode: post ? 'POST' : 'GET', body: post ? (d || {}) : undefined }); }
   catch (e) { logError('holdinglener', new Error('route faalde')); return appWeiger(res, 503, 'HoldingLener is nu niet te lezen; probeer het zo opnieuw', 'holdinglener fout'); }   // geen inhoud in de log
-  if (u.status === 200) res._app.stil = true; else res._app.reden = String(u.reden || 'holdinglener').slice(0, 80);
+  if (u.status === 200 && !post) res._app.stil = true; else res._app.reden = String(u.reden || 'holdinglener').slice(0, 80);
+  if (post && u.status === 200 && typeof appStaat !== 'undefined') appStaat.vjCache = null;
   return appStuur(res, u.status, u.body);
 }
 async function holdinglenerSmal(d) {
@@ -32410,6 +32416,52 @@ async function holdinglenerSmal(d) {
   catch (e) { logError('holdinglener', new Error('gesprek faalde')); return { status: 503, j: { ok: false, fout: 'HoldingLener is nu niet te lezen; probeer het zo opnieuw' } }; }
   return { status: u.status, j: u.body };
 }
+// wv4441 (fase 2): na elke bankronde (07:00 en 18:00) één ronde: rood en open en nog niet gemeld → één Voor jou-kaart (bron holdinglener,
+// vaste momenten van Voor jou; geen spoed); een gemelde kaart waarvan niets meer open is → dicht met bewijs. Niets rood = niets (stilte).
+// Elke 15 min een tik; op de hoofdpod (SERVER_ECHT, rolPrimair) tussen 07:00 en 21:59 Amsterdam een ronde na 07:30 en na 18:30 (één per vak).
+// De kaart is een upsert op een vaste sleutel; gemeld() pas na een geslaagde zet, dus een mislukte zet komt de volgende tik terug.
+const holdinglenerTikStand = { laatst: null, vak: null, fout: null, kaarten: 0, dicht: 0, open: 0 };
+let holdinglenerTikBezig = false;
+async function holdinglenerTik(o) {
+  const x = o || {};
+  if (!holdinglenerApp || typeof holdinglenerApp.ronde !== 'function' || holdinglenerTikBezig) return { ok: false };
+  if (!x.nu && (!SERVER_ECHT || !rolPrimair())) return { ok: false, reden: 'niet primair' };
+  const nuD = new Date(x.nu || Date.now());
+  const t = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(nuD).split(':').map(Number);
+  const min = t[0] * 60 + t[1];
+  const dag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(nuD);
+  const vak = min >= 18 * 60 + 30 && min < 22 * 60 ? dag + '-avond' : min >= 7 * 60 + 30 && min < 22 * 60 ? dag + '-ochtend' : null;
+  if (!vak || holdinglenerTikStand.vak === vak) return { ok: true, niets: true };
+  holdinglenerTikBezig = true;
+  try {
+    const r = holdinglenerApp.ronde();
+    holdinglenerTikStand.open = r.open || 0;
+    let open = [];
+    if (r.kaart || (r.sluit && r.sluit.length)) {
+      const j = await (x.lijst || function () { return appSbRpc('mk_voor_jou_lijst', { p_alles: false }); })();
+      open = ((j && j.punten) || []).filter(function (k) { return k && /^holdinglener-rood-/.test(String(k.sleutel || '')); });
+    }
+    if (r.kaart) {
+      await (x.zet || function (k) { return appSbRpc('mk_voor_jou_zet', { p: k }); })(r.kaart);
+      holdinglenerApp.gemeld(r.kaart.sleutel, r.nieuw);
+      holdinglenerTikStand.kaarten++;
+      if (typeof appStaat !== 'undefined') appStaat.vjCache = null;
+    }
+    for (const s of r.sluit || []) {
+      const k = open.find(function (y) { return String(y.sleutel) === s.sleutel; });
+      if (k && (k.status === 'open' || k.status === 'later')) await (x.status || function (y) { return appSbRpc('mk_voor_jou_status', { p_sleutel: y.sleutel, p_van: y.van, p_naar: 'gedaan', p_door: 'agent', p_bewijs: y.bewijs }); })({ sleutel: s.sleutel, van: k.status, bewijs: s.bewijs });
+      holdinglenerApp.gesloten(s.sleutel);   // ook als David hem zelf al sloot: dan hoeft hij niet meer
+      holdinglenerTikStand.dicht++;
+    }
+    holdinglenerTikStand.vak = vak; holdinglenerTikStand.laatst = new Date().toISOString(); holdinglenerTikStand.fout = null;
+    return { ok: true, kaart: r.kaart ? r.kaart.sleutel : null, dicht: (r.sluit || []).length, open: r.open };
+  } catch (e) {
+    holdinglenerTikStand.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.status) || 'fout').replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 40) };
+    logError('holdinglener-tik', new Error('ronde of kaart faalde'));   // nooit inhoud
+    return { ok: false };
+  } finally { holdinglenerTikBezig = false; }
+}
+if (holdinglenerApp && SERVER_ECHT) { setTimeout(function () { holdinglenerTik().catch(function () {}); }, 150000).unref(); setInterval(function () { holdinglenerTik().catch(function () {}); }, 15 * 60000).unref(); }
 // ── wv4182 (besluitenpagina nr 149 = 2C49, David Ja 25-11-2026 22:27): kelderdossier als pdf en de dagelijkse ronde ──
 // Pdf: vastgoed.js maakt de markdown (zelfde inhoud als het scherm Kelder), omzet.js maakt er in zijn eigen kindproces een pdf van
 // (Chromium, JS uit, netwerk dicht) en appBewaar zet hem in Bestanden (30 dagen, label "Kelderdossier"). Niets naar buiten.
