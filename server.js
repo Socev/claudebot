@@ -30821,7 +30821,7 @@ async function appTripperRegelen(req, res, a, d) {
   return appStuur(res, u.status, u.body);
 }
 // ── einde OVIS Tripper ──
-// ── wv4131 (besluitenpagina nr 190 = 2C90, David Ja 25-11-2026): het Weekboek van MemoryLane. Logica en waarom in memorylane-weekboek.js;
+// ── OVIS MemoryLane Weekboek ── wv4131 (besluitenpagina nr 190 = 2C90, David Ja 25-11-2026): het Weekboek van MemoryLane. Logica en waarom in memorylane-weekboek.js;
 // hier de io. Zondag nachtketenstap ml-weekboek (vóór apps-editie); GET/POST /app/memorylane/weekboek(/antwoord); koppel() elke 5 min.
 // Afleveringen in HERINNERINGEN_DIR/weekboek (700/600). Geen stemaanroep bij het maken; log alleen weeknummer en aantallen.
 const mlWeekboek = (function () {
@@ -30860,6 +30860,7 @@ if (mlWeekboek && SERVER_ECHT) {
     try { if (mlWeekboek.koppel()) memorylaneDelenTik(); } catch (e) { logError('ml-weekboek-koppel', e); }
   }, 5 * 60000).unref();
 }
+// ── einde OVIS MemoryLane Weekboek ──
 // ── Apps › Gambia (wv3950, besluitenpagina nr 502 = 3C202, David Ja 22-11-2026 18:23; ontwerp mk-scripts/wv3950/ontwerp.md, Codex GO-MET-WIJZIGINGEN) ──
 // Je mensen in Gambia op één scherm: per persoon het laatste contact op beide nummers (WhatsApp-dumps), de steun dit jaar en open toezeggingen
 // (steunbord van wv3949 via de bank-lezer, niets nieuws gerekend), wat er speelt (jongste gedateerde kop in het dossier) en een reisbriefing
