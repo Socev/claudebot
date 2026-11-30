@@ -112,6 +112,7 @@ function vormOntbreekt(x) {
   return u;
 }
 
+const renteVast = (x) => `De rente staat vast tot ${datumLang(x.rentevast_tot)}. Uiterlijk een maand vóór die datum spreken Partijen schriftelijk de rente voor de periode daarna af; tot dan blijft de huidige rente gelden. Bij een nieuwe rente wordt een nieuw aflossingsschema opgesteld.`;
 function artikelAflossing(x, V) {
   const per = PERIODE[x.periode_mnd] || PERIODE[1];
   const r = [];
@@ -136,6 +137,7 @@ function artikelAflossing(x, V) {
   }
   if (x.aflossingsvrij_mnd > 0 && (x.vorm === 'annuitair' || x.vorm === 'lineair')) r.push(`De eerste ${x.aflossingsvrij_mnd} maanden na ${datumLang(x.ingang)} wordt niet afgelost; de rente over die maanden wordt bij de hoofdsom gevoegd (zie Bijlage 1).`);
   r.push(renteRegel);
+  if (isoGoed(x.rentevast_tot || '') && Number(x.rente) > 0) r.push(renteVast(x));   // review Codex ronde 3 MOET 1
   if (x.vorm === 'annuitair' || x.vorm === 'lineair') r.push(`Rente en aflossing zijn verwerkt in de ${per[0]} termijnen, zoals uiteengezet in Bijlage 1.`);
   if (x.vervroegd !== false) r.push('Vervroegde, volledige of gedeeltelijke aflossing van de Lening is te allen tijde toegestaan zonder dat daarvoor een vergoeding verschuldigd is.');
   return r;
@@ -231,7 +233,7 @@ function eigenWoning(x, V) {
   r.push('- Partijen de voorwaarden waaronder de geldlening wordt verstrekt, hierbij schriftelijk vastleggen.', '');
   r.push('**Verklaren als volgt te zijn overeengekomen:**', '', '---', '');
   r.push(`1. Met inachtneming van het vorenstaande verstrekt Schuldeiser per ${datumLang(x.ingang)} ter leen aan Schuldenaar, gelijk Schuldenaar van Schuldeiser ter leen ontvangt, een bedrag van ${geld(x.bedrag_c, V)} (zegge: ${bedragWoorden(x.bedrag_c, V)}), hierna ook te noemen: “de hoofdsom”, onder de navolgende voorwaarden en bedingen.`, '');
-  r.push(Number(x.rente) > 0 ? `2. Over de hoofdsom of het pro resto bedrag vergoedt Schuldenaar aan Schuldeiser op jaarbasis een rente gelijk aan ${pct(x.rente)}.` : '2. Over de hoofdsom is geen rente verschuldigd.', '');
+  r.push(Number(x.rente) > 0 ? `2. Over de hoofdsom of het pro resto bedrag vergoedt Schuldenaar aan Schuldeiser op jaarbasis een rente gelijk aan ${pct(x.rente)}.${isoGoed(x.rentevast_tot || '') ? ' ' + renteVast(x) : ''}` : '2. Over de hoofdsom is geen rente verschuldigd.', '');
   r.push(`3. a. De hoofdsom wordt door Schuldenaar uiterlijk op ${datumLang(laatste)} geheel afgelost.`);
   r.push(`   b. Het aflossingsschema start per ${datumLang(x.eerste)}.${x.aflossingsvrij_mnd > 0 ? ` De eerste ${x.aflossingsvrij_mnd} maanden na ${datumLang(x.ingang)} wordt niet afgelost; de rente over die maanden wordt bij de hoofdsom gevoegd.` : ''}`);
   r.push(`   c. De hoofdsom wordt ${x.vorm === 'annuitair' ? 'annuïtair' : 'lineair'} afgelost conform het aflossingsschema in Bijlage 1. Schuldenaar betaalt iedere termijn (${per[1]}) het termijnbedrag zoals genoemd in Bijlage 1.`);

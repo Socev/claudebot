@@ -266,6 +266,8 @@ test('review Codex MOET 2: woningcontract volgt de partijvorm (maatschap als gev
   assert.match(md, /staande en gelegen te Nieuwbouwlaan 5, Stad/);
   assert.match(md, /te allen tijde bevoegd tot gehele of gedeeltelijke vervroegde aflossing/);
   assert.match(CT.contract(Object.assign({}, basis, { vervroegd: false })).md, /alleen mogelijk met voorafgaande schriftelijke toestemming/, 'ronde 2 MOET 3');
+  assert.match(CT.contract(Object.assign({}, basis, { rentevast_tot: '2036-12-01' })).md, /De rente staat vast tot 1 december 2036/, 'ronde 3 MOET 1 (woning)');
+  assert.match(CT.contract(Object.assign({}, basis, { soort: 'lening', rentevast_tot: '2036-12-01' })).md, /De rente staat vast tot 1 december 2036/, 'ronde 3 MOET 1 (algemeen)');
   assert.ok(!/besloten vennootschap/.test(md), 'een maatschap is geen bv');
   assert.match(md, /een maatschap, gevestigd te Dorp/);
   assert.match(md, /\*\*A Proef\*\* en \*\*B Proef\*\*, wonende te Straat 1/);
