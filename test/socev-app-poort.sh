@@ -2455,6 +2455,39 @@ async function bewijs(o) {
         const w3 = q({ weg: null, factuurKlaar: null });
         toets('9d wv2560: onleesbaar (null) = alles blijft', w3.length === 4, JSON.stringify(w3));
       }
+      // wv4450 (David 30-11 19:06): de lijst van 30-11 nagebouwd — twee heartbeat-herinneringen (dag), een heartbeat-vraag, een
+      // machinekamer-vraag waarop David getypt antwoordde (Antwoord hierop). Alleen de weekendvraag blijft.
+      {
+        const Q = (n) => 'e4e4e4e4e4e4e4' + String(n).padStart(2, '0'), at = (ms) => new Date(nu - ms).toISOString();
+        const hb = (n, tekst, o) => Object.assign({ job_id: Q(n), t: at(2 * uur), soort: 'socev', ok: true, tekst: '', bron: 'heartbeat', klasse: 'normaal', meld: 'dag', antwoord: '**💓 Heartbeat**\n\n' + tekst }, o);
+        const wq = 'Welke zal ik verder uitzoeken?', hq = 'Zal ik HoldingLener volgens dit plan laten bouwen?', aq = 'Zal ik dit ook doen?';
+        const hh = [hb(1, 'Herinnering: zet vanavond de papierbak aan de straat.'), hb(2, 'Herinnering: vanavond 19:00 de VSG-kennismaking.'),
+          hb(3, 'Cynthia is over drie weken jarig.\n\nVRAAG AAN DAVID: ' + wq, { t: at(8 * uur), meld: 'vraag', vraag_hash: H.appVraagUit('x\n\nVRAAG AAN DAVID: ' + wq).hash }),
+          hb(4, 'Storing: de agenda is niet bij te werken.', { klasse: 'dringend' }),
+          hb(5, 'Er ging iets mis.', { bron: 'stiltewachter-david' }), hb(6, 'Nieuwe bron.', { bron: 'iets-nieuws' }),
+          ...['aankomst', 'weer-avond', 'nieuwsbrief', 'beleggen-week', 'apps-avond', 'vastgoed', 'pakjes', 'herinnering-david', 'actielijst', 'dienstwaarschuwer'].map((b, i) => hb(20 + i, 'mededeling ' + b, { bron: b })),
+          ...['facturen-bank', 'facturen-nogbetalen', 'pot-loonrun', 'pot-antwoord', 'beleggen-waarom', 'bank-ronde'].map((b, i) => hb(40 + i, 'te doen ' + b, { bron: b }))];
+        const vrH = H.appVraagUit('x\n\nVRAAG AAN DAVID: ' + hq).hash, vrA = H.appVraagUit('x\n\nVRAAG AAN DAVID: ' + aq).hash;
+        const mm = [{ job_id: Q(7), t: at(10 * uur), soort: 'socev', ok: true, tekst: '', bron: 'agentrapport', meld: 'vraag', vraag_hash: vrH, antwoord: '🤖 Agentrapport — plan\n\nUitkomst: plan klaar.\n\nVRAAG AAN DAVID: ' + hq },
+          { job_id: Q(8), t: at(9 * uur), getypt: at(9 * uur + 60000), soort: 'bericht', ok: true, tekst: '1. Bouwen maar!', antwoord_op: Q(7), antwoord: 'Verwerkt.' },
+          { job_id: Q(9), t: at(6 * uur), soort: 'socev', ok: true, tekst: '', bron: 'agentrapport', meld: 'vraag', vraag_hash: vrA, antwoord: 'x\n\nVRAAG AAN DAVID: ' + aq },
+          { job_id: Q(10), t: at(7 * uur), getypt: at(7 * uur), soort: 'bericht', ok: true, tekst: 'eerder getypt', antwoord_op: Q(9), antwoord: '' },
+          { job_id: Q(11), t: at(5 * uur), getypt: at(5 * uur), soort: 'bericht', ok: false, tekst: 'mislukt', antwoord_op: Q(9), antwoord: '' }];
+        const reg = { [Q(3) + ':' + hh[2].vraag_hash]: { kanaal: 'hoofd', t: at(8 * uur), antwoord: null, soort: 'socev' }, [Q(7) + ':' + vrH]: { kanaal: 'machinekamer', t: at(10 * uur), antwoord: null, soort: 'socev' },
+          [Q(9) + ':' + vrA]: { kanaal: 'machinekamer', t: at(6 * uur), antwoord: null, soort: 'socev' } };
+        const lijst = H.appMoetIetsUit({ hoofd: hh, machinekamer: mm }, reg, {}, [], nu), ps = lijst.map((x) => x.punt);
+        toets('9d wv4450: heartbeat-herinneringen (dag, normaal) niet in Doen; de heartbeat-vraag wel', !ps.includes('d:' + Q(1)) && !ps.includes('d:' + Q(2)) && ps.includes('v:' + Q(3) + ':' + hh[2].vraag_hash), JSON.stringify(ps));
+        toets('9d wv4450: een dringend heartbeat-bericht (storing) blijft in Doen', ps.includes('d:' + Q(4)), JSON.stringify(ps));
+        toets('9d wv4450: mededelingsbronnen (aankomst … dienstwaarschuwer) niet in Doen', [20, 21, 22, 23, 24, 25, 26, 27, 28, 29].every((n) => !ps.includes('d:' + Q(n))), JSON.stringify(ps));
+        toets('9d wv4450: handelingsbronnen (facturen, POT, beleggen-waarom, bank-ronde), stiltewachter en een onbekende bron blijven', [5, 6, 40, 41, 42, 43, 44, 45].every((n) => ps.includes('d:' + Q(n))), JSON.stringify(ps));
+        toets('9d wv4450: getypt antwoord (Antwoord hierop, na de vraag) = beantwoord, weg uit Doen', !ps.some((s) => s.includes(Q(7))), JSON.stringify(ps));
+        toets('9d wv4450: getypt vóór de vraag of mislukt telt niet als antwoord', ps.some((s) => s.includes(Q(9))), JSON.stringify(ps));
+        const mmAnder = mm.map((x) => (x.job_id === Q(8) ? Object.assign({}, x, { antwoord_op: Q(9), t: at(5 * uur), getypt: at(5 * uur) }) : x));   // Codex MOET 1: ná de vraag Q(9)
+        const ps2 = H.appMoetIetsUit({ hoofd: [], machinekamer: mmAnder }, reg, {}, [], nu).map((x) => x.punt);
+        toets('9d wv4450: antwoord op een ander bericht sluit de vraag niet', ps2.some((s) => s.includes(Q(7))) && !ps2.some((s) => s.includes(Q(9))), JSON.stringify(ps2));
+        const ps3 = H.appMoetIetsUit({ hoofd: [Object.assign({}, mm[1], { antwoord_op: Q(7) })], machinekamer: [mm[0]] }, reg, {}, [], nu).map((x) => x.punt);
+        toets('9d wv4450: een getypt antwoord in een ander gesprek sluit de vraag niet', ps3.some((s) => s.includes(Q(7))), JSON.stringify(ps3));
+      }
       // wv1004 (David 24-10): een kaart die David via Ja / Nee / Anders beantwoordde, verbergt de chatversie van dezelfde vraag.
       // Koppeling: kaartJobs (ouder_job van de rij die de kaart zette) = agent_job van het agentrapport; of een wv-nummer in de titel.
       {
@@ -2734,7 +2767,7 @@ async function bewijs(o) {
         && /const m = appBewaar\(id, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: 'Kelderdossier \(Vastgoed\)'/.test(volSrc)
         // wv4442: de zesde is de notitie bij een HoldingLener-gebeurtenis (ook een pdf die de pod zelf maakt, vast kanaal hoofd, geen agentroute)
         // wv4443: dezelfde plek maakt nu ook het contract van een nieuwe lening (pdf + Word); vaste labels, nooit een agentroute
-        && /const m = appBewaar\(bid, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: soort === 'contract' \? 'Contract \(HoldingLener\)' : 'Notitie \(HoldingLener\)'/.test(volSrc));
+        && /const m = appBewaar\(bid, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: soort === 'contract' \? 'Contract \(HoldingLener\)' : soort === 'rapport' \? 'Rapport \(HoldingLener\)' : 'Notitie \(HoldingLener\)'/.test(volSrc));   // wv4450: sinds wv4446 ook het rapport (was rood op main)
       // wv716: de vierde ingang is de opvangronde na een herstart (appVerlorenAfronden), met dezelfde kanaalpoort als processJob (C8)
       toets('11 wv716: appVerlorenAfronden bewaart alleen via APP_KANAAL_VAN_CHAT, als beurt met na_herstart', /const k = APP_KANAAL_VAN_CHAT\[x\.chat_id\];\s*if \(k\) \{\s*const m = appBewaar\(id, path\.join\(IO, id, 'out'\), \{ soort: 'beurt', kanaal: k, app: true, na_herstart: true/.test(volSrc));
       toets('11 appRoute: zonder prefix = socev', H.appRoute('vakantie') === 'socev' && H.appRoute(' Machinekamer: x') === 'machinekamer' && H.appRoute('david:x') === 'david');

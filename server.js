@@ -13880,6 +13880,17 @@ function appStilWeerTerug(tekst, stilte, t) {
   });
 }
 const APP_AGENDA_PROEF_RE = /SOCEV PROEF|\bDavids proefagenda\b/;   // wv3828
+// wv4450 (David 30-11-2026 19:06, "twee keer een heartbeat ... wat is het?"): Doen = wat David moet doen of beslissen. Deze bronnen staan
+// op soort dag voor het seintje (MELD_SOORT, ongewijzigd), maar zijn een mededeling of staan al op een eigen plek; ze komen niet als
+// "let op" in Doen (wel in het gesprek, met seintje). Een dringend bericht van zo'n bron telt wel (echte storing).
+//   heartbeat: herinneringen; wat te doen is staat als kaart in Doen/Calendar (30-11: papierbak, fysio, VSG dubbel). Een vraag erin = vraag.
+//   aankomst, weer-avond, nieuwsbrief, beleggen-week, apps-avond, vastgoed, pakjes: alleen bericht, niets te beslissen.
+//   herinnering-david: Davids eigen herinnering, staat al in Vandaag te doen. actielijst: eigen paneel Vandaag te doen.
+//   dienstwaarschuwer: aanstaande diensten (agenda-informatie).
+// Blijven in Doen: stiltewachter-david (aanvoer stil), facturen-bank/-nogbetalen/-sepa-door/-boekstuk, bank-ronde, pot-loonrun
+// (betaaldatum kiezen), pot-antwoord (mislukte knop), beleggen-waarom (vraagt één zin), en elke andere of nieuwe bron.
+const APP_MOET_MEDEDELING = { heartbeat: 1, aankomst: 1, 'weer-avond': 1, nieuwsbrief: 1, 'beleggen-week': 1, 'apps-avond': 1, vastgoed: 1, pakjes: 1,
+  'herinnering-david': 1, actielijst: 1, dienstwaarschuwer: 1 };
 function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs, afgeleid, stilte, opties) {
   const weg = (opties && opties.weg) || {}, factuurKlaar = (opties && opties.factuurKlaar) || {};   // wv2560
   const momentSinds = opties && Number.isFinite(opties.momentSinds) ? opties.momentSinds : null, uitgesteld = opties && opties.uitgesteld;   // wv3967
@@ -13896,6 +13907,17 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
     if (!(tot > 0)) return;   // dicht zonder sluittijd: niets
     String(p.titel || '').replace(APP_MOET_WV_RE, function (m, n) { totZet(kaartWv, n, tot); return m; });
     ((kaartJobs && kaartJobs[p.id]) || []).forEach(function (j) { totZet(kaartJob, j, tot); });
+  });
+  // wv4450 (David 30-11 19:06): een vraag waarop David getypt reageerde met Antwoord hierop (zijn bericht met antwoord_op = die job,
+  // in hetzelfde gesprek, na de vraag) is beantwoord: weg uit Doen, net als na een knopdruk. Het register (vragen.json) blijft
+  // ongemoeid: een getypt antwoord is geen knopdruk, de knoppen in het gesprek zelf werken zoals voorheen.
+  const getyptOp = {};
+  ['hoofd', 'machinekamer'].forEach(function (kanaal) {
+    (perKanaal[kanaal] || []).forEach(function (x) {
+      if (!x || x.soort !== 'bericht' || x.ok === false || !APP_JOB_RE.test(String(x.antwoord_op || ''))) return;
+      const t = Date.parse(x.getypt || x.t);
+      if (isFinite(t) && !(getyptOp[kanaal + ':' + x.antwoord_op] >= t)) getyptOp[kanaal + ':' + x.antwoord_op] = t;
+    });
   });
   const uit = [];
   ['hoofd', 'machinekamer'].forEach(function (kanaal) {
@@ -13918,6 +13940,7 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
       if (x.vraag_hash) {
         const id = x.job_id + ':' + x.vraag_hash, r = vragen && vragen[id];
         if (!r || (r.soort && r.soort !== 'socev') || r.kanaal !== kanaal || appAntwoord(r)) return;
+        if (getyptOp[kanaal + ':' + x.job_id] > t) return;   // wv4450: David antwoordde getypt met Antwoord hierop
         if (!(nu - Date.parse(r.t || x.t) < APP_VRAAG_GELDIG_MS)) return;
         const v = appVraagUit(x.antwoord);
         if (!v || v.hash !== x.vraag_hash || gekoppeld[id]) return;
@@ -13933,6 +13956,7 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
       }
       const dag = x.meld ? x.meld === 'dag' : x.klasse === 'dringend';
       if (kanaal === 'hoofd' && x.soort === 'socev' && dag && x.klasse !== 'stil' && x.bron !== 'briefing' && x.ok !== false && appYmd(t) === vandaag
+        && !(APP_MOET_MEDEDELING[x.bron] && x.klasse !== 'dringend')   // wv4450
         && !(x.bron === 'stiltewachter-david' && appStilWeerTerug(x.antwoord, stilte, t))   // wv2317
         && !weg[x.job_id] && !(x.bron === 'facturen-bank' && factuurKlaar[x.job_id]))   // wv2560: Weg door David; factuur weer gezien
         uit.push(Object.assign({ punt: 'd:' + x.job_id, soort: 'dag', bericht: appMoetBericht(x.antwoord, APP_MOET_DAG_MAX), afgekapt: appMoetAf(x.antwoord, APP_MOET_DAG_MAX) }, basis));
