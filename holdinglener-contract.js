@@ -227,7 +227,7 @@ function eigenWoning(x, V) {
   r.push(`Leningnummer ${x.nummer} · betalingskenmerk **${x.kenmerk}**`, '');
   r.push('**Ondergetekenden:**', '', `1. ${gOm}`, '', `2. ${nOm}`, '', 'ondergetekenden sub 1 en sub 2, hierna samen ook te noemen: “Partijen”.', '');
   r.push('**In aanmerking nemende dat:**', '');
-  r.push(`- Schuldeiser per ${datumLang(x.ingang)} een bedrag van ${geld(x.bedrag_c, V)} (zegge: ${bedragWoorden(x.bedrag_c, V)}), hierna ook te noemen: “de Geldlening”, uitleent aan Schuldenaar ${x.doel ? `voor ${x.doel} van` : 'ten behoeve van'} de eigen woning van Schuldenaar, staande en gelegen te ${n.adres}, hierna ook te noemen: “de Woning”;`);
+  r.push(`- Schuldeiser per ${datumLang(x.ingang)} een bedrag van ${geld(x.bedrag_c, V)} (zegge: ${bedragWoorden(x.bedrag_c, V)}), hierna ook te noemen: “de Geldlening”, uitleent aan Schuldenaar ${x.doel ? `voor ${x.doel} van` : 'ten behoeve van'} de eigen woning van Schuldenaar, staande en gelegen te ${x.woning}, hierna ook te noemen: “de Woning”;`);
   r.push('- Partijen de voorwaarden waaronder de geldlening wordt verstrekt, hierbij schriftelijk vastleggen.', '');
   r.push('**Verklaren als volgt te zijn overeengekomen:**', '', '---', '');
   r.push(`1. Met inachtneming van het vorenstaande verstrekt Schuldeiser per ${datumLang(x.ingang)} ter leen aan Schuldenaar, gelijk Schuldenaar van Schuldeiser ter leen ontvangt, een bedrag van ${geld(x.bedrag_c, V)} (zegge: ${bedragWoorden(x.bedrag_c, V)}), hierna ook te noemen: “de hoofdsom”, onder de navolgende voorwaarden en bedingen.`, '');
@@ -239,7 +239,8 @@ function eigenWoning(x, V) {
   r.push(g.iban ? `   e. Alle betalingen uit hoofde van deze overeenkomst vinden plaats op bankrekening ${g.iban} ten name van Schuldeiser, onder vermelding van het kenmerk **${x.kenmerk}**.`
     : `   e. Alle betalingen uit hoofde van deze overeenkomst vinden plaats op de door Schuldeiser aan te geven bankrekening, onder vermelding van het kenmerk **${x.kenmerk}**.`);
   r.push('   f. De termijnen zijn terstond opeisbaar door Schuldeiser zonder dat daarvoor enige vorm van ingebrekestelling, sommatie of andere rechtshandeling is vereist.');
-  r.push('   g. Schuldenaar is te allen tijde bevoegd tot gehele of gedeeltelijke vervroegde aflossing van de hoofdsom of het pro resto bedrag. Schuldenaar is ter zake van deze vervroegde aflossing geen boete verschuldigd.', '');
+  r.push(x.vervroegd !== false ? '   g. Schuldenaar is te allen tijde bevoegd tot gehele of gedeeltelijke vervroegde aflossing van de hoofdsom of het pro resto bedrag. Schuldenaar is ter zake van deze vervroegde aflossing geen boete verschuldigd.'
+    : '   g. Vervroegde aflossing van de hoofdsom of het pro resto bedrag is alleen mogelijk met voorafgaande schriftelijke toestemming van Schuldeiser.', '');   // review Codex ronde 2 MOET 3
   r.push('4. a. Tot zekerheid voor de nakoming van de verplichtingen uit deze overeenkomst is het Schuldenaar zonder voorafgaande schriftelijke toestemming van Schuldeiser niet toegestaan om, zolang Schuldeiser nog enige vordering uit hoofde van deze overeenkomst heeft, de Woning geheel of gedeeltelijk te vervreemden, te bezwaren of in gebruik aan derden af te staan, noch om enige titel daartoe te vestigen.');
   r.push('   b. Schuldenaar verbindt zich jegens Schuldeiser onherroepelijk om op eerste schriftelijke vordering van Schuldeiser voor de terugbetaling van al hetgeen Schuldenaar op grond van deze overeenkomst verschuldigd is een recht van hypotheek te verstrekken op de Woning in de hoogst mogelijke rang, en op enige andere wijze in de door Schuldeiser gewenste omvang en vorm zekerheid te stellen of gestelde zekerheid aan te vullen.', '');
   r.push('5. De hoofdsom of het pro resto bedrag alsmede de hierover verschuldigde rente zijn direct voor het geheel opeisbaar, zonder dat daartoe enige vorm van ingebrekestelling, sommatie of andere rechtshandeling is vereist, indien:');
@@ -273,6 +274,7 @@ function contract(x) {
   const ontbreekt = [];
   if (x.soort === 'rekening-courant' || x.vorm === 'rekening-courant') return { md: null, titel: null, ontbreekt: ['de tekst voor een rekening-courantovereenkomst komt later (fase 7); leg deze lening nu vast zonder contract uit de app'] };
   if (x.soort === 'woninglening' && x.vorm !== 'annuitair' && x.vorm !== 'lineair') ontbreekt.push('een woninglening is annuïtair of lineair (zo vraagt de renteaftrek het)');
+  if (x.soort === 'woninglening' && !String(x.woning || '').trim()) ontbreekt.push('het adres van de woning');
   ontbreekt.push(...partijOntbreekt(x.gever, 'Gever'), ...partijOntbreekt(x.nemer, 'Nemer'), ...vormOntbreekt(x));
   if (!x.nummer) ontbreekt.push('het leningnummer');
   if (!x.kenmerk) ontbreekt.push('het betalingskenmerk');

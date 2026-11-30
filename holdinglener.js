@@ -609,7 +609,8 @@ function nieuwVoorwaarden(inv) {
     grens_c: null, bron: 'nieuwe lening in HoldingLener', volgorde: 0 };
 }
 // Een nieuwe partij uit het adresboek (Contacten, register, leverancier, KvK): in het geheugen, met een vaste id uit soort en naam
-function nieuwePartijId(soort, naam) { return 'np-' + fnv(soort + '|' + String(naam).toLowerCase().replace(/\s+/g, ' ').trim()).slice(0, 10); }
+// review Codex ronde 2 MOET 1: naam alleen is niet genoeg (naamgenoten); KvK-nummer en het adres uit het adresboek tellen mee
+function nieuwePartijId(soort, naam, kvk, adres) { const n = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim(); return 'np-' + fnv([soort, n(naam), n(kvk), n(adres)].join('|')).slice(0, 10); }
 // Een rij uit nieuw → een lening (in het geheugen). partijen wordt aangevuld met nieuwe partijen uit het adresboek.
 function nieuwLeningUit(rij, partijen) {
   const inv = rij.invoer;
@@ -2080,11 +2081,13 @@ function maak(o) {
       if (nw) {
         const naam = tekstIn(nw.naam, 120), soort = nw.soort === 'bedrijf' ? 'bedrijf' : 'persoon';
         if (naam.length < 2) { fouten.push(`${k}: de naam`); continue; }
-        const bestaand = Array.from(partijen.values()).find((p) => !p.nieuw && p.naam.toLowerCase() === naam.toLowerCase());
+        const kvk0 = String(nw.kvk || '').replace(/\D/g, ''), kvk = /^\d{8}$/.test(kvk0) ? kvk0 : null;
+        // dezelfde partij als in het register alleen bij dezelfde naam én soort, en (bij een bedrijf met KvK) hetzelfde KvK-nummer; anders nieuw
+        const regSoort = (p) => (p.soort === 'bedrijf' || p.soort === 'bank' ? 'bedrijf' : p.soort === 'persoon' ? 'persoon' : null);
+        const bestaand = Array.from(partijen.values()).find((p) => !p.nieuw && regSoort(p) === soort && p.naam.toLowerCase() === naam.toLowerCase() && (!kvk || !p.kvk || p.kvk === kvk));
         if (bestaand) { inv[k] = bestaand.id; continue; }
-        inv[k] = nieuwePartijId(soort, naam);
-        const kvk = String(nw.kvk || '').replace(/\D/g, '');
-        inv.nieuwe_partij[k] = { naam, soort, kvk: /^\d{8}$/.test(kvk) ? kvk : null, bron: tekstIn(nw.bron, 40) || null };
+        inv[k] = nieuwePartijId(soort, naam, kvk, nw.adres);
+        inv.nieuwe_partij[k] = { naam, soort, kvk, bron: tekstIn(nw.bron, 40) || null };
         if (!partijen.has(inv[k])) partijen.set(inv[k], { id: inv[k], naam, soort, positie: null, kvk: inv.nieuwe_partij[k].kvk, nieuw: true, rekeningen: [], bank_tekst: [] });
       } else {
         const id = String(x[k] || '');
@@ -2123,6 +2126,7 @@ function maak(o) {
     inv.bijzonderheden = tekstIn(x.bijzonderheden, 1200) || null;
     inv.vervroegd = x.vervroegd !== false;
     inv.toestemming = tekstIn(x.toestemming, 120) || null;
+    inv.woning = inv.soort === 'woninglening' ? tekstIn(x.woning, 160) || null : null;   // review Codex ronde 2 MOET 2: het adres van de woning apart
     // de gegevens voor het contract per kant (worden bevroren in de lening; ook onthouden per partij)
     inv.gegevens = {};
     for (const k of ['gever', 'nemer']) {

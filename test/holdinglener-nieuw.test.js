@@ -180,7 +180,7 @@ test('contract: Davids tekst per soort partij, bedrag in woorden, kenmerk, schem
   assert.ok(!/CONCEPT/.test(h.contractVan(r.id).md), 'ter tekening = schoon document');
   // woninglening aan jou privé met toestemming van de echtgenoot
   const w = post(h, { actie: 'bewaar', gever: 'hold', nemer: 'ik', soort: 'woninglening', vorm: 'annuitair', bedrag: '25000', rente: '4,2', ingang: '2026-12-01', eerste: '2027-07-01',
-    termijnen: 360, aflossingsvrij_mnd: 7, toestemming: 'Pia Partner', gegevens: { gever: GEG.gever, nemer: { naam: 'Ik Proef', adres: 'Thuis 1, 1111 AA Proefstad', plaats: 'Proefstad' } } }).body;
+    termijnen: 360, aflossingsvrij_mnd: 7, toestemming: 'Pia Partner', woning: 'Thuis 1, 1111 AA Proefstad', gegevens: { gever: GEG.gever, nemer: { naam: 'Ik Proef', adres: 'Thuis 1, 1111 AA Proefstad', plaats: 'Proefstad' } } }).body;
   const wc = h.contractVan(w.id).md;
   assert.match(wc, /OVEREENKOMST VAN GELDLENING EIGEN WONING/);
   assert.match(wc, /artikel 1:88 lid 1 sub a/);
@@ -260,10 +260,27 @@ test('review Codex MOET 2: woningcontract volgt de partijvorm (maatschap als gev
     eerste: '2027-01-01', schema: [{ nr: 1, op: '2027-01-01', termijn: 1004000, rente: 4000, aflossing: 1000000, saldo: 0 }], vandaag: '2026-11-30',
     gever: { vorm: 'maatschap', naam: 'Maatschap Proef', adres: 'Plein 2, Dorp', plaats: 'Dorp', kvk: '11112222', vertegenwoordiger: 'C Maat' },
     nemer: { vorm: 'personen', naam: 'A Proef', naam2: 'B Proef', adres: 'Straat 1, Stad', plaats: 'Stad' } };
+  assert.deepStrictEqual(CT.contract(basis).ontbreekt, ['het adres van de woning'], 'ronde 2 MOET 2: de woning apart, verplicht');
+  basis.woning = 'Nieuwbouwlaan 5, Stad';
   const md = CT.contract(basis).md;
+  assert.match(md, /staande en gelegen te Nieuwbouwlaan 5, Stad/);
+  assert.match(md, /te allen tijde bevoegd tot gehele of gedeeltelijke vervroegde aflossing/);
+  assert.match(CT.contract(Object.assign({}, basis, { vervroegd: false })).md, /alleen mogelijk met voorafgaande schriftelijke toestemming/, 'ronde 2 MOET 3');
   assert.ok(!/besloten vennootschap/.test(md), 'een maatschap is geen bv');
   assert.match(md, /een maatschap, gevestigd te Dorp/);
   assert.match(md, /\*\*A Proef\*\* en \*\*B Proef\*\*, wonende te Straat 1/);
+});
+
+test('review Codex ronde 2 MOET 1: naamgenoten zijn niet vanzelf dezelfde partij', () => {
+  const { h } = maak();
+  const a = post(h, Object.assign({}, VADER, { nemer: undefined, nemer_nieuw: { naam: 'Kees Gelijk', soort: 'persoon', adres: 'Weg 1, Dorp A' } })).body;
+  const b = post(h, Object.assign({}, VADER, { nemer: undefined, nemer_nieuw: { naam: 'Kees Gelijk', soort: 'persoon', adres: 'Laan 9, Dorp B' } })).body;
+  const c = post(h, Object.assign({}, VADER, { nemer: undefined, nemer_nieuw: { naam: 'Kees Gelijk', soort: 'persoon', adres: 'Weg 1, Dorp A' } })).body;
+  const ids = Object.fromEntries(ov(h).in_voorbereiding.map((x) => [x.id, x.nemer.id]));
+  assert.notStrictEqual(ids[a.id], ids[b.id], 'twee adressen = twee partijen');
+  assert.strictEqual(ids[a.id], ids[c.id], 'zelfde naam en adres = dezelfde partij');
+  const bedrijf = post(h, Object.assign({}, VADER, { nemer: undefined, nemer_nieuw: { naam: 'Jan Voorbeeld', soort: 'bedrijf', kvk: '99998888' } })).body;
+  assert.notStrictEqual(ov(h).in_voorbereiding.find((x) => x.id === bedrijf.id).nemer.id, 'vriend', 'een bedrijf met dezelfde naam als een persoon is een andere partij');
 });
 
 test('review Codex MOET 4: 2026-01 is hetzelfde nummer als 2026-1', () => {
