@@ -220,6 +220,11 @@ test('kwijtingsverklaring bij een kwijtschelding (op proef) als stuk; de stand v
   const h2 = HL.maak({ map: map2, nu: NU, entiteit: () => null });
   const s2 = h2.woningStand('2026-11-30');
   assert.ok(s2 && s2.stand === 0 && s2.stand_bron === 'afgelost', JSON.stringify(s2));
+  st.leningen[0].verloop = [{ op: '2026-06-01', soort: 'aflossing', bedrag: '16000', tekst: 'proef: rest afgelost' }]; st.versie = 'f7c';
+  fs.writeFileSync(path.join(map2, 'startvulling.json'), JSON.stringify(st));
+  const vroeg = h2.woningStand('2026-01-15'), laat = h2.woningStand('2026-11-30');
+  assert.ok(vroeg && vroeg.stand > 0, 'vóór het einde: de stand van toen (review ronde 2) ' + JSON.stringify(vroeg));
+  assert.strictEqual(laat.stand, 0);
 });
 
 test('server.js en Vastgoed: routes, Socev-luik en de woninglening uit HoldingLener', () => {

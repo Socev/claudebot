@@ -3174,8 +3174,13 @@ function maak(o) {
     const L = w.leningen.get('woninglening') || Array.from(w.leningen.values()).find((y) => y.soort === 'woninglening' && LOPEND.has(y.status));
     if (!L) return null;
     // review Codex MOET 3: een beëindigde woninglening (afgelost, kwijtgescholden …) is stand 0, geen ontbrekende bron (anders de oude vault-stand)
-    if (!LOPEND.has(L.status)) { const e = leningSaldo(L, dag); const v0 = L.voorwaarden[0] || {}; return { hoofdsom: v0.hoofdsom_c != null ? v0.hoofdsom_c / 100 : null, ingang: v0.vanaf || null, rente_pct: renteGetal(v0.rente), stand: 0, stand_op: e.op || null, stand_bron: L.status, bron: 'HoldingLener', lening: L.id }; }
-    const s = leningSaldo(L, dag);
+    // review ronde 2: vóór het einde rekent hij alsof hij nog loopt (zoals de rapporten), pas vanaf het einde stand 0
+    let s;
+    if (!LOPEND.has(L.status)) {
+      const eind = L.verloop.map((x) => x.op).filter(isoGoed).sort().pop() || null, v0 = L.voorwaarden[0] || {};   // het einde = de laatste beweging
+      if (!eind || dag >= eind) return { hoofdsom: v0.hoofdsom_c != null ? v0.hoofdsom_c / 100 : null, ingang: v0.vanaf || null, rente_pct: renteGetal(v0.rente), stand: 0, stand_op: eind, stand_bron: L.status, bron: 'HoldingLener', lening: L.id };
+      s = leningSaldo(Object.assign({}, L, { status: 'lopend' }), dag);
+    } else s = leningSaldo(L, dag);
     if (s.bedrag_c == null) return null;
     const v = L.voorwaarden.filter((y) => y.vanaf <= dag).sort((a, b) => (a.vanaf < b.vanaf ? -1 : 1));
     const eerste = v[0] || L.voorwaarden[0] || {}, nu0 = v[v.length - 1] || eerste;
