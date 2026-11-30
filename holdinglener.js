@@ -1959,7 +1959,7 @@ function maak(o) {
       { posities: positiesVan([r.invoer.gever, r.invoer.nemer], nw.partijen) }));
     return { ok: true, vandaag: dag, posities, eigen, aantal: leningen.size, startvulling: bij.gelezen ? 'net ingelezen' : 'bijgewerkt',
       hypotheek_bank: bank && bank.ok ? { op: bank.op, delen: bank.delen } : null, leeg: leningen.size === 0, bank: bankBlok(kop, partijen, leningen), proef, fouten,
-      in_voorbereiding: voorbereiding, nieuw_kan: !!contractMaker, rente: (() => { try { return renteOverzicht(metDb((db) => normenLees(db), false), dag); } catch (e) { return null; } })() };
+      in_voorbereiding: voorbereiding, nieuw_kan: !!contractMaker, rapporten: rapportSoorten(), rente: (() => { try { return renteOverzicht(metDb((db) => normenLees(db), false), dag); } catch (e) { return null; } })() };
   }
   function leningDetail(id) {
     bijwerken();
@@ -2928,6 +2928,38 @@ function maak(o) {
       return { status: 500, body: { ok: false, fout: 'HoldingLener kon dit niet verwerken' } };
     }
   }
+  // ── wv4446 (fase 6, plan v2 § 5): rapporten voor de boekhouder. holdinglener-rapport.js rekent met de functies van het scherm op dezelfde
+  // wereld (register + bevestigde gebeurtenissen + bank); hier alleen de invoer toetsen en de wereld klaarzetten. Alleen lezen.
+  // b: { soort, positie, jaar, lening?, jr? (jaarrekeningposten uit de financiële databank, door de pod opgehaald), jr_fout? }
+  const rapportMaker = (() => { try { return require(path.join(__dirname, 'holdinglener-rapport.js')); } catch (e) { return null; } })();
+  function rapportInvoer(b) {
+    const x = b && typeof b === 'object' ? b : {};
+    const soort = String(x.soort || '');
+    if (!rapportMaker || !rapportMaker.RAPPORTEN[soort]) throw new Fout(400, 'soort is een van: ' + Object.keys(rapportMaker ? rapportMaker.RAPPORTEN : {}).join(', '));
+    const dag = vandaagVan(), nuJaar = Number(dag.slice(0, 4));
+    const jaar = x.jaar === undefined || x.jaar === null || x.jaar === '' ? nuJaar - 1 : Number(x.jaar);
+    if (!Number.isInteger(jaar) || jaar < 2015 || jaar > nuJaar) throw new Fout(400, `jaar tussen 2015 en ${nuJaar}`);
+    let positie = String(x.positie || (soort === 'aangifte' ? 'prive' : ''));
+    if (!POSITIE_IDS.has(positie)) throw new Fout(400, 'positie is een van: ' + POSITIES.map((p) => p.id).join(', '));
+    const lening = x.lening === undefined || x.lening === null || x.lening === '' ? null : String(x.lening);
+    if (lening !== null && !/^[a-z0-9-]{1,60}$/.test(lening)) throw new Fout(400, 'lening (id) ongeldig');
+    return { soort, jaar, positie, lening, dag, fin: rapportMaker.FIN_ENT[positie] || null };
+  }
+  function rapport(b) {
+    const inv = rapportInvoer(b);
+    bijwerken();
+    const W0 = wereld(false), Wb = wereld(false);
+    const bank = metBankstand(Wb.leningen);
+    if (inv.lening && !W0.leningen.has(inv.lening)) throw new Fout(404, 'deze lening staat niet in het register');
+    let kop = null;
+    try { kop = koppeling(Wb.partijen, Wb.leningen, inv.dag); } catch (e) { kop = null; }   // de bank is een aanvulling
+    rcStanden(kop, Wb.leningen); rcStanden(kop, W0.leningen);
+    const N = metDb((db) => normenLees(db), false);
+    const jr = Array.isArray(b && b.jr) ? b.jr : null;
+    return rapportMaker.maak(Object.assign({}, inv, { W0, Wb: bank && bank.ok ? Wb : null, bankOp: bank && bank.ok ? bank.op : null, kop, N, jr,
+      jrFout: b && b.jr_fout ? String(b.jr_fout).slice(0, 120) : null, H: { leningSaldo, schemaSamen, delenVan, hoogsteStand, kantVan, LOPEND, POSITIES, normOp } }));
+  }
+  const rapportSoorten = () => (rapportMaker ? Object.entries(rapportMaker.RAPPORTEN).map(([id, naam]) => ({ id, naam })) : []);
   function info() {   // alleen aantallen, nooit een naam of bedrag (voor /health)
     try {
       return metDb((db) => {
@@ -2943,7 +2975,7 @@ function maak(o) {
     } catch (e) { return { aan: true, fout: true }; }
   }
   return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal,
-    ecbNodig, ecbBij, ecbMislukt, ecbStand, renteRonde, renteGemeld, renteGesloten, boxGemeld, normVoorstel, normBesluit, normen };
+    ecbNodig, ecbBij, ecbMislukt, ecbStand, renteRonde, renteGemeld, renteGesloten, boxGemeld, normVoorstel, normBesluit, normen, rapport, rapportInvoer, rapportSoorten };
 }
 
 module.exports = { maak, schemaDeel, schemaSaldo, annuiteit, leningSaldo, eerstvolgende, hoogsteStand, schemaSamen, schemaVoorScherm, positieOverzicht, kantVan,
