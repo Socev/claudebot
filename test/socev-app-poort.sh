@@ -2733,7 +2733,8 @@ async function bewijs(o) {
         // wv4320: de vijfde aanroep is sinds wv4182 het kelderdossier van Vastgoed (pdf die de pod zelf maakt, vast kanaal hoofd, geen agentroute)
         && /const m = appBewaar\(id, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: 'Kelderdossier \(Vastgoed\)'/.test(volSrc)
         // wv4442: de zesde is de notitie bij een HoldingLener-gebeurtenis (ook een pdf die de pod zelf maakt, vast kanaal hoofd, geen agentroute)
-        && /const m = appBewaar\(bid, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: 'Notitie \(HoldingLener\)'/.test(volSrc));
+        // wv4443: dezelfde plek maakt nu ook het contract van een nieuwe lening (pdf + Word); vaste labels, nooit een agentroute
+        && /const m = appBewaar\(bid, dir, \{ soort: 'beurt', kanaal: 'hoofd', app: true, label: soort === 'contract' \? 'Contract \(HoldingLener\)' : 'Notitie \(HoldingLener\)'/.test(volSrc));
       // wv716: de vierde ingang is de opvangronde na een herstart (appVerlorenAfronden), met dezelfde kanaalpoort als processJob (C8)
       toets('11 wv716: appVerlorenAfronden bewaart alleen via APP_KANAAL_VAN_CHAT, als beurt met na_herstart', /const k = APP_KANAAL_VAN_CHAT\[x\.chat_id\];\s*if \(k\) \{\s*const m = appBewaar\(id, path\.join\(IO, id, 'out'\), \{ soort: 'beurt', kanaal: k, app: true, na_herstart: true/.test(volSrc));
       toets('11 appRoute: zonder prefix = socev', H.appRoute('vakantie') === 'socev' && H.appRoute(' Machinekamer: x') === 'machinekamer' && H.appRoute('david:x') === 'david');
