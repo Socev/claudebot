@@ -24,7 +24,7 @@ function start() {
     { id: 'auto', naam: 'Autolening proef', gever: 'hold', nemer: 'ik', soort: 'lening', status: 'lopend', teken: 'getekend',
       voorwaarden: [{ vanaf: '2026-01-01', vorm: 'annuitair', hoofdsom: '6000', rente: '5', termijnen: 24, eerste: '2026-02-01' }] },
     { id: 'rc', naam: 'Rekening-courant proef', gever: 'hold', nemer: 'samen', soort: 'rekening-courant', status: 'lopend', teken: 'getekend', saldo_uit: 'stand',
-      voorwaarden: [{ vanaf: '2023-01-01', vorm: 'rekening-courant', rente: '4', grens: '17500' }],
+      voorwaarden: [{ vanaf: '2023-01-01', vorm: 'rekening-courant', rente: '4', grens: '17500' }], bank: { mutaties: true },
       standen: [{ op: '2025-12-31', bedrag: '15000', bron: 'proef boekhouder' }] },
     { id: 'kort-a', naam: 'Kort A', gever: 'hold', nemer: 'ik', soort: 'kortlopend', status: 'lopend', teken: 'geen_contract', in_lening: 'rc', saldo_uit: 'stand',
       voorwaarden: [{ vanaf: '2025-04-09', vorm: 'geen' }], standen: [{ op: '2025-04-09', bedrag: '6500', bron: 'proef' }] },
@@ -338,4 +338,53 @@ test('hypotheek, lease en vreemde munt kennen hier geen levenscyclus', () => {
   const hyp = { id: 'h', naam: 'H', gever: 'b', nemer: 's', soort: 'hypotheek', status: 'lopend', valuta: 'EUR', voorwaarden: [{ deel: 'A' }, { deel: 'B' }] };
   assert.match(String(HL.actiesVan(hyp, p).aflossing), /Vastgoed/);
   assert.notStrictEqual(HL.actiesVan(Object.assign({}, hyp, { soort: 'lening', valuta: 'GMD', voorwaarden: [] }), p).rente, true);
+});
+
+test('review Codex MOET 1: twee gebeurtenissen op dezelfde dag tellen allebei (stand en schema)', () => {
+  const a = maak({ nu: () => new Date('2026-12-20T10:00:00Z') });
+  a.app.overzicht();
+  for (const [bedrag, id] of [['1000', 'vriend-lening'], ['2000', 'vriend-lening']]) {
+    const p = doe(a, { actie: 'proef', soort: 'aflossing', lening: id, op: '2026-12-15', bedrag, reden: 'contant' });
+    assert.strictEqual(p.status, 200, JSON.stringify(p.body));
+    doe(a, { actie: 'bevestig', id: p.body.id });
+  }
+  assert.strictEqual(a.app.leningDetail('vriend-lening').lening.saldo.bedrag_c, 250000, '5.500 − 1.000 − 2.000');
+  const te = doe(a, { actie: 'voorstel', soort: 'aflossing', lening: 'vriend-lening', op: '2026-12-15', bedrag: '2600', reden: 'x' });
+  assert.strictEqual(te.status, 400, 'boven het resterende saldo van dezelfde dag');
+  const d0 = a.app.leningDetail('auto'), s0 = d0.schema.regels.filter((r) => r.op < '2026-12-15').pop().saldo;
+  for (const bedrag of ['500', '700']) { const p = doe(a, { actie: 'proef', soort: 'aflossing', lening: 'auto', op: '2026-12-15', bedrag, reden: 'extra' }); assert.strictEqual(p.status, 200, JSON.stringify(p.body)); doe(a, { actie: 'bevestig', id: p.body.id }); }
+  const d = a.app.leningDetail('auto');
+  assert.strictEqual(d.lening.saldo.bedrag_c, s0 - 120000, 'schema: beide aflossingen, de tweede overschrijft de eerste niet');
+  assert.strictEqual(d.schema.regels.filter((r) => r.termijn > 0).pop().saldo, 0);
+});
+
+test('review Codex MOET 2: een aflossing via de bank op de rekening-courant (of een lening daarin) wordt geweigerd; buiten de bank telt één keer', () => {
+  const a = maak({ nu: () => new Date('2026-12-20T10:00:00Z') });
+  a.app.overzicht();
+  const r1 = doe(a, { actie: 'voorstel', soort: 'aflossing', lening: 'rc', op: '2026-12-15', bedrag: '1000', bank: true, reden: 'x' });
+  assert.strictEqual(r1.status, 400);
+  assert.match(r1.body.fout, /telt de bank de betaling al mee/);
+  assert.strictEqual(doe(a, { actie: 'voorstel', soort: 'aflossing', lening: 'kort-a', op: '2026-12-15', bedrag: '100', bank: true, reden: 'x' }).status, 400);
+  assert.strictEqual(a.app.leningDetail('rc').leven.bank_kan, false);
+  assert.strictEqual(a.app.leningDetail('auto').leven.bank_kan, true);
+  const voor = a.app.leningDetail('rc').lening.saldo.bedrag_c;
+  const p = doe(a, { actie: 'proef', soort: 'aflossing', lening: 'rc', op: '2026-12-15', bedrag: '1000', bank: false, reden: 'verrekend met dividend' });
+  doe(a, { actie: 'bevestig', id: p.body.id });
+  assert.strictEqual(a.app.leningDetail('rc').lening.saldo.bedrag_c, voor - 100000);
+});
+
+test('review Codex MOET 3: wat een lening in de rekening-courant verlaagt, verlaagt de rekening-courant en de totalen ook', () => {
+  const a = maak({ nu: () => new Date('2026-12-20T10:00:00Z') });
+  a.app.overzicht();
+  const rc0 = a.app.leningDetail('rc').lening.saldo.bedrag_c, tot0 = pos(a, 'prive_cynthia').schuldig_c;
+  const p = doe(a, { actie: 'proef', soort: 'oninbaar', lening: 'kort-a', op: '2026-12-15', bedrag: '500', reden: 'deel kwijt' });
+  assert.strictEqual(p.status, 200, JSON.stringify(p.body));
+  assert.ok(p.body.voorstel.effect.per.some((x) => x.lening === 'rc' && x.na_c === x.voor_c - 50000), 'het voorstel noemt de rekening-courant');
+  doe(a, { actie: 'bevestig', id: p.body.id });
+  assert.strictEqual(a.app.leningDetail('kort-a').lening.saldo.bedrag_c, 600000);
+  assert.strictEqual(a.app.leningDetail('rc').lening.saldo.bedrag_c, rc0 - 50000);
+  assert.strictEqual(pos(a, 'prive_cynthia').schuldig_c, tot0 - 50000, 'de totalen volgen');
+  const k = doe(a, { actie: 'proef', soort: 'kwijtschelding', lening: 'kort-b', op: '2026-12-16', geheel: true, reden: 'gift' });
+  doe(a, { actie: 'bevestig', id: k.body.id });
+  assert.strictEqual(a.app.leningDetail('rc').lening.saldo.bedrag_c, rc0 - 50000 - 120000, 'geheel kwijtgescholden: de rekening-courant ook omlaag');
 });

@@ -475,10 +475,26 @@ function enkelDeel(L, d) {
   if (delen.length > 1) throw new Fout(400, `${L.naam} heeft meer dan één deel; dat kan hier niet`);
   return delen[0] || null;
 }
-function saldoVoor(L, d) {
+function saldoVoor(L, d) {   // het saldo bij het begin van dag d, met eerdere gebeurtenissen op dezelfde dag erbij (review Codex MOET 1)
   const s = leningSaldo(L, dagPlus(d, -1));
   if (s.bedrag_c == null) throw new Fout(400, `het saldo van ${L.naam} op ${nlDag(dagPlus(d, -1))} is niet bekend; leg eerst een stand vast`);
-  return s.bedrag_c;
+  return s.bedrag_c + (L.deltas || []).filter((x) => x.op === d).reduce((a, x) => a + x.c, 0);
+}
+const voorIngang = (regels, d) => regels.filter((x) => x.op < d || (x.op === d && x.soort === 'wijziging'));   // een eerdere wijziging op dezelfde dag telt mee
+// Een lening die in een rekening-courant meetelt (in_lening): wat haar saldo verlaagt, verlaagt ook die rekening-courant (review Codex MOET 3)
+function ookInRc(L, leningen, d, x, bron, tekst) {
+  const R = L.in_lening ? leningen.get(L.in_lening) : null;
+  if (!R || !LOPEND.has(R.status) || !x) return null;
+  const voor = leningSaldo(R, d).bedrag_c;
+  addDelta(R, '', d, -x, bron);
+  R.verloop.push({ op: d, soort: 'gebeurtenis', bedrag_c: -x, tekst: `${tekst} (${L.naam}, telt hierin mee)`, bron, bank: 0 });
+  return { lening: R.id, voor_c: voor, na_c: voor == null ? null : voor - x };
+}
+// Een aflossing via de bank op een lening waarvan de bank het saldo al afleidt (rekening-courant met mutaties), of die in een rekening-courant
+// meetelt, zou dubbel tellen (review Codex MOET 2): daar alleen een aflossing buiten de bank vastleggen.
+function bankTeltAl(L, leningen) {
+  const R = L.in_lening ? leningen.get(L.in_lening) : null;
+  return !!((L.bank && L.bank.mutaties) || L.in_lening || (R && R.bank && R.bank.mutaties));
 }
 // Een nieuwe versie van de voorwaarden vanaf d (in het geheugen). Met een lopend schema: beginstand = het saldo van het schema vóór d (of
 // schemaNa), eerste termijn = de eerstvolgende oude termijn, einde = de laatste oude termijn (zelfde looptijd), tenzij de wijziging iets anders zegt.
@@ -489,7 +505,7 @@ function nieuweVersie(L, d, wijz, schemaNa) {
     start_c: null, start_op: null, termijn_c: null });
   const regels = dl ? dl.sch.regels : [];
   if (regels.some((x) => x.termijn > 0)) {
-    const voor = regels.filter((x) => x.op < d), rest = regels.filter((x) => x.op >= d && x.termijn > 0);
+    const voor = voorIngang(regels, d), rest = regels.filter((x) => x.op >= d && x.termijn > 0);
     nv.start_c = schemaNa != null ? schemaNa : (voor.length ? voor[voor.length - 1].saldo : dl.sch.begin_c);
     nv.start_op = d;
     nv.eerste = rest.length ? rest[0].op : null;
@@ -519,7 +535,7 @@ function verlaag(L, d, x, bron, versie) {
   const nodig = dl && dl.sch.regels.some((r) => r.termijn > 0);
   return { voor, na, toepassen: () => {
     if (nodig) {
-      const vs = dl.sch.regels.filter((r) => r.op < d).pop();
+      const vs = voorIngang(dl.sch.regels, d).pop();
       const s0 = vs ? vs.saldo : dl.sch.begin_c;
       nieuweVersie(L, d, Object.assign({ bron }, versie || {}), versie && versie.vorm === 'geen' ? 0 : Math.max(0, (s0 || 0) - x));
     } else if (versie && versie.vorm === 'geen' && dl && dl.v.vorm !== 'geen') nieuweVersie(L, d, { bron, vorm: 'geen' }, 0);
@@ -588,10 +604,12 @@ function pasEen(g, leningen, partijen) {
   const acties = actiesVan(L, partijen);
   if (g.soort !== 'oversluiten' && acties[g.soort] !== true) throw new Fout(400, String(acties[g.soort] || 'kan niet'));
   if (g.soort === 'aflossing') {
+    if (x.bank && bankTeltAl(L, leningen)) throw new Fout(400, 'hier telt de bank de betaling al mee (rekening-courant); leg alleen een aflossing buiten de bank vast (contant of verrekend)');
     const v = verlaag(L, d, g.bedrag_c, bron);
     v.toepassen();
     L.verloop.push({ op: d, soort: 'aflossing', bedrag_c: g.bedrag_c, tekst: x.bank ? 'extra aflossing (logboek)' : 'extra aflossing, niet via de bank (logboek)', bron, bank: x.bank ? null : 0 });
-    return { per: [{ lening: L.id, voor_c: v.voor, na_c: v.na }] };
+    const rc = ookInRc(L, leningen, d, g.bedrag_c, bron, 'aflossing');
+    return { per: [{ lening: L.id, voor_c: v.voor, na_c: v.na }].concat(rc ? [rc] : []) };
   }
   if (g.soort === 'oninbaar') {
     const voor = saldoVoor(L, d), bedrag = g.geheel ? voor : g.bedrag_c;
@@ -599,7 +617,8 @@ function pasEen(g, leningen, partijen) {
     v.toepassen();
     L.afgeboekt_c = (L.afgeboekt_c || 0) + bedrag;
     L.verloop.push({ op: d, soort: 'afboeking', bedrag_c: bedrag, tekst: g.geheel ? 'geheel oninbaar: afgeboekt (de vordering blijft juridisch bestaan)' : 'deels oninbaar: afgeboekt', bron, bank: 0 });
-    return { per: [{ lening: L.id, voor_c: v.voor, na_c: v.na }], afgeboekt_c: bedrag };
+    const rc = ookInRc(L, leningen, d, bedrag, bron, 'afgeboekt');
+    return { per: [{ lening: L.id, voor_c: v.voor, na_c: v.na }].concat(rc ? [rc] : []), afgeboekt_c: bedrag };
   }
   if (g.soort === 'dubieus') { L.dubieus = { op: d, reden: g.reden }; return { per: [] }; }
   if (g.soort === 'kwijtschelding') {
@@ -609,11 +628,12 @@ function pasEen(g, leningen, partijen) {
     if (bedrag > jur) throw new Fout(400, `meer dan er openstaat (${geldTekst(jur)})`);
     const uitAfg = Math.min(bedrag, afg), daling = bedrag - uitAfg;
     let na = voor;
-    if (g.geheel) { na = 0; L.status = 'kwijtgescholden'; }
+    if (g.geheel) { na = 0; L.status = 'kwijtgescholden'; if (voor) addDelta(L, '', d, -voor, bron); }
     else if (daling > 0) { const v = verlaag(L, d, daling, bron); v.toepassen(); na = v.na; }
     L.afgeboekt_c = afg - uitAfg;
     L.verloop.push({ op: d, soort: 'kwijtschelding', bedrag_c: bedrag, tekst: g.geheel ? 'kwijtgescholden (het juridische einde)' : 'deels kwijtgescholden', bron, bank: 0 });
-    return { per: [{ lening: L.id, voor_c: voor, na_c: na }], kwijt_c: bedrag };
+    const rc = ookInRc(L, leningen, d, voor - na, bron, 'kwijtgescholden');
+    return { per: [{ lening: L.id, voor_c: voor, na_c: na }].concat(rc ? [rc] : []), kwijt_c: bedrag };
   }
   if (g.soort === 'rente' || g.soort === 'addendum') {
     const wijz = g.soort === 'rente' ? { rente: x.rente } : Object.assign({}, x);
@@ -1544,7 +1564,7 @@ function maak(o) {
       routes: acties && acties.oninbaar === true ? routesOninbaar(L, partijen, leningen, dagPlus(dag, 1)) : null,
       afgeboekt_c: L.afgeboekt_c || 0, juridisch_c: sal.bedrag_c != null ? sal.bedrag_c + (L.afgeboekt_c || 0) : null, dubieus: L.dubieus || null,
       overgesloten_naar: L.overgesloten_naar || null, ontstaan_uit: L.ontstaan_uit || null, rente_nu: hoofd.rente != null ? String(hoofd.rente) : null, vorm_nu: hoofd.vorm || null,
-      vault: !!vaultPad() };
+      vault: !!vaultPad(), bank_kan: !bankTeltAl(L, leningen), in_rc: L.in_lening ? { id: L.in_lening, naam: naam(L.in_lening) } : null };
   }
   // ── fase 3 (wv4442): gebeurtenissen lezen, de wereld met en zonder proef, en de handelingen ──
   function heeftTabel(db, t) { return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t); }
