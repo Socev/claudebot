@@ -133,7 +133,10 @@ function schemaDeel(v) {
   }
   const begin = s;
   if (v.vorm === 'annuitair') {
-    const n = Number(v.termijnen) || 0;
+    // middenin (vanaf een bankstand) met een einddatum: het resterende aantal termijnen volgt uit de einddatum, niet uit het oorspronkelijke
+    // aantal (review Codex MOET 2); zonder einddatum geldt termijnen als het resterende aantal
+    let n = Number(v.termijnen) || 0;
+    if (mid && isoGoed(v.einde || '')) { n = 0; for (let e = v.eerste; e <= v.einde && n < 1200; e = maandPlus(v.eerste, (n) * p)) n++; }
     if (n <= 0) return leeg;
     const berekend = annuiteit(s, r, n, !!v.vooruit);
     let t = berekend, afwijking = false;
@@ -209,6 +212,8 @@ function leningSaldo(L, dag) {
   }
   const bekend = uit.filter((x) => x.bedrag_c !== null);
   if (!bekend.length) return { bedrag_c: null, op: null, soort: 'onbekend', bron: null, zeker: false, schema_c: heeftSchema ? schemaSom : null, delen: uit };
+  // een deel zonder bekend saldo: het totaal is onbekend (telt niet mee in de optelling), het bekende deel staat apart (review Codex MOET 3)
+  if (bekend.length < uit.length) return { bedrag_c: null, bekend_c: bekend.reduce((a, x) => a + x.bedrag_c, 0), op: null, soort: 'onvolledig', bron: null, zeker: false, schema_c: null, delen: uit };
   const ops = bekend.map((x) => x.op).filter(Boolean).sort();
   const soorten = Array.from(new Set(bekend.map((x) => x.soort)));
   const bronnen = Array.from(new Set(bekend.map((x) => x.bron).filter(Boolean)));
@@ -236,8 +241,8 @@ function eerstvolgende(L, dag) {
   return { op, bedrag_c: som, tekst: 'termijn', soort: 'termijn' };
 }
 // Hoogste stand in een jaar (rekening-courant): de stand op 1 januari (laatste stand vóór het jaar) en elke stand in het jaar.
-function hoogsteStand(L, jaar) {
-  const begin = `${jaar}-01-01`, eind = `${jaar}-12-31`;
+function hoogsteStand(L, jaar, tot) {   // tot = alleen standen tot en met die dag (Aandacht: tot vandaag)
+  const begin = `${jaar}-01-01`, eind = tot && tot < `${jaar}-12-31` ? tot : `${jaar}-12-31`;
   const st = L.standen.filter((x) => !x.deel);
   const voor = st.filter((x) => x.op < begin).sort((a, b) => (a.op < b.op ? -1 : 1)).pop();
   const kand = st.filter((x) => x.op >= begin && x.op <= eind).map((x) => ({ op: x.op, bedrag_c: x.bedrag_c }));
@@ -310,10 +315,15 @@ function aandachtVan(rijen, leningen, dag) {
   for (const r of rijen) {
     const L = leningen.get(r.id);
     const g = L.voorwaarden.find((v) => v.grens_c != null);
-    if (g && r.saldo.bedrag_c != null && r.saldo.bedrag_c > g.grens_c) {
-      const h = hoogsteStand(L, dag.slice(0, 4));
-      uit.push({ soort: 'grens', lening: L.id, tekst: `${L.naam} staat op ${geldTekst(r.saldo.bedrag_c)} (${nlDag(r.saldo.op)}), boven de grens van ${geldTekst(g.grens_c)}: dit jaar is rentedragend.`
+    if (!g) continue;
+    // de grens geldt het hele jaar: toets de hoogste stand tot vandaag, niet alleen de huidige (review Codex MOET 4)
+    const h = hoogsteStand(L, dag.slice(0, 4), dag);
+    const nu = r.saldo.bedrag_c;
+    if (nu != null && nu > g.grens_c) {
+      uit.push({ soort: 'grens', lening: L.id, tekst: `${L.naam} staat op ${geldTekst(nu)} (${nlDag(r.saldo.op)}), boven de grens van ${geldTekst(g.grens_c)}: dit jaar is rentedragend.`
         + (h ? ` Hoogste stand in ${dag.slice(0, 4)}: ${geldTekst(h.bedrag_c)} op ${nlDag(h.op)}.` : '') });
+    } else if (h && h.bedrag_c > g.grens_c) {
+      uit.push({ soort: 'grens', lening: L.id, tekst: `${L.naam} kwam in ${dag.slice(0, 4)} boven de grens van ${geldTekst(g.grens_c)} (hoogste stand ${geldTekst(h.bedrag_c)} op ${nlDag(h.op)}): dit jaar is rentedragend, ook al staat hij nu lager.` });
     }
   }
   const zonder = rijen.filter((r) => ['niet_getekend', 'contract_volgt', 'geen_contract'].includes(r.teken) && LOPEND.has(r.status));
@@ -345,12 +355,15 @@ function positieOverzicht(pos, leningen, partijen, dag) {
     rijen.push(regelVan(L, partijen, dag, kant));
   }
   const lopend = rijen.filter((r) => LOPEND.has(r.status)), archief = rijen.filter((r) => !LOPEND.has(r.status));
-  const som = (k, f) => lopend.filter((r) => r.kant === k && r.telt && r.saldo.bedrag_c != null && (!f || f(r))).reduce((a, r) => a + r.saldo.bedrag_c, 0);
+  // alleen euro's tellen op; een lening in een andere munt (dalasi) staat apart per valuta en wordt nooit omgerekend (review Codex MOET 1)
+  const som = (k, f, val) => lopend.filter((r) => r.kant === k && r.telt && r.saldo.bedrag_c != null && r.valuta === (val || 'EUR') && (!f || f(r))).reduce((a, r) => a + r.saldo.bedrag_c, 0);
   const onbekend = lopend.filter((r) => r.telt && r.saldo.bedrag_c == null).length;
+  const andere = Array.from(new Set(lopend.filter((r) => r.telt && r.valuta !== 'EUR').map((r) => r.valuta))).sort()
+    .map((val) => ({ valuta: val, te_vorderen_c: som('vordering', null, val), schuldig_c: som('schuld', null, val) }));
   const sorteer = (a, b) => (a.volgorde - b.volgorde) || (a.naam < b.naam ? -1 : 1);
   const v = som('vordering'), s = som('schuld');
   return {
-    positie: pos, te_vorderen_c: v, schuldig_c: s, netto_c: v - s, waarvan_bank_c: som('schuld', (r) => r.bank), onbekend,
+    positie: pos, valuta: 'EUR', te_vorderen_c: v, schuldig_c: s, netto_c: v - s, waarvan_bank_c: som('schuld', (r) => r.bank), onbekend, andere_valuta: andere,
     vorderingen: lopend.filter((r) => r.kant === 'vordering').sort(sorteer),
     schulden: lopend.filter((r) => r.kant === 'schuld').sort(sorteer),
     binnen: binnen.filter((r) => LOPEND.has(r.status)).sort(sorteer),
@@ -522,6 +535,7 @@ function maak(o) {
     for (const L of leningen.values()) {
       for (const v of L.voorwaarden) {
         if (!v.bankdeel) continue;
+        if (v.vorm === 'annuitair' && !isoGoed(v.einde || '')) continue;   // zonder einddatum is de restlooptijd na een nieuwe stand niet te weten (review Codex MOET 2)
         const d = b.delen.find((x) => x && x.model === v.bankdeel);
         const c = d ? centen(Number(d.restschuld).toFixed(2)) : null;
         if (c === null || (v.start_op && v.start_op >= b.op)) continue;
@@ -606,7 +620,8 @@ function maak(o) {
       if (opdracht === 'kern') {
         const o = overzicht();
         return { status: 200, body: { ok: true, opdracht, vandaag: o.vandaag, posities: o.posities.map((p) => ({ positie: p.positie, naam: p.naam, te_vorderen_c: p.te_vorderen_c,
-          schuldig_c: p.schuldig_c, netto_c: p.netto_c, waarvan_bank_c: p.waarvan_bank_c, aandacht: p.aandacht.map((a) => a.tekst) })), link: link() } };
+          schuldig_c: p.schuldig_c, netto_c: p.netto_c, waarvan_bank_c: p.waarvan_bank_c, onbekend: p.onbekend, andere_valuta: p.andere_valuta, aandacht: p.aandacht.map((a) => a.tekst) })),
+          let_op: 'bedragen in eurocenten; andere valuta staan apart en zijn nooit omgerekend; een lening met onbekend saldo telt niet mee (onbekend)', link: link() } };
       }
       if (opdracht === 'positie') {
         const o = overzicht(), p = o.posities.find((y) => y.positie === String(x.positie || ''));

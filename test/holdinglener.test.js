@@ -163,22 +163,66 @@ test('Groep: binnen de kring valt weg, buiten de kring telt; de maatschap is bui
   assert.ok(HL.KRING.has('praktijkhouders') && !HL.KRING.has('groenhouten'));
   fs.rmSync(map, { recursive: true, force: true });
 });
-test('Aandacht: rekening-courant boven de grens met de hoogste stand van het jaar, en leningen zonder contract', () => {
+test('Aandacht: de rentegrens geldt het hele jaar (hoogste stand tot vandaag), en leningen zonder contract', () => {
+  // 1-1-2026 stond hij op 15.000 (boven 10.000), nu op 9.000: toch rentedragend (review Codex MOET 4)
   const { map, app } = metStart(start());
   const o = app.overzicht();
   const sam = o.posities.find((p) => p.positie === 'prive_cynthia');
-  assert.ok(!sam.aandacht.some((a) => a.soort === 'grens'), 'stand 9.000 < 10.000: geen grens');
+  const a = sam.aandacht.find((x) => x.soort === 'grens');
+  assert.ok(a && /kwam in 2026 boven de grens van € 10\.000/.test(a.tekst) && /hoogste stand € 15\.000 op 1-1-2026/.test(a.tekst) && /ook al staat hij nu lager/.test(a.tekst), a && a.tekst);
   const rc = app.leningDetail('rc');
   assert.deepStrictEqual(rc.lening.hoogste, { op: '2026-01-01', bedrag_c: 1500000 });
   const hold = o.posities.find((p) => p.positie === 'holding');
-  const t = hold.aandacht.find((a) => a.soort === 'teken');
+  const t = hold.aandacht.find((x) => x.soort === 'teken');
   assert.ok(t && /Woninglening proef \(niet getekend\)/.test(t.tekst) && /Lening vriend \(contract volgt\)/.test(t.tekst), t && t.tekst);
-  // boven de grens
-  const s = start(); s.leningen[1].standen.push({ op: '2026-05-01', bedrag: '12000', bron: 'proef' });
-  const m2 = metStart(s);
-  const a2 = m2.app.overzicht().posities.find((p) => p.positie === 'prive_cynthia').aandacht.find((a) => a.soort === 'grens');
-  assert.ok(a2 && /boven de grens/.test(a2.tekst) && /Hoogste stand in 2026: € 15\.000 op 1-1-2026/.test(a2.tekst), a2 && a2.tekst);
-  fs.rmSync(map, { recursive: true, force: true }); fs.rmSync(m2.map, { recursive: true, force: true });
+  // het hele jaar onder de grens: geen melding; een stand ná vandaag telt niet
+  const s1 = start(); s1.leningen[1].standen = [{ op: '2025-12-31', bedrag: '8000', bron: 'proef' }, { op: '2026-03-01', bedrag: '9000', bron: 'proef' }, { op: '2026-09-01', bedrag: '20000', bron: 'proef' }];
+  const m1 = metStart(s1);
+  assert.ok(!m1.app.overzicht().posities.find((p) => p.positie === 'prive_cynthia').aandacht.some((x) => x.soort === 'grens'));
+  // nu boven de grens
+  const s2 = start(); s2.leningen[1].standen.push({ op: '2026-05-01', bedrag: '12000', bron: 'proef' });
+  const m2 = metStart(s2);
+  const a2 = m2.app.overzicht().posities.find((p) => p.positie === 'prive_cynthia').aandacht.find((x) => x.soort === 'grens');
+  assert.ok(a2 && /staat op € 12\.000/.test(a2.tekst) && /Hoogste stand in 2026: € 15\.000 op 1-1-2026/.test(a2.tekst), a2 && a2.tekst);
+  for (const m of [map, m1.map, m2.map]) fs.rmSync(m, { recursive: true, force: true });
+});
+test('valuta: dalasi wordt nooit bij euro opgeteld (eigen regel per valuta)', () => {
+  const s = start(); s.partijen.push({ id: 'buur', naam: 'Buur Proef', soort: 'persoon' });
+  s.leningen.push({ id: 'gmd', naam: 'Lening in dalasi', gever: 'hold', nemer: 'buur', soort: 'lening', status: 'lopend', teken: 'getekend', valuta: 'GMD', saldo_uit: 'stand',
+    standen: [{ op: '2026-01-01', bedrag: '50000', bron: 'proef' }] });
+  const { map, app } = metStart(s);
+  const zonder = metStart(start());
+  const h = app.overzicht().posities.find((p) => p.positie === 'holding'), h0 = zonder.app.overzicht().posities.find((p) => p.positie === 'holding');
+  assert.strictEqual(h.te_vorderen_c, h0.te_vorderen_c);
+  assert.deepStrictEqual(h.andere_valuta, [{ valuta: 'GMD', te_vorderen_c: 5000000, schuldig_c: 0 }]);
+  assert.strictEqual(h.vorderingen.find((r) => r.id === 'gmd').valuta, 'GMD');
+  fs.rmSync(map, { recursive: true, force: true }); fs.rmSync(zonder.map, { recursive: true, force: true });
+});
+test('deels onbekend: een deel zonder saldo maakt het totaal onbekend; het telt niet mee en wordt geteld als onbekend', () => {
+  const s = start();
+  s.leningen.find((l) => l.id === 'hypo').voorwaarden.push({ deel: 'C', vanaf: '2020-01-01', vorm: 'geen', bron: 'proef' });
+  const { map, app } = metStart(s);
+  const sam = app.overzicht().posities.find((p) => p.positie === 'prive_cynthia');
+  const r = sam.schulden.find((x) => x.id === 'hypo');
+  assert.strictEqual(r.saldo.bedrag_c, null);
+  assert.strictEqual(r.saldo.soort, 'onvolledig');
+  assert.ok(r.saldo.bekend_c > 0);
+  assert.strictEqual(sam.onbekend, 1);
+  assert.strictEqual(sam.schuldig_c, 900000, 'alleen de rekening-courant (9.000); de hypotheek telt niet mee');
+  fs.rmSync(map, { recursive: true, force: true });
+});
+test('annuïtair vanaf een bankstand: restlooptijd uit de einddatum, niet uit het oorspronkelijke aantal', () => {
+  const v = { vorm: 'annuitair', hoofdsom_c: 2000000, rente: '6', termijnen: 120, eerste: '2026-07-01', start_c: 1000000, start_op: '2026-06-15', einde: '2027-06-01' };
+  const sch = HL.schemaDeel(v);
+  assert.strictEqual(sch.regels.length, 12);
+  assert.strictEqual(sch.regels[11].op, '2027-06-01');
+  assert.strictEqual(sch.regels[11].saldo, 0);
+  // in de app: een bankstand op een annuïtair deel zonder einddatum wordt niet overgenomen
+  const s = start(); s.leningen.push({ id: 'ann', naam: 'Annuïtair bankdeel', gever: 'bank', nemer: 'samen', soort: 'hypotheek', status: 'lopend', teken: 'getekend',
+    voorwaarden: [{ deel: 'X', bankdeel: 'HypoX', vanaf: '2020-01-01', vorm: 'annuitair', hoofdsom: '20000', rente: '6', termijnen: 60, eerste: '2020-02-01' }] });
+  const { map, app } = metStart(s, { bankstand: () => ({ op: '2026-06-05', delen: [{ model: 'HypoX', restschuld: 5000 }] }) });
+  assert.strictEqual(app.leningDetail('ann').delen[0].start_c, null);
+  fs.rmSync(map, { recursive: true, force: true });
 });
 test('hypotheek: delen samen per maand; nieuwere bankstand uit de vault wint', () => {
   const { map, app } = metStart(start(), { bankstand: () => ({ op: '2026-06-05', delen: [{ model: 'HypoA', restschuld: 39500.5, rente_pct: 2.1 }] }) });
