@@ -222,6 +222,10 @@ test('vervaldata naar Calendar: alleen getekend, zonder bedragen', () => {
   assert.strictEqual(a.rijen.filter((x) => /jaarlijkse termijn/.test(x.wat)).length, 4);
   for (const x of a.rijen) { assert.ok(!/€|\d+,\d{2}/.test(x.wat + x.actie), x.wat); assert.match(x.actie, /^\[jij\]/); }
   h.agendaGezet(r.id, a.rijen.length);
+  // review Codex ronde 4: ook bij meer dan 30 jaarlijkse termijnen staan ze er allemaal in
+  const lang = post(h, Object.assign({}, VADER, { periode_mnd: 12, termijnen: 40, eerste: '2027-12-01' })).body;
+  post(h, { actie: 'staat', id: lang.id, naar: 'ter_tekening' }); post(h, { actie: 'staat', id: lang.id, naar: 'getekend' });
+  assert.strictEqual(h.agendaRijen(lang.id).rijen.filter((x) => /jaarlijkse termijn/.test(x.wat)).length, 39);
   assert.strictEqual(h.agendaRijen(r.id).al.aantal, a.rijen.length);
 });
 

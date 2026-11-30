@@ -2314,7 +2314,8 @@ function maak(o) {
     const einde = sch ? sch.regels[sch.regels.length - 1].op : inv.einde;
     if (einde) uit.push({ datum: einde, entiteit: ent, wat: `**Lening ${r.nummer} loopt af: ${sch ? 'laatste termijn' : 'alles terug'}** (${wie}) ${merk}`, actie: '[jij] David: nagaan of alles terug is; daarna de lening in HoldingLener afsluiten', signaleer: 30 });
     if (inv.rentevast_tot) uit.push({ datum: inv.rentevast_tot, entiteit: ent, wat: `**Lening ${r.nummer}: einde rentevaste periode** (${wie}) ${merk}`, actie: '[jij] David: nieuwe rente afspreken (HoldingLener › Rente herzien)', signaleer: 30 });
-    if (sch && inv.periode_mnd === 12) for (const t of sch.regels.filter((y) => y.soort !== 'bijgeschreven' && y.op !== einde).slice(0, 30)) uit.push({ datum: t.op, entiteit: ent, wat: `**Lening ${r.nummer}: jaarlijkse termijn** (${wie}) ${merk}`, actie: '[jij] termijn betalen; de bank-stip kijkt mee', signaleer: 14 });
+    // review Codex ronde 4: alle jaarlijkse termijnen (hooguit 50: 600 maanden)
+    if (sch && inv.periode_mnd === 12) for (const t of sch.regels.filter((y) => y.soort !== 'bijgeschreven' && y.op !== einde)) uit.push({ datum: t.op, entiteit: ent, wat: `**Lening ${r.nummer}: jaarlijkse termijn** (${wie}) ${merk}`, actie: '[jij] termijn betalen; de bank-stip kijkt mee', signaleer: 14 });
     return { ok: true, id, nummer: r.nummer, kenmerk: r.kenmerk, rijen: uit, al: r.agenda || null };
   }
   function agendaGezet(idIn, n) {
