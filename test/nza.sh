@@ -52,7 +52,7 @@ grep -qF "map: serverPad('nza-vragen', process.env.NZA_VRAGEN, '/opt/data/ovis-n
 grep -qF "if (kanaal !== 'ovis-nza') return appWeiger(res, 400, 'doorvragen kan alleen bij OVIS NZa', 'draad kanaal');" server.js || { echo "ROOD  appBeurt: draad buiten ovis-nza niet geweigerd"; v=1; }
 grep -qF "if (!NZA_VRAGEN || !NZA_VRAGEN.bestaat(d.draad)) return appWeiger(res, 404" server.js || { echo "ROOD  appBeurt: onbekende draad niet geweigerd"; v=1; }
 grep -qF "if (draad) { const dp = nzaDoorvraagPrompt(draad, promptTekst);" server.js || { echo "ROOD  appBeurt: draadcontext niet in de prompt"; v=1; }
-grep -qF "draad: (kanaal === 'ovis-nza' && meta.draad) || undefined } };" server.js || { echo "ROOD  appStartBeurt: draad niet in j.app"; v=1; }
+grep -qE "draad: \(kanaal === 'ovis-nza' && meta\.draad\) \|\| undefined(,| \} \};)" server.js || { echo "ROOD  appStartBeurt: draad niet in j.app"; v=1; }
 grep -qF "draad: j.app.draad || undefined };   // wv3156" server.js || { echo "ROOD  beurt-lopend: draad ontbreekt"; v=1; }
 grep -qF "open: j.app.open || undefined, draad: j.app.draad || undefined" server.js || { echo "ROOD  app-log: draad ontbreekt"; v=1; }
 grep -qF "draad: x.kanaal === 'ovis-nza' && typeof x.draad === 'string'" server.js || { echo "ROOD  opvang na herstart: draad ontbreekt"; v=1; }
