@@ -1419,7 +1419,7 @@ function bandVoor(bs, rvMnd, N, m, o) {
   else if (bs === 'bv_bv') { onder = Math.min(w('A2A.A.2'), w('A2A.A.0')); boven = w('A2A.A.2') + mg.waarde; }
   else { onder = Math.min(w('A2D.A.A'), w('A2Z.A.A')); boven = w('A2D.A.A') + mg.waarde; }
   if (bs === 'woning' && rvMnd == null) nz.push('rentevaste periode onbekend: vergeleken met alle vier de hypotheekreeksen');
-  nz.push(`de marge (+ ${pctTekst(mg.waarde)}) is een voorstel, geen wet`);
+  nz.push(`de marge (+ ${String(mg.waarde).replace('.', ',')} punt) is een voorstel, geen wet`);
   // afgerond op 0,1 punt naar buiten (plan: "4,5% tot ± 6,5%"): 4,50% heet niet "onder" een onderkant van 4,52%
   return { soort: bs, naam: BAND_NAAM[bs], maand: ecbMaand, onder: Math.floor(onder * 10 + 1e-9) / 10, boven: Math.ceil(boven * 10 - 1e-9) / 10,
     vergelijk: v.map((y) => ({ naam: y.naam, waarde: y.waarde, maand: y.maand })), marge: mg.waarde, zeker: false, niet_zeker: nz,
