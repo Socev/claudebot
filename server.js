@@ -4780,6 +4780,7 @@ function handleRequest(req, res) {
       bandjes: bandjesInfo(),
       pma: typeof pmaInfo === 'function' ? pmaInfo() : { aan: false },   // wv3037: OVIS PMA (alleen aantallen: exports, regels, dagen, kwartalen)
       vastgoed: typeof vastgoedInfo === 'function' ? vastgoedInfo() : { aan: false },
+      holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? holdinglenerApp.info() : { aan: false },   // wv4440: OVIS HoldingLener (alleen aantallen)
       nza: typeof nzaInfo === 'function' ? nzaInfo() : { aan: false },   // wv3099: OVIS NZa scherm (alleen of het aan staat + telling)   // wv3085: OVIS Vastgoed (alleen aantallen: objecten, feiten, stukken, aanroepen)
       beleggen: typeof beleggenInfo === 'function' ? beleggenInfo() : { aan: false },
       strateeg: typeof strateegApp !== 'undefined' && strateegApp ? Object.assign(strateegApp.info(), { segment: typeof segmentApp !== 'undefined' && segmentApp ? segmentApp.info() : { aan: false }, ideeen: typeof ideeenApp !== 'undefined' && ideeenApp ? ideeenApp.info() : { aan: false } }) : { aan: false },   // wv3993: Strateeg (fictief geld): stand, opzet, modus, laatste tik, aantal orders
@@ -18666,6 +18667,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/personeelsscherm' || /^POST \/app\/personeelsscherm\/(open|koppel|intrek|leeg|info|aanvraag|medisch|mededeling|vanzelf)$/.test(route)) return typeof appPersoneelsscherm === 'function' ? appPersoneelsscherm(req, res, a, route, d, s) : appWeiger(res, 404, 'onbekend', 'personeelsscherm');   // wv2991: OVIS Personeelsscherm fase 0
         if (route === 'GET /app/pma' || route === 'GET /app/pma/personeel' || /^POST \/app\/pma\/(controleer|inlees|intrek|code|koppel|rol|rooster|persoon)$/.test(route)) return typeof appPma === 'function' ? appPma(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pma');   // wv3037: OVIS PMA fase 1; wv3047: fase 2 (personeel)
         if (route === 'GET /app/vastgoed' || route === 'GET /app/vastgoed/kelder' || /^GET \/app\/vastgoed\/foto\/[0-9a-f-]{36}$/.test(route) || /^POST \/app\/vastgoed\/(dossier|ververs|beelden|aanroepen|woz-lees|woz-bewaar|woz-bezwaar|gezien|kelder-pdf|project-concept)$/.test(route)) return typeof appVastgoed === 'function' ? appVastgoed(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'vastgoed');   // wv3085: OVIS Vastgoed fase 1; wv3102: + WOZ-beschikking; wv4229: + concept-bezwaar
+        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route)) return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440: OVIS HoldingLener fase 1 (alleen lezen)
         if (route === 'GET /app/nza' || route === 'POST /app/nza/stuk' || route === 'GET /app/nza/punten' || route === 'GET /app/nza/scorekaart' || route === 'POST /app/nza/zittingsmap') return typeof appNza === 'function' ? appNza(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza');   // wv3099: OVIS NZa scherm (alleen lezen); wv3676: tab Punten
         if (route === 'GET /app/nza/rechter' || route === 'POST /app/nza/rechter' || route === 'POST /app/nza/rechter/run') return typeof appNzaRechter === 'function' ? appNzaRechter(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-rechter');   // wv4376: tab Rechter
         if (route === 'GET /app/nza/vragen' || route === 'POST /app/nza/draad' || route === 'POST /app/nza/dubbelcheck') return typeof appNzaVragen === 'function' ? appNzaVragen(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-vragen');   // wv3156: tab Vragen; wv3157: Dubbelcheck
@@ -32370,6 +32372,44 @@ function vastgoedInfo() {
   if (!vastgoedApp) return { aan: false };
   try { return Object.assign(vastgoedApp.info(), { tik: vastgoedTikStand }); } catch (e) { return { aan: true, fout: true }; }
 }
+// ── OVIS HoldingLener fase 1 (wv4440, David 30-11-2026 11:13 "Bouwen maar!"; plan vault "01_Ontwikkeling/OVIS HoldingLener - herbouwplan v2
+// (Fable 5.2, 30-11-2026)" § 7–8) ──
+// Eén register van Davids leningen (privé, privé met Cynthia, Holding, Tolgaarde, Groenhouten, Praktijkhouders BV, de mensen om hem heen en
+// de banken), te bekijken vanuit elke positie en als Groep. Logica en rekenkern in holdinglener.js (alleen fs, path, node:sqlite; geen
+// netwerk); opslag /opt/data/holdinglener (700): holdinglener.sqlite (600) en de startvulling startvulling.json (600, Davids echte leningen;
+// nooit in git). De hypotheek neemt de bankstand over uit dezelfde vault-json als Vastgoed (woning-bron.js, alleen lezen).
+// Fase 1 is alleen lezen: geen route schrijft een lening, er gaat niets naar buiten.
+//   GET  /app/holdinglener                    alle posities met te vorderen, schuldig, netto, Aandacht, lopende leningen, vervaldata, archief
+//   GET  /app/holdinglener/lening/<id>        één lening: beide kanten, delen, schema, standen, verloop, niet zeker, stukken
+//   POST /smal/holdinglener {secret, opdracht: kern | positie | lening, positie?, lening?}   Socev in het gewone gesprek (alleen lezen)
+// Audit/log: alleen route + vaste reden; nooit een naam of bedrag.
+const HOLDINGLENER_DIR = serverPad('holdinglener', process.env.HOLDINGLENER_DIR, '/opt/data/holdinglener', serverProefDeel('holdinglener'));
+const holdinglenerApp = (function () {
+  const p = path.join(__dirname, 'holdinglener.js');
+  if (!fs.existsSync(p)) return null;
+  try {
+    return require(p).maak({ map: HOLDINGLENER_DIR,
+      bankstand: function () { return require(path.join(__dirname, 'woning-bron.js')).bankstand(VAULT); } });
+  } catch (e) { logError('holdinglener', new Error('laden faalde')); return null; }
+})();
+async function appHoldinglener(req, res, a, route) {
+  if (!holdinglenerApp) return appWeiger(res, 404, 'HoldingLener zit niet in deze versie van de pod', 'holdinglener ontbreekt');
+  if (!appTeller('holdinglener', 600, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener');
+  let u;
+  try { u = holdinglenerApp.app({ pad: route.replace(/^GET /, ''), methode: 'GET' }); }
+  catch (e) { logError('holdinglener', new Error('route faalde')); return appWeiger(res, 503, 'HoldingLener is nu niet te lezen; probeer het zo opnieuw', 'holdinglener fout'); }   // geen inhoud in de log
+  if (u.status === 200) res._app.stil = true; else res._app.reden = String(u.reden || 'holdinglener').slice(0, 80);
+  return appStuur(res, u.status, u.body);
+}
+async function holdinglenerSmal(d) {
+  if (!holdinglenerApp) return { status: 404, j: { ok: false, fout: 'HoldingLener zit niet in deze versie van de pod' } };
+  const b = {};
+  ['opdracht', 'positie', 'lening'].forEach(function (k) { if (d[k] != null) b[k] = String(d[k]).slice(0, 80); });
+  let u;
+  try { u = holdinglenerApp.gesprek(b); }
+  catch (e) { logError('holdinglener', new Error('gesprek faalde')); return { status: 503, j: { ok: false, fout: 'HoldingLener is nu niet te lezen; probeer het zo opnieuw' } }; }
+  return { status: u.status, j: u.body };
+}
 // ── wv4182 (besluitenpagina nr 149 = 2C49, David Ja 25-11-2026 22:27): kelderdossier als pdf en de dagelijkse ronde ──
 // Pdf: vastgoed.js maakt de markdown (zelfde inhoud als het scherm Kelder), omzet.js maakt er in zijn eigen kindproces een pdf van
 // (Chromium, JS uit, netwerk dicht) en appBewaar zet hem in Bestanden (30 dagen, label "Kelderdossier"). Niets naar buiten.
@@ -36437,7 +36477,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, nmbrs: 20, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, nmbrs: 20, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties']);   // wv4153: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -36678,6 +36718,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'mailconcept') return mailconceptSmal(d);   // wv4098: ontvangers en feitenstrook voor een chatconcept (alleen lezen)
   if (actie === 'beleggen') return beleggenSmal(d);
   if (actie === 'pma') return pmaSmal(d);   // wv4354: Socev leest PMA-cijfers op praktijk- en rolgroepniveau (per medewerker alleen met Davids schakelaar); nooit schrijven
+  if (actie === 'holdinglener') return holdinglenerSmal(d);   // wv4440: Socev leest HoldingLener (kern, positie, lening); nooit schrijven
   if (actie === 'vastgoed') return vastgoedSmal(d);   // wv4227: Socev leest Vastgoed (kern, tab, zoek); nooit schrijven   // wv3756: Socev in het gewone gesprek (stand, dagboekregel); nooit handelen
   if (actie === 'homey') return HOMEY_POD ? HOMEY_POD.homeySmal(d, wie) : (!wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'homey alleen vanuit de machinekamer (API_SECRET)' } } : { status: 404, j: { ok: false, fout: 'homey.js zit niet in deze release' } });   // wv3460: Homey (Athom MCP), alleen API_SECRET (zie homeySmal in homey.js; wv3886)
   if (actie === 'tibber') return tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)

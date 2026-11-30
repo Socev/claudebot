@@ -1427,6 +1427,13 @@ async function bewijs(o) {
     }
     r = await vraag('GET', '/app/tabula', undefined, { pot: P.jar });
     toets('9 wv4238: /app/tabula met sessie voorbij de poort (404 zonder appTabula in dit blok)', r.status === 404, r.status);
+    // wv4440 (Apps › HoldingLener): Davids leningen; zonder sessie niets, ook geen losse lening
+    for (const pad of ['/app/holdinglener', '/app/holdinglener/lening/woninglening']) {
+      r = await vraag('GET', pad, undefined, {});
+      toets('9 wv4440: GET ' + pad + ' zonder sessie -> 401', r.status === 401, r.status);
+    }
+    r = await vraag('GET', '/app/holdinglener', undefined, { pot: P.jar });
+    toets('9 wv4440: /app/holdinglener met sessie voorbij de poort (404 zonder appHoldinglener in dit blok)', r.status === 404, r.status);
     // wv2333 (OVIS Calendar): de tijdlijn is privé (agendatitels); zonder sessie niets, ook niet met een venster
     for (const pad of ['/app/kalender', '/app/kalender/2026-11-01/2026-11-30']) {
       r = await vraag('GET', pad, undefined, {});
