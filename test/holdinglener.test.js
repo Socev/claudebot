@@ -270,13 +270,13 @@ test('info() en gesprek(): info zonder namen of bedragen; gesprek dezelfde cijfe
 // server.js: route achter de app-sessie, grens in SMAL_GRENS, smalActie, /health, alleen bekende velden door, module in de uitrol
 test('server.js en uitrol: HoldingLener is gekoppeld', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda') return typeof appHoldinglener === 'function'"));   // wv4441: + gezien; wv4442: + gebeurtenis, notitie-pdf; wv4443: + nieuw, adresboek, contract, agenda
+  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda' || route === 'POST /app/holdinglener/norm') return typeof appHoldinglener === 'function'"));   // wv4441: + gezien; wv4442: + gebeurtenis, notitie-pdf; wv4443: + nieuw, adresboek, contract, agenda; wv4445: + norm
   assert.ok(s.includes("get vault() { return VAULT; }"), 'wv4442: stuk = bestand in de vault');
   // wv4443: de notitie (pdf) en het contract (pdf + Word) gaan samen door holdinglenerBestanden (één appBewaar-plek)
   assert.ok(/async function holdinglenerNotitiePdf\(id\) \{[\s\S]{0,600}return holdinglenerBestanden\(n, \['pdf'\], 'notitie'\);/.test(s)
     && /async function holdinglenerBestanden\(n, formaten, soort\) \{[\s\S]{0,800}omzetter\.omzet\(\{ naam: n\.naam \+ '\.md', soort: 'md', tekst: n\.md, formaat: f \}\)[\s\S]{0,1200}appBewaar\(/.test(s), 'wv4442: notitie via de bestaande omzetter naar Bestanden');
   assert.ok(/const SMAL_GRENS = \{[^\n]*holdinglener: 60/.test(s));
-  assert.ok(s.includes("if (actie === 'holdinglener') return holdinglenerSmal(d);"));
+  assert.ok(s.includes("if (actie === 'holdinglener') return holdinglenerSmal(d, wie);"))   // wv4445: wie (normvoorstel alleen machinekamer);
   assert.ok(s.includes("holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? Object.assign(holdinglenerApp.info(), { tik:"));   // wv4441: + tik
   assert.ok(s.includes("['opdracht', 'positie', 'lening'].forEach"));
   assert.ok(!/logError\('holdinglener', e\)/.test(s), 'geen foutinhoud in de log');

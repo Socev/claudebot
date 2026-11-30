@@ -28,8 +28,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSIE = 4;   // 2 = fase 2 (wv4441): bankkolommen bij partij/lening/verloop, bank_handmatig, bank_melding; 3 = fase 3 (wv4442): gebeurtenis;
+const SCHEMA_VERSIE = 5;   // 2 = fase 2 (wv4441): bankkolommen bij partij/lening/verloop, bank_handmatig, bank_melding; 3 = fase 3 (wv4442): gebeurtenis;
                            // 4 = fase 4 (wv4443): nieuw (nieuwe leningen uit de app) en partij_gegevens (adres, KvK, wie tekent: onthouden per partij)
+                           // 5 = fase 5 (wv4445): rentenorm (ECB-metingen en normen), rente_moment (band bij het afspreken), rente_melding
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (sleutel TEXT PRIMARY KEY, waarde TEXT);
 CREATE TABLE IF NOT EXISTS partij (id TEXT PRIMARY KEY, naam TEXT NOT NULL, soort TEXT NOT NULL CHECK (soort IN ('eigen','persoon','bedrijf','bank','groep')),
@@ -78,6 +79,25 @@ CREATE TRIGGER IF NOT EXISTS nieuw_vast_u BEFORE UPDATE ON nieuw WHEN NEW.id IS 
   OR (OLD.staat = 'ter_tekening' AND NEW.staat NOT IN ('ter_tekening','concept','getekend','ingetrokken'))
   BEGIN SELECT RAISE(ABORT, 'een nieuwe lening gaat alleen concept → ter tekening → getekend (of ingetrokken); getekend ligt vast'); END;
 CREATE TABLE IF NOT EXISTS partij_gegevens (partij TEXT PRIMARY KEY, gegevens TEXT NOT NULL, op TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rentenorm (id INTEGER PRIMARY KEY AUTOINCREMENT, soort TEXT NOT NULL, maand TEXT NOT NULL, waarde TEXT NOT NULL, bron TEXT NOT NULL,
+  opgehaald_op TEXT NOT NULL, staat TEXT NOT NULL CHECK (staat IN ('meting','geldig','voorstel','afgewezen')), toelichting TEXT, door TEXT NOT NULL, besloten_op TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS rentenorm_meting ON rentenorm (soort, maand) WHERE staat = 'meting';
+CREATE UNIQUE INDEX IF NOT EXISTS rentenorm_geldig ON rentenorm (soort, maand) WHERE staat = 'geldig';
+CREATE UNIQUE INDEX IF NOT EXISTS rentenorm_voorstel ON rentenorm (soort, maand) WHERE staat = 'voorstel';
+CREATE TRIGGER IF NOT EXISTS rentenorm_vast_d BEFORE DELETE ON rentenorm BEGIN SELECT RAISE(ABORT, 'een rentenorm blijft staan'); END;
+CREATE TRIGGER IF NOT EXISTS rentenorm_vast_u BEFORE UPDATE ON rentenorm WHEN NOT (NEW.id IS OLD.id AND NEW.soort IS OLD.soort AND NEW.maand IS OLD.maand AND (
+    (OLD.staat = 'meting' AND NEW.staat = 'meting')
+    OR (OLD.staat = 'voorstel' AND NEW.staat IN ('geldig','afgewezen') AND NEW.waarde IS OLD.waarde AND NEW.bron IS OLD.bron AND NEW.opgehaald_op IS OLD.opgehaald_op
+        AND NEW.toelichting IS OLD.toelichting AND NEW.door IS OLD.door AND NEW.besloten_op IS NOT NULL)))
+  BEGIN SELECT RAISE(ABORT, 'een norm wijzigt alleen van voorstel naar geldig of afgewezen (Davids Ja of Nee)'); END;
+CREATE TRIGGER IF NOT EXISTS rentenorm_nieuw BEFORE INSERT ON rentenorm WHEN (NEW.staat = 'meting' AND NEW.soort NOT LIKE 'ecb:%')
+  OR (NEW.staat <> 'meting' AND NEW.soort LIKE 'ecb:%') OR NEW.staat = 'afgewezen'
+  OR (NEW.staat = 'geldig' AND (NEW.door IS NOT 'plan v2' OR EXISTS (SELECT 1 FROM rentenorm WHERE soort = NEW.soort)))
+  BEGIN SELECT RAISE(ABORT, 'een norm komt er alleen als voorstel bij; geldig wordt hij pas na Davids Ja'); END;
+CREATE TABLE IF NOT EXISTS rente_moment (lening TEXT NOT NULL, vanaf TEXT NOT NULL, rente TEXT NOT NULL, band TEXT NOT NULL, op TEXT NOT NULL, PRIMARY KEY (lening, vanaf, rente));
+CREATE TRIGGER IF NOT EXISTS rente_moment_u BEFORE UPDATE ON rente_moment BEGIN SELECT RAISE(ABORT, 'de band van het moment van afspreken blijft staan'); END;
+CREATE TRIGGER IF NOT EXISTS rente_moment_d BEFORE DELETE ON rente_moment BEGIN SELECT RAISE(ABORT, 'de band van het moment van afspreken blijft staan'); END;
+CREATE TABLE IF NOT EXISTS rente_melding (sleutel TEXT NOT NULL, sein TEXT NOT NULL, op TEXT NOT NULL, dicht_op TEXT, PRIMARY KEY (sleutel, sein));
 `;
 const KIND_TABELLEN = ['voorwaarden', 'stand', 'verloop', 'onzeker', 'stuk', 'vervaldatum'];
 
@@ -1255,6 +1275,318 @@ function roodKaart(kop, gemeld, leningen, dag) {
   };
 }
 
+// ── fase 5 (wv4445): de rentewachter (plan v2 § 4; ontwerp mk-scripts/wv4445/ontwerp.md, review Codex NO-GO 2 MOET verwerkt) ──
+// Twee soorten getallen. ECB-cijfers (dataset MIR, Nederland, nieuwe contracten) zijn een METING: de pod haalt ze op (server.js), deze module
+// ontleedt en bewaart ze; de band volgt de markt zonder Ja. Vaste bedragen (fiscaal) en de marges van de band zijn een NORM: die staan met
+// ingangsmaand, bron en jaar in rentenorm en worden alleen geldig na Davids Ja in de app (een voorstel komt van de machinekamer en wordt
+// hier tegen NORM_DEF getoetst). Een norm geldt vanaf zijn ingangsmaand (review MOET 2); een bedrag van een eerder jaar is "niet zeker".
+const ECB_BRON = 'https://data-api.ecb.europa.eu/service/data/MIR/';
+const ECB_REEKS = {
+  'A2C.F.A': 'hypotheken, rente tot 1 jaar vast', 'A2C.I.A': 'hypotheken, rente 1–5 jaar vast', 'A2C.O.A': 'hypotheken, rente 5–10 jaar vast',
+  'A2C.P.A': 'hypotheken, rente meer dan 10 jaar vast', 'A2D.A.A': 'overige leningen aan huishoudens', 'A2Z.A.A': 'doorlopend krediet aan huishoudens',
+  'A2A.A.2': 'bedrijfsleningen tot € 250.000', 'A2A.A.0': 'bedrijfsleningen tot € 1 mln',
+};
+const ECB_SLEUTELS = ['M.NL.B.A2C.F+I+O+P.R.A.2250.EUR.N', 'M.NL.B.A2D+A2Z.A.R.A.2250.EUR.N', 'M.NL.B.A2A.A.R.0+2.2240.EUR.N'];
+const ECB_OUD_MND = 4;        // nieuwste maand meer dan 4 maanden oud = verouderd (normaal ± 2 maanden achter)
+const ECB_MISLUKT_DAGEN = 3;  // zoveel dagen achter elkaar mislukt → één box-rij
+function ecbVerzoeken(eerste) { return ECB_SLEUTELS.map((k) => `${ECB_BRON}${k}?${eerste ? 'startPeriod=2015-01' : 'lastNObservations=6'}&detail=dataonly&format=jsondata`); }
+// jsondata van de ECB → [{ reeks, maand, waarde }]; alleen bekende reeksen van Nederland, maand JJJJ-MM, waarde 0–25. De rest telt als overgeslagen.
+function ecbLees(j) {
+  const dims = j && j.structure && j.structure.dimensions;
+  const sd = dims && Array.isArray(dims.series) ? dims.series : null, od = dims && Array.isArray(dims.observation) ? dims.observation[0] : null;
+  const series = j && Array.isArray(j.dataSets) && j.dataSets[0] ? j.dataSets[0].series : null;
+  if (!sd || !od || !Array.isArray(od.values) || !series || typeof series !== 'object') return { rijen: [], overgeslagen: 0, leesbaar: false };
+  const plek = (id) => sd.findIndex((d) => d && d.id === id);
+  const iB = plek('BS_ITEM'), iM = plek('MATURITY_NOT_IRATE'), iA = plek('AMOUNT_CAT'), iR = plek('REF_AREA');
+  if (iB < 0 || iM < 0 || iA < 0 || iR < 0) return { rijen: [], overgeslagen: 0, leesbaar: false };
+  const rijen = [];
+  let overgeslagen = 0;
+  for (const [k, s] of Object.entries(series)) {
+    const idx = String(k).split(':').map(Number);
+    const val = (i) => { const v = sd[i] && Array.isArray(sd[i].values) ? sd[i].values[idx[i]] : null; return v && v.id; };
+    const reeks = `${val(iB)}.${val(iM)}.${val(iA)}`;
+    if (val(iR) !== 'NL' || !ECB_REEKS[reeks] || !s || typeof s.observations !== 'object') { overgeslagen++; continue; }
+    for (const [oi, ov] of Object.entries(s.observations || {})) {
+      const maand = (od.values[Number(oi)] || {}).id, w = Array.isArray(ov) ? ov[0] : null;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(maand || '')) || typeof w !== 'number' || !isFinite(w) || w < 0 || w > 25) { overgeslagen++; continue; }
+      rijen.push({ reeks, maand, waarde: String(Math.round(w * 1000) / 1000) });
+    }
+  }
+  return { rijen, overgeslagen, leesbaar: true };
+}
+const BRON_AB = 'https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin2026/aanmerkelijk_belang';
+const BRON_WR = 'https://www.rijksoverheid.nl/onderwerpen/schulden/vraag-en-antwoord/hoogte-wettelijke-rente';
+const BRON_SCHENKRENTE = 'https://www.eerstekamer.nl/behandeling/20261112/gewijzigd_voorstel_van_wet_2';
+const MARGE_BRON = 'voorstel uit het plan (v2 § 4), geen wet; de boekhouder heeft het niet nagelopen';
+// De normen die de wachter kent: eenheid, bereik, startwaarde (2026, gelezen 30-11-2026, plan v2 § 4) en bron. Een voorstel buiten dit kader
+// wordt geweigerd (review MOET 1). eur = centen (geheel getal als tekst), pct = procent als tekst.
+const NORM_DEF = {
+  'vast:rc_grens': { naam: 'Rekening-courant met je bv zonder rente, als de stand het hele jaar niet hoger komt dan', eenheid: 'eur', min: 0, max: 10000000, start: [['2026-01', '1750000']], bron: BRON.row },
+  'vast:excessief': { naam: 'Excessief lenen: grens voor je schulden aan je eigen bv op 31-12', eenheid: 'eur', min: 0, max: 200000000, start: [['2026-01', '50000000']], bron: BRON_AB },
+  'vast:schenk_vrij': { naam: 'Schenkvrijstelling per jaar (overige personen)', eenheid: 'eur', min: 0, max: 5000000, start: [['2026-01', String(SCHENK_VRIJ_C)]], bron: BRON.schenk },
+  'vast:schenk_kind': { naam: 'Schenkvrijstelling per jaar (kind)', eenheid: 'eur', min: 0, max: 10000000, start: [['2026-01', String(SCHENK_KIND_C)]], bron: BRON.schenk },
+  'vast:schenk_rente': { naam: 'Renteloze lening, direct opeisbaar: rente die als schenking geldt', eenheid: 'pct', min: 0, max: 20, start: [['2026-01', '6']], bron: BRON_SCHENKRENTE },
+  'vast:box3_forfait': { naam: 'Box 3: forfaitair rendement overige bezittingen (uitgeleend geld)', eenheid: 'pct', min: 0, max: 20, start: [['2026-01', '6']], bron: BRON.box3 },
+  'vast:box3_tarief': { naam: 'Box 3: tarief', eenheid: 'pct', min: 0, max: 60, start: [['2026-01', '36']], bron: BRON.box3 },
+  'vast:wettelijk': { naam: 'Wettelijke rente (particulier; alleen bij te laat betalen)', eenheid: 'pct', min: 0, max: 25, start: [['2026-01', '4']], bron: BRON_WR },
+  'vast:wettelijk_handel': { naam: 'Wettelijke handelsrente (alleen bij te laat betalen)', eenheid: 'pct', min: 0, max: 25, start: [['2026-07', '10.4']], bron: BRON_WR },
+  'marge:woning': { naam: 'Band eigenwoninglening: bankrente tot bankrente plus', eenheid: 'pct', min: 0, max: 5, start: [['2026-01', '1']], bron: MARGE_BRON },
+  'marge:bv_prive': { naam: 'Band bv → privé: bovenkant = overige leningen huishoudens plus', eenheid: 'pct', min: 0, max: 5, start: [['2026-01', '1.5']], bron: MARGE_BRON },
+  'marge:bv_bv': { naam: 'Band tussen bv\'s en privé → bv: bovenkant = bedrijfsleningen tot € 250.000 plus', eenheid: 'pct', min: 0, max: 5, start: [['2026-01', '2']], bron: MARGE_BRON },
+};
+const NORM_DOMEIN = /^https:\/\/(www\.|zoek\.|download\.)?(belastingdienst\.nl|officielebekendmakingen\.nl|rijksoverheid\.nl|wetten\.overheid\.nl|eerstekamer\.nl|tweedekamer\.nl)\/\S*$/;
+const MAAND_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const SEIN_RC_VOOR_C = 250000;   // voorwaarschuwing: € 2.500 onder de rc-grens (2026: € 15.000)
+const SEIN_EXC_PCT = 80, SEIN_RV_MND = 6, SEIN_BAND_MND = 3;
+function maandMin(m, n) { const [y, mm] = m.split('-').map(Number); const t = y * 12 + (mm - 1) - n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; }
+function maandVerschil(a, b) { const [ya, ma] = a.split('-').map(Number), [yb, mb] = b.split('-').map(Number); return (yb - ya) * 12 + (mb - ma); }
+function maandEinde(m) { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); }
+const MND = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+const maandTekst = (m) => (MAAND_RE.test(m || '') ? `${MND[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : '?');
+const pctTekst = (x) => (x == null || !isFinite(x) ? '?' : `${(Math.round(x * 100) / 100).toFixed(2).replace('.', ',')}%`);
+const normTekst = (def, w) => (def.eenheid === 'eur' ? geldTekst(Number(w)) : pctTekst(Number(w)));
+// De startrijen van de normen (alleen bij een lege tabel per soort; de databank weigert een tweede "geldig" zonder Ja)
+function normStart(tijd) {
+  const uit = [];
+  for (const [soort, d] of Object.entries(NORM_DEF)) for (const [maand, waarde] of d.start) uit.push({ soort, maand, waarde, bron: d.bron, opgehaald_op: tijd, staat: 'geldig', door: 'plan v2' });
+  return uit;
+}
+function normenVan(rijen) {
+  const ecb = new Map(), geldig = new Map(), voorstel = [];
+  for (const r of rijen || []) {
+    const m = r.staat === 'meting' ? ecb : r.staat === 'geldig' ? geldig : null;
+    if (m) { if (!m.has(r.soort)) m.set(r.soort, []); m.get(r.soort).push(r); } else if (r.staat === 'voorstel') voorstel.push(r);
+  }
+  for (const m of [ecb, geldig]) for (const l of m.values()) l.sort((a, b) => (a.maand < b.maand ? -1 : a.maand > b.maand ? 1 : 0));
+  return { ecb, geldig, voorstel, alle: rijen || [] };
+}
+// De geldige norm voor maand m: de grootste ingangsmaand ≤ m. Een bedrag van een eerder jaar is niet zeker (voor dit jaar niet nagelezen).
+function normOp(N, soort, m) {
+  const def = NORM_DEF[soort];
+  const l = ((N && N.geldig.get(soort)) || []).filter((r) => r.maand <= m);
+  const r = l[l.length - 1];
+  if (!r) { const s = def.start[0]; return { soort, waarde: Number(s[1]), maand: s[0], bron: def.bron, zeker: false, reden: 'geen geldige norm in de databank; startwaarde uit het plan' }; }
+  const oud = soort.startsWith('vast:') && r.maand.slice(0, 4) < m.slice(0, 4);
+  return { soort, waarde: Number(r.waarde), maand: r.maand, bron: r.bron, zeker: !oud, reden: oud ? `bedrag van ${r.maand.slice(0, 4)}; voor ${m.slice(0, 4)} nog niet nagelezen` : null };
+}
+function ecbOp(N, reeks, m) {   // de waarde van maand m, of de laatste ervoor
+  const l = ((N && N.ecb.get('ecb:' + reeks)) || []).filter((r) => r.maand <= m);
+  const r = l[l.length - 1];
+  return r ? { reeks, naam: ECB_REEKS[reeks], waarde: Number(r.waarde), maand: r.maand } : null;
+}
+function ecbNieuwste(N, reeksen) {   // de nieuwste maand die ALLE reeksen hebben
+  let m = null;
+  for (const r of reeksen) { const l = (N && N.ecb.get('ecb:' + r)) || []; if (!l.length) return null; const x = l[l.length - 1].maand; if (m === null || x < m) m = x; }
+  return m;
+}
+const ZAAK_POS = new Set(['holding', 'tolgaarde', 'praktijkhouders', 'groenhouten']);
+const BAND_NAAM = { woning: 'eigenwoninglening', bv_prive: 'bv → privé', bv_bv: 'zakelijke lening (bv of maatschap)', prive_persoon: 'privé → familie of vrienden', bv_derde: 'bv → iemand buiten de kring' };
+// Welke band bij welke lening (ontwerp, tabel). null + reden = geen rentetoets.
+function bandSoort(soort, gp, np) {
+  if (!gp || !np) return { soort: null, reden: 'partij onbekend' };
+  if (['hypotheek', 'lease', 'kapitaal', 'converteerbaar', 'vordering', 'krediet'].includes(soort) || gp.soort === 'bank' || gp.soort === 'bedrijf')
+    return { soort: null, reden: gp.soort === 'bank' || gp.soort === 'bedrijf' ? 'rente met een bank of bedrijf afgesproken: dat is de markt zelf' : 'geen rentetoets voor deze soort' };
+  const gZ = ZAAK_POS.has(gp.positie), nZ = ZAAK_POS.has(np.positie), gP = PRIVE_POS.has(gp.positie), nP = PRIVE_POS.has(np.positie);
+  if (soort === 'woninglening') return { soort: 'woning' };
+  if (gZ && nP) return { soort: 'bv_prive' };
+  if ((gZ || gP) && nZ) return { soort: 'bv_bv' };
+  if (gP && np.soort !== 'eigen') return { soort: 'prive_persoon' };
+  if (gZ && np.soort !== 'eigen') return { soort: 'bv_derde' };
+  return { soort: null, reden: 'tussen jou en jullie samen: geen rentetoets' };
+}
+function woningReeks(rvMnd) { return rvMnd == null ? null : rvMnd <= 12 ? 'A2C.F.A' : rvMnd <= 60 ? 'A2C.I.A' : rvMnd <= 120 ? 'A2C.O.A' : 'A2C.P.A'; }
+function bandReeksen(bs, rvMnd) {
+  if (bs === 'woning') { const r = woningReeks(rvMnd); return r ? [r] : ['A2C.F.A', 'A2C.I.A', 'A2C.O.A', 'A2C.P.A']; }
+  if (bs === 'bv_bv') return ['A2A.A.2', 'A2A.A.0'];
+  return ['A2D.A.A', 'A2Z.A.A'];
+}
+// De band voor maand m (of: de nieuwste maand als nu). → { soort, maand, onder, boven, vergelijk, marge, zeker, niet_zeker[] } of null (geen cijfers)
+function bandVoor(bs, rvMnd, N, m, o) {
+  const x = o || {};
+  const reeksen = bandReeksen(bs, rvMnd);
+  const peil = x.nu ? ecbNieuwste(N, reeksen) : m;
+  if (!peil) return null;
+  const v = reeksen.map((r) => ecbOp(N, r, peil)).filter(Boolean);
+  if (v.length !== reeksen.length) return null;
+  const nz = [];
+  const ecbMaand = v.map((y) => y.maand).sort()[0];
+  if (x.nu && x.vandaag && maandVerschil(ecbMaand, x.vandaag.slice(0, 7)) > ECB_OUD_MND) nz.push(`ECB-cijfers van ${maandTekst(ecbMaand)}: nieuwere komen niet binnen`);
+  if (!x.nu && maandVerschil(ecbMaand, m) > 3) nz.push(`geen ECB-cijfers van ${maandTekst(m)}; de dichtstbijzijnde eerdere is ${maandTekst(ecbMaand)}`);
+  const mg = normOp(N, bs === 'woning' ? 'marge:woning' : bs === 'bv_bv' ? 'marge:bv_bv' : 'marge:bv_prive', x.nu && x.vandaag ? x.vandaag.slice(0, 7) : m);
+  const w = (r) => v.find((y) => y.reeks === r).waarde;
+  let onder, boven;
+  if (bs === 'woning') { onder = Math.min(...v.map((y) => y.waarde)); boven = Math.max(...v.map((y) => y.waarde)) + mg.waarde; }
+  else if (bs === 'bv_bv') { onder = Math.min(w('A2A.A.2'), w('A2A.A.0')); boven = w('A2A.A.2') + mg.waarde; }
+  else { onder = Math.min(w('A2D.A.A'), w('A2Z.A.A')); boven = w('A2D.A.A') + mg.waarde; }
+  if (bs === 'woning' && rvMnd == null) nz.push('rentevaste periode onbekend: vergeleken met alle vier de hypotheekreeksen');
+  nz.push(`de marge (+ ${pctTekst(mg.waarde)}) is een voorstel, geen wet`);
+  // afgerond op 0,1 punt naar buiten (plan: "4,5% tot ± 6,5%"): 4,50% heet niet "onder" een onderkant van 4,52%
+  return { soort: bs, naam: BAND_NAAM[bs], maand: ecbMaand, onder: Math.floor(onder * 10 + 1e-9) / 10, boven: Math.ceil(boven * 10 - 1e-9) / 10,
+    vergelijk: v.map((y) => ({ naam: y.naam, waarde: y.waarde, maand: y.maand })), marge: mg.waarde, zeker: false, niet_zeker: nz,
+    bron: ECB_BRON + 'M.NL.B.' + reeksen[0] };
+}
+function oordeelVan(r, band) {
+  if (r == null || !band) return null;
+  return r < band.onder - 1e-9 ? 'onder' : r > band.boven + 1e-9 ? 'boven' : 'binnen';
+}
+const OORDEEL_TEKST = { binnen: 'binnen de band', onder: 'onder de band', boven: 'boven de band', vrij: 'geen rente nodig' };
+function rvMndVan(v) {   // rentevaste periode in maanden; anders de looptijd; anders onbekend
+  if (!v) return null;
+  if (isoGoed(v.rentevast_tot || '') && isoGoed(v.vanaf || '')) return Math.max(1, maandVerschil(v.vanaf.slice(0, 7), v.rentevast_tot.slice(0, 7)));
+  if (isoGoed(v.einde || '') && isoGoed(v.vanaf || '')) return Math.max(1, maandVerschil(v.vanaf.slice(0, 7), v.einde.slice(0, 7)));
+  if (v.termijnen) return v.termijnen * (v.periode_mnd || 1);
+  return null;
+}
+function isVast(L, v, dag) {   // vaste rente (geldt bij het afspreken) of variabel / direct opeisbaar (band van nu)
+  return ['annuitair', 'lineair', 'aflossingsvrij', 'ineens'].includes(v.vorm) && !['rekening-courant', 'kortlopend'].includes(L.soort) && !(isoGoed(v.rentevast_tot || '') && v.rentevast_tot < dag);
+}
+// De rente van één lening naast de band. momenten: Map(lening|vanaf → bewaarde band van het moment van afspreken).
+function renteVan(L, partijen, N, dag, momenten) {
+  const gp = partijen.get(L.gever), np = partijen.get(L.nemer);
+  if (L.valuta !== 'EUR') return { band: null, oordeel: null, tekst: 'alleen voor leningen in euro' };
+  const b = bandSoort(L.soort, gp, np);
+  if (!b.soort) return { band: null, oordeel: null, tekst: b.reden };
+  if (L.in_lening) return { band: null, oordeel: null, tekst: 'zit in een rekening-courant: de rente daarvan telt' };
+  const d0 = delenVan(L, dag)[0];
+  const v = d0 ? d0.v : L.voorwaarden[0];
+  if (!v) return { band: null, oordeel: null, tekst: 'geen voorwaarden' };
+  const r = v.rente == null || v.rente === '' ? null : renteGetal(v.rente);
+  const rv = b.soort === 'woning' ? rvMndVan(v) : null;
+  const nu = bandVoor(b.soort, rv, N, null, { nu: true, vandaag: dag });
+  const u = { soort: b.soort, naam: BAND_NAAM[b.soort], rente: r, band: nu, oordeel: null, vast: false, toen: null, tekst: null, ijkpunten: [] };
+  if (L.soort === 'rekening-courant' && b.soort === 'bv_prive' && (r === null || r === 0)) {
+    const g = normOp(N, 'vast:rc_grens', dag.slice(0, 7)), h = hoogsteStand(L, dag.slice(0, 4), dag);
+    if (!h || h.bedrag_c <= g.waarde) {
+      u.oordeel = 'vrij';
+      u.tekst = `Geen rente nodig zolang de stand het hele jaar niet boven ${geldTekst(g.waarde)} komt (Besluit ROW)${h ? `; hoogste stand ${dag.slice(0, 4)}: ${geldTekst(h.bedrag_c)}` : ''}.${g.zeker ? '' : ` Niet zeker: ${g.reden}.`}`;
+      return u;
+    }
+  }
+  if (r === null) { u.tekst = 'rente onbekend: niet te beoordelen'; return u; }
+  u.vast = isVast(L, v, dag);
+  if (u.vast && isoGoed(v.vanaf || '')) {
+    const m = v.vanaf.slice(0, 7), k = `${L.id}|${v.vanaf}|${String(r)}`;
+    const bewaard = momenten && momenten.get(k);
+    const band = bewaard || bandVoor(b.soort, rv, N, m, {});
+    u.toen = band ? { maand: m, band, oordeel: oordeelVan(r, band), bewaard: !!bewaard } : { maand: m, band: null, oordeel: null, bewaard: false };
+  }
+  u.oordeel = u.vast && u.toen && u.toen.band ? u.toen.oordeel : oordeelVan(r, nu);
+  if (!nu && !(u.toen && u.toen.band)) u.tekst = 'nog geen ECB-cijfers: niet te beoordelen';
+  return u;
+}
+// Eigen ijkpunten: wat een derde (bedrijf) deze nemer werkelijk rekent (Riveter 8%)
+function ijkpuntenVoor(nemerId, leningen, partijen, dag) {
+  const uit = [];
+  for (const y of leningen.values()) {
+    const g = partijen.get(y.gever);
+    if (y.nemer !== nemerId || !LOPEND.has(y.status) || !g || g.soort !== 'bedrijf') continue;
+    const v = (delenVan(y, dag)[0] || {}).v;
+    const r = v && v.rente != null ? renteGetal(v.rente) : null;
+    if (r != null) uit.push({ naam: y.naam, rente: r });
+  }
+  return uit;
+}
+function renteVoorInvoer(inv, gp, np, N, dag) {   // de band naast het rentevak (nieuwe lening)
+  const b = bandSoort(inv.soort, gp, np);
+  if (!b.soort) return { soort: null, band: null, oordeel: null, tekst: b.reden };
+  const v = nieuwVoorwaarden(inv);
+  const rv = b.soort === 'woning' ? rvMndVan(v) : null;
+  const nu = bandVoor(b.soort, rv, N, null, { nu: true, vandaag: dag });
+  const r = inv.rente == null || inv.rente === '' ? null : Number(inv.rente);
+  const u = { soort: b.soort, naam: BAND_NAAM[b.soort], rente: r, band: nu, oordeel: oordeelVan(r, nu), tekst: nu ? null : 'nog geen ECB-cijfers: niet te beoordelen' };
+  if (inv.soort === 'rekening-courant' && b.soort === 'bv_prive' && (r === null || r === 0)) {
+    const g = normOp(N, 'vast:rc_grens', dag.slice(0, 7));
+    Object.assign(u, { oordeel: 'vrij', tekst: `Geen rente nodig zolang de stand het hele jaar niet boven ${geldTekst(g.waarde)} komt (Besluit ROW).` });
+  }
+  if (b.soort === 'prive_persoon' && r === 0) u.tekst = 'Renteloos aan familie of vrienden mag; wat het betekent voor schenking en box 3 staat hieronder.';
+  return u;
+}
+// De seinen (ontwerp § Seinen). Alleen leningen binnen de kring (beide kanten eigen), bevestigd en lopend. → [{ sleutel, lening, tekst }]
+function renteSeinen(partijen, leningen, N, dag) {
+  const uit = [], m0 = dag.slice(0, 7), jaar = dag.slice(0, 4);
+  const eigen = (id) => { const p = partijen.get(id); return !!(p && p.soort === 'eigen'); };
+  let schuld = 0, onbekend = 0;
+  for (const L of leningen.values()) {
+    if (!LOPEND.has(L.status) || L.valuta !== 'EUR') continue;
+    const gp = partijen.get(L.gever), np = partijen.get(L.nemer);
+    if (gp && np && BV_POS.has(gp.positie) && PRIVE_POS.has(np.positie) && !L.in_lening) {
+      const s = leningSaldo(L, dag).bedrag_c;
+      if (s == null) onbekend++; else if (s > 0) schuld += s;
+    }
+    if (!eigen(L.gever) || !eigen(L.nemer)) continue;
+    const delen = delenVan(L, dag);
+    if (L.soort !== 'hypotheek') for (const d of delen) {
+      const rv = d.v.rentevast_tot;
+      if (isoGoed(rv || '') && rv > dag && rv <= maandPlus(dag, SEIN_RV_MND))
+        uit.push({ sleutel: `rentevast:${L.id}:${rv}`, lening: L.id, tekst: `${L.naam}: de rentevaste periode loopt af op ${nlDag(rv)}; spreek een nieuwe rente af (Rente herzien).` });
+    }
+    const b = bandSoort(L.soort, gp, np);
+    const v = (delen[0] || {}).v;
+    const rv = b.soort === 'woning' && v ? rvMndVan(v) : null;
+    if (b.soort && v && !L.in_lening && !isVast(L, v, dag)) {
+      const reeksen = bandReeksen(b.soort, rv);
+      const M = ecbNieuwste(N, reeksen);
+      if (M) {
+        const kanten = [];
+        for (let i = 0; i < SEIN_BAND_MND; i++) {
+          const m = maandMin(M, i), eind = maandEinde(m);
+          if (!L.voorwaarden.some((y) => y.vanaf <= eind)) break;
+          const vm = (delenVan(L, eind)[0] || {}).v;
+          const r = vm && vm.rente != null && vm.rente !== '' ? renteGetal(vm.rente) : null;
+          if (r === null) break;
+          if (L.soort === 'rekening-courant' && b.soort === 'bv_prive' && r === 0) {
+            const h = hoogsteStand(L, eind.slice(0, 4), eind), g = normOp(N, 'vast:rc_grens', m);
+            if (!h || h.bedrag_c <= g.waarde) break;
+          }
+          const o = oordeelVan(r, bandVoor(b.soort, rv, N, m, {}));
+          if (o !== 'onder' && o !== 'boven') break;
+          kanten.push({ o, r });
+        }
+        if (kanten.length === SEIN_BAND_MND && kanten.every((k) => k.o === kanten[0].o)) {
+          const band = bandVoor(b.soort, rv, N, M, {});
+          uit.push({ sleutel: `band:${L.id}:${kanten[0].r}:${kanten[0].o}`, lening: L.id,
+            tekst: `${L.naam}: ${pctTekst(kanten[0].r)} ligt al ${SEIN_BAND_MND} maanden ${kanten[0].o === 'onder' ? 'onder' : 'boven'} de zakelijke band (${maandTekst(M)}: ${pctTekst(band.onder)} – ${pctTekst(band.boven)}).` });
+        }
+      }
+    }
+    if (L.soort === 'rekening-courant' && b.soort === 'bv_prive') {
+      const g = normOp(N, 'vast:rc_grens', m0), h = hoogsteStand(L, jaar, dag);
+      if (h && h.bedrag_c > g.waarde - SEIN_RC_VOOR_C)
+        uit.push({ sleutel: `rc:${L.id}:${jaar}`, lening: L.id, tekst: h.bedrag_c > g.waarde
+          ? `${L.naam} kwam in ${jaar} boven ${geldTekst(g.waarde)} (${geldTekst(h.bedrag_c)} op ${nlDag(h.op)}): over ${jaar} is rente verschuldigd.`
+          : `${L.naam} stond in ${jaar} op ${geldTekst(h.bedrag_c)} (${nlDag(h.op)}): nog ${geldTekst(g.waarde - h.bedrag_c)} tot de grens van ${geldTekst(g.waarde)} waarboven het hele jaar rente nodig is.` });
+    }
+  }
+  const ge = normOp(N, 'vast:excessief', m0);
+  if (schuld > ge.waarde * SEIN_EXC_PCT / 100) {
+    const dec = dag.slice(5, 7) === '12';
+    uit.push({ sleutel: `excessief${dec ? '-dec' : ''}:${jaar}`, lening: null,
+      tekst: `Je schulden aan je eigen bv's staan op ${geldTekst(schuld)}${onbekend ? ` (plus ${onbekend} met onbekend saldo)` : ''}: meer dan ${SEIN_EXC_PCT}% van de grens van ${geldTekst(ge.waarde)} op 31-12 (excessief lenen).`
+        + (dec ? (schuld > ge.waarde ? ` Vóór 31-12 af te lossen om onder de grens te blijven: ${geldTekst(schuld - ge.waarde)}.` : ' Je zit er nu nog onder.') : '') });
+  }
+  for (const r of (N && N.voorstel) || []) {
+    const def = NORM_DEF[r.soort];
+    if (def) uit.push({ sleutel: `norm:${r.id}`, lening: null, tekst: `Voorstel: ${def.naam.toLowerCase()} ${normTekst(def, r.waarde)} vanaf ${maandTekst(r.maand)} (bron: ${r.bron}). Klopt dit? Ja of Nee in de app.` });
+  }
+  return uit;
+}
+function renteKaart(nieuw) {
+  if (!nieuw.length) return null;
+  const alleenNorm = nieuw.every((x) => x.sleutel.startsWith('norm:'));
+  const waarom = (nieuw.map((x) => x.tekst).join(' ') + ' De app wijzigt zelf geen rente en geen norm.').slice(0, 400);
+  return {
+    sleutel: 'holdinglener-rente-' + fnv(nieuw.map((x) => x.sleutel).sort().join('|')).slice(0, 12),
+    soort: 'doen', waar: 'overal', duur_min: 5,
+    titel: alleenNorm ? 'HoldingLener — nieuw bedrag voor een rentenorm: klopt het?' : 'HoldingLener — rente: iets om naar te kijken',
+    waarom,
+    stappen: alleenNorm
+      ? ['Open Apps › HoldingLener en kijk bij Rentenormen: daar staan het oude en het nieuwe bedrag, de bron en het stuk tekst eruit.', 'Klopt het? Tik op Ja; dan geldt het vanaf de genoemde maand. Klopt het niet? Tik op Nee.']
+      : ['Open Apps › HoldingLener en tik op de lening; bij Rente zie je de zakelijke band met bron en maand.', 'Wil je iets aanpassen, gebruik dan Rente herzien bij de lening. Doe je niets, dan blijft alles zoals het is.',
+        'Deze kaart gaat vanzelf dicht als het punt niet meer speelt.'],
+    herkomst: { module: 'holdinglener', werk: true, doel: { scherm: 'holdinglener' } },
+  };
+}
+
 // ── startvulling ──
 function fnv(t) {   // korte vaste vingerafdruk zonder crypto (twee FNV-1a-rondes van 32 bit)
   let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
@@ -1342,6 +1674,11 @@ function maak(o) {
       const erbij = [['partij', 'rekeningen', "TEXT NOT NULL DEFAULT '[]'"], ['partij', 'bank_tekst', "TEXT NOT NULL DEFAULT '[]'"], ['partij', 'bankgroep', 'TEXT'],
         ['lening', 'bank', "TEXT NOT NULL DEFAULT '{}'"], ['verloop', 'bank', 'INTEGER']];
       for (const [t, k, def] of erbij) if (!kol(t).has(k)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${k} ${def}`);
+      // wv4445: de startnormen (plan v2 § 4, 2026) alleen voor een soort die nog niets heeft; de databank weigert een tweede "geldig" zonder Ja
+      const heeft = db.prepare('SELECT 1 FROM rentenorm WHERE soort = ? LIMIT 1');
+      const insN = db.prepare('INSERT INTO rentenorm (soort, maand, waarde, bron, opgehaald_op, staat, door) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      const tijd0 = nu().toISOString();
+      for (const r of normStart(tijd0)) if (!heeft.get(r.soort)) insN.run(r.soort, r.maand, r.waarde, r.bron, '2026-11-30', r.staat, r.door);
       db.prepare("INSERT INTO meta (sleutel, waarde) VALUES ('schema', ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde").run(String(SCHEMA_VERSIE));
     }
     return db;
@@ -1622,7 +1959,7 @@ function maak(o) {
       { posities: positiesVan([r.invoer.gever, r.invoer.nemer], nw.partijen) }));
     return { ok: true, vandaag: dag, posities, eigen, aantal: leningen.size, startvulling: bij.gelezen ? 'net ingelezen' : 'bijgewerkt',
       hypotheek_bank: bank && bank.ok ? { op: bank.op, delen: bank.delen } : null, leeg: leningen.size === 0, bank: bankBlok(kop, partijen, leningen), proef, fouten,
-      in_voorbereiding: voorbereiding, nieuw_kan: !!contractMaker };
+      in_voorbereiding: voorbereiding, nieuw_kan: !!contractMaker, rente: (() => { try { return renteOverzicht(metDb((db) => normenLees(db), false), dag); } catch (e) { return null; } })() };
   }
   function leningDetail(id) {
     bijwerken();
@@ -1682,7 +2019,17 @@ function maak(o) {
       leven: levenVan(L, W, echt, pw, alleenProef, proef, dag, sal),
       // wv4443: een nieuwe lening uit de app: nummer, kenmerk, tekenstatus, wat er voor het contract nog ontbreekt, Calendar
       nieuw: L.nieuw ? nieuwVoorScherm(L, W, dag) : null,
+      // wv4445: de rente naast de zakelijke band (nu, en bij een vaste rente ook het moment van afspreken)
+      rente: renteBlok(L, partijen, leningen, dag),
     };
+  }
+  function renteBlok(L, partijen, leningen, dag) {
+    try {
+      const { N, momenten } = metDb((db) => ({ N: normenLees(db), momenten: momentenLees(db) }), false);
+      const u = renteVan(L, partijen, N, dag, momenten);
+      if (u.soort === 'bv_bv') u.ijkpunten = ijkpuntenVoor(L.nemer, leningen, partijen, dag);
+      return u;
+    } catch (e) { return { band: null, oordeel: null, tekst: 'de rentewachter kon dit nu niet berekenen' }; }   // het scherm van de lening blijft werken
   }
   function nieuwVoorScherm(L, W, dag) {
     const r = (W.nieuw || []).find((y) => y.id === L.nieuw.id) || (laad(true).nieuw || []).find((y) => y.id === L.nieuw.id);
@@ -2040,6 +2387,198 @@ function maak(o) {
     const tijd = nu().toISOString();
     return metDb((db) => { db.prepare('UPDATE bank_melding SET dicht_op = ? WHERE sleutel = ? AND dicht_op IS NULL').run(tijd, String(sleutel)); return { ok: true }; }, true);
   }
+  // ── fase 5 (wv4445): rentewachter ──
+  function normenLees(db) { return normenVan(db && heeftTabel(db, 'rentenorm') ? db.prepare('SELECT * FROM rentenorm ORDER BY id').all() : []); }
+  function momentenLees(db) {
+    const m = new Map();
+    if (db && heeftTabel(db, 'rente_moment')) for (const r of db.prepare('SELECT lening, vanaf, rente, band FROM rente_moment').all()) { try { m.set(`${r.lening}|${r.vanaf}|${r.rente}`, JSON.parse(r.band)); } catch (e) { /* overslaan */ } }
+    return m;
+  }
+  function normen() { bijwerken(); return metDb((db) => ({ N: normenLees(db), momenten: momentenLees(db) }), false); }
+  function metaLees(db, k) { const r = db ? db.prepare('SELECT waarde FROM meta WHERE sleutel = ?').get(k) : null; return r ? r.waarde : null; }
+  const metaZet = (db, k, v) => (v === null ? db.prepare('DELETE FROM meta WHERE sleutel = ?').run(k) : db.prepare('INSERT INTO meta (sleutel, waarde) VALUES (?, ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde').run(k, String(v)));
+  // De ophaalstand van de ECB (meta) → moet er vandaag opgehaald worden, en zo ja de eerste keer (met historie)?
+  function ecbStand() {
+    bijwerken();
+    return metDb((db) => {
+      const g = (k) => metaLees(db, k);
+      const n = db && heeftTabel(db, 'rentenorm') ? db.prepare("SELECT COUNT(*) AS n, MAX(maand) AS m FROM rentenorm WHERE staat = 'meting'").get() : { n: 0, m: null };
+      return { metingen: n.n, nieuwste: n.m, ok_op: g('ecb_ok'), poging_op: g('ecb_poging'), mislukt: Number(g('ecb_mislukt') || 0), mislukt_sinds: g('ecb_mislukt_sinds'), fout: g('ecb_fout'), box: g('rente_box') };
+    }, false);
+  }
+  function ecbNodig() {
+    const s = ecbStand(), dag = vandaagVan();
+    if (s.poging_op === dag) return { nodig: false };
+    if (!s.metingen) return { nodig: true, eerste: true, urls: ecbVerzoeken(true) };
+    if (s.mislukt > 0) return { nodig: true, eerste: false, urls: ecbVerzoeken(false) };
+    const okDag = s.ok_op ? s.ok_op.slice(0, 10) : null;
+    const nodig = Number(dag.slice(8, 10)) >= 8 && (!okDag || dagenTussen(okDag, dag) >= 20);
+    return nodig ? { nodig: true, eerste: false, urls: ecbVerzoeken(false) } : { nodig: false };
+  }
+  // De antwoorden van één poging (alle verzoeken) verwerken. antwoorden: [json | null]. Alles of niets: ontbreekt een reeks, dan telt het als mislukt.
+  function ecbBij(antwoorden) {
+    bijwerken();
+    const tijd = nu().toISOString(), dag = vandaagVan();
+    const rijen = [];
+    let overgeslagen = 0, leesbaar = true;
+    for (const j of antwoorden || []) { const r = ecbLees(j); if (!r.leesbaar) leesbaar = false; rijen.push(...r.rijen); overgeslagen += r.overgeslagen; }
+    const reeksen = new Set(rijen.map((r) => r.reeks));
+    const mist = Object.keys(ECB_REEKS).filter((r) => !reeksen.has(r));
+    if (!leesbaar || !(antwoorden || []).length || mist.length) return ecbMislukt(!leesbaar ? 'onleesbaar antwoord' : `reeks ontbreekt (${mist.length})`);
+    return metDb((db) => {
+      const oud = new Map(db.prepare("SELECT soort, maand, waarde FROM rentenorm WHERE staat = 'meting'").all().map((x) => [`${x.soort}|${x.maand}`, x.waarde]));
+      const ins = db.prepare(`INSERT INTO rentenorm (soort, maand, waarde, bron, opgehaald_op, staat, door) VALUES (?, ?, ?, ?, ?, 'meting', 'ecb')
+        ON CONFLICT(soort, maand) WHERE staat = 'meting' DO UPDATE SET waarde = excluded.waarde, opgehaald_op = excluded.opgehaald_op`);
+      let nieuw = 0, herzien = 0;
+      for (const r of rijen) {
+        const k = `ecb:${r.reeks}|${r.maand}`, was = oud.get(k);
+        if (was === r.waarde) continue;
+        if (was === undefined) nieuw++; else herzien++;
+        ins.run('ecb:' + r.reeks, r.maand, r.waarde, ECB_BRON + 'M.NL.B.' + r.reeks, tijd);
+      }
+      metaZet(db, 'ecb_ok', tijd); metaZet(db, 'ecb_poging', dag); metaZet(db, 'ecb_mislukt', 0); metaZet(db, 'ecb_mislukt_sinds', null); metaZet(db, 'ecb_fout', null);
+      if (nieuw || herzien) db.prepare('INSERT INTO logboek (op, lening, soort, tekst, wie) VALUES (?, NULL, ?, ?, ?)').run(tijd, 'rente', `ECB-rentecijfers opgehaald: ${nieuw} nieuw, ${herzien} herzien`, 'pod');
+      return { ok: true, nieuw, herzien, overgeslagen };
+    }, true);
+  }
+  function ecbMislukt(reden) {
+    bijwerken();
+    const dag = vandaagVan();
+    return metDb((db) => {
+      if (metaLees(db, 'ecb_poging') !== dag || !Number(metaLees(db, 'ecb_mislukt') || 0)) metaZet(db, 'ecb_mislukt', Number(metaLees(db, 'ecb_mislukt') || 0) + 1);
+      if (!metaLees(db, 'ecb_mislukt_sinds')) metaZet(db, 'ecb_mislukt_sinds', dag);
+      metaZet(db, 'ecb_poging', dag); metaZet(db, 'ecb_fout', String(reden || 'mislukt').replace(/[^\p{L}\p{N} ()._-]/gu, ' ').slice(0, 60));
+      return { ok: false, reden: String(reden || 'mislukt').slice(0, 60) };
+    }, true);
+  }
+  // Techniek voor de machinekamer (nooit een kaart aan David): ECB 3 dagen mislukt of een reeks verouderd → één box-rij per toestand.
+  function renteBox(N, dag) {
+    const s = ecbStand();
+    const oud = Object.keys(ECB_REEKS).filter((r) => { const l = N.ecb.get('ecb:' + r) || []; return l.length && maandVerschil(l[l.length - 1].maand, dag.slice(0, 7)) > ECB_OUD_MND; });
+    const problemen = [];
+    if (s.mislukt >= ECB_MISLUKT_DAGEN) problemen.push(`ophalen bij de ECB mislukt al ${s.mislukt} dagen (sinds ${s.mislukt_sinds}; laatste fout: ${s.fout || '?'})`);
+    if (oud.length) problemen.push(`verouderde reeks(en): ${oud.join(', ')} (nieuwste maand meer dan ${ECB_OUD_MND} maanden oud; stopt de ECB een reeks?)`);
+    if (!problemen.length) return { box: null, wis: !!s.box };
+    const sleutel = 'rente-' + fnv(problemen.map((p) => p.replace(/\d+ dagen \(sinds [^)]*\)/, '')).join('|')).slice(0, 10);
+    if (s.box === sleutel) return { box: null, wis: false };
+    return { box: { sleutel, problemen }, wis: false };
+  }
+  function boxGemeld(sleutel) { return metDb((db) => { metaZet(db, 'rente_box', sleutel ? String(sleutel).slice(0, 40) : null); return { ok: true }; }, true); }
+  // De ronde (pod-tik, op het vaste moment): bewaart de band van het moment van afspreken (één keer), bepaalt de seinen en de kaart.
+  // Schrijft geen lening en geen norm. De pod zet de kaart en roept daarna renteGemeld() (pas na een geslaagde zet).
+  function renteRonde() {
+    bijwerken();
+    const { partijen, leningen } = wereld(false);
+    const dag = vandaagVan(), tijd = nu().toISOString();
+    const { N } = normen();
+    let kop = null;
+    try { kop = koppeling(partijen, leningen, dag); } catch (e) { kop = null; }
+    rcStanden(kop, leningen);   // dezelfde rekening-courantstand als het scherm (bank erbij)
+    // het moment van afspreken vastleggen (alleen aanvullen; ook leningen buiten de kring, zodat het scherm het bewijs heeft)
+    const momenten = metDb((db) => {
+      const ins = db.prepare('INSERT INTO rente_moment (lening, vanaf, rente, band, op) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING');
+      let n = 0;
+      for (const L of leningen.values()) {
+        if (!LOPEND.has(L.status)) continue;
+        const x = renteVan(L, partijen, N, dag, null);
+        if (x.vast && x.toen && x.toen.band && x.rente != null) { const v = (delenVan(L, dag)[0] || {}).v; if (ins.run(L.id, v.vanaf, String(x.rente), JSON.stringify(x.toen.band), tijd).changes) n++; }
+      }
+      return n;
+    }, true);
+    const seinen = renteSeinen(partijen, leningen, N, dag);
+    const meld = metDb((db) => (db && heeftTabel(db, 'rente_melding') ? db.prepare('SELECT sleutel, sein, dicht_op FROM rente_melding').all() : []), false);
+    const gemeld = new Set(meld.map((x) => x.sein));
+    const nieuw = seinen.filter((x) => !gemeld.has(x.sleutel));
+    const kaart = renteKaart(nieuw);
+    const nuSet = new Set(seinen.map((x) => x.sleutel));
+    const perKaart = new Map();
+    for (const x of meld) if (!x.dicht_op) { const l = perKaart.get(x.sleutel) || []; l.push(x.sein); perKaart.set(x.sleutel, l); }
+    const sluit = [];
+    for (const [sl, s] of perKaart) if (s.every((y) => !nuSet.has(y))) sluit.push({ sleutel: sl, bewijs: 'Gezien: wat op deze kaart stond, speelt niet meer (rente aangepast, rentevast verlengd of de norm beslist).' });
+    const b = renteBox(N, dag);
+    return { ok: true, dag, kaart, nieuw: nieuw.map((x) => x.sleutel), sluit, seinen: seinen.length, momenten, box: b.box, box_wis: b.wis };
+  }
+  function renteGemeld(sleutel, seinen) {
+    if (!/^holdinglener-rente-[0-9a-f]{12}$/.test(String(sleutel)) || !Array.isArray(seinen)) throw new Fout(400, 'gemeld: ongeldig');
+    const tijd = nu().toISOString();
+    return metDb((db) => {
+      const ins = db.prepare('INSERT INTO rente_melding (sleutel, sein, op) VALUES (?, ?, ?) ON CONFLICT(sleutel, sein) DO NOTHING');
+      for (const p of seinen) if (/^[a-z-]{2,20}:[a-z0-9:.-]{1,120}$/.test(String(p))) ins.run(sleutel, String(p), tijd);
+      return { ok: true };
+    }, true);
+  }
+  function renteGesloten(sleutel) {
+    const tijd = nu().toISOString();
+    return metDb((db) => { db.prepare('UPDATE rente_melding SET dicht_op = ? WHERE sleutel = ? AND dicht_op IS NULL').run(tijd, String(sleutel)); return { ok: true }; }, true);
+  }
+  // Een normvoorstel (machinekamer via /smal/holdinglener): getoetst tegen NORM_DEF (review MOET 1); nooit meteen geldig.
+  function normVoorstel(b) {
+    const x = b && typeof b === 'object' ? b : {};
+    bijwerken();
+    const soort = String(x.soort || ''), def = NORM_DEF[soort];
+    if (!def) throw new Fout(400, 'onbekende norm; kies uit: ' + Object.keys(NORM_DEF).join(', '));
+    const maand = String(x.maand || '');
+    if (!MAAND_RE.test(maand)) throw new Fout(400, 'maand = de ingangsmaand JJJJ-MM');
+    let waarde;
+    if (def.eenheid === 'eur') { const c = centen(String(x.waarde == null ? '' : x.waarde).replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); if (c === null) throw new Fout(400, 'waarde: een bedrag in euro'); waarde = c; }
+    else { const r = renteGetal(x.waarde); if (r === null) throw new Fout(400, 'waarde: een percentage'); waarde = r; }
+    const grens = [def.min, def.max];
+    if (!(waarde >= grens[0] && waarde <= grens[1])) throw new Fout(400, `waarde buiten het bereik van deze norm (${normTekst(def, grens[0])} – ${normTekst(def, grens[1])})`);
+    const bron = String(x.bron || '').trim();
+    const citaat = String(x.citaat || '').replace(/\s+/g, ' ').trim();
+    const toel = String(x.toelichting || '').replace(/\s+/g, ' ').trim();
+    if (soort.startsWith('vast:')) {
+      if (!NORM_DOMEIN.test(bron) || bron.length > 400) throw new Fout(400, 'bron: een https-adres van de Belastingdienst, overheid.nl, rijksoverheid.nl, officielebekendmakingen.nl of de Kamer');
+      if (citaat.length < 20) throw new Fout(400, 'citaat: het letterlijke stuk tekst uit de bron waarin het getal staat (minstens 20 tekens)');
+      const plat = citaat.replace(/(\d)\.(?=\d{3}\b)/g, '$1').replace(/(\d),(\d)/g, '$1.$2');
+      const zoek = def.eenheid === 'eur' ? String(waarde / 100) : String(waarde);
+      if (!new RegExp(`(^|[^\\d.])${zoek.replace('.', '\\.')}(?![\\d])`).test(plat)) throw new Fout(400, 'het citaat noemt dit getal niet');
+    } else if (toel.length < 20) throw new Fout(400, 'toelichting: waarom deze marge (minstens 20 tekens)');
+    const tijd = nu().toISOString();
+    return metDb((db) => {
+      const N = normenLees(db);
+      const nuG = (N.geldig.get(soort) || []);
+      const laatste = nuG[nuG.length - 1];
+      if (laatste && maand < laatste.maand) throw new Fout(400, `er geldt al een norm vanaf ${maandTekst(laatste.maand)}; een voorstel kan niet eerder ingaan`);
+      if (laatste && laatste.maand === maand) throw new Fout(400, 'voor deze maand geldt al een norm');
+      if (N.voorstel.some((r) => r.soort === soort && r.maand === maand)) throw new Fout(409, 'er staat al een voorstel voor deze norm en maand');
+      const t = (soort.startsWith('vast:') ? 'citaat: ' + citaat.slice(0, 600) : '') + (toel ? (soort.startsWith('vast:') ? ' · ' : '') + toel.slice(0, 600) : '');
+      const r = db.prepare("INSERT INTO rentenorm (soort, maand, waarde, bron, opgehaald_op, staat, toelichting, door) VALUES (?, ?, ?, ?, ?, 'voorstel', ?, ?)")
+        .run(soort, maand, String(waarde), bron.slice(0, 400) || MARGE_BRON, tijd, t || null, String(x.door || 'machinekamer').replace(/[^a-z0-9 -]/gi, '').slice(0, 30) || 'machinekamer');
+      db.prepare('INSERT INTO logboek (op, lening, soort, tekst, wie) VALUES (?, NULL, ?, ?, ?)').run(tijd, 'rente', `normvoorstel ${soort} vanaf ${maand}`, 'machinekamer');
+      return { ok: true, id: Number(r.lastInsertRowid), soort, maand, waarde: String(waarde), oud: laatste ? laatste.waarde : null };
+    }, true);
+  }
+  // Davids Ja of Nee (app-route; alleen hij): voorstel → geldig (vanaf zijn ingangsmaand) of afgewezen.
+  function normBesluit(b) {
+    const x = b && typeof b === 'object' ? b : {};
+    bijwerken();
+    const actie = String(x.actie || ''), id = Number(x.id);
+    if (!['ja', 'nee'].includes(actie) || !Number.isInteger(id)) throw new Fout(400, 'actie ja of nee, met id');
+    const tijd = nu().toISOString();
+    return metDb((db) => {
+      const r = db.prepare('SELECT * FROM rentenorm WHERE id = ?').get(id);
+      if (!r || r.staat !== 'voorstel') throw new Fout(404, 'dit voorstel staat niet (meer) open');
+      if (actie === 'ja' && db.prepare("SELECT 1 FROM rentenorm WHERE soort = ? AND maand = ? AND staat = 'geldig'").get(r.soort, r.maand)) throw new Fout(409, 'voor die maand geldt al een norm');
+      db.prepare('UPDATE rentenorm SET staat = ?, besloten_op = ? WHERE id = ?').run(actie === 'ja' ? 'geldig' : 'afgewezen', tijd, id);
+      db.prepare('INSERT INTO logboek (op, lening, soort, tekst, wie) VALUES (?, NULL, ?, ?, ?)').run(tijd, 'rente', `normvoorstel ${r.soort} vanaf ${r.maand}: ${actie === 'ja' ? 'Ja (geldig)' : 'Nee (afgewezen)'}`, 'david');
+      return { ok: true, id, staat: actie === 'ja' ? 'geldig' : 'afgewezen' };
+    }, true);
+  }
+  // Het blok Rentenormen in het overzicht
+  function renteOverzicht(N, dag) {
+    const m = dag.slice(0, 7), s = ecbStand();
+    const ecb = Object.keys(ECB_REEKS).map((r) => { const l = N.ecb.get('ecb:' + r) || []; const y = l[l.length - 1]; return { reeks: r, naam: ECB_REEKS[r], waarde: y ? Number(y.waarde) : null, maand: y ? y.maand : null }; });
+    const nieuwste = ecb.map((y) => y.maand).filter(Boolean).sort()[0] || null;
+    const nz = [];
+    if (!nieuwste) nz.push('nog geen ECB-cijfers opgehaald');
+    else if (maandVerschil(nieuwste, m) > ECB_OUD_MND) nz.push(`ECB-cijfers van ${maandTekst(nieuwste)}: nieuwere komen niet binnen`);
+    if (s.mislukt) nz.push(`ophalen lukt niet sinds ${nlDag(s.mislukt_sinds)}`);
+    const vast = Object.keys(NORM_DEF).map((k) => { const n = normOp(N, k, m), def = NORM_DEF[k]; return { soort: k, naam: def.naam, eenheid: def.eenheid, waarde: String(n.waarde), tekst: normTekst(def, n.waarde), maand: n.maand, bron: n.bron, zeker: n.zeker && !k.startsWith('marge:'), reden: k.startsWith('marge:') ? 'voorstel, geen wet' : n.reden }; });
+    const voorstellen = N.voorstel.map((r) => { const def = NORM_DEF[r.soort] || { naam: r.soort, eenheid: 'pct' }; const o = normOp(N, r.soort, r.maand);
+      return { id: r.id, soort: r.soort, naam: def.naam, nieuw: normTekst(def, r.waarde), oud: normTekst(def, o.waarde), maand: r.maand, bron: r.bron, toelichting: r.toelichting, door: r.door, op: r.opgehaald_op }; });
+    return { ecb: { reeksen: ecb, maand: nieuwste, opgehaald: s.ok_op, zeker: !nz.length, niet_zeker: nz, bron: 'https://data.ecb.europa.eu/data/datasets/MIR' }, normen: vast, voorstellen };
+  }
   // ── fase 4 (wv4443): nieuwe lening ──
   const contractMaker = (() => { try { return require(path.join(__dirname, 'holdinglener-contract.js')); } catch (e) { return null; } })();
   const entiteit = typeof o.entiteit === 'function' ? o.entiteit : () => null;   // (partij-id) → { naam, adres, plaats, kvk, iban, bron } uit de factuurgenerator
@@ -2192,6 +2731,7 @@ function maak(o) {
         const c = contractMaker ? contractMaker.contract(contractInvoer({ nummer, kenmerk, staat: 'concept' }, inv, sch, dag)) : { ontbreekt: ['de contractmaker zit niet in deze versie'] };
         const t = sch ? sch.regels.filter((y) => y.soort !== 'bijgeschreven') : [];
         return { ok: true, fouten, ontbreekt: c.ontbreekt, nummer, kenmerk, betekenis: gp && np ? nieuwBetekenis(inv, gp, np, sch) : [],
+          rente: gp && np ? renteVoorInvoer(inv, gp, np, normenLees(db), dag) : null,   // wv4445
           gever: partijKort(gp), nemer: partijKort(np),
           schema: sch ? { regels: sch.regels.slice(0, 600), termijn_c: t.length ? t[0].termijn : null, aflossing_c: t.length ? t[0].aflossing : null, totaal_c: t.reduce((a, y) => a + y.termijn, 0),
             rente_c: t.reduce((a, y) => a + y.termijn, 0) - inv.bedrag_c, laatste: t.length ? t[t.length - 1].op : null, aantal: t.length } : null };   // rente = totaal − bedrag (geen afrondingscenten)
@@ -2342,6 +2882,7 @@ function maak(o) {
       if (m) return { status: 200, body: leningDetail(m[1]), reden: 'holdinglener lening' };
       if (post && pad === '/app/holdinglener/gezien') return { status: 200, body: handmatig(v.body), reden: 'holdinglener handmatig gezien' };
       if (post && pad === '/app/holdinglener/nieuw') { const b = v.body && typeof v.body === 'object' ? v.body : {}; return { status: 200, body: nieuw(b), reden: 'holdinglener nieuw ' + String(b.actie || '').slice(0, 12) }; }   // wv4443
+      if (post && pad === '/app/holdinglener/norm') return { status: 200, body: normBesluit(v.body), reden: 'holdinglener norm ' + String((v.body || {}).actie || '').slice(0, 4) };   // wv4445: Davids Ja/Nee
       if (post && pad === '/app/holdinglener/gebeurtenis') { const b = v.body && typeof v.body === 'object' ? Object.assign({}, v.body, { wie: 'david' }) : {}; return { status: 200, body: gebeurtenis(b), reden: 'holdinglener gebeurtenis ' + String(b.actie || '').slice(0, 12) }; }
       return { status: 404, body: { ok: false, fout: 'onbekend' }, reden: 'holdinglener onbekend' };
     } catch (e) {
@@ -2377,7 +2918,7 @@ function maak(o) {
         if (!/^[a-z0-9-]{1,60}$/.test(id)) return { status: 400, body: { ok: false, fout: 'lening (id) ontbreekt' } };
         const d = leningDetail(id), dag = d.vandaag;
         return { status: 200, body: { ok: true, opdracht, vandaag: dag, lening: d.lening, kanten: d.kanten.map((k) => ({ rol: k.rol, heet: k.heet, partij: k.partij && k.partij.naam, regels: k.regels })),
-          komend: d.schema.regels.filter((r) => r.op > dag).slice(0, 12), standen: d.standen.slice(0, 8), onzeker: d.onzeker,
+          komend: d.schema.regels.filter((r) => r.op > dag).slice(0, 12), standen: d.standen.slice(0, 8), onzeker: d.onzeker, rente: d.rente,
           gebeurtenissen: d.leven ? d.leven.gebeurtenissen.slice(0, 20).map((g) => ({ soort: g.soort, op: g.op, staat: g.staat, bedrag_c: g.bedrag_c, geheel: g.geheel, reden: g.reden })) : [],
           let_op: 'een gebeurtenis met staat proef telt nog niet mee', link: link(`l=${id}`) } };
       }
@@ -2395,14 +2936,18 @@ function maak(o) {
           logboek: db.prepare('SELECT COUNT(*) AS n FROM logboek').get().n, startvulling: fs.existsSync(startPad),
           bank: { handmatig: db.prepare('SELECT COUNT(*) AS n FROM bank_handmatig WHERE weg_op IS NULL').get().n, gemeld: db.prepare('SELECT COUNT(*) AS n FROM bank_melding').get().n },
           gebeurtenissen: heeftTabel(db, 'gebeurtenis') ? Object.fromEntries(db.prepare('SELECT staat, COUNT(*) AS n FROM gebeurtenis GROUP BY staat').all().map((x) => [x.staat, x.n])) : {},
-          nieuw: heeftTabel(db, 'nieuw') ? Object.fromEntries(db.prepare('SELECT staat, COUNT(*) AS n FROM nieuw GROUP BY staat').all().map((x) => [x.staat, x.n])) : {} };
+          nieuw: heeftTabel(db, 'nieuw') ? Object.fromEntries(db.prepare('SELECT staat, COUNT(*) AS n FROM nieuw GROUP BY staat').all().map((x) => [x.staat, x.n])) : {},
+          rente: heeftTabel(db, 'rentenorm') ? Object.assign(Object.fromEntries(db.prepare('SELECT staat, COUNT(*) AS n FROM rentenorm GROUP BY staat').all().map((x) => [x.staat, x.n])),
+            { ecb_maand: (db.prepare("SELECT MAX(maand) AS m FROM rentenorm WHERE staat = 'meting'").get() || {}).m || null, ecb_ok: metaLees(db, 'ecb_ok'), ecb_mislukt: Number(metaLees(db, 'ecb_mislukt') || 0) }) : null };
       }, false);
     } catch (e) { return { aan: true, fout: true }; }
   }
-  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal };
+  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal,
+    ecbNodig, ecbBij, ecbMislukt, ecbStand, renteRonde, renteGemeld, renteGesloten, boxGemeld, normVoorstel, normBesluit, normen };
 }
 
 module.exports = { maak, schemaDeel, schemaSaldo, annuiteit, leningSaldo, eerstvolgende, hoogsteStand, schemaSamen, schemaVoorScherm, positieOverzicht, kantVan,
   controleer, centen, maandPlus, dagenTussen, fnv, Fout, POSITIES, KRING, SCHEMA_VERSIE,
+  ecbLees, ecbVerzoeken, ECB_REEKS, NORM_DEF, normenVan, normOp, bandSoort, bandVoor, oordeelVan, renteVan, renteSeinen, renteKaart, renteVoorInvoer,
   koppel, stipVan, postenVan, roodKaart, werkdagPlus, ibanNorm, maskeer, bankPools,
   pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN };

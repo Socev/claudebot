@@ -18667,7 +18667,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/personeelsscherm' || /^POST \/app\/personeelsscherm\/(open|koppel|intrek|leeg|info|aanvraag|medisch|mededeling|vanzelf)$/.test(route)) return typeof appPersoneelsscherm === 'function' ? appPersoneelsscherm(req, res, a, route, d, s) : appWeiger(res, 404, 'onbekend', 'personeelsscherm');   // wv2991: OVIS Personeelsscherm fase 0
         if (route === 'GET /app/pma' || route === 'GET /app/pma/personeel' || /^POST \/app\/pma\/(controleer|inlees|intrek|code|koppel|rol|rooster|persoon)$/.test(route)) return typeof appPma === 'function' ? appPma(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pma');   // wv3037: OVIS PMA fase 1; wv3047: fase 2 (personeel)
         if (route === 'GET /app/vastgoed' || route === 'GET /app/vastgoed/kelder' || /^GET \/app\/vastgoed\/foto\/[0-9a-f-]{36}$/.test(route) || /^POST \/app\/vastgoed\/(dossier|ververs|beelden|aanroepen|woz-lees|woz-bewaar|woz-bezwaar|gezien|kelder-pdf|project-concept)$/.test(route)) return typeof appVastgoed === 'function' ? appVastgoed(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'vastgoed');   // wv3085: OVIS Vastgoed fase 1; wv3102: + WOZ-beschikking; wv4229: + concept-bezwaar
-        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda') return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440; wv4441: gezien (handmatig): OVIS HoldingLener fase 1 (alleen lezen)
+        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda' || route === 'POST /app/holdinglener/norm') return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440; wv4441: gezien (handmatig): OVIS HoldingLener fase 1 (alleen lezen)
         if (route === 'GET /app/nza' || route === 'POST /app/nza/stuk' || route === 'GET /app/nza/punten' || route === 'GET /app/nza/scorekaart' || route === 'POST /app/nza/zittingsmap') return typeof appNza === 'function' ? appNza(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza');   // wv3099: OVIS NZa scherm (alleen lezen); wv3676: tab Punten
         if (route === 'GET /app/nza/rechter' || route === 'POST /app/nza/rechter' || route === 'POST /app/nza/rechter/run') return typeof appNzaRechter === 'function' ? appNzaRechter(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-rechter');   // wv4376: tab Rechter
         if (route === 'GET /app/nza/vragen' || route === 'POST /app/nza/draad' || route === 'POST /app/nza/dubbelcheck') return typeof appNzaVragen === 'function' ? appNzaVragen(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-vragen');   // wv3156: tab Vragen; wv3157: Dubbelcheck
@@ -32406,6 +32406,7 @@ async function appHoldinglener(req, res, a, route, d) {
   const post = route.indexOf('POST ') === 0;
   if (route === 'POST /app/holdinglener/gezien' && !appTeller('holdinglener-gezien', 60, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener gezien');
   if (route === 'POST /app/holdinglener/gebeurtenis' && !appTeller('holdinglener-gebeurtenis', 120, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener gebeurtenis');
+  if (route === 'POST /app/holdinglener/norm' && !appTeller('holdinglener-norm', 30, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener norm');   // wv4445: Davids Ja/Nee op een normvoorstel
   if (route === 'POST /app/holdinglener/notitie-pdf') {   // wv4442: de notitie bij een gebeurtenis als pdf in Bestanden (David geeft hem zelf door)
     if (!appTeller('holdinglener-pdf', 20, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener-pdf');
     const r = await holdinglenerNotitiePdf(d && d.id);
@@ -32585,8 +32586,15 @@ function holdinglenerAgenda(id) {
   holdinglenerApp.agendaGezet(a.id, gezet + al);
   return { ok: true, gezet: gezet, al: al };
 }
-async function holdinglenerSmal(d) {
+async function holdinglenerSmal(d, wie) {
   if (!holdinglenerApp) return { status: 404, j: { ok: false, fout: 'HoldingLener zit niet in deze versie van de pod' } };
+  // wv4445 (fase 5): een normvoorstel (vast bedrag of marge) van de machinekamer; wordt pas geldig na Davids Ja in de app (POST /app/holdinglener/norm)
+  if (String(d.opdracht || '') === 'norm-voorstel') {
+    if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'een normvoorstel alleen vanuit de machinekamer (API_SECRET)' } };
+    if (typeof holdinglenerApp.normVoorstel !== 'function') return { status: 404, j: { ok: false, fout: 'de rentewachter zit niet in deze versie van de pod' } };
+    try { return { status: 200, j: holdinglenerApp.normVoorstel({ soort: d.soort, maand: d.maand, waarde: d.waarde, bron: d.bron, citaat: d.citaat, toelichting: d.toelichting, door: 'machinekamer' }) }; }
+    catch (e) { if (e && e.status) return { status: e.status, j: { ok: false, fout: e.message } }; logError('holdinglener', new Error('normvoorstel faalde')); return { status: 503, j: { ok: false, fout: 'het voorstel lukte nu niet' } }; }
+  }
   const b = {};
   ['opdracht', 'positie', 'lening'].forEach(function (k) { if (d[k] != null) b[k] = String(d[k]).slice(0, 80); });
   let u;
@@ -32598,8 +32606,63 @@ async function holdinglenerSmal(d) {
 // vaste momenten van Voor jou; geen spoed); een gemelde kaart waarvan niets meer open is → dicht met bewijs. Niets rood = niets (stilte).
 // Elke 15 min een tik; op de hoofdpod (SERVER_ECHT, rolPrimair) tussen 07:00 en 21:59 Amsterdam een ronde na 07:30 en na 18:30 (één per vak).
 // De kaart is een upsert op een vaste sleutel; gemeld() pas na een geslaagde zet, dus een mislukte zet komt de volgende tik terug.
-const holdinglenerTikStand = { laatst: null, vak: null, fout: null, kaarten: 0, dicht: 0, open: 0 };
+const holdinglenerTikStand = { laatst: null, vak: null, fout: null, kaarten: 0, dicht: 0, open: 0, rente: { vak: null, ecb: null, kaarten: 0, dicht: 0, box: 0, fout: null } };
 let holdinglenerTikBezig = false;
+// wv4445 (fase 5, rentewachter; ontwerp mk-scripts/wv4445/ontwerp.md, review Codex): ECB-rentecijfers (dataset MIR, Nederland, openbaar, zonder
+// sleutel) eens per dag als holdinglener.js zegt dat het nodig is (eerste keer met historie vanaf 2015; daarna vanaf de 8e als de laatste geslaagde
+// ophaal ≥ 20 dagen oud is; na een mislukte dag de volgende dag opnieuw). Alleen lezen, drie GET-verzoeken, 15 s elk, generieke User-Agent.
+// Alles of niets: één mislukt verzoek = de hele poging mislukt (niets overschreven, teller per dag).
+async function holdinglenerEcb(x) {
+  const n = holdinglenerApp.ecbNodig();
+  if (!n.nodig) return { ok: true, niets: true };
+  const haal = x.haal || async function (url) {
+    const r = await fetch(url, { headers: { 'Accept': 'application/json', 'User-Agent': 'socev-rentewachter/1' }, signal: AbortSignal.timeout(15000) });
+    if (r.status !== 200) throw Object.assign(new Error('http'), { code: 'HTTP ' + r.status });
+    return r.json();
+  };
+  const antwoorden = [];
+  for (const u of n.urls) {
+    try { antwoorden.push(await haal(u)); }
+    catch (e) { const reden = String(e && (e.code || e.name) || 'netwerk').slice(0, 30); holdinglenerTikStand.rente.ecb = { op: new Date().toISOString(), ok: false, reden: reden }; return holdinglenerApp.ecbMislukt(reden); }
+  }
+  const r = holdinglenerApp.ecbBij(antwoorden);
+  holdinglenerTikStand.rente.ecb = { op: new Date().toISOString(), ok: !!r.ok, nieuw: r.nieuw || 0, herzien: r.herzien || 0, reden: r.ok ? null : r.reden };
+  return r;
+}
+// De rente-ronde op het vaste moment (zelfde vak als de bankronde): seinen → één Voor jou-kaart (bron holdinglener, geen spoed), registreren pas na
+// een geslaagde zet; een kaart waarvan niets meer speelt → dicht met bewijs. Techniek (ECB 3 dagen stuk, gestopte reeks) → één box-rij, geen kaart.
+async function holdinglenerRente(x, vak) {
+  const st = holdinglenerTikStand.rente;
+  if (typeof holdinglenerApp.renteRonde !== 'function' || st.vak === vak) return { ok: true, niets: true };
+  const r = holdinglenerApp.renteRonde();
+  let open = [];
+  if (r.kaart || (r.sluit && r.sluit.length)) {
+    const j = await (x.lijst || function () { return appSbRpc('mk_voor_jou_lijst', { p_alles: false }); })();
+    open = ((j && j.punten) || []).filter(function (k) { return k && /^holdinglener-rente-/.test(String(k.sleutel || '')); });
+  }
+  if (r.kaart) {
+    await (x.zet || function (k) { return appSbRpc('mk_voor_jou_zet', { p: k }); })(r.kaart);
+    holdinglenerApp.renteGemeld(r.kaart.sleutel, r.nieuw);
+    st.kaarten++;
+    if (typeof appStaat !== 'undefined') appStaat.vjCache = null;
+  }
+  for (const s of r.sluit || []) {
+    const k = open.find(function (y) { return String(y.sleutel) === s.sleutel; });
+    if (k && (k.status === 'open' || k.status === 'later')) await (x.status || function (y) { return appSbRpc('mk_voor_jou_status', { p_sleutel: y.sleutel, p_van: y.van, p_naar: 'gedaan', p_door: 'agent', p_bewijs: y.bewijs }); })({ sleutel: s.sleutel, van: k.status, bewijs: s.bewijs });
+    holdinglenerApp.renteGesloten(s.sleutel);
+    st.dicht++;
+  }
+  if (r.box) {
+    const klok = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16);
+    const rij = '\n## [log] ' + klok + ' — HoldingLener rentewachter: ECB-cijfers niet zeker #holdinglener-rente\n- status: open\n- van: pod server.js holdinglenerRente (wv4445)\n' +
+      '- wat ik zag: ' + r.box.problemen.join('; ').replace(/\n/g, ' ').slice(0, 400) + '\n' +
+      '- gevolg: de app toont de band met "niet zeker" en de laatste maand die er wel is; er is niets overschreven\n' +
+      '- voorstel: ophalen met de hand proberen (curl data-api.ecb.europa.eu/service/data/MIR/…); stopt de ECB een reeks, dan de opvolger zoeken en ECB_REEKS/ECB_SLEUTELS in holdinglener.js bijwerken\n';
+    if ((x.box || ovisBoxRij)(rij) === true) { holdinglenerApp.boxGemeld(r.box.sleutel); st.box++; }
+  } else if (r.box_wis) holdinglenerApp.boxGemeld(null);
+  st.vak = vak; st.fout = null;
+  return { ok: true, kaart: r.kaart ? r.kaart.sleutel : null, dicht: (r.sluit || []).length, seinen: r.seinen, box: !!r.box };
+}
 async function holdinglenerTik(o) {
   const x = o || {};
   if (!holdinglenerApp || typeof holdinglenerApp.ronde !== 'function' || holdinglenerTikBezig) return { ok: false };
@@ -32609,7 +32672,21 @@ async function holdinglenerTik(o) {
   const min = t[0] * 60 + t[1];
   const dag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(nuD);
   const vak = min >= 18 * 60 + 30 && min < 22 * 60 ? dag + '-avond' : min >= 7 * 60 + 30 && min < 22 * 60 ? dag + '-ochtend' : null;
-  if (!vak || holdinglenerTikStand.vak === vak) return { ok: true, niets: true };
+  // wv4445: de ECB eens per dag (07:00–21:59), los van de bankronde; een fout hier raakt de bankronde niet
+  if (min >= 7 * 60 && min < 22 * 60 && typeof holdinglenerApp.ecbNodig === 'function') {
+    holdinglenerTikBezig = true;
+    try { await holdinglenerEcb(x); }
+    catch (e) { holdinglenerTikStand.rente.fout = { op: new Date().toISOString(), reden: 'ecb' }; logError('holdinglener-rente', new Error('ecb ophalen faalde')); }
+    finally { holdinglenerTikBezig = false; }
+  }
+  if (!vak) return { ok: true, niets: true };
+  if (holdinglenerTikStand.vak === vak) {   // bankronde van dit vak al gedaan; wv4445: een mislukte rente-ronde komt de volgende tik terug
+    if (holdinglenerTikStand.rente.vak === vak || typeof holdinglenerApp.renteRonde !== 'function') return { ok: true, niets: true };
+    holdinglenerTikBezig = true;
+    try { return { ok: true, rente: await holdinglenerRente(x, vak) }; }
+    catch (e) { holdinglenerTikStand.rente.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.status) || 'fout').replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 40) }; logError('holdinglener-rente', new Error('rente-ronde of kaart faalde')); return { ok: false }; }
+    finally { holdinglenerTikBezig = false; }
+  }
   holdinglenerTikBezig = true;
   try {
     const r = holdinglenerApp.ronde();
@@ -32632,7 +32709,11 @@ async function holdinglenerTik(o) {
       holdinglenerTikStand.dicht++;
     }
     holdinglenerTikStand.vak = vak; holdinglenerTikStand.laatst = new Date().toISOString(); holdinglenerTikStand.fout = null;
-    return { ok: true, kaart: r.kaart ? r.kaart.sleutel : null, dicht: (r.sluit || []).length, open: r.open };
+    // wv4445: daarna de rente-ronde (eigen fout, eigen vak: mislukt hij, dan de volgende tik opnieuw zonder de bankronde te herhalen)
+    let rente = null;
+    try { rente = await holdinglenerRente(x, vak); }
+    catch (e) { holdinglenerTikStand.rente.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.status) || 'fout').replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 40) }; logError('holdinglener-rente', new Error('rente-ronde of kaart faalde')); }
+    return { ok: true, kaart: r.kaart ? r.kaart.sleutel : null, dicht: (r.sluit || []).length, open: r.open, rente };
   } catch (e) {
     holdinglenerTikStand.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.status) || 'fout').replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 40) };
     logError('holdinglener-tik', new Error('ronde of kaart faalde'));   // nooit inhoud
@@ -36948,7 +37029,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'mailconcept') return mailconceptSmal(d);   // wv4098: ontvangers en feitenstrook voor een chatconcept (alleen lezen)
   if (actie === 'beleggen') return beleggenSmal(d);
   if (actie === 'pma') return pmaSmal(d);   // wv4354: Socev leest PMA-cijfers op praktijk- en rolgroepniveau (per medewerker alleen met Davids schakelaar); nooit schrijven
-  if (actie === 'holdinglener') return holdinglenerSmal(d);   // wv4440: Socev leest HoldingLener (kern, positie, lening); nooit schrijven
+  if (actie === 'holdinglener') return holdinglenerSmal(d, wie);   // wv4440: Socev leest HoldingLener (kern, positie, lening); nooit schrijven; wv4445: norm-voorstel alleen machinekamer
   if (actie === 'vastgoed') return vastgoedSmal(d);   // wv4227: Socev leest Vastgoed (kern, tab, zoek); nooit schrijven   // wv3756: Socev in het gewone gesprek (stand, dagboekregel); nooit handelen
   if (actie === 'homey') return HOMEY_POD ? HOMEY_POD.homeySmal(d, wie) : (!wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'homey alleen vanuit de machinekamer (API_SECRET)' } } : { status: 404, j: { ok: false, fout: 'homey.js zit niet in deze release' } });   // wv3460: Homey (Athom MCP), alleen API_SECRET (zie homeySmal in homey.js; wv3886)
   if (actie === 'tibber') return tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
