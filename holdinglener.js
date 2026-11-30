@@ -619,6 +619,47 @@ function partijVorm(p) {
   if (p.soort === 'persoon') return 'persoon';
   return /\bb\.?\s?v\.?(\s|$)/i.test(p.naam) ? 'bv' : 'bedrijf';
 }
+// wv4448 (fase 7): kan er een contract (vastlegging) bij deze bestaande lening? true of de reden waarom niet
+const BIJ_TEKEN = new Set(['contract_volgt', 'geen_contract', 'niet_getekend', 'onbekend']);
+function bijKan(L, partijen) {
+  if (!L || L.herkomst === 'app' || L.herkomst === 'gebeurtenis' || L.nieuw) return 'alleen bij een lening uit je register';
+  if (!LOPEND.has(L.status)) return 'deze lening loopt niet meer';
+  if (!BIJ_TEKEN.has(L.teken)) return L.teken === 'getekend' ? 'deze lening heeft al een getekend contract' : 'deze lening heeft geen contract nodig';
+  if (!['lening', 'kortlopend', 'rekening-courant'].includes(L.soort)) return L.soort === 'woninglening' ? 'voor de woninglening is er al de overeenkomst van 2023' : 'voor dit soort lening maakt de app geen contract';
+  const g = partijen.get(L.gever), n = partijen.get(L.nemer);
+  if (!g || !n || (g.soort !== 'eigen' && n.soort !== 'eigen')) return 'één van de twee is jij of een van je eigen partijen';
+  return true;
+}
+// Het formulier alvast ingevuld voor een contract bij een bestaande lening
+function bijVoorstel(L, partijen) {
+  const np = partijen ? partijen.get(L.nemer) : null, gp = partijen ? partijen.get(L.gever) : null;
+  const taal = (np && np.groep === 'gambia') || (gp && gp.groep === 'gambia') ? 'en' : 'nl';   // Gambia: Engels (plan v2 § 8 fase 7)
+  const uitb = L.verloop.filter((y) => y.soort === 'uitbetaling' && y.bedrag_c > 0 && isoGoed(y.op || '')).sort((a, b) => (a.op < b.op ? -1 : 1));
+  const v = L.voorwaarden[L.voorwaarden.length - 1] || {};
+  const rc = L.soort === 'rekening-courant';
+  return { bij: L.id, gever: L.gever, nemer: L.nemer, gever_naam: gp ? gp.naam : L.gever, nemer_naam: np ? np.naam : L.nemer, soort: rc ? 'rekening-courant' : L.soort === 'kortlopend' ? 'kortlopend' : 'lening', vorm: rc ? 'rekening-courant' : 'opeisbaar', valuta: L.valuta === 'GMD' ? 'GMD' : 'EUR',
+    bedrag_c: rc ? (v.maximum_c || null) : uitb.reduce((a, y) => a + y.bedrag_c, 0) || null, ingang: rc ? (v.vanaf || null) : uitb.length ? uitb[0].op : null, rente: v.rente != null ? String(v.rente) : null,
+    doel: taal === 'en' ? null : L.doel || null, doel_nl: L.doel || null, taal, naam: L.naam, al_verstrekt: rc ? [] : uitb.map((y) => ({ op: y.op, bedrag_c: y.bedrag_c })) };
+}
+// wv4448 (fase 7, plan v2 § 8): wat-als. Kan het bij deze lening? { aflossing: true | reden, dividend: true | reden }
+function watAlsKan(L, partijen) {
+  const a = actiesVan(L, partijen).aflossing;
+  const g = partijen.get(L.gever), n = partijen.get(L.nemer);
+  const div = L.soort === 'rekening-courant' && LOPEND.has(L.status) && g && g.positie === 'holding' && n && PRIVE_POS.has(n.positie);
+  return { aflossing: a === true ? true : String(a), dividend: div ? true : 'alleen bij de rekening-courant van de Holding met jou' };
+}
+// Dividend (bron: Belastingdienst, gelezen 30-11-2026). Dividendbelasting is een voorheffing op box 2; vóór 2027 opnieuw nalezen.
+const DIV = { jaar: 2026, dbel_pct: 15, box2_grens_c: 6884300, box2_laag_pct: 24.5, box2_hoog_pct: 31,
+  bron_db: 'https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/winst/dividendbelasting/als_u_dividend_uitkeert/dividendbelasting-aangifte-betalen',
+  bron_ab: 'https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin2026/aanmerkelijk_belang',
+  bron_bw: 'https://wetten.overheid.nl/jci1.3:c:BWBR0003045&boek=2&titeldeel=5&afdeling=3&artikel=216' };
+// Een annuïteit met dezelfde termijn: hoeveel termijnen en hoeveel rente nog (rente per periode, op de cent afgerond per termijn)
+function zelfdeTermijn(saldo, termijn, pct, periode) {
+  const i = pct / 100 * (periode || 1) / 12;
+  let s = saldo, n = 0, rente = 0;
+  while (s > 0 && n < 1200) { const r = rond(s * i); if (termijn <= r) return null; rente += r; s = s + r - termijn; n++; if (s < 0) { s = 0; } }
+  return n >= 1200 ? null : { termijnen: n, rente_c: rente };
+}
 // De voorwaarden (één deel) van een nieuwe lening, in de vorm van de rekenkern
 function nieuwVoorwaarden(inv) {
   const schema = inv.vorm === 'annuitair' || inv.vorm === 'lineair';
@@ -685,7 +726,9 @@ function nieuwBetekenis(inv, gp, np, sch) {
   }
   if (nPr && gp && !gEigen) z('Iemand buiten de kring leent aan jou: de schuld telt in box 3 als schuld (boven de drempel).', false, BRON.box3);
   if (inv.valuta === 'GMD') z('In dalasi: de app rekent het bedrag niet om en telt het niet bij de euro\'s op; het contract noemt GMD.', true);
-  if (inv.vorm === 'rekening-courant') z('Rekening-courant: de stand volgt de bank; de app maakt hier nog geen contract voor (de tekst komt in fase 7).', true);
+  if (inv.vorm === 'rekening-courant') z('Rekening-courant: de stand volgt de bank. Het contract is je rekening-courantovereenkomst (rente over de gemiddelde stand van 1 januari en 31 december; de kosten voor de schuldenaar; de rechter van de plaats van de gever).', true);
+  if (inv.taal === 'en') z('Het contract wordt in het Engels gemaakt (dezelfde artikelen als je Nederlandse overeenkomst); het recht blijft Nederlands.', true);
+  if (inv.bij) z('Dit contract legt een lening vast die al in je register staat: er komt geen tweede lening bij. Na Getekend staat de lening op getekend en telt het kenmerk voor de bank.', true);
   return u;   // het schema zelf staat in "Zo wordt het" (niet dubbel)
 }
 function opgelopenRente(L, d, pct) {   // enkelvoudig, dagen/365, over het saldo vóór d, vanaf de laatste termijn (of de ingang)
@@ -1791,6 +1834,18 @@ function maak(o) {
           positie: null, groep: null, kvk: np.kvk || null, toelichting: np.bron ? `uit ${np.bron} (nieuwe lening ${r.nummer})` : null, volgorde: 900, rekeningen: [], bank_tekst: [], bankgroep: null, nieuw: true });
       }
       for (const r of nieuw) {
+        // wv4448: een contract bij een bestaande lening wordt nooit een tweede lening; getekend = die lening is getekend, met het kenmerk
+        if (r.invoer.bij) {
+          const B = leningen.get(r.invoer.bij);
+          if (!B) continue;
+          (B.contracten = B.contracten || []).push({ id: r.id, nummer: r.nummer, staat: r.staat, kenmerk: r.kenmerk, taal: r.invoer.taal || 'nl' });
+          if (r.staat === 'getekend') {
+            B.teken = 'getekend';
+            if (!B.kenmerk) B.kenmerk = r.kenmerk;
+            if (r.stuk) B.stukken.push({ naam: r.stuk.split('/').pop(), pad: r.stuk, datum: String(r.staat_op || '').slice(0, 10) || null, getekend: 1 });
+          }
+          continue;
+        }
         if (r.staat !== 'getekend' && !concepten) continue;
         const L = nieuwLeningUit(r, partijen);
         if (L) leningen.set(L.id, L);
@@ -2019,6 +2074,11 @@ function maak(o) {
       leven: levenVan(L, W, echt, pw, alleenProef, proef, dag, sal),
       // wv4443: een nieuwe lening uit de app: nummer, kenmerk, tekenstatus, wat er voor het contract nog ontbreekt, Calendar
       nieuw: L.nieuw ? nieuwVoorScherm(L, W, dag) : null,
+      // wv4448: contract bij deze (bestaande) lening: kan het, en wat er al in voorbereiding of getekend is
+      contract: L.nieuw ? null : { kan: bijKan(L, partijen) === true, reden: bijKan(L, partijen) === true ? null : bijKan(L, partijen), lopend: (L.contracten || []).filter((c) => c.staat !== 'ingetrokken'),
+        voorstel: bijKan(L, partijen) === true ? bijVoorstel(L, partijen) : null,
+        details: (L.contracten || []).filter((c) => c.staat !== 'ingetrokken').map((c) => { const r = (laad(true).nieuw || []).find((y) => y.id === c.id); return r ? contractScherm(r, W, dag) : null; }).filter(Boolean) },
+      wat_als: watAlsKan(L, partijen),
       // wv4445: de rente naast de zakelijke band (nu, en bij een vaste rente ook het moment van afspreken)
       rente: renteBlok(L, partijen, leningen, dag),
     };
@@ -2034,7 +2094,11 @@ function maak(o) {
   function nieuwVoorScherm(L, W, dag) {
     const r = (W.nieuw || []).find((y) => y.id === L.nieuw.id) || (laad(true).nieuw || []).find((y) => y.id === L.nieuw.id);
     if (!r) return null;
-    const c = contractMaker && r.invoer.vorm !== 'rekening-courant' ? contractMaker.contract(contractInvoer(r, r.invoer, schemaVan(r.invoer), dag)) : null;
+    return contractScherm(r, W, dag);
+  }
+  // wv4448: ook de rekening-courant heeft nu een contract (rcContract)
+  function contractScherm(r, W, dag) {
+    const c = contractMaker ? contractMaker.contract(contractInvoer(r, r.invoer, schemaVan(r.invoer), dag)) : null;
     return Object.assign(nieuwSamen(r, W), { ontbreekt: c ? c.ontbreekt : [], contract_kan: !!(c && !c.ontbreekt.length), rc: r.invoer.vorm === 'rekening-courant',
       gegevens: r.invoer.gegevens, toestemming: r.invoer.toestemming || null });
   }
@@ -2605,7 +2669,7 @@ function maak(o) {
   const tekstIn = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
   const geldIn = (v) => (v === undefined || v === null || v === '' ? null : centen(String(v).trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')));
   // De invoer van het formulier → nette invoer, fouten (ongeldig) en de partijen. Gooit niet: het formulier rekent mee terwijl David typt.
-  function nieuwInvoer(x, partijen, dag) {
+  function nieuwInvoer(x, partijen, dag, leningen) {
     const fouten = [];
     const inv = { versie: 1 };
     inv.soort = NIEUW_SOORTEN.has(x.soort) ? x.soort : 'lening';
@@ -2638,7 +2702,7 @@ function maak(o) {
       }
     }
     if (inv.gever && inv.gever === inv.nemer) fouten.push('gever en nemer zijn dezelfde');
-    const gp = partijen.get(inv.gever), np = partijen.get(inv.nemer);
+    let gp = partijen.get(inv.gever), np = partijen.get(inv.nemer);
     if (gp && np && gp.soort !== 'eigen' && np.soort !== 'eigen') fouten.push('één van de twee is jij of een van je eigen partijen');
     inv.naam = tekstIn(x.naam, 120) || null;
     inv.bedrag_c = geldIn(x.bedrag);
@@ -2666,6 +2730,36 @@ function maak(o) {
     inv.vervroegd = x.vervroegd !== false;
     inv.toestemming = tekstIn(x.toestemming, 120) || null;
     inv.woning = inv.soort === 'woninglening' ? tekstIn(x.woning, 160) || null : null;   // review Codex ronde 2 MOET 2: het adres van de woning apart
+    // wv4448 (fase 7): de taal van het contract (Engels voor Gambia; een woninglening blijft Nederlands)
+    inv.taal = x.taal === 'en' ? 'en' : 'nl';
+    if (inv.taal === 'en' && inv.soort === 'woninglening') fouten.push('een woninglening alleen in het Nederlands');
+    // wv4448: rekening-courant: jaarlijkse aflossing en rentevrij-grens (beide alleen als David ze invult)
+    if (inv.vorm === 'rekening-courant') {
+      for (const [k, kk, wat] of [['rc_aflossing', 'rc_aflossing_c', 'de jaarlijkse aflossing'], ['rc_vrij', 'rc_vrij_c', 'het bedrag waaronder geen rente']]) {
+        const c = geldIn(x[k]);
+        if (x[k] != null && x[k] !== '' && !(c > 0 && c < 1e11)) fouten.push(wat);
+        inv[kk] = c > 0 && c < 1e11 ? c : null;
+      }
+    }
+    // wv4448: een contract voor een lening die al in het register staat zonder getekend contract (taxi-lening, Momodou): gever, nemer en valuta
+    // komen van die lening; de uitbetalingen staan als "al verstrekt" in het contract. Wordt nooit een tweede lening (laadIn).
+    inv.bij = null;
+    if (x.bij != null && x.bij !== '') {
+      const B = leningen ? leningen.get(String(x.bij)) : null;
+      const kan = B ? bijKan(B, partijen) : 'deze lening staat niet in het register';
+      if (kan !== true) fouten.push(`contract bij een bestaande lening: ${kan}`);
+      else {
+        inv.bij = B.id; inv.gever = B.gever; inv.nemer = B.nemer; inv.valuta = B.valuta === 'GMD' ? 'GMD' : 'EUR'; gp = partijen.get(B.gever); np = partijen.get(B.nemer);
+        if (B.soort === 'rekening-courant') { inv.soort = 'rekening-courant'; inv.vorm = 'rekening-courant'; }
+        else if (inv.soort === 'rekening-courant' || inv.soort === 'woninglening') inv.soort = B.soort === 'kortlopend' ? 'kortlopend' : 'lening';
+        if (inv.vorm === 'rekening-courant' && B.soort !== 'rekening-courant') { inv.vorm = null; fouten.push('kies hoe er wordt afgelost'); }
+        const uitb = B.verloop.filter((y) => y.soort === 'uitbetaling' && y.bedrag_c > 0 && isoGoed(y.op || '')).map((y) => ({ op: y.op, bedrag_c: y.bedrag_c })).sort((a, b) => (a.op < b.op ? -1 : 1));
+        inv.al_verstrekt = inv.vorm === 'rekening-courant' ? null : uitb.length ? uitb : null;
+        const som = uitb.reduce((a, y) => a + y.bedrag_c, 0);
+        if (inv.al_verstrekt && inv.bedrag_c != null && inv.bedrag_c !== som) fouten.push(`het bedrag is wat er al is uitbetaald (${geldTekst(som)}); een ander bedrag gaat met een nieuwe lening of een addendum`);
+        if (inv.al_verstrekt && inv.ingang && inv.ingang < uitb[0].op) fouten.push(`de ingang ligt op of na de eerste uitbetaling (${nlDag(uitb[0].op)})`);
+      }
+    }
     // de gegevens voor het contract per kant (worden bevroren in de lening; ook onthouden per partij)
     inv.gegevens = {};
     for (const k of ['gever', 'nemer']) {
@@ -2690,9 +2784,10 @@ function maak(o) {
   }
   function nieuwSamen(r, w) {
     const inv = r.invoer, gp = w.partijen.get(inv.gever), np = w.partijen.get(inv.nemer);
-    return { id: r.id, lening: 'nl-' + r.id, nummer: r.nummer, kenmerk: r.kenmerk, staat: r.staat, staat_naam: NIEUW_STAAT_NAAM[r.staat], naam: inv.naam || `Lening ${r.nummer}`,
+    return { id: r.id, lening: inv.bij || 'nl-' + r.id, nummer: r.nummer, kenmerk: r.kenmerk, staat: r.staat, staat_naam: NIEUW_STAAT_NAAM[r.staat], naam: inv.naam || `Lening ${r.nummer}`,
       gever: partijKort(gp), nemer: partijKort(np), bedrag_c: inv.bedrag_c, valuta: inv.valuta, soort: inv.soort, vorm: inv.vorm, rente: inv.rente, ingang: inv.ingang,
-      gewijzigd_op: r.gewijzigd_op, staat_op: r.staat_op, stuk: r.stuk, agenda: r.agenda };
+      gewijzigd_op: r.gewijzigd_op, staat_op: r.staat_op, stuk: r.stuk, agenda: r.agenda, taal: inv.taal || 'nl',
+      bij: inv.bij ? { id: inv.bij, naam: (w.leningen.get(inv.bij) || {}).naam || inv.bij } : null };
   }
   // Per partij de contractgegevens: wat David er eerder invulde (partij_gegevens), anders uit de factuurgenerator (eigen bv's), anders leeg
   function gegevensVan(db, p) {
@@ -2722,7 +2817,7 @@ function maak(o) {
       return metDb((db) => {
         if (!db) throw new Fout(503, 'het register is er nog niet');
         const w = laadIn(db, true);
-        const { inv, fouten, gp, np } = nieuwInvoer(x, w.partijen, dag);
+        const { inv, fouten, gp, np } = nieuwInvoer(x, w.partijen, dag, w.leningen);
         const sch = schemaVan(inv);
         const rij = x.id ? db.prepare('SELECT * FROM nieuw WHERE id = ?').get(Number(x.id)) : null;
         const jaar = (inv.ingang || dag).slice(0, 4);
@@ -2740,7 +2835,7 @@ function maak(o) {
     if (actie === 'bewaar') {
       const u = metDb((db) => {
         const w = laadIn(db, true);
-        const { inv, fouten } = nieuwInvoer(x, w.partijen, dag);
+        const { inv, fouten } = nieuwInvoer(x, w.partijen, dag, w.leningen);
         if (fouten.length) throw new Fout(400, fouten[0]);
         if (!inv.gever || !inv.nemer) throw new Fout(400, 'kies wie leent en wie ontvangt');
         if (!(inv.bedrag_c > 0)) throw new Fout(400, 'zet het bedrag');
@@ -2759,6 +2854,9 @@ function maak(o) {
         }
         const kenmerk = kenmerkVoor(inv.gever, nummer);
         if (db.prepare('SELECT 1 FROM nieuw WHERE kenmerk = ? AND id IS NOT ?').get(kenmerk, oud ? oud.id : null)) throw new Fout(409, 'dit kenmerk bestaat al; kies een ander nummer');
+        // wv4448: hooguit één contract tegelijk bij dezelfde lening (een ingetrokken telt niet)
+        if (inv.bij && nieuwLees(db).some((y) => y.invoer.bij === inv.bij && y.staat !== 'ingetrokken' && (!oud || y.id !== oud.id))) throw new Fout(409, 'bij deze lening staat al een contract in voorbereiding of getekend');
+        if (oud && (oud.invoer ? JSON.parse(oud.invoer).bij || null : null) !== inv.bij) throw new Fout(400, 'een concept hoort bij één lening; begin een nieuw concept');
         let id;
         if (oud) {
           db.prepare('UPDATE nieuw SET nummer = ?, gever = ?, kenmerk = ?, invoer = ?, gewijzigd_op = ? WHERE id = ?').run(nummer, inv.gever, kenmerk, JSON.stringify(inv), tijd, oud.id);
@@ -2788,7 +2886,7 @@ function maak(o) {
         if (r.staat === naar) return { ok: true, al: true, staat: naar };
         const mag = { concept: ['ter_tekening', 'ingetrokken'], ter_tekening: ['concept', 'getekend', 'ingetrokken'], getekend: [], ingetrokken: [] }[r.staat];
         if (!mag.includes(naar)) throw new Fout(400, r.staat === 'getekend' ? 'een getekende lening ligt vast; wijzigen gaat met een addendum of een andere handeling bij de lening' : r.staat === 'ingetrokken' ? 'deze lening is ingetrokken' : naar === 'getekend' ? 'zet hem eerst op ter tekening' : 'die stap kan niet');
-        if (naar === 'ter_tekening' && r.invoer.vorm !== 'rekening-courant') {
+        if (naar === 'ter_tekening') {   // wv4448: ook een rekening-courant (die heeft nu een contracttekst)
           const c = contractMaker ? contractMaker.contract(contractInvoer(r, r.invoer, schemaVan(r.invoer), dag)) : { ontbreekt: ['de contractmaker zit niet in deze versie'] };
           if (c.ontbreekt.length) throw new Fout(400, 'het contract is nog niet compleet: ' + c.ontbreekt.slice(0, 4).join(', '));
         }
@@ -2882,6 +2980,7 @@ function maak(o) {
       if (m) return { status: 200, body: leningDetail(m[1]), reden: 'holdinglener lening' };
       if (post && pad === '/app/holdinglener/gezien') return { status: 200, body: handmatig(v.body), reden: 'holdinglener handmatig gezien' };
       if (post && pad === '/app/holdinglener/nieuw') { const b = v.body && typeof v.body === 'object' ? v.body : {}; return { status: 200, body: nieuw(b), reden: 'holdinglener nieuw ' + String(b.actie || '').slice(0, 12) }; }   // wv4443
+      if (post && pad === '/app/holdinglener/wat-als') return { status: 200, body: watAls(v.body), reden: 'holdinglener wat-als ' + String((v.body || {}).soort || '').slice(0, 10) };   // wv4448
       if (post && pad === '/app/holdinglener/norm') return { status: 200, body: normBesluit(v.body), reden: 'holdinglener norm ' + String((v.body || {}).actie || '').slice(0, 4) };   // wv4445: Davids Ja/Nee
       if (post && pad === '/app/holdinglener/gebeurtenis') { const b = v.body && typeof v.body === 'object' ? Object.assign({}, v.body, { wie: 'david' }) : {}; return { status: 200, body: gebeurtenis(b), reden: 'holdinglener gebeurtenis ' + String(b.actie || '').slice(0, 12) }; }
       return { status: 404, body: { ok: false, fout: 'onbekend' }, reden: 'holdinglener onbekend' };
@@ -2922,11 +3021,160 @@ function maak(o) {
           gebeurtenissen: d.leven ? d.leven.gebeurtenissen.slice(0, 20).map((g) => ({ soort: g.soort, op: g.op, staat: g.staat, bedrag_c: g.bedrag_c, geheel: g.geheel, reden: g.reden })) : [],
           let_op: 'een gebeurtenis met staat proef telt nog niet mee', link: link(`l=${id}`) } };
       }
-      return { status: 200, body: { ok: true, opdracht: null, uitleg: 'opdracht = kern | positie (+ positie) | lening (+ lening)', posities: POSITIES.map((y) => y.id) } };
+      if (opdracht === 'wat-als') {   // wv4448: alleen uitrekenen (extra aflossen, dividend); telt nergens mee
+        const r = watAls({ soort: x.soort, lening: x.lening, bedrag: x.bedrag, op: x.op });
+        return { status: 200, body: Object.assign(r, { opdracht, let_op: 'alleen uitgerekend, telt nergens mee; bedragen in eurocenten; zeker: false = niet zeker, met de bron', link: link(r.lening ? `l=${r.lening.id}` : '') }) };
+      }
+      return { status: 200, body: { ok: true, opdracht: null, uitleg: 'opdracht = kern | positie (+ positie) | lening (+ lening) | wat-als (+ soort aflossing|dividend, bedrag, lening?, op?)', posities: POSITIES.map((y) => y.id) } };
     } catch (e) {
       if (e instanceof Fout) return { status: e.status, body: { ok: false, fout: e.message } };
       return { status: 500, body: { ok: false, fout: 'HoldingLener kon dit niet verwerken' } };
     }
+  }
+  // ── wv4448 (fase 7, plan v2 § 8): wat-als, alleen uitrekenen. Extra aflossen: dezelfde rekenweg als de Aflossing van fase 3 (een kandidaat-
+  // gebeurtenis in het geheugen, nooit in de databank); dividend: de Holding keert uit en verrekent met de rekening-courant. Telt nergens mee.
+  // b: { soort: 'aflossing' | 'dividend', lening?, bedrag, op? }
+  function watAls(b) {
+    const x = b && typeof b === 'object' ? b : {};
+    const soort = x.soort === 'dividend' ? 'dividend' : x.soort === 'aflossing' ? 'aflossing' : null;
+    if (!soort) throw new Fout(400, 'soort is aflossing of dividend');
+    bijwerken();
+    const dag = vandaagVan(), tijd = nu().toISOString();
+    const bedrag_c = centen(String(x.bedrag == null ? '' : x.bedrag).trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+    if (!(bedrag_c > 0 && bedrag_c < 1e11)) throw new Fout(400, 'zet een bedrag (meer dan nul)');
+    const op = x.op == null || x.op === '' ? dag : String(x.op);
+    if (!isoGoed(op) || op < dag || op > maandPlus(dag, 24)) throw new Fout(400, 'kies een datum vanaf vandaag (hooguit twee jaar vooruit)');
+    return metDb((db) => {
+      if (!db) throw new Fout(503, 'het register is er nog niet');
+      const N = normenLees(db);
+      const wereldMet = (extra) => {
+        const w = laadIn(db);
+        const t = pasToe(w.leningen, w.partijen, w.gebeurtenissen.concat(extra || []), { proef: false });
+        metBankstand(w.leningen);
+        let kop = null; try { kop = koppeling(w.partijen, w.leningen, dag); } catch (e) { kop = null; }
+        rcStanden(kop, w.leningen);
+        return Object.assign(w, { toepassing: t });
+      };
+      const u = [], z = (tekst, bron) => u.push({ tekst, zeker: true, bron: bron || null }), nz = (tekst, bron) => u.push({ tekst, zeker: false, bron: bron || BRON.eigen });
+      const excessief = (w, peil) => { let sch = 0; for (const L of w.leningen.values()) { if (!LOPEND.has(L.status) || L.valuta !== 'EUR' || L.in_lening) continue; const gp = w.partijen.get(L.gever), np = w.partijen.get(L.nemer); if (gp && np && BV_POS.has(gp.positie) && PRIVE_POS.has(np.positie)) { const v = leningSaldo(L, peil).bedrag_c; if (v > 0) sch += v; } } return sch; };
+      if (soort === 'aflossing') {
+        const id = String(x.lening || '');
+        if (!/^[a-z0-9-]{1,60}$/.test(id)) throw new Fout(400, 'welke lening?');
+        const w0 = wereldMet([]);
+        const A = w0.leningen.get(id);
+        if (!A) throw new Fout(404, 'deze lening staat niet in het register');
+        const kan = watAlsKan(A, w0.partijen).aflossing;
+        if (kan !== true) throw new Fout(400, kan);
+        const kand = { id: 2e9, staat: 'bevestigd', soort: 'aflossing', op, lening: id, bedrag_c, geheel: 0, gegevens: { bank: false }, reden: 'wat-als', gemaakt_op: tijd, gemaakt_door: 'david', betekenis: [] };
+        const w1 = wereldMet([kand]);
+        const f = w1.toepassing.fouten.find((y) => y.id === kand.id);
+        if (f) throw new Fout(400, f.tekst);
+        const B = w1.leningen.get(id);
+        const voor = leningSaldo(A, op).bedrag_c, na = leningSaldo(B, op).bedrag_c;
+        const rest = (L) => { const r = schemaSamen(L, dag).filter((y) => y.op > op); const t = r.filter((y) => y.termijn > 0); return { rente_c: r.reduce((a, y) => a + y.rente, 0), termijn_c: t.length ? t[0].termijn : null, laatste: t.length ? t[t.length - 1].op : null, termijnen: t.length }; };
+        const rA = rest(A), rB = rest(B);
+        const ren = (() => { const v = delenVan(B, op).map((d) => d.v).pop(); return v ? renteGetal(v.rente) : null; })();
+        const g = { voor_c: voor, na_c: na, schema: rA.termijnen ? { voor: rA, na: rB, rente_minder_c: rA.rente_c - rB.rente_c } : null, zelfde_termijn: null, rente_per_jaar_minder_c: null };
+        z(`${A.naam}: het saldo gaat op ${nlDag(op)} van ${geldTekst(voor)} naar ${geldTekst(na)}. Dit is alleen uitgerekend: er verandert niets in je register.`);
+        if (rA.termijnen && rB.termijn_c != null) {
+          z(`Zo rekent de app een extra aflossing (zoals bij Aflossing in de lening): de looptijd blijft, de termijn gaat van ${geldTekst(rA.termijn_c)} naar ${geldTekst(rB.termijn_c)} per termijn. Nog te betalen rente tot ${nlDag(rB.laatste)}: ${geldTekst(rB.rente_c)} in plaats van ${geldTekst(rA.rente_c)} — ${geldTekst(rA.rente_c - rB.rente_c)} minder.`);
+          const v = delenVan(B, op).map((d) => d.v).pop();
+          if (ren != null && ren > 0 && v && v.vorm === 'annuitair' && rA.termijn_c) {
+            const zt = zelfdeTermijn(na, rA.termijn_c, ren, v.periode_mnd || 1);
+            if (zt) { g.zelfde_termijn = Object.assign({ termijn_c: rA.termijn_c }, zt); z(`Houd je de termijn gelijk (${geldTekst(rA.termijn_c)}), dan ben je ${rA.termijnen - zt.termijnen} termijnen eerder klaar en betaal je nog ${geldTekst(zt.rente_c)} rente: ${geldTekst(rA.rente_c - zt.rente_c)} minder. Dat spreek je af met een addendum.`, 'berekening HoldingLener (annuïteit, rente per termijn op de cent)'); }
+          }
+        } else if (ren != null && ren > 0) {
+          g.rente_per_jaar_minder_c = rond(bedrag_c * ren / 100);
+          nz(`Zonder vast schema scheelt het ± ${geldTekst(g.rente_per_jaar_minder_c)} rente per jaar (${String(ren).replace('.', ',')}% over ${geldTekst(bedrag_c)})${A.soort === 'rekening-courant' ? '; bij je rekening-courant hangt de rente af van de rekenregel in de overeenkomst (gemiddelde stand of per dag)' : ''}.`, 'berekening HoldingLener');
+        }
+        if (A.soort === 'rekening-courant') {
+          const gr = normOp(N, 'vast:rc_grens', op.slice(0, 7)), h = hoogsteStand(A, op.slice(0, 4), dag);
+          if (h && h.bedrag_c > gr.waarde) z(`De grens van ${geldTekst(gr.waarde)} gaat over de hoogste stand van het jaar: die was ${geldTekst(h.bedrag_c)} (${nlDag(h.op)}), dus over ${op.slice(0, 4)} blijft rente verschuldigd. ${na <= gr.waarde ? `Met dit saldo kan de rekening-courant in ${Number(op.slice(0, 4)) + 1} onder de grens blijven, als hij het hele jaar niet hoger komt.` : `Ook na deze aflossing staat hij nog ${geldTekst(na - gr.waarde)} boven de grens.`}`, gr.bron);
+          else z(na <= gr.waarde ? `Na deze aflossing staat hij ${geldTekst(gr.waarde - na)} onder de grens van ${geldTekst(gr.waarde)}.` : `Na deze aflossing staat hij nog ${geldTekst(na - gr.waarde)} boven de grens van ${geldTekst(gr.waarde)}.`, gr.bron);
+        }
+        const gp = w0.partijen.get(A.gever), np = w0.partijen.get(A.nemer);
+        if (gp && np && BV_POS.has(gp.positie) && PRIVE_POS.has(np.positie)) {
+          const ge = normOp(N, 'vast:excessief', op.slice(0, 7)), e0 = excessief(w0, op), e1 = excessief(w1, op);
+          z(`Je schulden aan je eigen bv's gaan van ${geldTekst(e0)} naar ${geldTekst(e1)} (grens excessief lenen op 31-12: ${geldTekst(ge.waarde)}).`, ge.bron);
+        }
+        if (A.soort === 'woninglening') nz('Je eigenwoningschuld wordt lager, en daarmee ook de rente die je in je aangifte aftrekt; hoeveel dat netto scheelt, hangt af van je hele aangifte.', BRON.woning);
+        z('Boekhouding: een aflossing raakt alleen de balans, niet de winst. Doe je het echt, leg het dan vast met Aflossing in de lening.');
+        return { ok: true, soort, op, bedrag_c, lening: { id: A.id, naam: A.naam }, getallen: g, regels: u, telt: false };
+      }
+      // dividend
+      const w0 = wereldMet([]);
+      let R = x.lening ? w0.leningen.get(String(x.lening)) : null;
+      if (!R) R = Array.from(w0.leningen.values()).find((L) => watAlsKan(L, w0.partijen).dividend === true) || null;
+      if (!R) throw new Fout(404, 'geen lopende rekening-courant van de Holding met jou in het register');
+      const kanD = watAlsKan(R, w0.partijen).dividend;
+      if (kanD !== true) throw new Fout(400, kanD);
+      const stand = leningSaldo(R, op).bedrag_c;
+      if (stand == null) throw new Fout(400, 'de stand van de rekening-courant is niet bekend; dan valt er niets uit te rekenen');
+      const dbel = rond(bedrag_c * DIV.dbel_pct / 100), netto = bedrag_c - dbel;
+      const verrekend = Math.min(netto, Math.max(stand, 0)), uit = netto - verrekend, na = stand - verrekend;
+      const box2 = rond(Math.min(bedrag_c, DIV.box2_grens_c) * DIV.box2_laag_pct / 100 + Math.max(0, bedrag_c - DIV.box2_grens_c) * DIV.box2_hoog_pct / 100);
+      const v = delenVan(R, op).map((d) => d.v).pop(), ren = v ? renteGetal(v.rente) : null;
+      const gr = normOp(N, 'vast:rc_grens', op.slice(0, 7)), h = hoogsteStand(R, op.slice(0, 4), dag);
+      const kand = { id: 2e9, staat: 'bevestigd', soort: 'aflossing', op, lening: R.id, bedrag_c: verrekend, geheel: 0, gegevens: { bank: false }, reden: 'wat-als dividend', gemaakt_op: tijd, gemaakt_door: 'david', betekenis: [] };
+      const w1 = verrekend > 0 ? wereldMet([kand]) : w0;
+      const ge = normOp(N, 'vast:excessief', op.slice(0, 7)), e0 = excessief(w0, op), e1 = excessief(w1, op);
+      z(`De Holding keert ${geldTekst(bedrag_c)} dividend uit op ${nlDag(op)}. Ze houdt ${DIV.dbel_pct}% dividendbelasting in (${geldTekst(dbel)}) en draagt die binnen een maand af; er blijft ${geldTekst(netto)} voor jou.`, DIV.bron_db);
+      z(verrekend > 0 ? `Verrekend met ${R.naam}: de stand gaat van ${geldTekst(stand)} naar ${geldTekst(na)}${uit > 0 ? `; de rest, ${geldTekst(uit)}, krijg je uitbetaald` : ''}. Er gaat geen geld over de bank voor het verrekende deel.`
+        : `${R.naam} staat niet in jouw nadeel (${geldTekst(stand)}): er valt niets te verrekenen; je krijgt ${geldTekst(netto)} uitbetaald.`);
+      z(`Box 2 (${DIV.jaar}): ${DIV.box2_laag_pct.toString().replace('.', ',')}% tot ${geldTekst(DIV.box2_grens_c)}, daarboven ${DIV.box2_hoog_pct}% = ${geldTekst(box2)} over dit dividend. De ingehouden ${geldTekst(dbel)} verreken je als voorheffing; in je aangifte komt er ± ${geldTekst(box2 - dbel)} bij.`, DIV.bron_ab);
+      nz('Met Cynthia als fiscale partner mag je het box 2-inkomen verdelen; of dat hier voordeel geeft, hangt af van jullie andere box 2-inkomen. Ook ander dividend in hetzelfde jaar telt mee voor de grens van het lage tarief.', DIV.bron_ab);
+      if (ren != null && ren > 0 && verrekend > 0) nz(`Rente op de rekening-courant: ${String(ren).replace('.', ',')}% over ${geldTekst(verrekend)} minder is ± ${geldTekst(rond(verrekend * ren / 100))} per jaar. Rekent je overeenkomst over de gemiddelde stand van 1 januari en 31 december, dan scheelt het over ${op.slice(0, 4)} de helft daarvan.`, 'berekening HoldingLener');
+      if (h && h.bedrag_c > gr.waarde) z(`De grens van ${geldTekst(gr.waarde)} gaat over de hoogste stand van het jaar (${geldTekst(h.bedrag_c)} op ${nlDag(h.op)}): over ${op.slice(0, 4)} blijft rente verschuldigd. ${na <= gr.waarde ? `Na de verrekening kan hij in ${Number(op.slice(0, 4)) + 1} onder de grens blijven, als hij het hele jaar niet hoger komt.` : `Ook daarna staat hij nog ${geldTekst(na - gr.waarde)} boven de grens.`}`, gr.bron);
+      else z(na <= gr.waarde ? `Daarna staat hij ${geldTekst(gr.waarde - na)} onder de grens van ${geldTekst(gr.waarde)}.` : `Daarna staat hij nog ${geldTekst(na - gr.waarde)} boven de grens van ${geldTekst(gr.waarde)}.`, gr.bron);
+      z(`Je schulden aan je eigen bv's gaan van ${geldTekst(e0)} naar ${geldTekst(e1)} (grens excessief lenen op 31-12: ${geldTekst(ge.waarde)}).`, ge.bron);
+      z('Uitkeren mag alleen uit het vrije eigen vermogen, en het bestuur keurt de uitkering pas goed als de Holding daarna haar opeisbare schulden kan blijven betalen (uitkeringstoets). Jij besluit als aandeelhouder en als bestuurder; leg beide besluiten op papier.', DIV.bron_bw);
+      z('Boekhouding: het dividend gaat uit het eigen vermogen van de Holding, niet uit de winst; de vordering op jou wordt kleiner met het verrekende deel.');
+      return { ok: true, soort, op, bedrag_c, lening: { id: R.id, naam: R.naam }, getallen: { bruto_c: bedrag_c, dividendbelasting_c: dbel, netto_c: netto, stand_voor_c: stand, verrekend_c: verrekend, uitbetaald_c: uit, stand_na_c: na,
+        box2_c: box2, box2_bij_c: box2 - dbel, excessief_voor_c: e0, excessief_na_c: e1, grens_c: gr.waarde, hoogste: h }, regels: u, telt: false };
+    }, false);
+  }
+  // wv4448: de kwijtingsverklaring bij een kwijtschelding als eigen stuk (pdf en Word in Bestanden), Nederlands of Engels; beide tekenen
+  function kwijtingVan(idIn, taalIn) {
+    const id = Number(idIn), taal = taalIn === 'en' ? 'en' : 'nl';
+    if (!Number.isInteger(id) || id <= 0) throw new Fout(400, 'welke kwijtschelding?');
+    if (!contractMaker || typeof contractMaker.kwijting !== 'function') throw new Fout(404, 'de kwijtingsverklaring zit niet in deze versie van de pod');
+    bijwerken();
+    const w = wereld(true);
+    const g = w.gebeurtenissen.find((y) => y.id === id);
+    if (!g || g.soort !== 'kwijtschelding') throw new Fout(404, 'deze kwijtschelding bestaat niet');
+    if (g.staat === 'teruggedraaid') throw new Fout(400, 'deze kwijtschelding is teruggedraaid');
+    const W = g.staat === 'bevestigd' ? wereld(false) : w;
+    const L = W.leningen.get(g.lening) || w.leningen.get(g.lening);
+    if (!L) throw new Fout(404, 'de lening staat niet (meer) in het register');
+    const eff = W.toepassing.effect.get(g.id) || {};
+    const per = (eff.per || [])[0] || {};
+    const kant = (pid) => {
+      const p = W.partijen.get(pid);
+      const gg = metDb((db) => (db ? gegevensVan(db, p) : null), false) || {};
+      const vorm = gg.vorm || partijVorm(p);
+      const naam = String(gg.naam || '').trim() || (p ? p.naam : '');
+      const naam2 = gg.naam2 || null;
+      return { naam, naam2, vorm: (vorm === 'echtpaar' || vorm === 'personen') && !naam2 ? 'persoon' : vorm, vertegenwoordiger: gg.vertegenwoordiger || (vorm === 'bv' || vorm === 'bedrijf' || vorm === 'maatschap' ? (taal === 'en' ? 'its director' : 'de bestuurder') : null) };
+    };
+    const c = contractMaker.kwijting({ taal, gever: kant(L.gever), nemer: kant(L.nemer), lening: L.naam, nummer: (L.nieuw && L.nieuw.nummer) || null, geheel: !!g.geheel,
+      bedrag_c: g.geheel ? (eff.kwijt_c || per.voor_c) : g.bedrag_c, valuta: L.valuta, op: g.op, openstaand_c: per.voor_c != null ? per.voor_c + (L.afgeboekt_c || 0) : null, vandaag: vandaagVan(), proef: g.staat === 'proef' });
+    if (c.ontbreekt.length) throw new Fout(400, 'de verklaring is nog niet compleet: ' + c.ontbreekt.join(', '));
+    return { md: c.md, naam: c.titel.replace(/[^\p{L}\p{N} ._()-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 110) };
+  }
+  // wv4448: de stand van de woninglening voor Vastgoed (één bron): zelfde rekenweg als het scherm, in euro's zoals woning-bron.holdingLening
+  function woningStand(dagIn) {
+    bijwerken();
+    const dag = isoGoed(String(dagIn || '')) ? String(dagIn) : vandaagVan();
+    const w = wereld(false);
+    const L = w.leningen.get('woninglening') || Array.from(w.leningen.values()).find((y) => y.soort === 'woninglening' && LOPEND.has(y.status));
+    if (!L || !LOPEND.has(L.status)) return null;
+    const s = leningSaldo(L, dag);
+    if (s.bedrag_c == null) return null;
+    const v = L.voorwaarden.filter((y) => y.vanaf <= dag).sort((a, b) => (a.vanaf < b.vanaf ? -1 : 1));
+    const eerste = v[0] || L.voorwaarden[0] || {}, nu0 = v[v.length - 1] || eerste;
+    const bron = String(s.bron || s.soort || '');
+    return { hoofdsom: eerste.hoofdsom_c != null ? eerste.hoofdsom_c / 100 : null, ingang: eerste.vanaf || null, rente_pct: renteGetal(nu0.rente), stand: s.bedrag_c / 100, stand_op: s.op || null,
+      stand_bron: (/jaarrekening (\d{4})/.exec(bron) || [])[0] || (s.soort === 'schema' ? 'schema' : bron.slice(0, 60)) || null, bron: 'HoldingLener', lening: L.id };
   }
   // ── wv4446 (fase 6, plan v2 § 5): rapporten voor de boekhouder. holdinglener-rapport.js rekent met de functies van het scherm op dezelfde
   // wereld (register + bevestigde gebeurtenissen + bank); hier alleen de invoer toetsen en de wereld klaarzetten. Alleen lezen.
@@ -2974,7 +3222,7 @@ function maak(o) {
       }, false);
     } catch (e) { return { aan: true, fout: true }; }
   }
-  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal,
+  return { app, gesprek, info, vul, bijwerken, overzicht, leningDetail, ronde, gemeld, gesloten, handmatig, gebeurtenis, notitie, nieuw, contractVan, agendaRijen, agendaGezet, adresLokaal, watAls, kwijtingVan, woningStand,
     ecbNodig, ecbBij, ecbMislukt, ecbStand, renteRonde, renteGemeld, renteGesloten, boxGemeld, normVoorstel, normBesluit, normen, rapport, rapportInvoer, rapportSoorten };
 }
 
@@ -2982,4 +3230,4 @@ module.exports = { maak, schemaDeel, schemaSaldo, annuiteit, leningSaldo, eerstv
   controleer, centen, maandPlus, dagenTussen, fnv, Fout, POSITIES, KRING, SCHEMA_VERSIE,
   ecbLees, ecbVerzoeken, ECB_REEKS, NORM_DEF, normenVan, normOp, bandSoort, bandVoor, oordeelVan, renteVan, renteSeinen, renteKaart, renteVoorInvoer,
   koppel, stipVan, postenVan, roodKaart, werkdagPlus, ibanNorm, maskeer, bankPools,
-  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN, delenVan, LOPEND };
+  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN, delenVan, LOPEND, bijKan, bijVoorstel, watAlsKan, zelfdeTermijn, DIV };

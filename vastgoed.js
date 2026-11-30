@@ -1592,6 +1592,7 @@ function maak(o) {
   const map = o.map, vault = o.vault;
   const dbPad = path.join(map, 'vastgoed.sqlite');
   const bronnen = typeof o.bronnen === 'function' ? o.bronnen : null;
+  const holdingBron = typeof o.holdingLening === 'function' ? o.holdingLening : null;   // wv4448: de woninglening uit HoldingLener (één bron)
   const wachter = typeof o.wachter === 'function' ? o.wachter : null;   // wv4231: open rijen van de Correspondentie-Wachter → { rijen, volledig }
   // wv4353: Immich (alleen lezen): { albums(), albumFotos(id, max), beeld(id, 'klein') } — de witte lijst in immich.js blijft de grens
   const fotoBron = o.fotos && typeof o.fotos.albums === 'function' && typeof o.fotos.albumFotos === 'function' && typeof o.fotos.beeld === 'function' ? o.fotos : null;
@@ -1674,6 +1675,8 @@ function maak(o) {
 
   function leesDossier() {
     const d = leesDossierMap(vault, nu());
+    // wv4448 (HoldingLener fase 7, plan v2 § 7): de stand van de woninglening komt uit HoldingLener; alleen als die er niet is de vault-json (oude weg)
+    if (holdingBron) { try { const h = holdingBron(nu().toISOString().slice(0, 10)); if (h && Number.isFinite(h.stand)) d.holding = h; } catch (e) { /* oude weg */ } }
     if (!d.objecten.length) throw new Fout(422, 'geen woning- of garageboxpagina gevonden in het huisdossier');
     const op = nu().toISOString();   // review ZOU 3: dezelfde klok als de dag-grens bij openen
     const boxen = d.objecten.filter((x) => x.soort === 'garagebox').map((x) => ({ sleutel: x.sleutel, vve: x.vve, zoek: x.zoek, eigenaar: (x.feiten.find((f) => f.veld === 'Eigenaar') || {}).waarde }));

@@ -18667,7 +18667,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/personeelsscherm' || /^POST \/app\/personeelsscherm\/(open|koppel|intrek|leeg|info|aanvraag|medisch|mededeling|vanzelf)$/.test(route)) return typeof appPersoneelsscherm === 'function' ? appPersoneelsscherm(req, res, a, route, d, s) : appWeiger(res, 404, 'onbekend', 'personeelsscherm');   // wv2991: OVIS Personeelsscherm fase 0
         if (route === 'GET /app/pma' || route === 'GET /app/pma/personeel' || /^POST \/app\/pma\/(controleer|inlees|intrek|code|koppel|rol|rooster|persoon)$/.test(route)) return typeof appPma === 'function' ? appPma(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pma');   // wv3037: OVIS PMA fase 1; wv3047: fase 2 (personeel)
         if (route === 'GET /app/vastgoed' || route === 'GET /app/vastgoed/kelder' || /^GET \/app\/vastgoed\/foto\/[0-9a-f-]{36}$/.test(route) || /^POST \/app\/vastgoed\/(dossier|ververs|beelden|aanroepen|woz-lees|woz-bewaar|woz-bezwaar|gezien|kelder-pdf|project-concept)$/.test(route)) return typeof appVastgoed === 'function' ? appVastgoed(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'vastgoed');   // wv3085: OVIS Vastgoed fase 1; wv3102: + WOZ-beschikking; wv4229: + concept-bezwaar
-        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda' || route === 'POST /app/holdinglener/norm' || route === 'POST /app/holdinglener/rapport') return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440; wv4441: gezien (handmatig): OVIS HoldingLener fase 1 (alleen lezen)
+        if (route === 'GET /app/holdinglener' || /^GET \/app\/holdinglener\/lening\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda' || route === 'POST /app/holdinglener/norm' || route === 'POST /app/holdinglener/rapport' || route === 'POST /app/holdinglener/wat-als' || route === 'POST /app/holdinglener/kwijting') return typeof appHoldinglener === 'function' ? appHoldinglener(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'holdinglener');   // wv4440; wv4441: gezien (handmatig): OVIS HoldingLener fase 1 (alleen lezen)
         if (route === 'GET /app/nza' || route === 'POST /app/nza/stuk' || route === 'GET /app/nza/punten' || route === 'GET /app/nza/scorekaart' || route === 'POST /app/nza/zittingsmap') return typeof appNza === 'function' ? appNza(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza');   // wv3099: OVIS NZa scherm (alleen lezen); wv3676: tab Punten
         if (route === 'GET /app/nza/rechter' || route === 'POST /app/nza/rechter' || route === 'POST /app/nza/rechter/run') return typeof appNzaRechter === 'function' ? appNzaRechter(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-rechter');   // wv4376: tab Rechter
         if (route === 'GET /app/nza/vragen' || route === 'POST /app/nza/draad' || route === 'POST /app/nza/dubbelcheck') return typeof appNzaVragen === 'function' ? appNzaVragen(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'nza-vragen');   // wv3156: tab Vragen; wv3157: Dubbelcheck
@@ -32173,6 +32173,8 @@ const vastgoedApp = (function () {
   if (!fs.existsSync(p)) return null;
   try {
     return require(p).maak({ map: VASTGOED_DIR, vault: VAULT, bank: VASTGOED_BANK, tibber: VASTGOED_TIBBER,
+      // wv4448 (HoldingLener fase 7): de stand van de woninglening uit HoldingLener (één bron); lukt dat niet, dan de vault-json zoals vóór fase 7
+      holdingLening: function (dag) { try { return typeof holdinglenerApp !== 'undefined' && holdinglenerApp && typeof holdinglenerApp.woningStand === 'function' ? holdinglenerApp.woningStand(dag) : null; } catch (e) { return null; } },
       bronnen: async function (invoer) {
         if (typeof osintRun !== 'function' || !fs.existsSync(OSINT_SCRIPT)) return { ok: false };
         invoer.sleutels = await osintSleutels();   // EP-online uit de kluis, via stdin (nooit in env, log of uitkomst)
@@ -32430,6 +32432,13 @@ async function appHoldinglener(req, res, a, route, d) {
     res._app.reden = 'holdinglener contract ' + (r.ok ? 'gezet' : r.reden);
     return r.ok ? appStuur(res, 200, { ok: true, naam: r.naam, namen: r.namen }) : appWeiger(res, r.status || 503, r.fout || 'het contract lukte nu niet', 'holdinglener contract');
   }
+  if (route === 'POST /app/holdinglener/kwijting') {   // wv4448 (fase 7): de kwijtingsverklaring als pdf en Word in Bestanden (NL of Engels)
+    if (!appTeller('holdinglener-pdf', 20, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener-pdf');
+    const r = await holdinglenerKwijting(d && d.id, d && d.taal);
+    res._app.reden = 'holdinglener kwijting ' + (r.ok ? 'gezet' : r.reden);
+    return r.ok ? appStuur(res, 200, { ok: true, naam: r.naam, namen: r.namen }) : appWeiger(res, r.status || 503, r.fout || 'de verklaring lukte nu niet', 'holdinglener kwijting');
+  }
+  if (route === 'POST /app/holdinglener/wat-als' && !appTeller('holdinglener-watals', 300, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener wat-als');
   if (route === 'POST /app/holdinglener/rapport') {   // wv4446 (fase 6): een rapport voor de boekhouder als pdf, Word en Excel in Bestanden
     if (!appTeller('holdinglener-rapport', 20, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens holdinglener rapport');
     const r = await holdinglenerRapport(d || {}, true);
@@ -32553,6 +32562,13 @@ async function holdinglenerContract(id) {
   try { n = holdinglenerApp.contractVan(id); } catch (e) { return { ok: false, status: e && e.status || 503, reden: 'contract', fout: e && e.status ? e.message : 'het contract is nu niet te maken' }; }
   return holdinglenerBestanden(n, ['pdf', 'docx'], 'contract');
 }
+// wv4448: de kwijtingsverklaring bij een kwijtschelding (concept; beide partijen tekenen, David geeft hem zelf)
+async function holdinglenerKwijting(id, taal) {
+  if (!holdinglenerApp || typeof holdinglenerApp.kwijtingVan !== 'function') return { ok: false, status: 404, reden: 'geen module', fout: 'de kwijtingsverklaring zit niet in deze versie van de pod' };
+  let n;
+  try { n = holdinglenerApp.kwijtingVan(id, taal === 'en' ? 'en' : 'nl'); } catch (e) { return { ok: false, status: e && e.status || 503, reden: 'kwijting', fout: e && e.status ? e.message : 'de verklaring is nu niet te maken' }; }
+  return holdinglenerBestanden(n, ['pdf', 'docx'], 'contract');
+}
 // De vervaldata van een getekende nieuwe lening in het deadline-register; een regel met hetzelfde kenmerk en dezelfde datum staat er hooguit één keer
 function holdinglenerAgenda(id) {
   if (!holdinglenerApp || typeof holdinglenerApp.agendaRijen !== 'function') return { ok: false, status: 404, fout: 'HoldingLener zit niet in deze versie van de pod' };
@@ -32643,7 +32659,7 @@ async function holdinglenerSmal(d, wie) {
     catch (e) { if (e && e.status) return { status: e.status, j: { ok: false, fout: e.message } }; logError('holdinglener', new Error('normvoorstel faalde')); return { status: 503, j: { ok: false, fout: 'het voorstel lukte nu niet' } }; }
   }
   const b = {};
-  ['opdracht', 'positie', 'lening'].forEach(function (k) { if (d[k] != null) b[k] = String(d[k]).slice(0, 80); });
+  ['opdracht', 'positie', 'lening', 'soort', 'bedrag', 'op'].forEach(function (k) { if (d[k] != null) b[k] = String(d[k]).slice(0, 80); });   // wv4448: wat-als (soort, bedrag, op)
   let u;
   try { u = holdinglenerApp.gesprek(b); }
   catch (e) { logError('holdinglener', new Error('gesprek faalde')); return { status: 503, j: { ok: false, fout: 'HoldingLener is nu niet te lezen; probeer het zo opnieuw' } }; }

@@ -186,10 +186,10 @@ test('contract: Davids tekst per soort partij, bedrag in woorden, kenmerk, schem
   assert.match(wc, /artikel 1:88 lid 1 sub a/);
   assert.match(wc, /bijgeteld/);
   assert.match(wc, /bankrekening NL91 ABNA 0417 1643 00 ten name van Schuldeiser/, 'betalen op de rekening van de schuldeiser, niet die van de schuldenaar');
-  // rekening-courant: (nog) geen contracttekst, wel vast te leggen
+  // rekening-courant: sinds wv4448 (fase 7) een eigen contracttekst; zonder gegevens houdt hij het tegen (net als elk contract)
   const rc = post(h, { actie: 'bewaar', gever: 'hold', nemer: 'samen', soort: 'rekening-courant', vorm: 'rekening-courant', bedrag: '20000', rente: '0', ingang: '2026-12-01' }).body;
-  assert.throws(() => h.contractVan(rc.id), /rekening-courant/);
-  assert.strictEqual(post(h, { actie: 'staat', id: rc.id, naar: 'ter_tekening' }).status, 200, 'een rekening-courant kan zonder contract uit de app');
+  assert.throws(() => h.contractVan(rc.id), /nog niet compleet/);
+  assert.strictEqual(post(h, { actie: 'staat', id: rc.id, naar: 'ter_tekening' }).status, 400, 'wv4448: ter tekening alleen met een compleet contract');
 });
 
 test('nieuwe partij uit het adresboek; contractgegevens worden onthouden per partij', () => {
