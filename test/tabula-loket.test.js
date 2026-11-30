@@ -131,6 +131,8 @@ test('lijn + bel: spelling meteen opgehaald en beantwoord; kop met code; geen te
     const p = E.L.st.posts[0];
     assert.equal(p.ok, true); assert.equal(p.output, TEKST.replace('winkle', 'winkel'));
     assert.ok(E.L.st.gets > getsVoor, 'GET na de bel'); assert.equal(E.L.st.kopFout, 0);
+    // wv4429: boek() loopt pas ná het antwoord op de POST; de nep-server ziet de POST eerder (race, CI 1198/1230/1237/1245)
+    assert.ok(await wachtTot(() => (E.m.health().vandaag || {}).aantal === 1), 'geboekt na het terugleggen');
     const a = E.tel.aanroepen[0];
     assert.equal(a.model, 'claude-haiku-5-5'); assert.deepEqual(a.thinking, { type: 'disabled' }); assert.equal(a.output_config.effort, 'low');
     assert.equal(a.tools, undefined, 'geen gereedschap'); assert.equal(a.system[0].cache_control.type, 'ephemeral');
