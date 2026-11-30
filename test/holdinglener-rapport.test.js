@@ -298,6 +298,9 @@ test('wv4449: peildatum in het verleden = de standen van het jaaroverzicht; vali
   assert.strictEqual(half.rijen.oud.mee, true, 'liep halverwege 2025 nog'); assert.strictEqual(half.rijen.oud.bedrag_c, 3000000);
   assert.strictEqual(hold.rijen.oud.mee, false);
   assert.strictEqual(h.peil({ op: '2023-06-30' }).posities.find((x) => x.positie === 'holding').rijen.lin.mee, false, 'nog niet begonnen');
+  // een afgeloste lineaire lening op een peildatum waarop hij nog liep: termijn van toen (review Codex MOET 3)
+  const lin = h.peil({ op: '2025-03-15' }).posities.find((x) => x.positie === 'holding').rijen.lin;
+  assert.strictEqual(lin.mee, true); assert.strictEqual(lin.termijn_op, '2025-04-01'); assert.ok(lin.termijn_c > 100000 && lin.termijn_c < 103000, String(lin.termijn_c));
   assert.throws(() => h.peil({ op: '30-11-2026' }), /peildatum/); assert.throws(() => h.peil({ op: '2014-12-31' }), /peildatum/);
   assert.strictEqual(h.app({ pad: '/app/holdinglener/peil', methode: 'POST', body: { op: '2025-12-31' } }).status, 200);
   assert.strictEqual(h.app({ pad: '/app/holdinglener/peil', methode: 'POST', body: { op: 'x' } }).status, 400);
@@ -311,11 +314,25 @@ test('wv4449: Leningenstand (Naar Excel) = de tabel van het scherm met totalen',
   const E = require('../holdinglener-rapport.js').eur;
   const totalen = r.md.split('\n').filter((x) => x.startsWith('|  | Totaal |')).map((x) => x.split('|').slice(1, -1).map((y) => y.trim())[9]);
   assert.deepStrictEqual(totalen, [E(hold.te_vorderen_c), E(hold.schuldig_c)].filter((x, i) => (i ? hold.schulden : hold.vorderingen).length));
-  assert.ok(/\| Woninglening proef \| Ik en partner \| woninglening \| € 30\.000,00 \| 4% \| 1-1-2023 \| 1-1-2053 \| € 143\.\d\d,\d\d \|/.test(r.md.replace(/\u00a0/g, ' ')) || r.md.includes('| Woninglening proef |'), 'woninglening als rij');
+  const w = r.md.replace(/\u00a0/g, ' ').split('\n').find((x) => x.includes('| Woninglening proef |')).split('|').slice(1, -1).map((x) => x.trim());
+  const won = hold.vorderingen.find((x) => x.id === 'woning');
+  assert.deepStrictEqual(w.slice(1, 9), ['Woninglening proef', 'Ik en partner', 'woninglening', '€ 30.000,00', '4%', '1-1-2023', '1-1-2053', E(won.termijn_c).replace(/\u00a0/g, ' ')], 'kolommen woninglening');
+  assert.strictEqual(w[9], E(won.saldo.bedrag_c).replace(/\u00a0/g, ' '));
+  assert.strictEqual(w[10], `${Number(won.volgende.op.slice(8, 10))}-${Number(won.volgende.op.slice(5, 7))}-${won.volgende.op.slice(0, 4)}`);
   assert.ok(!/\| Oude lening beheer \|/.test(r.md), 'afgelost niet in de stand van vandaag');
   const oud = h.rapport({ soort: 'stand', positie: 'holding', jaar: 2025, op: '2025-06-30' });
   assert.match(oud.md, /\| Oude lening beheer \|/);
+  // een lening in een andere munt: elke geldkolom in die munt (review Codex MOET 1)
+  const st2 = start(); st2.leningen.push({ id: 'gmd', naam: 'Dalasi proef', gever: 'hold', nemer: 'vriend', soort: 'lening', status: 'lopend', teken: 'getekend', valuta: 'GMD', saldo_uit: 'schema',
+    voorwaarden: [{ vanaf: '2026-01-01', vorm: 'annuitair', hoofdsom: '100000', rente: '0', termijnen: 24, eerste: '2026-02-01' }] });
+  const m2 = maak(st2), g = m2.h.rapport({ soort: 'stand', positie: 'holding' }).md.replace(/\u00a0/g, ' ').split('\n').find((x) => x.includes('| Dalasi proef |'));
+  assert.ok(/GMD 100\.000,00/.test(g) && /GMD 4\.166,67/.test(g) && !/€/.test(g), g);
+  fs.rmSync(m2.map, { recursive: true, force: true });
   assert.strictEqual(h.rapportInvoer({ soort: 'stand', positie: 'holding', jaar: 2024 }).op, '2024-12-31');
+  // onbekend saldo: niet in het totaal, wel genoemd (zoals het scherm); totalen = peil
+  const pr = h.rapport({ soort: 'stand', positie: 'prive', op: '2025-12-31' }), pp = h.peil({ op: '2025-12-31' }).posities.find((x) => x.positie === 'prive');
+  assert.strictEqual(pr.samenvatting.te_vorderen_c, pp.te_vorderen_c); assert.strictEqual(pr.samenvatting.onbekend, pp.onbekend);
+  assert.ok(pp.onbekend >= 1 && /Niet in de totalen, want het saldo op 31-12-2025 is onbekend: Lening vriend/.test(pr.md), pr.md);
   assert.ok(/^\| --- /m.test(r.md), 'tabel → Excel');
   fs.rmSync(map, { recursive: true, force: true });
 });

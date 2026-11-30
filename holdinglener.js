@@ -439,7 +439,8 @@ function tabelVelden(L, dag) {
   const ingang = [].concat(L.voorwaarden.map((v) => v.vanaf), L.verloop.filter((x) => x.soort === 'uitbetaling').map((x) => x.op)).filter((x) => isoGoed(x || '')).sort()[0] || null;
   const eindes = delen.map((d) => (d.sch.regels.length ? d.sch.regels[d.sch.regels.length - 1].op : d.v.einde || null));
   let tOp = null, tC = null;
-  if (LOPEND.has(L.status)) {
+  // lopend, of op deze dag nog lopend (een afgesloten lening op een eerdere peildatum; review Codex MOET 3)
+  if (LOPEND.has(L.status) || (L.verloop.map((x) => x.op).filter(Boolean).sort().pop() || '') > dag) {
     for (const d of delen) { const x = d.sch.regels.find((y) => y.op > dag && y.termijn > 0); if (x && (!tOp || x.op < tOp)) tOp = x.op; }
     if (tOp) { tC = 0; for (const d of delen) for (const x of d.sch.regels) if (x.op === tOp) tC += x.termijn; }
   }
