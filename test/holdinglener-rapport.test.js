@@ -256,9 +256,11 @@ test('review: een post met hetzelfde bedrag die een ander bedrijf noemt, blijft 
   const jr = [
     { entiteit: 'HOLD', boekjaar: 2025, jaar: 2025, sectie: 'balans_activa', pagina: 5, post: 'Rekening-courant directeur', bedrag: 12000 },
     { entiteit: 'HOLD', boekjaar: 2025, jaar: 2025, sectie: 'toel_balans', pagina: 9, post: 'Lening u/g Proef Praktijk B.V.', bedrag: 12000 },
+    { entiteit: 'HOLD', boekjaar: 2025, jaar: 2025, sectie: 'toel_balans', pagina: 9, post: 'Hypothecaire lening directeur (oud)', bedrag: 12000 },
   ];
   const r = h.rapport({ soort: 'aansluiting', positie: 'holding', jaar: 2025, jr });
   assert.match(rij(r.md, 'Rekening-courant proef')[5], /^Rekening-courant directeur/);
   assert.ok(r.samenvatting.los.some((p) => /Proef Praktijk/.test(p.post)), JSON.stringify(r.samenvatting.los));
+  assert.ok(r.samenvatting.los.some((p) => /Hypothecaire lening directeur \(oud\)/.test(p.post)) || /Hypothecaire lening directeur \(oud\)/.test(rij(r.md, 'Woninglening proef')[5]), 'een andere soort post met hetzelfde bedrag blijft zichtbaar (ronde 2)');
   fs.rmSync(map, { recursive: true, force: true });
 });

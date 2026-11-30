@@ -370,8 +370,9 @@ function maak(ctx) {
         const score = (naam ? 2 : 0) + (srt ? 1 : 0) + (bedrag ? 2 : 0) + (/toel_/.test(p.sectie) ? 0.5 : 0);
         if (!best || score > best.score) best = { p, score, op: [naam ? 'naam' : '', bedrag ? 'bedrag' : '', srt ? 'soort' : ''].filter(Boolean).join(' + ') };
       }
-      // dezelfde post nog eens in een ander onderdeel (balans ↔ toelichting): alleen onderdrukken als hij geen ander bedrijf noemt (review MOET 3)
-      if (best) { gebruikt.add(best.p); for (const q of lijst) if (q !== best.p && Math.abs(Number(q.bedrag) - Number(best.p.bedrag)) < 0.5 && q.sectie !== best.p.sectie && !woorden(q.post).some((w) => anders.has(w) && !namen.includes(w))) gebruikt.add(q); }
+      // dezelfde post nog eens in een ander onderdeel (balans ↔ toelichting): alleen onderdrukken als hij geen ander bedrijf noemt én dezelfde
+      // soort post is als deze lening (review MOET 3 en ronde 2); bij twijfel blijft hij staan als losse post
+      if (best) { gebruikt.add(best.p); for (const q of lijst) if (q !== best.p && Math.abs(Number(q.bedrag) - Number(best.p.bedrag)) < 0.5 && q.sectie !== best.p.sectie && soortRe(L).test(q.post) && !woorden(q.post).some((w) => anders.has(w) && !namen.includes(w))) gebruikt.add(q); }
       return best;
     }
     const verschillen = [];
