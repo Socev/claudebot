@@ -147,6 +147,7 @@ function maak(ctx) {
   function dagRente(L, van, tot) {
     const punten = new Set([van]);
     for (const x of [].concat(L.standen, L.verloop, L.deltas || [])) if (x.op > van && x.op <= tot) punten.add(x.op);
+    for (const v of L.voorwaarden) if (v.vanaf > van && v.vanaf <= tot) punten.add(v.vanaf);   // een nieuwe rente geldt vanaf haar ingang (review MOET 1)
     const lijst = Array.from(punten).sort();
     let rente = 0, gewogen = 0, n = 0, onbekend = false, zonderStand = false, pcts = new Set();
     for (let i = 0; i < lijst.length; i++) {
@@ -185,13 +186,19 @@ function maak(ctx) {
     if (sch.length || (heeftSchema(L) && L.soort !== 'rekening-courant')) renteBer = sch.reduce((a, r) => a + (r.rente || 0), 0);
     if (!sch.length || L.soort === 'rekening-courant') { const dr = dagRente(L, B, E); if (renteBer === null) renteBer = dr.rente_c; gemiddeld = dr.gemiddeld_c; }
     // rente betaald volgens de bank: de rente van elke termijn in het jaar die de bank zag (aan minstens één kant)
-    let betaald = null;
+    let betaald = null, betaaldNiet = null;
     const kb = ctx.kop && ctx.kop.per ? ctx.kop.per.get(L.id) : null;
     if (kb && kb.posten.length && sch.length) {
       const tp = kb.posten.filter((p) => p.soort === 'termijn' && p.op >= B && p.op <= E);
+      // alleen een termijn die met het juiste bedrag binnenkwam (gezien of te laat) of die David handmatig zag; een afwijkend bedrag is niet
+      // toe te rekenen aan rente en aflossing: dan is het betaalde deel onbekend (review MOET 4)
       if (tp.length) {
         betaald = 0;
-        for (const p of tp) if ((p.kanten || []).some((k) => ['gezien', 'laat', 'afwijkend'].includes(k.status)) || p.handmatig) betaald += sch.filter((r) => r.op === p.op).reduce((a, r) => a + r.rente, 0);
+        for (const p of tp) {
+          const st = (p.kanten || []).map((k) => k.status);
+          if (!p.handmatig && st.includes('afwijkend') && !st.some((x) => x === 'gezien' || x === 'laat')) { betaald = null; betaaldNiet = 'afwijkend bedrag'; break; }
+          if (p.handmatig || st.some((x) => x === 'gezien' || x === 'laat')) betaald += sch.filter((r) => r.op === p.op).reduce((a, r) => a + r.rente, 0);
+        }
       }
     }
     const verwacht = s0.bedrag_c == null ? null : s0.bedrag_c + verstrekt + bijgeschreven + overig - afgelost - afgeboekt - kwijt;
@@ -205,7 +212,7 @@ function maak(ctx) {
       else if (heeftSchema(L)) binnen = Math.min(s1.bedrag_c, schemaIn(L, `${J + 1}-01-01`, `${J + 1}-12-31`).reduce((a, r) => a + (r.aflossing || 0), 0));
       else if (L.soort === 'rekening-courant' || L.soort === 'kortlopend' || (eindV && eindV <= `${J + 1}-12-31`)) binnen = s1.bedrag_c;
     }
-    return { s0, s1, verstrekt, afgelost, afgeboekt, kwijt, overig, bijgeschreven, rente_c: renteBer, betaald_c: betaald, gemiddeld_c: gemiddeld, verschil_c: verschil, binnen_c: binnen,
+    return { s0, s1, verstrekt, afgelost, afgeboekt, kwijt, overig, bijgeschreven, rente_c: renteBer, betaald_c: betaald, betaald_niet: betaaldNiet, gemiddeld_c: gemiddeld, verschil_c: verschil, binnen_c: binnen,
       rente_pct: (H.delenVan(versie(L, E), E)[0] || { v: {} }).v.rente };
   }
   // ── per rapport ──
@@ -229,7 +236,7 @@ function maak(ctx) {
     md += `## Beweging ${J}\n\n` + tabel(['Lening', 'Tegenpartij', 'Kant', 'Stand 1-1', 'Verstrekt', 'Afgelost', 'Afgeboekt of kwijtgescholden', 'Oversluiten en overig', 'Stand 31-12', 'Niet verklaard'],
       regels.map((r) => [r.L.naam, r.tegen, kantTekst(r), eur(r.b.s0.bedrag_c), eur0(r.b.verstrekt), eur0(r.b.afgelost), eur0(r.b.afgeboekt + r.b.kwijt), eur0(r.b.overig), eur(r.b.s1.bedrag_c), r.b.verschil_c ? eur(r.b.verschil_c) : (r.b.verschil_c === 0 ? '' : '?')]));
     md += `\n## Rente en looptijd ${J}\n\n` + tabel(['Lening', 'Kant', 'Rente', 'Rente berekend', 'Waarvan bijgeschreven', 'Rente betaald (bank)', 'Binnen een jaar', 'Na een jaar'],
-      regels.map((r) => r.L.in_lening ? [r.L.naam, kantTekst(r), '', '', '', '', '', ''] : [r.L.naam, kantTekst(r), pct(r.b.rente_pct), eur(r.b.rente_c), r.b.bijgeschreven ? eur(r.b.bijgeschreven) : '', r.b.betaald_c === null ? 'geen bankgegevens' : eur(r.b.betaald_c),
+      regels.map((r) => r.L.in_lening ? [r.L.naam, kantTekst(r), '', '', '', '', '', ''] : [r.L.naam, kantTekst(r), pct(r.b.rente_pct), eur(r.b.rente_c), r.b.bijgeschreven ? eur(r.b.bijgeschreven) : '', r.b.betaald_c === null ? (r.b.betaald_niet ? `? (${r.b.betaald_niet})` : 'geen bankgegevens') : eur(r.b.betaald_c),
         eur(r.b.binnen_c), r.b.binnen_c === null || r.b.s1.bedrag_c === null ? '?' : eur(r.b.s1.bedrag_c - r.b.binnen_c)]));
     const onb = new Set();
     const t = (k, f, wat) => regels.filter((r) => telt(r) && r.kant === k).reduce((a, r) => { const x = f(r); if (x === null || x === undefined) { onb.add(`${r.L.naam} (${wat})`); return a; } return a + x; }, 0);
@@ -363,7 +370,8 @@ function maak(ctx) {
         const score = (naam ? 2 : 0) + (srt ? 1 : 0) + (bedrag ? 2 : 0) + (/toel_/.test(p.sectie) ? 0.5 : 0);
         if (!best || score > best.score) best = { p, score, op: [naam ? 'naam' : '', bedrag ? 'bedrag' : '', srt ? 'soort' : ''].filter(Boolean).join(' + ') };
       }
-      if (best) { gebruikt.add(best.p); for (const q of lijst) if (q !== best.p && Math.abs(Number(q.bedrag) - Number(best.p.bedrag)) < 0.5 && q.sectie !== best.p.sectie) gebruikt.add(q); }
+      // dezelfde post nog eens in een ander onderdeel (balans ↔ toelichting): alleen onderdrukken als hij geen ander bedrijf noemt (review MOET 3)
+      if (best) { gebruikt.add(best.p); for (const q of lijst) if (q !== best.p && Math.abs(Number(q.bedrag) - Number(best.p.bedrag)) < 0.5 && q.sectie !== best.p.sectie && !woorden(q.post).some((w) => anders.has(w) && !namen.includes(w))) gebruikt.add(q); }
       return best;
     }
     const verschillen = [];
@@ -413,7 +421,7 @@ function maak(ctx) {
     const ew = leningen.filter((L) => WONING.has(L.soort) && privé(L.nemer) && bestondIn(L) && !valutaNiet(L));
     md += `## Eigenwoningschuld per 31-12-${J}\n\n` + tabel(['Lening', 'Verstrekker', 'KvK', 'Schuld 31-12', 'Rente berekend', 'Rente betaald (bank)'], ew.map((L) => {
       const b = beweging(L), g = partijen.get(L.gever) || {};
-      return [L.naam, g.naam || '?', g.kvk || '', eur(b.s1.bedrag_c), eur(b.rente_c), b.betaald_c === null ? 'geen bankgegevens' : eur(b.betaald_c)];
+      return [L.naam, g.naam || '?', g.kvk || '', eur(b.s1.bedrag_c), eur(b.rente_c), b.betaald_c === null ? (b.betaald_niet ? `? (${b.betaald_niet})` : 'geen bankgegevens') : eur(b.betaald_c)];
     }));
     niet.push(`Eigenwoningschuld: of een lening van je eigen bv als eigenwoningschuld telt (aflossingseis, renteaftrek) beslist de boekhouder (niet zeker; bron: ${BRON_EW}).`);
     const peil = V0;
@@ -436,12 +444,12 @@ function maak(ctx) {
     const normJaar = norm && norm.maand ? Number(String(norm.maand).slice(0, 4)) : null;
     md += `\n## Schuld aan je eigen bv per 31-12-${J}\n\n` + tabel(['Lening', 'Bv', 'Soort', 'Schuld 31-12'], ex.map((r) => [r.L.naam, naamVan(r.L.gever), r.L.soort, eur(r.s.bedrag_c)]));
     md += '\n' + tabel(['Toets excessief lenen', 'Bedrag'], [['Totaal zonder eigenwoningschuld', eur(exZonder)], ['Totaal met eigenwoningschuld', eur(exMet)],
-      ['Grens', norm ? eur(Number(norm.waarde)) + (normJaar && normJaar > J ? ` (de app kent de grens vanaf ${normJaar}; voor ${J} niet zeker)` : '') : '?'],
-      ['Uitkomst', exZonder > Number(norm.waarde) ? 'boven de grens' : exOnb.length ? 'onder de grens, zonder de onbekende' : 'onder de grens']]);
+      ['Grens', norm && isFinite(Number(norm.waarde)) ? eur(Number(norm.waarde)) + (normJaar && normJaar > J ? ` (de app kent de grens vanaf ${normJaar}; voor ${J} niet zeker)` : '') : '?'],
+      ['Uitkomst', !norm || !isFinite(Number(norm.waarde)) ? 'niet vast te stellen (geen grens)' : exZonder > Number(norm.waarde) ? 'boven de grens' : exOnb.length ? 'onder de grens, zonder de onbekende' : 'onder de grens']]);
     if (exOnb.length) md += `\nNiet in de totalen, want de stand per 31-12-${J} is onbekend: ${exOnb.join(', ')}.\n`;
     niet.push(`Excessief lenen: eigenwoningschulden tellen onder voorwaarden niet mee; de grens geldt per bv-aandeelhouder samen met je partner (niet zeker; bron: ${norm && norm.bron ? norm.bron : 'norm in de app'}).`);
     samenvatting.eigenwoningschuld_c = som(ew.map((L) => beweging(L).s1.bedrag_c)); samenvatting.onbekend = exOnb; samenvatting.box3 = { vorderingen_c: sv, schulden_c: ss };
-    samenvatting.excessief = { zonder_ew_c: exZonder, met_ew_c: exMet, grens_c: norm ? Number(norm.waarde) : null };
+    samenvatting.excessief = { zonder_ew_c: exZonder, met_ew_c: exMet, grens_c: norm && isFinite(Number(norm.waarde)) ? Number(norm.waarde) : null };
   } else if (ctx.soort === 'saldo') {
     const eigen = (id) => (partijen.get(id) || {}).soort === 'eigen';
     const lijst = (ctx.lening ? leningen.filter((L) => L.id === ctx.lening) : leningen.filter((L) => kantIn(L) && bestondIn(L) && !L.in_lening && saldoOp(L, E).bedrag_c !== 0)).filter((L) => eigen(L.gever) && eigen(L.nemer));

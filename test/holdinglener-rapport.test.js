@@ -214,3 +214,51 @@ test('Excel: elk bedrag uit een rapport is voor de Excel-schrijver een getal in 
   const X = require(path.join(__dirname, '..', 'xlsx-schrijver.js'));
   for (const c of [0, 1, 99, 123456, -123456, -5, 100000000]) assert.deepStrictEqual(X.alsGetal(R.eur(c)), { getal: c / 100, euro: true }, R.eur(c));
 });
+
+// review Codex (NO-GO, 4 MOET): rente per dag volgt een nieuwe rente; geen norm = geen crash; een dubbele post van een ander bedrijf blijft
+// zichtbaar; een afwijkend bedrag is geen betaalde rente
+test('review: een nieuwe rente halverwege het jaar telt vanaf haar ingang (rc 10.000: 4% tot 1-7, daarna 6%)', () => {
+  const st = start();
+  st.leningen = st.leningen.filter((l) => l.id !== 'kort');
+  const rc = st.leningen.find((l) => l.id === 'rc');
+  rc.standen = [{ op: '2024-12-31', bedrag: '10000', soort: 'boekhouding', bron: 'proef' }];
+  rc.voorwaarden.push({ vanaf: '2025-07-01', vorm: 'rekening-courant', rente: '6', grens: '17500' });
+  const { h, map } = maak(st);
+  const x = h.rapport({ soort: 'rc', positie: 'holding', jaar: 2025 }).samenvatting.rc.find((y) => y.lening === 'rc');
+  assert.strictEqual(x.rente_c, Math.round(1000000 * 0.04 * 181 / 365 + 1000000 * 0.06 * 184 / 365));
+  fs.rmSync(map, { recursive: true, force: true });
+});
+const R6 = () => require(path.join(path.dirname(process.env.HOLDINGLENER_JS || path.join(__dirname, '..', 'holdinglener.js')), 'holdinglener-rapport.js'));
+function wereldMet(leningen, partijen) {   // een kleine wereld in de vorm van laadIn (centen), voor de module zelf
+  return { partijen: new Map(partijen.map((p) => [p.id, p])), leningen: new Map(leningen.map((L) => [L.id, Object.assign({ valuta: 'EUR', volgorde: 1, saldo_uit: 'schema', standen: [], verloop: [], onzeker: [], stukken: [], vervaldata: [], teken: 'getekend' }, L)])), gebeurtenissen: [] };
+}
+const H6 = (extra) => Object.assign({ leningSaldo: HL.leningSaldo, schemaSamen: HL.schemaSamen, delenVan: HL.delenVan, hoogsteStand: HL.hoogsteStand, kantVan: HL.kantVan, LOPEND: HL.LOPEND, POSITIES: HL.POSITIES, normOp: HL.normOp || (() => null) }, extra || {});
+const P6 = [{ id: 'hold', naam: 'Proef Holding B.V.', soort: 'eigen', positie: 'holding' }, { id: 'ik', naam: 'Ik privé', soort: 'eigen', positie: 'prive' }];
+const L6 = { id: 'an', naam: 'Annuïteit', gever: 'hold', nemer: 'ik', soort: 'lening', status: 'lopend', voorwaarden: [{ deel: '', vanaf: '2025-01-01', vorm: 'annuitair', hoofdsom_c: 1200000, rente: '6', termijnen: 12, eerste: '2025-02-01' }] };
+test('review: zonder norm voor excessief lenen geen crash maar "niet vast te stellen"', () => {
+  const W = wereldMet([L6], P6);
+  const r = R6().maak({ soort: 'aangifte', positie: 'prive', jaar: 2025, dag: '2026-11-30', W0: W, Wb: null, bankOp: null, kop: null, N: null, jr: null, H: H6({ normOp: () => null }) });
+  assert.match(r.md, /niet vast te stellen \(geen grens\)/);
+});
+test('review: een termijn met een afwijkend bedrag telt niet als betaalde rente (onbekend)', () => {
+  const W = wereldMet([L6], P6);
+  const sch = HL.schemaSamen(W.leningen.get('an'), '2025-12-31');
+  const post = (op, status) => ({ soort: 'termijn', op, c: sch.find((r) => r.op === op).termijn, stip: status === 'gezien' ? 'groen' : 'oranje', kanten: [{ rol: 'gever', status }] });
+  const kop = (st) => ({ per: new Map([['an', { posten: [post('2025-02-01', 'gezien'), post('2025-03-01', st)], rc: null }]]) });
+  const maak6 = (st) => R6().maak({ soort: 'overzicht', positie: 'holding', jaar: 2025, dag: '2026-11-30', W0: W, Wb: null, bankOp: null, kop: kop(st), N: null, jr: null, H: H6() });
+  const rij6 = (md) => md.split('\n').filter((x) => x.startsWith('| Annuïteit |'))[1].split('|').map((x) => x.trim());
+  const r1 = sch.find((r) => r.op === '2025-02-01').rente, r2 = sch.find((r) => r.op === '2025-03-01').rente;
+  assert.strictEqual(rij6(maak6('gezien').md)[6], R6().eur(r1 + r2), 'twee termijnen gezien: hun rente');
+  assert.strictEqual(rij6(maak6('afwijkend').md)[6], '? (afwijkend bedrag)', 'een afwijkend bedrag: niet toe te rekenen');
+});
+test('review: een post met hetzelfde bedrag die een ander bedrijf noemt, blijft zichtbaar als losse post', () => {
+  const { h, map } = maak();
+  const jr = [
+    { entiteit: 'HOLD', boekjaar: 2025, jaar: 2025, sectie: 'balans_activa', pagina: 5, post: 'Rekening-courant directeur', bedrag: 12000 },
+    { entiteit: 'HOLD', boekjaar: 2025, jaar: 2025, sectie: 'toel_balans', pagina: 9, post: 'Lening u/g Proef Praktijk B.V.', bedrag: 12000 },
+  ];
+  const r = h.rapport({ soort: 'aansluiting', positie: 'holding', jaar: 2025, jr });
+  assert.match(rij(r.md, 'Rekening-courant proef')[5], /^Rekening-courant directeur/);
+  assert.ok(r.samenvatting.los.some((p) => /Proef Praktijk/.test(p.post)), JSON.stringify(r.samenvatting.los));
+  fs.rmSync(map, { recursive: true, force: true });
+});

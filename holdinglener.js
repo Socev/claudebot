@@ -2982,4 +2982,4 @@ module.exports = { maak, schemaDeel, schemaSaldo, annuiteit, leningSaldo, eerstv
   controleer, centen, maandPlus, dagenTussen, fnv, Fout, POSITIES, KRING, SCHEMA_VERSIE,
   ecbLees, ecbVerzoeken, ECB_REEKS, NORM_DEF, normenVan, normOp, bandSoort, bandVoor, oordeelVan, renteVan, renteSeinen, renteKaart, renteVoorInvoer,
   koppel, stipVan, postenVan, roodKaart, werkdagPlus, ibanNorm, maskeer, bankPools,
-  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN };
+  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN, delenVan, LOPEND };
