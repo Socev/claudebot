@@ -403,7 +403,8 @@ function ibanNorm(x) { const s = String(x || '').toUpperCase().replace(/[^A-Z0-9
 function dagPlus(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function werkdagPlus(iso, n) { let d = iso, k = 0; while (k < n) { d = dagPlus(d, 1); const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w !== 0 && w !== 6) k++; } return d; }
 // een rekeningnummer nooit voluit op het scherm of in een kaart: alleen de laatste vier
-const maskeer = (t) => String(t || '').replace(/\b[A-Z]{2}\d{2}\s?[A-Z]{4}(?:\s?\d){6,26}\b/g, (m) => '…' + m.replace(/\s/g, '').slice(-4));
+// review Codex MOET 1: elke IBAN-vorm (ook DE/FR met alleen cijfers, kleine letters, groepjes van vier met spaties) en lange rekeningreeksen
+const maskeer = (t) => String(t || '').replace(/\b[A-Za-z]{2}\d{2}(?:[A-Za-z0-9]{10,30}|(?: [A-Za-z0-9]{4}){2,7}(?: [A-Za-z0-9]{1,3})?)\b/g, (m) => '…' + m.replace(/\s/g, '').slice(-4));   // te veel maskeren mag, te weinig niet
 function bankCfg(L) { const b = L.bank && typeof L.bank === 'object' ? L.bank : {}; return b; }
 function margeVan(L) { const m = centen(bankCfg(L).marge); return m != null && m >= 0 ? m : 1; }   // standaard: op de cent (1 ct speling)
 
@@ -449,9 +450,13 @@ function postenVan(L, dag, alles) {   // alles = ook de termijnen na de horizon 
     if (!(r.termijn > 0) || r.soort === 'bijgeschreven' || r.op > tot || (van && r.op < van) || (eind && r.op > eind)) continue;
     uit.push({ sleutel: 't' + r.op, soort: 'termijn', op: r.op, c: r.termijn, naar: 'gever' });
   }
-  for (const v of L.verloop) {
+  // review Codex MOET 4: de sleutel komt uit datum, soort en bedrag (de startvulling vervangt de verlooprijen, het rij-id is niet blijvend)
+  const gezien = new Map();
+  for (const v of L.verloop.slice().sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : a.id - b.id))) {
     if (v.bank === 0 || !(v.bedrag_c > 0) || !['uitbetaling', 'aflossing', 'termijn'].includes(v.soort) || v.op > tot) continue;
-    uit.push({ sleutel: 'v' + v.id, soort: v.soort, op: v.op, c: v.bedrag_c, naar: v.soort === 'uitbetaling' ? 'nemer' : 'gever', tekst: v.tekst });
+    const basis = 'v' + v.op + v.soort.charAt(0) + v.bedrag_c, n = (gezien.get(basis) || 0) + 1;
+    gezien.set(basis, n);
+    uit.push({ sleutel: n > 1 ? basis + '-' + n : basis, soort: v.soort, op: v.op, c: v.bedrag_c, naar: v.soort === 'uitbetaling' ? 'nemer' : 'gever', tekst: v.tekst });
   }
   return uit.sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : a.sleutel < b.sleutel ? -1 : 1));
 }
@@ -465,6 +470,13 @@ function kantenVan(L, partijen, pools) {
     uit.push({ rol, partij: p, pool: pl, ander, extra: ander && ander.soort !== 'eigen' ? bankCfg(L).tegen || null : null });
   }
   return uit;
+}
+// review Codex MOET 2: een post is pas 'open' als ELKE rekening van de pool die rond de vervaldatum in gebruik was (begonnen vóór de datum en
+// toen nog bijgewerkt) bijgewerkt is tot na het venster. Eén achterlopende rekening = niet te controleren (nooit vals rood).
+function gedekt(pool, dekking, op, grens) {
+  // in gebruik = begonnen vóór de datum en (nog actief, of opgeheven na de datum); een actieve rekening die achterloopt telt dus mee
+  const rel = Array.from(pool.ibans).map((i) => dekking.get(i)).filter((d) => d && d.van && d.tot && d.van <= op && (d.actief !== false || d.tot >= op));
+  return rel.length > 0 && rel.every((d) => d.tot >= grens);
 }
 function dekkingVan(pool, dekking) {
   let van = null, tot = null;
@@ -490,12 +502,16 @@ function koppel(o) {
   // eerst leningen met een kenmerk, dan de lopende, dan het archief; rekening-courant met mutaties als laatste (die krijgt de rest)
   const volg = Array.from(leningen.values()).sort((a, b) => ((bankCfg(a).mutaties ? 1 : 0) - (bankCfg(b).mutaties ? 1 : 0)) || ((a.kenmerk ? 0 : 1) - (b.kenmerk ? 0 : 1))
     || ((LOPEND.has(a.status) ? 0 : 1) - (LOPEND.has(b.status) ? 0 : 1)) || (a.volgorde - b.volgorde));
+  // review Codex MOET 3: een regel met het kenmerk van een lening is voor die lening; een andere lening mag hem niet zonder dat kenmerk pakken
+  const kenmerken = Array.from(new Set(Array.from(leningen.values()).map((L) => (L.kenmerk ? String(L.kenmerk).toLowerCase() : null)).filter((x) => x && x.length >= 4)));
+  const kenmerkVan = (r) => { const t = (r.tekst + ' ' + r.tegen_naam).toLowerCase(); return kenmerken.find((k) => t.includes(k)) || null; };
   for (const L of volg) {
     const posten = postenVan(L, dag, true), kanten = kantenVan(L, partijen, pools), marge = margeVan(L);
     const uitPosten = posten.map((p) => Object.assign({}, p, { kanten: [] }));
     for (const k of kanten) {
-      const dek = dekkingVan(k.pool, dekking);
-      const cand = regelsVan(k.pool).filter((r) => herkent(r, k.ander, pools, k.extra)).sort((a, b) => (a.op < b.op ? -1 : 1));
+      const eigenKenmerk = L.kenmerk ? String(L.kenmerk).toLowerCase() : null;
+      const cand = regelsVan(k.pool).filter((r) => herkent(r, k.ander, pools, k.extra) && (() => { const km = kenmerkVan(r); return !km || km === eigenKenmerk; })())
+        .sort((a, b) => (a.op < b.op ? -1 : 1));
       const st = uitPosten.map((p) => ({ rol: k.rol, partij: k.partij.id, naam: k.partij.naam, teken: p.naar === k.rol ? 1 : -1, status: null, regel: null }));
       const vrij = (r, p, s) => !gebruikt.has(r.id) && Math.sign(r.c) === s.teken;
       const zet = (i, r, status, extra) => { st[i].status = status; st[i].regel = r; Object.assign(st[i], extra || {}); gebruikt.add(r.id); };
@@ -579,7 +595,7 @@ function koppel(o) {
         if (st[i].status) return;
         const grens = venster(p)[1];
         if (grens >= dag) st[i].status = 'wacht';
-        else if (!dek.tot || dek.tot < grens || !dek.van || dek.van > p.op) st[i].status = 'geen_data';
+        else if (!gedekt(k.pool, dekking, p.op, grens)) st[i].status = 'geen_data';
         else st[i].status = 'open';
       });
       uitPosten.forEach((p, i) => p.kanten.push(Object.assign(st[i], { regel: st[i].regel ? regelKort(st[i].regel) : null, betaald_op: st[i].regel ? st[i].regel.op : null })));
@@ -703,8 +719,9 @@ function roodKaart(kop, gemeld, leningen, dag) {
   }
   const nieuw = open.filter((x) => !gemeld.has(x.sleutel));
   if (!nieuw.length) return { kaart: null, open: open.map((x) => x.sleutel), nieuw: [] };
+  // review Codex MOET 6: de kaart noemt precies de posten die hij registreert (de nieuwe); oudere open posten staan op hun eigen kaart
   const per = new Map();
-  for (const x of open) { const l = per.get(x.lening.id) || []; l.push(x); per.set(x.lening.id, l); }
+  for (const x of nieuw) { const l = per.get(x.lening.id) || []; l.push(x); per.set(x.lening.id, l); }
   const mnd = (iso) => `${['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
   const regels = Array.from(per.values()).map((l) => {
     const ops = l.map((x) => x.post.op).sort(), som = l.reduce((a, x) => a + x.post.c, 0);
@@ -956,18 +973,24 @@ function maak(o) {
   }
   function leesBank(ibans) {
     const zak = leesRo(bankPaden.facturen, (db) => {
-      const rek = db.prepare('SELECT id, iban FROM rekening').all().map((r) => ({ id: r.id, iban: ibanNorm(r.iban) })).filter((r) => ibans.has(r.iban));
+      const kol = new Set(db.prepare("SELECT name FROM pragma_table_info('rekening')").all().map((x) => x.name));
+      const rek = db.prepare(`SELECT id, iban, ${kol.has('laatste_invoer_op') ? 'laatste_invoer_op' : 'NULL'} AS bij FROM rekening`).all()
+        .map((r) => ({ id: r.id, iban: ibanNorm(r.iban), bij: r.bij ? String(r.bij).slice(0, 10) : null })).filter((r) => ibans.has(r.iban));
       const q = db.prepare(`SELECT id, boekdatum, bedrag_centen, valuta, tegenpartij_iban, tegenpartij_naam, omschrijving, kenmerk FROM bank_transactie
         WHERE rekening = ? AND verwijderd_op IS NULL ORDER BY boekdatum, id`);
-      return rek.map((r) => ({ iban: r.iban, regels: q.all(r.id).filter((x) => !x.valuta || x.valuta === 'EUR').map((x) => ({ id: 'z' + x.id, iban: r.iban, bron: 'zakelijk', op: String(x.boekdatum).slice(0, 10),
+      return rek.map((r) => ({ iban: r.iban, bij: r.bij, regels: q.all(r.id).filter((x) => !x.valuta || x.valuta === 'EUR').map((x) => ({ id: 'z' + x.id, iban: r.iban, bron: 'zakelijk', op: String(x.boekdatum).slice(0, 10),
         c: Number(x.bedrag_centen), tegen_iban: ibanNorm(x.tegenpartij_iban), tegen_naam: String(x.tegenpartij_naam || ''),
         tekst: (String(x.omschrijving || '') + (x.kenmerk && x.kenmerk !== 'NOTPROVIDED' ? ' ' + x.kenmerk : '')).trim() })) }));
     });
     const pri = leesRo(bankPaden.prive, (db) => {
-      const rek = db.prepare('SELECT rek, iban FROM rekeningen').all().map((r) => ({ rek: r.rek, iban: ibanNorm(r.iban) })).filter((r) => ibans.has(r.iban));
+      const kol = new Set(db.prepare("SELECT name FROM pragma_table_info('rekeningen')").all().map((x) => x.name));
+      const bijKol = kol.has('laatst_gezien') && kol.has('status') ? "CASE WHEN status = 'ACTIVE' THEN laatst_gezien END" : 'NULL';
+      const actKol = kol.has('status') ? "CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END" : '1';
+      const rek = db.prepare(`SELECT rek, iban, ${bijKol} AS bij, ${actKol} AS actief FROM rekeningen`).all()
+        .map((r) => ({ rek: r.rek, iban: ibanNorm(r.iban), bij: r.bij ? String(r.bij).slice(0, 10) : null, actief: !!r.actief })).filter((r) => ibans.has(r.iban));
       const q = db.prepare(`SELECT nr, datum, bedrag, valuta, tegenpartij, tegen_iban, omschrijving, ruwe_json FROM transacties
         WHERE rek = ? AND status = 'booked' AND vervangen_door IS NULL ORDER BY datum, nr`);
-      return rek.map((r) => ({ iban: r.iban, regels: q.all(r.rek).filter((x) => !x.valuta || x.valuta === 'EUR').map((x) => {
+      return rek.map((r) => ({ iban: r.iban, bij: r.bij, actief: r.actief, regels: q.all(r.rek).filter((x) => !x.valuta || x.valuta === 'EUR').map((x) => {
         const om = String(x.omschrijving || '');
         let tegen = ibanNorm(x.tegen_iban);
         if (!tegen || tegen === r.iban) tegen = tegenUitRuw(x.ruwe_json, r.iban);
@@ -981,7 +1004,9 @@ function maak(o) {
     for (const x of per.values()) {
       if (!x.regels.length) continue;
       regels.push(...x.regels);
-      dekking.set(x.iban, { van: x.regels[0].op, tot: x.regels[x.regels.length - 1].op, bron: x.regels[0].bron });
+      // tot = de laatste bankregel, of later als de bron de rekening daarna nog bijwerkte (een stille rekening is niet achter; een opgeheven wel)
+      const laatst = x.regels[x.regels.length - 1].op;
+      dekking.set(x.iban, { van: x.regels[0].op, tot: x.bij && x.bij > laatst ? x.bij : laatst, bron: x.regels[0].bron, actief: x.actief !== false });
     }
     return { regels, dekking, bronnen: { zakelijk: zak !== null, prive: pri !== null } };
   }
@@ -1096,7 +1121,7 @@ function maak(o) {
   }
   // Handmatig gezien (fase 2): een termijn of bankregel die David zelf als gezien markeert (contant, Western Union, andere rekening), met een
   // notitie. Raakt geen saldo; één regel in het logboek (alleen aanvullen). Terugdraaien kan: de markering krijgt weg_op, ook met logboekregel.
-  const SLEUTEL_RE = /^([a-z0-9-]{1,60}:(t\d{4}-\d{2}-\d{2}|v\d{1,9})|r:[zp]\d{1,12})$/;
+  const SLEUTEL_RE = /^([a-z0-9-]{1,60}:(t\d{4}-\d{2}-\d{2}|v\d{4}-\d{2}-\d{2}[uat]\d{1,12}(-\d{1,2})?)|r:[zp]\d{1,12})$/;
   function handmatig(b) {
     const x = b && typeof b === 'object' ? b : {};
     const sleutel = String(x.sleutel || ''), notitie = String(x.notitie || '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -1136,11 +1161,17 @@ function maak(o) {
     const meld = metDb((db) => (db ? db.prepare('SELECT sleutel, post, dicht_op FROM bank_melding').all() : []), false);
     const gemeld = new Set(meld.map((x) => x.post));
     const k = roodKaart(kop, gemeld, leningen, dag);
-    const openSet = new Set(k.open);
+    // review Codex MOET 5: een kaart gaat alleen dicht als elke post erop vastgesteld betaald is (op de bank gezien, ook te laat of met een
+    // ander bedrag) of handmatig gezien, of als de lening niet meer loopt. Geen bankgegevens of een onbekende post = kaart blijft staan.
+    const afgehandeld = new Set();
+    for (const [id, x] of kop.per) {
+      const L = leningen.get(id);
+      for (const p of x.posten) if (!L || !LOPEND.has(L.status) || p.stip === 'groen' || p.stip === 'oranje' || (p.stip === 'rood' && p.reden === 'laat')) afgehandeld.add(id + ':' + p.sleutel);
+    }
     const perKaart = new Map();
     for (const x of meld) if (!x.dicht_op) { const l = perKaart.get(x.sleutel) || []; l.push(x.post); perKaart.set(x.sleutel, l); }
     const sluit = [];
-    for (const [sl, posten] of perKaart) if (!posten.some((p) => openSet.has(p))) sluit.push({ sleutel: sl, bewijs: 'Gezien: alle betalingen van deze kaart staan nu op de bank of zijn handmatig als gezien gezet.' });
+    for (const [sl, posten] of perKaart) if (posten.every((p) => afgehandeld.has(p))) sluit.push({ sleutel: sl, bewijs: 'Gezien: alle betalingen van deze kaart staan nu op de bank of zijn handmatig als gezien gezet.' });
     return { ok: true, dag, kaart: k.kaart, nieuw: k.nieuw, sluit, open: k.open.length };
   }
   function gemeld(sleutel, posten) {

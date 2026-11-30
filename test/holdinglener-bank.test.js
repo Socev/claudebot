@@ -382,3 +382,74 @@ test('pod-tik: één ronde per vak (07:30 en 18:30), kaart zetten dan pas gemeld
   assert.deepStrictEqual(J(await ctx.tik(t('2026-06-15T20:30:00Z'))), { ok: true, niets: true }, '22:30: stille uren');
   assert.ok(!JSON.stringify(ctx.stand).includes('huis'), 'de stand in /health heeft geen inhoud');
 });
+
+// ── review Codex (NO-GO, 6 MOET) ──
+test('MOET 1: maskeren ook voor DE/FR-vormen, kleine letters en groepjes met spaties', () => {
+  for (const t of ['de89370400440532013000', 'FR76 3000 6000 0112 3456 7890 189', 'nl91abna0417164300', 'XX11 PROE 0000 0000 01']) {
+    const u = HL.maskeer('rek ' + t + ' klaar');
+    assert.ok(!u.includes(t) && /…\w{4} klaar$/.test(u), u);
+  }
+});
+test('MOET 2: één rekening van de pool loopt achter = niet te controleren, geen vals rood', () => {
+  const st = start();
+  st.partijen.find((p) => p.id === 'ik').rekeningen = [R.ik, 'XX88PROE0000000008'];
+  const g = register(st);
+  const dekking = new Map([[R.hold, { van: '2025-01-01', tot: '2026-06-15' }], [R.ik, { van: '2025-01-01', tot: '2026-06-15' }], ['XX88PROE0000000008', { van: '2025-01-01', tot: '2026-03-20' }]]);
+  const k = HL.koppel({ leningen: g.leningen, partijen: g.partijen, regels: [regel(R.hold, '2026-04-03', 120, R.ik)], dekking, dag: '2026-06-15' });
+  const apr = post(k, 'huis', 't2026-04-01');
+  assert.deepStrictEqual(apr.kanten.map((x) => x.status), ['gezien', 'geen_data']);
+  assert.strictEqual(apr.stip, 'groen', 'de holding zag hem; de privékant is niet te controleren');
+  assert.strictEqual(post(k, 'huis', 't2026-05-01').stip, 'rood', 'mei: de holding-kant is wel gedekt en ziet niets');
+  // een opgeheven rekening die al vóór de vervaldatum ophield telt niet mee
+  const dek2 = new Map([[R.hold, { van: '2025-01-01', tot: '2026-06-15' }], [R.ik, { van: '2025-01-01', tot: '2026-06-15' }], ['XX88PROE0000000008', { van: '2019-01-01', tot: '2020-01-01', actief: false }]]);
+  const k2 = HL.koppel({ leningen: g.leningen, partijen: g.partijen, regels: [], dekking: dek2, dag: '2026-06-15' });
+  assert.deepStrictEqual(post(k2, 'huis', 't2026-04-01').kanten.map((x) => x.status), ['open', 'open']);
+});
+test('MOET 3: een betaling met het kenmerk van lening B gaat nooit naar lening A (zelfde bedrag en tegenpartij, A eerst en met een eigen kenmerk)', () => {
+  const st = start();
+  st.leningen.unshift({ id: 'b-lening', naam: 'Lening B', kenmerk: 'HL 2026-3', gever: 'hold', nemer: 'ik', soort: 'lening', status: 'lopend', teken: 'getekend',
+    voorwaarden: [{ vanaf: '2025-12-01', vorm: 'annuitair', hoofdsom: '2400', rente: '0', termijnen: 20, termijn: '120', eerste: '2026-01-01' }] });
+  st.leningen.sort((a, b) => (a.id === 'huis' ? -1 : b.id === 'huis' ? 1 : 0));   // de woninglening eerst in de startvulling
+  st.leningen[0].kenmerk = 'HL 2026-1';   // ook met een eigen kenmerk: zijn ronde zonder kenmerk mag de regel van B niet pakken
+  const g = register(st);
+  const regels = [regel(R.hold, '2026-01-02', 120, R.ik, 'termijn HL 2026-3')];
+  const k = HL.koppel({ leningen: g.leningen, partijen: g.partijen, regels, dekking: dek([R.hold], '2025-01-01', '2026-06-15'), dag: '2026-06-15' });
+  assert.strictEqual(post(k, 'b-lening', 't2026-01-01').stip, 'groen');
+  assert.strictEqual(post(k, 'huis', 't2026-01-01').stip, 'rood');
+});
+test('MOET 4: handmatig gezien op een uitbetaling blijft na het opnieuw inlezen van de startvulling (blijvende sleutel)', () => {
+  const map = tmpMap();
+  fs.writeFileSync(path.join(map, 'startvulling.json'), JSON.stringify(start()));
+  const app = HL.maak({ map, nu: () => new Date('2026-06-15T10:00:00Z'), bank: { facturen: null, prive: null } });
+  app.bijwerken();
+  const sl = 'vriend-lening:v2026-02-03u250000';
+  assert.strictEqual(app.app({ pad: '/app/holdinglener/gezien', methode: 'POST', body: { sleutel: sl, notitie: 'contant' } }).status, 200);
+  const st2 = start(); st2.versie = 'b2'; st2.leningen[2].verloop.unshift({ op: '2026-01-01', soort: 'opmerking', tekst: 'nieuwe regel ervoor' });
+  fs.writeFileSync(path.join(map, 'startvulling.json'), JSON.stringify(st2));
+  assert.strictEqual(app.bijwerken().gelezen, true);
+  const g = register(st2);
+  const k = HL.koppel({ leningen: g.leningen, partijen: g.partijen, regels: [], dekking: dek([R.hold], '2025-01-01', '2026-06-15'), dag: '2026-06-15',
+    handmatig: [{ sleutel: sl, notitie: 'contant', op: 'x' }] });
+  assert.strictEqual(k.per.get('vriend-lening').posten[0].sleutel, 'v2026-02-03u250000');
+  assert.strictEqual(k.per.get('vriend-lening').posten[0].stip, 'groen');
+});
+test('MOET 5: een kaart blijft staan als de bank (tijdelijk) niet te lezen is of de post niet te controleren is', () => {
+  const { app, dir } = appMet();
+  const r1 = app.ronde();
+  app.gemeld(r1.kaart.sleutel, r1.nieuw);
+  fs.renameSync(path.join(dir, 'transacties.sqlite'), path.join(dir, 'weg.sqlite'));
+  fs.renameSync(path.join(dir, 'facturen.sqlite'), path.join(dir, 'weg2.sqlite'));
+  const r2 = app.ronde();
+  assert.deepStrictEqual(r2.sluit, [], 'bank weg: niet sluiten');
+  assert.strictEqual(r2.kaart, null, 'bank weg: ook geen nieuwe kaart');
+});
+test('MOET 6: de kaart noemt precies de posten die hij registreert (alleen de nieuwe)', () => {
+  const g = register(start());
+  const k = HL.koppel({ leningen: g.leningen, partijen: g.partijen, regels: [], dekking: dek([R.hold, R.ik, R.bv], '2025-01-01', '2026-06-15'), dag: '2026-06-15' });
+  const alle = HL.roodKaart(k, new Set(), g.leningen, '2026-06-15').nieuw;
+  const oud = alle.filter((x) => x.startsWith('huis:'));
+  const c = HL.roodKaart(k, new Set(oud), g.leningen, '2026-06-15');
+  assert.ok(c.kaart);
+  assert.ok(!/Woninglening proef/.test(c.kaart.waarom), 'de al gemelde woninglening staat niet op de nieuwe kaart');
+  assert.ok(c.nieuw.every((x) => !x.startsWith('huis:')));
+});
