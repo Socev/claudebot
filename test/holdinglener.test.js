@@ -270,7 +270,9 @@ test('info() en gesprek(): info zonder namen of bedragen; gesprek dezelfde cijfe
 // server.js: route achter de app-sessie, grens in SMAL_GRENS, smalActie, /health, alleen bekende velden door, module in de uitrol
 test('server.js en uitrol: HoldingLener is gekoppeld', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien') return typeof appHoldinglener === 'function'"));   // wv4441: + gezien
+  assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf') return typeof appHoldinglener === 'function'"));   // wv4441: + gezien; wv4442: + gebeurtenis, notitie-pdf
+  assert.ok(s.includes("get vault() { return VAULT; }"), 'wv4442: stuk = bestand in de vault');
+  assert.ok(/async function holdinglenerNotitiePdf\(id\) \{[\s\S]{0,1500}omzetter\.omzet\(\{ naam: n\.naam \+ '\.md', soort: 'md', tekst: n\.md, formaat: 'pdf' \}\)[\s\S]{0,900}appBewaar\(/.test(s), 'wv4442: notitie via de bestaande omzetter naar Bestanden');
   assert.ok(/const SMAL_GRENS = \{[^\n]*holdinglener: 60/.test(s));
   assert.ok(s.includes("if (actie === 'holdinglener') return holdinglenerSmal(d);"));
   assert.ok(s.includes("holdinglener: typeof holdinglenerApp !== 'undefined' && holdinglenerApp ? Object.assign(holdinglenerApp.info(), { tik:"));   // wv4441: + tik
