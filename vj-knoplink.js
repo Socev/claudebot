@@ -25,7 +25,8 @@ function maak(o) {
   o = o || {};
   const merkPad = o.merkPad, linkDir = o.linkDir || '/opt/data/vj-knoplink';
   const linkPad = path.join(linkDir, 'links.json');
-  const oudPad = o.oudDir ? path.join(o.oudDir, 'links.json') : null;   // wv4482: links van vóór deze versie (onversleuteld, /tmp)
+  // wv4482: links van vóór deze versie (onversleuteld, /tmp); nooit dezelfde plek als het doel (Codex MOET 1: anders wist de migratie hem)
+  const oudPad = o.oudDir && path.resolve(o.oudDir) !== path.resolve(linkDir) ? path.join(o.oudDir, 'links.json') : null;
   const klok = o.klok || Date.now;
   const sleutel = Buffer.isBuffer(o.sleutel) && o.sleutel.length === 32 ? o.sleutel : null;
   const AAD = Buffer.from('socev-vj-knoplink-v1');

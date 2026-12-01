@@ -131,6 +131,11 @@ test('wv4482: oude onversleutelde /tmp-kopie eenmalig overgenomen (alleen met ma
   assert.ok(!fs.readFileSync(o.links, 'utf8').includes('voorbeeld.test'));
   assert.deepStrictEqual(o.maak().voor(kaart), { tekst: 'Inloggen', url: NEP }, 'na nog een herstart (zonder oude map) nog steeds');
   assert.deepStrictEqual(o.maak().voor({ id: 7, sleutel: 'wv7', status: 'open' }), { tekst: 'Oud', verlopen: true });
+  // Codex MOET 1: oude map = doelmap (VJ_KNOPLINK_DIR nog op /tmp) wist het doel niet
+  const K3 = o.maak(undefined, { oudDir: path.dirname(o.links) });
+  K3.tik();
+  assert.ok(fs.existsSync(o.links));
+  assert.deepStrictEqual(o.maak().voor(kaart), { tekst: 'Inloggen', url: NEP });
 });
 
 test('opruimen: kaart dicht > 2 min (na twee lezingen) = alles weg; ↩️ binnen een minuut houdt hem', function () {
