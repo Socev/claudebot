@@ -35,6 +35,39 @@ stand(){
     && mv -f "$t" "$STAND" 2>/dev/null || rm -f "$t" 2>/dev/null
   return 0
 }
+# opruim:begin
+# wv4371/wv4393 (David Ja 1-12-2026 08:33 op de kaart 'Oude Olares-databank van de storing van november — opruimen?'): eenmalig de oude
+#   Olares-databank (17/data.oud-20261122-131858) en de 13 Olares-WAL-segmenten (wal-olares-2211) wissen. Alleen als root, vóór postgres,
+#   en alleen als claude de vlag zette ($PG_OPRUIM) met precies die twee paden als regels. De paden staan hier vast: de vlag kiest niets,
+#   hij bevestigt. Nooit de live datamap, geen koppelingen, niet zonder geldige live datamap, niet tijdens een onderbroken terugwissel
+#   (terug-bezig). De vlag gaat weg zodra beide paden weg zijn; anders blijft hij staan en probeert de volgende start het opnieuw.
+PG_OPRUIM="${PG_OPRUIM:-/opt/data/pg-opruim/wv4371}"
+opruim_olares(){
+  local vlag="$PG_OPRUIM" p live rest=0
+  { [ -f "$vlag" ] && [ ! -L "$vlag" ]; } || return 0
+  local paden=("$BASIS/17/data.oud-20261122-131858" "$BASIS/wal-olares-2211")
+  if [ "$(grep -v '^[[:space:]]*$' "$vlag" 2>/dev/null)" != "$(printf '%s\n' "${paden[@]}")" ]; then
+    log "wv4371: vlag noemt niet precies de twee paden; niets gewist"; return 0
+  fi
+  if [ -L "$DATA" ] || [ ! -s "$DATA/PG_VERSION" ]; then log "wv4371: geen geldige live datamap; niets gewist"; return 0; fi
+  if [ -e "$BASIS/terug-bezig" ]; then log "wv4371: terugwissel onderbroken (terug-bezig); niets gewist"; return 0; fi
+  live="$(readlink -f "$DATA")"
+  for p in "${paden[@]}"; do
+    if [ ! -e "$p" ] && [ ! -L "$p" ]; then log "wv4371: $p al weg"; continue; fi
+    if [ -L "$p" ] || [ ! -d "$p" ]; then log "wv4371: $p is geen gewone map; niet gewist"; rest=1; continue; fi
+    if [ "$(readlink -f "$p")" = "$live" ]; then log "wv4371: $p is de live datamap; niet gewist"; rest=1; continue; fi
+    # Codex MOET 1: ook geen koppeling hoger in het pad. Eerst naar de ouder (cd -P, echte pad moet het verwachte zijn), dan relatief
+    #   wissen: een later verwisselde ouder raakt de cwd niet meer, en een verwisselde laatste component wist rm alleen als koppeling.
+    if ! ( d="${p%/*}"; b="${p##*/}"; cd -P -- "$d" 2>/dev/null && [ "$(pwd -P)" = "$d" ] && [ -d "$b" ] && [ ! -L "$b" ] \
+           && w="$(du -sh -- "$b" 2>/dev/null | cut -f1)" && n="$(find "$b" -type f 2>/dev/null | wc -l)" \
+           && rm -rf --one-file-system -- "$b" && [ ! -e "$b" ] && [ ! -L "$b" ] && log "wv4371: $p gewist ($n bestanden, ${w:-?})" ); then
+      log "wv4371: $p niet gewist (koppeling in het pad of wissen faalde)"; rest=1
+    fi
+  done
+  if [ "$rest" = 0 ]; then rm -f "$vlag"; log "wv4371: opruimen klaar, vlag weg"; else log "wv4371: niet alles gewist; vlag blijft"; fi
+  return 0
+}
+# opruim:end
 # B103: de noodschakelaar houdt alleen de databank tegen, niet de pod; weg = alsnog starten
 wacht_pg_uit(){
   [ -e "$PG_UIT" ] || return 0
@@ -77,6 +110,7 @@ if [ "$(id -u)" = "0" ]; then
       rm -rf "$BASIS/wal-archief" && log "wv3895: WAL-archief weg ($n bestanden); $(find "$OUD" -maxdepth 1 -type f | wc -l) Olares-segmenten in wal-olares-2211"
     fi
   fi
+  opruim_olares   # wv4371: alleen met de vlag van claude (zie boven)
   chown pg:pg "$BASIS/17"; chmod 0700 "$BASIS/17"
   [ -d "$DATA" ] && { chown -R pg:pg "$DATA"; chmod 0700 "$DATA"; }
   # verse container: er draait hier nog geen postmaster; een achtergebleven pid-bestand (na SIGKILL) kan een PID noemen die nu van een
