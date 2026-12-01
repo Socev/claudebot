@@ -90,11 +90,13 @@ const kaartHash = (p) => sha(JSON.stringify([String(p && p.titel || ''), String(
 const REGELTEKST = 'Elke maand van 2027 de huurfactuur van Tolgaarde aan Podotherapeutisch Centrum RondOm B.V. (unit 2.18, € 260 zonder btw, HUUR2027001 t/m 012, ' +
   'de PDF\'s van 1-12-2026): op de 1e (weekend of feestdag: eerstvolgende werkdag) tussen 9 en 12 uur één mail aan het factuuradres van RondOm, cc Exact-verkoop ' +
   'Tolgaarde. Twijfel of dag gemist: concept.';
+// herkomst.register is in de databank de Open vragen-sleutel (JJJJ-MM-DD UU:MM#kenmerk, wv621), niet de registerrij: weglaten (wv4483, 1-12:
+// mk_voor_jou_zet weigerde de kaart met http 400). De registerrij staat letterlijk in de stappen.
 function kaartVrijgave(x) {
   const r = REEKS[0], m = mail(r);
   return { sleutel: 'huur-vrijgave-' + x.id, soort: 'besluit', volgorde: 22, waar: 'overal', prive: true, duur_min: 2,
     titel: 'Huurfactuur RondOm — vanaf 4 januari elke maand zelf versturen (toestemmingenregister)?',
-    herkomst: { handmatig: 'facturen-huur', soort: 'vrijgave', vrijgave_id: x.id, grondwet: true, register: [HUUR.registerrij], doel: { scherm: 'facturen' } },
+    herkomst: { handmatig: 'facturen-huur', soort: 'vrijgave', vrijgave_id: x.id, grondwet: true, doel: { scherm: 'facturen' } },
     waarom: 'Je vroeg op 1-12 om in 2027 elke maand de huurfactuur aan RondOm te sturen, met Exact in cc. Met Ja (met je vingerafdruk) doet de pod dat vanaf ' +
       '4 januari zelf, precies zoals de proefmail van januari. Nee of niets: elke maand een concept in Gmail dat jij verstuurt.',
     stappen: [

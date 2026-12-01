@@ -178,6 +178,8 @@ test('ronde: onzekere rij van een vorige maand (en na 2027) wordt nog afgehandel
 test('vrijgavekaart: besluit met toestemmingenregister, registerrij letterlijk als één stap ≤ 400, vingerafdruk-toets', () => {
   const k = H.kaartVrijgave({ id: 7, voorbeeld: 'proef' });
   assert.equal(k.sleutel, 'huur-vrijgave-7'); assert.equal(k.soort, 'besluit'); assert.match(k.titel, /toestemmingenregister\)\?$/); assert.equal(k.herkomst.grondwet, true);
+  // databank (wv621): herkomst.register is alleen een Open vragen-sleutel JJJJ-MM-DD UU:MM#kenmerk
+  assert.ok(!Array.isArray(k.herkomst.register) || k.herkomst.register.every((r) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}#[^#\s|]{2,60}$/.test(r)), JSON.stringify(k.herkomst.register));
   const stap = 'Registerrij huurfactuur-rondom-2027: «' + H.REGELTEKST + '»';
   assert.equal(k.stappen.filter((s) => s === stap).length, 1);
   assert.ok(k.stappen.every((s) => s.length <= 400) && k.waarom.length <= 400 && k.titel.length <= 90, JSON.stringify(k.stappen.map((s) => s.length)));
