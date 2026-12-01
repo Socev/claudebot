@@ -165,6 +165,10 @@ jobs:
           NB_OK="['^/api/companies/' + G + '/employees/bankaccounts\$', Q_LIJST]"
           NV="${N//"$NB_OK"/}"
           if echo "$NV" | grep -nE "\['\^/api/.*(privateInfos|personalinfo|addresses|bankaccount|children|partner|absences|payslip|documents/folders|wagetax|svw)"; then echo "::error::nmbrs-data.js: verboden endpoint op de witte lijst"; exit 1; fi
+          # wv4470 (David 1-12-2026, knop-Ja 36cd0cf5: "alles kunt opvragen wat Nmbrs heeft (alleen lezen)"): de regel hierboven geldt voor de
+          # dagronde (PADEN_GET, wat in nmbrs.sqlite komt). Elk GET-eindpunt uit de spec staat in CATALOGUS en mag alleen in het kindproces
+          # 'vraag' (VRAAG = true precies één keer, in kindVraag); het antwoord wordt niet bewaard. Schrijven blijft verboden (roep PUT/PATCH/DELETE hierboven).
+          if [ "$(echo "$N" | grep -cE "VRAAG = true")" != "1" ] || ! echo "$N" | grep -qE "^  VRAAG = true;$"; then echo "::error::nmbrs-data.js: VRAAG mag alleen in kindVraag aan"; exit 1; fi
           if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|nmbrs-data\.js$)' | xargs grep -nE "api\.nmbrsapp\.com|identityservice\.nmbrs\.com" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan nmbrs-data.js roept Nmbrs aan"; exit 1; fi
           echo "nmbrs-data.js: alleen lezen."
           # tibber-uur.js (wv2707): oude GraphQL-API alleen lezen. Eén fetch (POST op /v1-beta/gql), geen netwerk- of procesmodule, geen schrijvende query.

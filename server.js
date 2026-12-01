@@ -36879,7 +36879,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 20, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties']);   // wv4153: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -39372,13 +39372,17 @@ function nmbrsEnv() {
   return e;
 }
 async function nmbrsKind(opdracht, invoer) {
-  const r = await smalKind(process.execPath, ['--no-warnings', NMBRS_SCRIPT, opdracht], JSON.stringify(invoer || {}), opdracht === 'ronde' || opdracht === 'peil' ? 1800000 : 120000, nmbrsEnv());
+  const r = await smalKind(process.execPath, ['--no-warnings', NMBRS_SCRIPT, opdracht], JSON.stringify(invoer || {}), opdracht === 'ronde' || opdracht === 'peil' ? 1800000 : opdracht === 'vraag' ? 300000 : 120000, nmbrsEnv());
   let j = null;
   try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
   if (r.code !== 0 && r.stderr) logError('nmbrs-' + opdracht, new Error(String(r.stderr).slice(0, 200)));
   return { code: r.code, j: j && typeof j === 'object' ? j : null };
 }
-function nmbrsDeps() { return { dir: NMBRS_DIR, kluisLees: nmbrsKluisLees, kluisZet: nmbrsKluisZet, kind: nmbrsKind, potIban: function () { const p = nmbrsPotRekening(); return p ? p.iban : null; } }; }
+// wv4470: access token van de laatste verversing alleen in het geheugen van dit proces (tot 5 min vóór verlopen), zodat niet elke vraag het
+// refresh token laat roteren. Nooit op schijf, in een log of in een antwoord.
+let nmbrsToegang = null;
+const nmbrsCache = { lees: function () { return nmbrsToegang; }, zet: function (t) { nmbrsToegang = t && t.access ? { access: t.access, sub: t.sub, tot: t.tot } : null; } };
+function nmbrsDeps() { return { dir: NMBRS_DIR, kluisLees: nmbrsKluisLees, kluisZet: nmbrsKluisZet, kind: nmbrsKind, cache: nmbrsCache, potIban: function () { const p = nmbrsPotRekening(); return p ? p.iban : null; } }; }
 // wv3208: de POT-rekening zoals de Facturen-app hem kent (van-rekening van de betaallijst); null als Facturen dicht is of de rekening ontbreekt.
 function nmbrsPotRekening() {
   try {
@@ -39629,8 +39633,8 @@ function nmbrsNaBankRonde() {
 }
 async function nmbrsSmal(d, wie) {
   const opdracht = String(d.opdracht || '');
-  // signalen (Personeels-Wachter) en persoon (contractgenerator) ook met de Socev-sleutel; al het andere alleen de machinekamer.
-  if (!wie || wie.pas || (!wie.mk && opdracht !== 'signalen' && opdracht !== 'persoon')) return { status: 403, j: { ok: false, fout: 'nmbrs: deze opdracht alleen vanuit de machinekamer (API_SECRET)' } };
+  // signalen (Personeels-Wachter), persoon (contractgenerator) en vraag/eindpunten (wv4470) ook met de Socev-sleutel; al het andere alleen de machinekamer.
+  if (!wie || wie.pas || (!wie.mk && ['signalen', 'persoon', 'vraag', 'eindpunten'].indexOf(opdracht) < 0)) return { status: 403, j: { ok: false, fout: 'nmbrs: deze opdracht alleen vanuit de machinekamer (API_SECRET)' } };
   if (!nmbrsData) return { status: 404, j: { ok: false, fout: 'nmbrs-data.js zit niet in deze release' } };
   if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant' } };
   if (opdracht === 'link') {
@@ -39657,6 +39661,18 @@ async function nmbrsSmal(d, wie) {
     const s = await nmbrsKind('persoon', { naam: d.naam });
     schrijfLog(nu() + ' nmbrs ' + velden({ opdracht: 'persoon', treffers: s.j && s.j.treffers ? s.j.treffers.length : (s.j && s.j.meerdere ? 'meerdere' : 0) }));
     return { status: s.j && s.j.ok ? 200 : 400, j: s.j || { ok: false } };
+  }
+  // wv4470 (David 1-12-2026, "alles kunt opvragen wat Nmbrs heeft (alleen lezen)"): één live vraag aan elk GET-eindpunt van Nmbrs, ongefilterd
+  // terug naar de vrager en nergens bewaard. Log alleen eindpunt, status en aantal (geen naam, id of inhoud).
+  if (opdracht === 'eindpunten') { const s = await nmbrsKind('eindpunten', {}); return { status: s.j && s.j.ok ? 200 : 500, j: s.j || { ok: false } }; }
+  if (opdracht === 'vraag') {
+    if (typeof d.eindpunt !== 'string' || !d.eindpunt || d.eindpunt.length > 120) return { status: 400, j: { ok: false, fout: 'eindpunt nodig ({opdracht: eindpunten} geeft de lijst)' } };
+    if (d.naam != null && (typeof d.naam !== 'string' || d.naam.trim().length < 2 || d.naam.length > 80)) return { status: 400, j: { ok: false, fout: 'naam (2–80 tekens)' } };
+    const inv = { eindpunt: d.eindpunt, naam: d.naam != null ? d.naam : undefined, params: d.params && typeof d.params === 'object' && !Array.isArray(d.params) ? d.params : {},
+      query: d.query && typeof d.query === 'object' && !Array.isArray(d.query) ? d.query : {} };
+    const j = await nmbrsData.vraag(nmbrsDeps(), inv);
+    schrijfLog(nu() + ' nmbrs ' + velden({ opdracht: 'vraag', door: wie.mk ? 'machinekamer' : 'socev', eindpunt: String(j.eindpunt || d.eindpunt).replace(/[^A-Za-z0-9/{}_-]/g, '').slice(0, 80), ok: j.ok === true, reden: j.reden, status: j.status, aantal: j.aantal }));
+    return { status: j.ok ? 200 : (j.reden === 'bezig' ? 409 : j.reden === 'http' ? 502 : 400), j: nmbrsSchoon(j) };
   }
   if (opdracht === 'vault') {   // wv2799: dossierblokken + urenverloop nu bijwerken (droog: true = alleen tellen)
     if (nmbrsRondeBezig) return { status: 409, j: { ok: false, fout: 'er loopt een Nmbrs-ronde' } };
@@ -39693,7 +39709,7 @@ async function nmbrsSmal(d, wie) {
       return { status: 200, j: { ok: ok === tokens.length, tokens: tokens.length, ingetrokken: ok } };
     } finally { nmbrsData.slotLos(NMBRS_DIR); }
   }
-  return { status: 400, j: { ok: false, fout: 'opdracht: link, ronde, peil, stand, signalen, persoon, koppel, instel, intrek, vault, pot' } };
+  return { status: 400, j: { ok: false, fout: 'opdracht: link, ronde, peil, stand, signalen, persoon, vraag, eindpunten, koppel, instel, intrek, vault, pot' } };
 }
 function nmbrsTerug(req, res) {
   const kaal404 = function () { res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); res.end('niet gevonden'); };

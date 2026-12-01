@@ -37,7 +37,11 @@ const SCOPES_DOC = ['company.document.read', 'document.read'];
 // (zonder: 403, gemeten 16-11). Tokens met de oude sets (11 of 13) blijven geldig; zonder bankrecht wacht de lijst op de rekeningnummers.
 const SCOPES_BANK = ['employee.bankaccount.read'];
 const SCOPES_V13 = SCOPES_BASIS.concat(SCOPES_DOC);
-const SCOPES = SCOPES_V13.concat(SCOPES_BANK);
+const SCOPES_V14 = SCOPES_V13.concat(SCOPES_BANK);
+// wv4470 (David 1-12-2026: "alles kunt opvragen wat Nmbrs heeft (alleen lezen)"): de twee leesrechten die nog ontbraken (scopes_supported van
+// identityservice.nmbrs.com, 1-12-2026: alle *.read). Daarmee vraagt de toestemmingslink elk leesrecht dat Nmbrs kent, en geen enkel schrijfrecht.
+const SCOPES_EXTRA = ['employee.document.read', 'employee.payrollsettings.read'];
+const SCOPES = SCOPES_V14.concat(SCOPES_EXTRA);
 const REDIRECT = 'https://bank.socev.dev/nmbrs/terug';
 const UA = 'Socev/1.0';
 const STATE_MS = 48 * 3600 * 1000;
@@ -84,6 +88,8 @@ const TAKEN = new Set();   // taskIds die dit proces zelf van journalsemployee o
 // wv3662: de run output ZONDER looncodefilter alleen voor dit ene bedrijf (de Holding, precies één medewerker: de DGA), alleen zolang
 // dgaRonde het zet (per verzoek; daarna weer null). Elk ander bedrijf blijft op 9880/9900.
 let DGA_BEDRIJF = null;
+// wv4470: alleen in het kindproces 'vraag' (één vraag van Socev of de machinekamer) waar; de dagronde blijft op PADEN_GET.
+let VRAAG = false;
 function verzoekToets(methode, url) {
   let u;
   try { u = new URL(url); } catch (e) { throw new NmbrsFout('pad', 'Nmbrs-adres niet toegestaan'); }
@@ -94,6 +100,7 @@ function verzoekToets(methode, url) {
   }
   if (methode !== 'GET') throw new NmbrsFout('pad', 'methode niet toegestaan');
   if (u.origin !== API_BASIS) throw new NmbrsFout('pad', 'GET alleen op api.nmbrsapp.com');
+  if (VRAAG) { const c = CATALOGUS.find(function (r) { return r.re.test(u.pathname); }); if (c) return vraagQueryToets(c, u); }   // wv4470
   const i = PADEN_GET.findIndex(function (r) { return r.re.test(u.pathname); });
   if (i < 0) throw new NmbrsFout('pad', 'Nmbrs-pad niet op de witte lijst');
   if (i === DOC_PAD && !TAKEN.has(PADEN_GET[i].re.exec(u.pathname)[1])) throw new NmbrsFout('pad', 'document alleen voor een eigen journaaltaak');
@@ -159,9 +166,11 @@ function scopesGelijk(lijst, set) {
   return a.size === set.length && set.every(function (s) { return a.has(s); });
 }
 // Exact de volle set (met bankrecht, wv3232), de set van wv3208 (met documentrecht) of de oude basisset; al het andere = andere rechten.
-function scopesExact(lijst) { return scopesGelijk(lijst, SCOPES) || scopesGelijk(lijst, SCOPES_V13) || scopesGelijk(lijst, SCOPES_BASIS); }
-function scopesDoc(lijst) { return scopesGelijk(lijst, SCOPES) || scopesGelijk(lijst, SCOPES_V13); }
-function scopesBank(lijst) { return scopesGelijk(lijst, SCOPES); }
+// wv4470: ook de volle leesset (16 scopes) is goed; de oude sets blijven geldig tot David de nieuwe link gebruikt.
+function scopesExact(lijst) { return scopesGelijk(lijst, SCOPES) || scopesGelijk(lijst, SCOPES_V14) || scopesGelijk(lijst, SCOPES_V13) || scopesGelijk(lijst, SCOPES_BASIS); }
+function scopesDoc(lijst) { return scopesGelijk(lijst, SCOPES) || scopesGelijk(lijst, SCOPES_V14) || scopesGelijk(lijst, SCOPES_V13); }
+function scopesBank(lijst) { return scopesGelijk(lijst, SCOPES) || scopesGelijk(lijst, SCOPES_V14); }
+function scopesVol(lijst) { return scopesGelijk(lijst, SCOPES); }
 async function intrek(id, geheim, token, soort) {
   try { const r = await roep('POST', AUTH_BASIS + INTREK_PAD, { basic: [id, geheim], form: { token: token, token_type_hint: soort } }); return r.status === 200; }
   catch (e) { return false; }
@@ -177,9 +186,9 @@ async function tokenVraag(form, id, geheim) {
   if (!scopesExact(scopes)) {   // andere rechten dan gevraagd: intrekken en melden (ontwerp punt 3)
     if (refresh) await intrek(id, geheim, refresh, 'refresh_token');
     await intrek(id, geheim, r.j.access_token, 'access_token');
-    throw new NmbrsFout('scope', 'Nmbrs gaf andere rechten dan gevraagd (' + (scopes ? scopes.length : 0) + ' scopes; verwacht exact ' + SCOPES.length + ', ' + SCOPES_V13.length + ' of ' + SCOPES_BASIS.length + '); ingetrokken');
+    throw new NmbrsFout('scope', 'Nmbrs gaf andere rechten dan gevraagd (' + (scopes ? scopes.length : 0) + ' scopes; verwacht exact ' + SCOPES.length + ', ' + SCOPES_V14.length + ', ' + SCOPES_V13.length + ' of ' + SCOPES_BASIS.length + '); ingetrokken');
   }
-  return { access: r.j.access_token, refresh: refresh, verloopt_s: Number(r.j.expires_in) || null, doc: scopesDoc(scopes), bank: scopesBank(scopes) };
+  return { access: r.j.access_token, refresh: refresh, verloopt_s: Number(r.j.expires_in) || null, doc: scopesDoc(scopes), bank: scopesBank(scopes), vol: scopesVol(scopes) };
 }
 function noodPad(dir) { return path.join(dir, 'refresh.nood'); }
 function noodSchrijf(dir, refresh) {
@@ -267,33 +276,67 @@ async function ronde(deps, opdracht) {
   const dir = deps.dir, uit = { ok: false, begin: new Date().toISOString() };
   if (!slotNeem(dir)) return Object.assign(uit, { reden: 'bezig', fout: 'er loopt al een Nmbrs-ronde' });
   try {
-    let k;
-    try { k = await deps.kluisLees(); } catch (e) { return Object.assign(uit, { reden: 'kluis', fout: 'kluis niet bereikbaar; niets ververst' }); }
-    if (!k || !k.client_id || !k.client_secret || !k.sub) return Object.assign(uit, { reden: 'sleutel', fout: 'client-id, -secret of subscription key ontbreekt in de kluis' });
-    let refresh = k.refresh || null;
-    const nood = noodLees(dir);
-    if (nood) { await kluisBewaar(deps, nood.refresh); noodWis(dir); refresh = nood.refresh; uit.nood_hersteld = true; }
-    if (!refresh) return Object.assign(uit, { reden: 'toestemming', fout: 'nog geen toestemming (nmbrs_refresh ontbreekt)' });
-    const dood = doodLees(dir);
-    if (dood && dood.token_sha === sha(refresh)) return Object.assign(uit, { reden: 'dood', fout: 'koppeling dood sinds ' + String(dood.sinds).slice(0, 10) + '; wacht op nieuwe toestemming' });
-    if (dood) doodWis(dir);
-    const v = await deps.kind('ververs', { client_id: k.client_id, client_secret: k.client_secret, refresh: refresh });
-    if (v.j && v.j.ok !== true && v.j.reden === 'grant') doodZet(dir, refresh);
-    if (!v.j || v.j.ok !== true) return Object.assign(uit, { reden: (v.j && v.j.reden) || 'kind', fout: (v.j && v.j.fout) || 'verversen faalde (exit ' + v.code + ')' });
-    const nieuw = v.j._refresh || null;
-    if (nieuw && nieuw !== refresh) {
-      try { await kluisBewaar(deps, nieuw); }
-      catch (e) { return Object.assign(uit, { reden: 'kluis', fout: e.message, nood: true }); }
-    }
-    noodWis(dir);
-    uit.geroteerd = !!(nieuw && nieuw !== refresh);
-    const r = await deps.kind(opdracht === 'peil' ? 'peil' : 'ronde', { access: v.j._access, sub: k.sub, doc: v.j.doc === true, bank: v.j.bank === true,
+    const v = await toegang(deps, uit);
+    if (!v) return uit;
+    if (deps.cache) deps.cache.zet(v);   // wv4470: een vraag kort na de ronde hoeft niet opnieuw te verversen
+    const r = await deps.kind(opdracht === 'peil' ? 'peil' : 'ronde', { access: v.access, sub: v.sub, doc: v.doc, bank: v.bank,
       pot_iban: typeof deps.potIban === 'function' ? deps.potIban() : null });
     const j = r.j || { ok: false, fout: 'lezen gaf geen JSON (exit ' + r.code + ')' };
-    return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, documentrecht: v.j.doc === true, bankrecht: v.j.bank === true });
+    return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, documentrecht: v.doc, bankrecht: v.bank, alle_leesrechten: v.vol });
   } catch (e) {
     return Object.assign(uit, { reden: e.reden || 'fout', fout: String(e && e.message || e).slice(0, 200), nood: e.reden === 'kluis' ? true : undefined });
   } finally { slotLos(dir); }
+}
+// Onder het slot (de aanroeper houdt het): kluis → noodkopie → verversen → nieuw refresh token duurzaam. Lukt het: { access, sub, doc, bank,
+// vol, tot }; anders null met reden/fout in uit. Gooit alleen bij een kluisfout ná de rotatie (zoals vroeger in ronde).
+async function toegang(deps, uit) {
+  const dir = deps.dir;
+  {
+    let k;
+    try { k = await deps.kluisLees(); } catch (e) { Object.assign(uit, { reden: 'kluis', fout: 'kluis niet bereikbaar; niets ververst' }); return null; }
+    if (!k || !k.client_id || !k.client_secret || !k.sub) { Object.assign(uit, { reden: 'sleutel', fout: 'client-id, -secret of subscription key ontbreekt in de kluis' }); return null; }
+    let refresh = k.refresh || null;
+    const nood = noodLees(dir);
+    if (nood) { await kluisBewaar(deps, nood.refresh); noodWis(dir); refresh = nood.refresh; uit.nood_hersteld = true; }
+    if (!refresh) { Object.assign(uit, { reden: 'toestemming', fout: 'nog geen toestemming (nmbrs_refresh ontbreekt)' }); return null; }
+    const dood = doodLees(dir);
+    if (dood && dood.token_sha === sha(refresh)) { Object.assign(uit, { reden: 'dood', fout: 'koppeling dood sinds ' + String(dood.sinds).slice(0, 10) + '; wacht op nieuwe toestemming' }); return null; }
+    if (dood) doodWis(dir);
+    const v = await deps.kind('ververs', { client_id: k.client_id, client_secret: k.client_secret, refresh: refresh });
+    if (v.j && v.j.ok !== true && v.j.reden === 'grant') doodZet(dir, refresh);
+    if (!v.j || v.j.ok !== true) { Object.assign(uit, { reden: (v.j && v.j.reden) || 'kind', fout: (v.j && v.j.fout) || 'verversen faalde (exit ' + v.code + ')' }); return null; }
+    const nieuw = v.j._refresh || null;
+    if (nieuw && nieuw !== refresh) {
+      try { await kluisBewaar(deps, nieuw); }
+      catch (e) { Object.assign(uit, { reden: 'kluis', fout: e.message, nood: true }); return null; }
+    }
+    noodWis(dir);
+    uit.geroteerd = !!(nieuw && nieuw !== refresh);
+    const s = Number(v.j.verloopt_s) > 0 ? Number(v.j.verloopt_s) : 600;
+    return { access: v.j._access, sub: k.sub, doc: v.j.doc === true, bank: v.j.bank === true, vol: v.j.vol === true, tot: Date.now() + Math.max(0, s - 300) * 1000 };
+  }
+}
+// wv4470: één vraag (kindVraag). Access token uit deps.cache (geheugen van server.js, tot 5 min vóór verlopen) of vers onder het slot;
+// loopt er een ronde, dan wacht de vraag hooguit ± 2 minuten op het slot. Een 401 leegt de cache.
+async function vraag(deps, invoer) {
+  const dir = deps.dir;
+  let t = deps.cache ? deps.cache.lees() : null;
+  if (!t || !(t.tot > Date.now())) {
+    let slot = false;
+    for (let i = 0; i < 40 && !(slot = slotNeem(dir)); i++) await (deps.wacht || slaap)(3000);
+    if (!slot) return { ok: false, reden: 'bezig', fout: 'er loopt een Nmbrs-ronde; probeer het over een paar minuten' };
+    const uit = {};
+    try {
+      t = await toegang(deps, uit);
+      if (!t) return Object.assign({ ok: false }, uit);
+      if (deps.cache) deps.cache.zet(t);
+    } catch (e) {
+      return { ok: false, reden: e.reden || 'fout', fout: String(e && e.message || e).slice(0, 200), nood: e.reden === 'kluis' ? true : undefined };
+    } finally { slotLos(dir); }
+  }
+  const r = await deps.kind('vraag', Object.assign({}, invoer, { access: t.access, sub: t.sub }));
+  if (r.j && r.j.reden === 'token' && deps.cache) deps.cache.zet(null);
+  return r.j || { ok: false, reden: 'kind', fout: 'vraag gaf geen JSON (exit ' + r.code + ')' };
 }
 async function terug(deps, state, code, fout) {
   const dir = deps.dir;
@@ -1581,7 +1624,231 @@ function kindBetaalgemeld(invoer, dir) {
     return { ok: true, gemeld: n };
   } finally { d.close(); }
 }
+// ── wv4470: live opvragen — alles wat Nmbrs leest (alleen lezen) ───────────────────────────────────────────────────────────────────
+// WAAROM. David 1-12-2026 08:19 (knop-Ja 36cd0cf5, "Ja, en bouw door"): "de Nmbrs-koppeling in één keer volledig maken, zodat je alles kunt
+// opvragen wat Nmbrs heeft (alleen lezen)"; aanleiding 08:15 "Kun je het niet uitvragen bij Nmbrs?" (een adres). Bouwplan: vault
+// 01_Ontwikkeling/Nmbrs - alles opvragen (bouwplan 1-12-2026).md.
+// HOE. De dagronde (kindLees) en wat er in nmbrs.sqlite komt veranderen NIET: daar blijven PADEN_GET en de veldfilter kies(). Alleen het
+// kindproces 'vraag' zet VRAAG en mag dan elk GET-eindpunt uit de Nmbrs-spec (CATALOGUS: 87 stuks, 1-12-2026 uit de operations-API van het
+// portaal), met precies de queryparameters die de spec per eindpunt noemt, plus /api/documents/{taskId} voor een taak die dit proces zelf
+// kreeg. Het antwoord gaat ongefilterd terug naar de vrager en wordt nergens bewaard (geen bestand, geen log; server.js logt alleen
+// eindpunt, status en aantal). Schrijven blijft dicht: roep() kent alleen GET op api.nmbrsapp.com en POST op token/revocation.
+// [pad zonder /api, queryparameters volgens de spec, verplichte queryparameters, naam in de spec]
+const CATALOGUS = [
+  ['/debtors/{debtorId}/absencecasemanagers', ["pageNumber", "pageSize"], [], 'Get absence case managers'],
+  ['/debtors/{debtorId}/accountantcontact', ["pageNumber", "pageSize"], [], 'Get accountant contact persons'],
+  ['/companies/{companyId}/employees/addresses', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get addresses history'],
+  ['/employees/{employeeId}', ["pageNumber", "pageSize"], [], 'Get an employee'],
+  ['/companies/{companyId}/employees/bankaccounts', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get bank accounts history'],
+  ['/companies/{companyId}/runs/{payrollRunId}/wagecodes/xml', ["year", "wageCodes"], [], 'Get calculated wage components by payroll run'],
+  ['/companies/{companyId}/addresses', ["pageNumber", "pageSize"], [], 'Get company addresses history'],
+  ['/companies/{companyId}/bankaccounts', ["pageNumber", "pageSize"], [], 'Get company bank accounts history'],
+  ['/companies/{companyId}/contactpersons', ["pageNumber", "pageSize"], [], 'Get company contact persons'],
+  ['/companies/{companyId}/costCenters', ["pageSize", "pageNumber"], [], 'Get company cost centers'],
+  ['/companies/{companyId}/costUnits', ["pageSize", "pageNumber"], [], 'Get company cost units'],
+  ['/companies/{companyId}/period', [], [], 'Get company current period'],
+  ['/companies/{companyId}/fixedwagecomponents', ["pageNumber", "pageSize", "createdFrom", "year", "period"], [], 'Get company fixed wagecomponents history'],
+  ['/companies/{companyId}/hourcodes', ["pageNumber", "pageSize"], [], 'Get company hour codes'],
+  ['/companies/{companyId}/runs/{payrollRunId}/journals', ["year"], ["year"], 'Get company journals'],
+  ['/companies/{companyId}/runs/{payrollRunId}/journalscostcenterunit', ["year"], ["year"], 'Get company journals by cost center/ cost unit'],
+  ['/companies/{companyId}/runs/{payrollRunId}/journalscostcenter', ["year"], ["year"], 'Get company journals by cost centers'],
+  ['/companies/{companyId}/runs/{payrollRunId}/journalsdepartment', ["year"], ["year"], 'Get company journals by department'],
+  ['/companies/{companyId}/runs/{payrollRunId}/journalsemployee', ["year"], ["year"], 'Get company journals by employee'],
+  ['/companies/{companyId}/leaveGroups', ["pageNumber", "pageSize"], [], 'Get company leave groups'],
+  ['/companies', ["pageNumber", "pageSize"], [], 'Get company list'],
+  ['/debtors/{debtorId}/companies', ["pageNumber", "pageSize"], [], 'Get company list by debtor'],
+  ['/companies/{companyId}/runs', ["pageSize", "pageNumber", "year"], [], 'Get company payroll runs'],
+  ['/companies/{companyId}/payrollworkflow', ["year", "period"], [], 'Get company payroll workflow'],
+  ['/companies/{companyId}/pensionexport', ["pageSize", "pageNumber", "year"], [], 'Get company pension exports'],
+  ['/companies/{companyId}/salarytables', ["pageNumber", "pageSize"], [], 'Get company salary table history'],
+  ['/companies/{companyId}/schedules', ["pageSize", "pageNumber", "year", "period"], [], 'Get company schedules history'],
+  ['/companies/{companyId}/svwsettings', ["period", "year", "pageSize", "pageNumber", "createdFrom"], [], 'Get company SVW settings'],
+  ['/companies/{companyId}/variablewagecomponents', ["pageNumber", "pageSize", "createdFrom", "year"], [], 'Get company variable wagecomponents history'],
+  ['/companies/{companyId}/wagemodels', ["pageNumber", "pageSize", "period", "year"], [], 'Get company wage models'],
+  ['/companies/{companyId}/wagetaxes', ["pageSize", "pageNumber", "year"], [], 'Get company wage taxes'],
+  ['/companies/{companyId}/workcost', ["pageSize", "pageNumber", "year"], [], 'Get company work-related costs scheme'],
+  ['/companies/{companyId}/employees/contracts', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get contracts history'],
+  ['/companies/{companyId}/employees/costcenters', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get cost centers history'],
+  ['/companies/{companyId}/employees/costperhour', ["pageNumber", "pageSize", "employeeId", "year", "period"], [], 'Get cost per hour'],
+  ['/countries', ["pageNumber", "pageSize"], [], 'Get country codes'],
+  ['/debtors/info', ["pageNumber", "pageSize"], [], 'Get debtor info'],
+  ['/debtors', ["pageNumber", "pageSize"], [], 'Get debtor list'],
+  ['/debtors/{debtorId}/tags', ["pageNumber", "pageSize"], [], 'Get debtor tags'],
+  ['/companies/{companyId}/defaultTemplates', ["pageSize", "pageNumber"], [], 'Get default employee templates'],
+  ['/debtors/{debtorId}/departments', ["pageNumber", "pageSize"], [], 'Get departments'],
+  ['/employees/{employeeId}/annualstatement', ["year"], [], 'Get employee annual statement'],
+  ['/employees/{employeeId}/documents/folders', [], [], 'Get employee document folders'],
+  ['/employees/{employeeId}/documents/types', [], [], 'Get employee document types'],
+  ['/companies/{companyId}/employees/labouragreementsettings', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employee labour agreement settings history'],
+  ['/companies/{companyId}/employees/leasecars', ["pageNumber", "pageSize", "createdFrom", "changedFrom", "employeeId"], [], 'Get employee lease cars history'],
+  ['/companies/{companyId}/employees', ["pageNumber", "pageSize", "employeeType", "employeeId", "createdFrom"], [], 'Get employee list'],
+  ['/companies/{companyId}/employees/parentalleave', ["pageNumber", "pageSize", "createdFrom", "employeeId", "year"], [], 'Get employee parental leave history'],
+  ['/employees/{employeeId}/payslipperperiod', ["period", "year"], [], 'Get employee payslip per period'],
+  ['/employees/{employeeId}/payslipperrun', ["companyId", "payrollRunId", "year"], ["companyId", "payrollRunId", "year"], 'Get employee payslip per run'],
+  ['/companies/{companyId}/employees/wagetaxsettings', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employee wage tax settings history'],
+  ['/companies/{companyId}/employees/absences', ["pageNumber", "pageSize", "changedFrom", "createdFrom", "employeeId"], [], 'Get employees absences history'],
+  ['/companies/{companyId}/employees/children', ["pageNumber", "pageSize", "employeeId"], [], 'Get employees children'],
+  ['/companies/{companyId}/employees/departments', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employees departments history'],
+  ['/companies/{companyId}/employees/extraFields', ["pageNumber", "pageSize", "extraFieldType"], [], 'Get employees extra fields'],
+  ['/companies/{companyId}/employees/functions', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employees functions history'],
+  ['/companies/{companyId}/employees/personalinfo', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employees history'],
+  ['/companies/{companyId}/runs/{payrollRunId}/employees', ["pageNumber", "pageSize", "year"], [], 'Get employees in payroll run'],
+  ['/companies/{companyId}/employees/leaveBalances', ["pageNumber", "pageSize", "employeeId", "leaveGroupId"], [], 'Get employees leave balances'],
+  ['/companies/{companyId}/employees/managers', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get employees managers history'],
+  ['/companies/{companyId}/employees/partner', ["pageNumber", "pageSize", "employeeId"], [], 'Get employees partner information'],
+  ['/companies/{companyId}/employees/privateInfos', ["pageNumber", "pageSize", "createdFrom"], [], 'Get employees private information history'],
+  ['/companies/{companyId}/employees/useraccounts', ["pageNumber", "pageSize"], [], 'Get employees user accounts'],
+  ['/companies/{companyId}/employees/employments', ["pageNumber", "pageSize", "createdFrom", "employeeId", "changedFrom"], [], 'Get employments history'],
+  ['/debtors/endcontractreasons/{Year}', ["pageNumber", "pageSize"], [], 'Get end contract reasons'],
+  ['/companies/{companyId}/extrafieldSettings', ["pageNumber", "pageSize"], [], 'Get extra field settings'],
+  ['/employees/{employeeId}/fixedhours', ["year", "period", "pageNumber", "pageSize", "createdFrom"], [], 'Get fixed hours per employee'],
+  ['/companies/{companyId}/employees/fixedWageComponents', ["pageNumber", "pageSize", "createdFrom", "employeeId", "period", "year"], [], 'Get fixed wage components'],
+  ['/employees/{employeeId}/fixeddays', ["year", "period", "pageNumber", "pageSize"], [], 'Get fixed worked days per employee'],
+  ['/debtors/{debtorId}/functions', ["pageNumber", "pageSize"], [], 'Get functions'],
+  ['/companies/{companyId}/employees/leaverequests', ["pageNumber", "pageSize", "changedFrom", "employeeId", "year", "status", "type", "leaveGroupId"], [], 'Get leave requests history'],
+  ['/debtors/{debtorId}/managers', ["pageNumber", "pageSize"], [], 'Get managers'],
+  ['/debtors/{debtorId}/managers/useraccounts', ["pageNumber", "pageSize"], [], 'Get managers user accounts'],
+  ['/companies/{companyId}/runs/{payrollRunId}/sepa', ["paymentDate", "year"], ["year"], 'Get payroll run SEPA'],
+  ['/companies/{companyId}/runs/{payrollRunId}/payslips', ["year"], ["year"], 'Get payslips by payroll run (xml)'],
+  ['/companies/{companyId}/employees/salaries', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get salaries history'],
+  ['/companies/{companyId}/salarytable/{salaryTableVersionId}/content', ["pageNumber", "pageSize"], [], 'Get salary table content'],
+  ['/salarytable/{salaryTableId}', ["pageNumber", "pageSize"], [], 'Get salary table versions'],
+  ['/companies/{companyId}/employees/schedules', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get schedules history'],
+  ['/subscription/{subscriptionName}/info', ["pageNumber", "pageSize"], [], 'Get subscription info'],
+  ['/companies/{companyId}/employees/svwsettings', ["pageNumber", "pageSize", "createdFrom", "employeeId"], [], 'Get svw settings history'],
+  ['/user/info', ["pageNumber", "pageSize"], [], 'Get user info'],
+  ['/employees/{employeeId}/variablehours', ["year", "period", "pageNumber", "pageSize", "createdFrom"], [], 'Get variable hours per employee'],
+  ['/companies/{companyId}/employees/variablewagecomponents', ["pageNumber", "pageSize", "createdFrom", "employeeId", "period", "year"], [], 'Get variable wagecomponents'],
+  ['/employees/{employeeId}/variabledays', ["year", "period", "pageNumber", "pageSize"], [], 'Get variable worked days per employee'],
+  ['/companies/{companyId}/wagetaxes/{wageTaxId}/sepa', ["paymentDate", "year"], ["year"], 'Get wage tax SEPA'],
+  ['/companies/{companyId}/wagetaxes/{wageTaxId}/xml', [], [], 'Get wage tax XML'],
+].map(function (x) {
+  return { pad: x[0], q: x[1], verplicht: x[2], naam: x[3], params: (x[0].match(/\{(\w+)\}/g) || []).map(function (p) { return p.slice(1, -1); }),
+    re: new RegExp('^/api' + x[0].replace(/\{\w+\}/g, G) + '$') };
+});
+const GRE = new RegExp('^' + G + '$');
+const DATUM_Q = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const WOORD_Q = /^[A-Za-z_]{1,40}$/;
+const Q_VRAAG_VORM = { pageNumber: /^[1-9]\d{0,2}$/, pageSize: /^(100|[1-9]\d?)$/, year: /^(19|20)\d\d$/, period: /^([1-9]|[1-4]\d|5[0-3])$/,
+  createdFrom: DATUM_Q, changedFrom: DATUM_Q, paymentDate: DATUM_Q, employeeId: GRE, companyId: GRE, payrollRunId: GRE, leaveGroupId: GRE,
+  wageCodes: /^\d{1,6}$/, employeeType: WOORD_Q, extraFieldType: WOORD_Q, status: WOORD_Q, type: WOORD_Q };
+function vraagQueryToets(c, u) {
+  const gezien = new Set();
+  for (const [k, v] of u.searchParams) {
+    const sl = k === 'wageCodes' ? k + '=' + v : k;
+    if (c.q.indexOf(k) < 0 || !Q_VRAAG_VORM[k] || !Q_VRAAG_VORM[k].test(v) || gezien.has(sl)) throw new NmbrsFout('pad', 'queryparameter niet toegestaan (' + String(k).slice(0, 30) + ')');
+    gezien.add(sl);
+  }
+  for (const k of c.verplicht) if (!u.searchParams.has(k)) throw new NmbrsFout('pad', 'queryparameter ' + k + ' ontbreekt');
+  return u.href;
+}
+const TUSSEN = new Set(['van', 'de', 'der', 'den', 'vd', 'vander', 'v', 'd', 'het', 't', 'ter', 'ten', 'te', 'in', 'op', 'la', 'le', 'du', 'da', 'di', 'el', 'al', 'bin']);
+function naamTokens(s) { return norm(s).split(' ').filter(function (t) { return t && !TUSSEN.has(t); }); }
+// Eén medewerker op naam uit de eigen kopie: elk woord van de vraag (zonder tussenvoegsels; "vd" = "van de") is het begin van een woord
+// in de naam. Meer treffers → lijst terug (de vrager kiest met params.employeeId).
+function naamZoek(naam, dir) {
+  const q = naamTokens(naam);
+  if (!q.length || String(naam).length > 80) throw new NmbrsFout('invoer', 'naam (2–80 tekens) nodig');
+  if (!fs.existsSync(path.join(dir, 'nmbrs.' + 'sqlite'))) return { ok: false, reden: 'naam', fout: 'nog geen eigen kopie van Nmbrs; geef params.employeeId' };
+  const d = db(dir), { bedrijven, mw } = laad(d), nu = Date.now();
+  d.close();
+  const tr = Object.values(mw).filter(function (m) { const n = naamTokens(naamVan(m.info)); return q.every(function (t) { return n.some(function (w) { return w.indexOf(t) === 0; }); }); });
+  const kort = function (m) { return { naam: naamVan(m.info), employeeId: m.id, companyId: m.bedrijf, bedrijf: (bedrijven[m.bedrijf] || {}).naam || null, in_dienst: inDienst(m, nu) }; };
+  if (!tr.length) return { ok: false, reden: 'naam', fout: 'geen medewerker met die naam in de kopie van Nmbrs' };
+  if (tr.length > 1) return { ok: false, reden: 'meerdere', fout: 'meer medewerkers met die naam; kies er één met params.employeeId en params.companyId', meerdere: tr.slice(0, 20).map(kort) };
+  return Object.assign({ ok: true }, kort(tr[0]));
+}
+const VRAAG_MAX = 1800000;   // tekens JSON naar stdout (smalKind in server.js leest tot 2e6)
+function vraagPast(o) { return JSON.stringify(o).length <= VRAAG_MAX; }
+async function kindVraag(invoer, dir) {
+  if (!TOKEN_VORM.test(String(invoer.access || '')) || typeof invoer.sub !== 'string' || !invoer.sub) throw new NmbrsFout('invoer', 'token ontbreekt');
+  const c = CATALOGUS.find(function (x) { return x.pad === String(invoer.eindpunt || '').replace(/^\/api(?=\/)/, '').split('?')[0]; });
+  if (!c) throw new NmbrsFout('eindpunt', 'onbekend eindpunt; {opdracht: eindpunten} geeft de lijst');
+  const params = Object.assign({}, invoer.params && typeof invoer.params === 'object' ? invoer.params : {});
+  const query = Object.assign({}, invoer.query && typeof invoer.query === 'object' ? invoer.query : {});
+  let wie = null;
+  if (invoer.naam != null) {
+    wie = naamZoek(invoer.naam, dir);
+    if (!wie.ok) return wie;
+    if (params.employeeId == null) params.employeeId = wie.employeeId;
+    if (params.companyId == null) params.companyId = wie.companyId;
+    if (c.q.indexOf('employeeId') >= 0 && query.employeeId == null) query.employeeId = wie.employeeId;
+    if (c.q.indexOf('companyId') >= 0 && query.companyId == null) query.companyId = wie.companyId;
+  }
+  let mist = null;
+  const pad = '/api' + c.pad.replace(/\{(\w+)\}/g, function (_, n) { const w = params[n] == null ? '' : String(params[n]); if (!GRE.test(w)) mist = mist || n; return w; });
+  if (mist) throw new NmbrsFout('invoer', 'params.' + mist + ' ontbreekt of heeft een vreemde vorm');
+  const qs = new URLSearchParams();
+  for (const k of Object.keys(query)) {
+    if (c.q.indexOf(k) < 0) throw new NmbrsFout('invoer', 'query.' + String(k).slice(0, 30) + ' kent dit eindpunt niet (wel: ' + c.q.join(', ') + ')');
+    (Array.isArray(query[k]) ? query[k] : [query[k]]).forEach(function (v) { qs.append(k, String(v)); });
+  }
+  VRAAG = true;
+  try {
+    const L = nieuweLezer(invoer.access, invoer.sub, false);
+    const kop = { ok: true, eindpunt: c.pad, naam_spec: c.naam, medewerker: wie ? { naam: wie.naam, employeeId: wie.employeeId, bedrijf: wie.bedrijf } : undefined };
+    const blader = c.q.indexOf('pageNumber') >= 0 && !qs.has('pageNumber');
+    let lijst = null, r = null, paginas = 0;
+    for (let p = 1; p <= (blader ? MAX_PAGINAS : 1); p++) {
+      if (blader) { qs.set('pageNumber', String(p)); if (!qs.has('pageSize')) qs.set('pageSize', '100'); }
+      const s = qs.toString();
+      r = await L.haal(pad + (s ? '?' + s : ''));
+      paginas++;
+      if (r.status !== 200) break;
+      const data = r.j && Array.isArray(r.j.data) ? r.j.data : (Array.isArray(r.j) ? r.j : null);
+      if (!blader || !data) break;
+      lijst = (lijst || []).concat(data);
+      const tp = r.j.pagination && Number(r.j.pagination.totalPages);
+      if (!data.length || !(tp > p)) break;
+    }
+    if (r.status !== 200 && !(lijst && lijst.length)) {
+      const uitleg = r.status === 403 ? 'geen recht (deze scope heeft de toestemming niet, of de login ziet dit bedrijf niet)' : r.status === 404 ? 'niet gevonden' : 'Nmbrs gaf een fout';
+      return { ok: false, reden: 'http', status: r.status, eindpunt: c.pad, fout: 'Nmbrs: HTTP ' + r.status + ' — ' + uitleg, nmbrs: r.j && vraagPast(r.j) && JSON.stringify(r.j).length < 4000 ? r.j : undefined };
+    }
+    // Een taak (journalen, loonstroken, jaaropgave, run output, SEPA, loonaangifte): afwachten en het document geven
+    if (!lijst && r.j && idVan(r.j.taskId) && Object.keys(r.j).length <= 4) {
+      TAKEN.add(r.j.taskId);
+      for (let i = 0; i < 12; i++) {
+        await slaap(PAUZE_MS * 5 * (i + 1));
+        const d = await L.haal('/api/documents/' + r.j.taskId, true);
+        if (d.status === 202 || (d.status === 200 && d.buf && d.buf.length === 0)) continue;
+        if (d.status !== 200 || !d.buf) return Object.assign(kop, { ok: false, reden: 'document', fout: 'document: HTTP ' + d.status + (d.groot ? ' (groter dan 8 MB)' : '') });
+        const B = require('./nmbrs-betaal.js');
+        const o = B.ontpak(d.buf, d.ct);
+        if (o.tekst != null) {
+          if (o.tekst.length > VRAAG_MAX - 2000) return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, afgekapt: true, tekens: o.tekst.length, tekst: o.tekst.slice(0, VRAAG_MAX - 2000), uitleg: 'te groot voor één antwoord: vraag het per medewerker of per run' });
+          return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, tekst: o.tekst });
+        }
+        const b64 = d.buf.toString('base64');
+        if (b64.length > VRAAG_MAX - 2000) return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, afgekapt: true, uitleg: 'binair document te groot voor één antwoord' });
+        return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, base64: b64 });
+      }
+      return Object.assign(kop, { ok: false, reden: 'document', fout: 'document nog niet klaar na 12 pogingen; probeer het straks opnieuw' });
+    }
+    let data = lijst || (r.j && Array.isArray(r.j.data) && !r.j.taskId ? r.j.data : r.j);
+    // op naam en het eindpunt filtert zelf niet op medewerker: alleen de regels van die medewerker
+    if (wie && Array.isArray(data) && c.params.indexOf('employeeId') < 0 && c.q.indexOf('employeeId') < 0 && data.some(function (x) { return x && x.employeeId; })) {
+      data = data.filter(function (x) { return x && x.employeeId === wie.employeeId; });
+      kop.gefilterd_op_medewerker = true;
+    }
+    const uit = Object.assign(kop, { status: r.status, paginas: paginas, aantal: Array.isArray(data) ? data.length : undefined, data: data });
+    if (lijst && r.status !== 200) Object.assign(uit, { onvolledig: true, fout: 'pagina ' + paginas + ' gaf HTTP ' + r.status });
+    if (!vraagPast(uit)) {
+      if (!Array.isArray(data)) return Object.assign(kop, { ok: false, reden: 'groot', fout: 'antwoord te groot voor één keer; vraag het smaller (medewerker, jaar, periode)' });
+      let n = data.length;
+      while (n > 0 && !vraagPast(Object.assign({}, uit, { data: data.slice(0, n) }))) n = Math.floor(n * 0.8);
+      Object.assign(uit, { data: data.slice(0, n), afgekapt: true, totaal: data.length, aantal: n, uitleg: 'te groot voor één antwoord: alleen de eerste ' + n + ' van ' + data.length + '; vraag het per medewerker (naam of query.employeeId) of met query.pageNumber' });
+    }
+    return uit;
+  } finally { VRAAG = false; }
+}
+function kindEindpunten() {
+  return { ok: true, aantal: CATALOGUS.length, eindpunten: CATALOGUS.map(function (c) { return { eindpunt: c.pad, naam: c.naam, params: c.params, query: c.q, verplicht: c.verplicht.length ? c.verplicht : undefined }; }) };
+}
+
 async function kind(opdracht, invoer, dir) {
+  if (opdracht === 'vraag') return kindVraag(invoer, dir);   // wv4470
+  if (opdracht === 'eindpunten') return kindEindpunten();
   if (opdracht === 'betaallijst') return kindBetaallijst(invoer, dir);   // wv3208
   if (opdracht === 'betaalbestand') return kindBetaalbestand(invoer, dir);
   if (opdracht === 'betaalgemeld') return kindBetaalgemeld(invoer, dir);
@@ -1598,7 +1865,7 @@ async function kind(opdracht, invoer, dir) {
   if (opdracht === 'vault') return kindVault(invoer, dir);
   if (opdracht === 'ronde') return kindLees(invoer, dir, false);
   if (opdracht === 'peil') return kindLees(invoer, dir, true);
-  if (opdracht !== 'wissel' && opdracht !== 'ververs' && opdracht !== 'intrek') throw new NmbrsFout('opdracht', 'opdracht: wissel, ververs, intrek, ronde, peil, stand, signalen, gemeld, persoon, koppel, instel');
+  if (opdracht !== 'wissel' && opdracht !== 'ververs' && opdracht !== 'intrek') throw new NmbrsFout('opdracht', 'opdracht: wissel, ververs, intrek, ronde, peil, vraag, eindpunten, stand, signalen, gemeld, persoon, koppel, instel');
   const id = String(invoer.client_id || ''), geheim = String(invoer.client_secret || '');
   if (!id || !geheim) throw new NmbrsFout('sleutel', 'client-id of -secret ontbreekt');
   if (opdracht === 'intrek') {
@@ -1616,7 +1883,7 @@ async function kind(opdracht, invoer, dir) {
   const t = await tokenVraag(form, id, geheim);
   const refresh = t.refresh || (opdracht === 'ververs' ? invoer.refresh : null);
   if (refresh) noodSchrijf(dir, refresh);   // vóór stdout
-  return { ok: true, _access: t.access, _refresh: refresh, verloopt_s: t.verloopt_s, nieuw_refresh: !!t.refresh, doc: t.doc === true, bank: t.bank === true };
+  return { ok: true, _access: t.access, _refresh: refresh, verloopt_s: t.verloopt_s, nieuw_refresh: !!t.refresh, doc: t.doc === true, bank: t.bank === true, vol: t.vol === true };
 }
 
 if (require.main === module) {
@@ -1632,6 +1899,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SCOPES, SCOPES_BASIS, SCOPES_DOC, SCOPES_BANK, SCOPES_V13, REDIRECT, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodSchrijf, noodWis, doodLees, doodZet, verzoekToets, kies, scopesExact,
+module.exports = { SCOPES, SCOPES_BASIS, SCOPES_DOC, SCOPES_BANK, SCOPES_V13, SCOPES_V14, SCOPES_EXTRA, CATALOGUS, vraag, naamZoek, REDIRECT, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodSchrijf, noodWis, doodLees, doodZet, verzoekToets, kies, scopesExact,
   dgaRonde, nieuweLezer, db, kindLaad, kindLaadGemeld,   // wv3662 (toets)
   sha, xmlBoom, journaalRegels, ibanKeuze, signalenBereken, caoBlokken, periodeStart, NmbrsFout, vaultBereken, blokZet, vaultPadGoed, BLOK_BEGIN, BLOK_EIND, dagUren };

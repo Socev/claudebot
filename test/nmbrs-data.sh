@@ -66,7 +66,10 @@ const API = {
   ['/api/companies/' + C1 + '/runs/' + R10 + '/journalsemployee']: () => ({ taskId: TAAK }),
   ['/api/employees/' + E2 + '/variablehours']: (q) => pagina([{ hourComponentId: 'h1', hourCode: 2100, hourCodeDescription: 'Gewerkte uren', hours: M.uren, comment: 'vrije tekst' }, { hourComponentId: 'h2', hourCode: 3100, hourCodeDescription: 'Onbetaald verlof', hours: 8 }], q),
   ['/api/employees/' + E2 + '/fixedhours']: (q) => pagina([], q),
-  ['/api/companies/' + C1 + '/employees/privateInfos']: (q) => pagina([{ employeeId: E1, bsn: BSN }], q),
+  ['/api/companies/' + C1 + '/employees/privateInfos']: (q) => pagina([{ employeeId: E1, bsn: BSN }, { employeeId: E2, bsn: '999999991' }], q),
+  // wv4470: alleen voor de vraag (live opvragen); filtert op employeeId zoals Nmbrs
+  ['/api/companies/' + C1 + '/employees/addresses']: (q) => { const e = new URL(q.url, 'http://x').searchParams.get('employeeId');
+    return pagina([{ employeeId: E1, addresses: [{ street: 'Proefstraat', houseNumber: '13', postalCode: '0000 XX', city: 'Proefstad' }] }, { employeeId: E2, addresses: [{ street: 'Toetslaan', houseNumber: '1' }] }].filter((x) => !e || x.employeeId === e), q); },
 };
 const JOURNAAL = '<?xml version="1.0"?><Journals><Employee><EmployeeNumber>101</EmployeeNumber><BSN>' + BSN + '</BSN><Line><EmployeeNumber>101</EmployeeNumber><Description>Salaris</Description><Amount>3600.00</Amount></Line><Line><EmployeeNumber>101</EmployeeNumber><Description>Salaris</Description><Amount>-100.00</Amount></Line>' +
   '<Line><EmployeeNumber>101</EmployeeNumber><Description>Pensioenpremie werknemer</Description><Amount>-120.00</Amount></Line></Employee>' +
@@ -172,16 +175,17 @@ srv.listen(0, '127.0.0.1', async function () {
     toets('geen eigen netwerk- of procesmodule', !/require\('(node:)?(http|https|net|tls|child_process|dgram)'\)/.test(src));
     toets('toetsbasis alleen 127.0.0.1', (() => { try { require('child_process').execFileSync(process.execPath, [SCRIPT, 'stand'], { env: { PATH: process.env.PATH, NMBRS_API_BASIS: 'http://10.0.0.1:80', NMBRS_DIR: path.join(W, 'x') }, input: '{}', stdio: 'pipe' }); return false; } catch (e) { return true; } })());
     toets('uitrol.sh en Dockerfile: nmbrs-data.js gaat mee in de release', /^RELEASE_OPTIONEEL="[^"]*\bnmbrs-data\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')) && /COPY nmbrs-data\.js \/app\/release-bootstrap\/nmbrs-data\.js/.test(fs.readFileSync('Dockerfile', 'utf8')));
-    toets('scopes exact: gelijk ja, ontbrekend nee, extra nee', TM.scopesExact(T.SCOPES.slice()) && !TM.scopesExact(T.SCOPES.slice(1)) && !TM.scopesExact(T.SCOPES.concat(['employee.payrollsettings.read'])));
+    toets('scopes exact: gelijk ja, ontbrekend nee, extra nee', TM.scopesExact(T.SCOPES.slice()) && !TM.scopesExact(T.SCOPES.slice(1)) && !TM.scopesExact(T.SCOPES.concat(['employee.info'])));
     // wv3232: de set van wv3208 (13, zonder bankrecht) blijft geldig; basis + alleen bankrecht niet
-    toets('wv3232: set zonder bankrecht ja, basis + bank zonder documentrecht nee', TM.scopesExact(T.SCOPES_V13.slice()) && T.SCOPES.length === 14 && T.SCOPES_V13.length === 13 &&
+    toets('wv3232: set zonder bankrecht ja, basis + bank zonder documentrecht nee', TM.scopesExact(T.SCOPES_V13.slice()) && TM.scopesExact(T.SCOPES_V14.slice()) && T.SCOPES.length === 16 && T.SCOPES_V14.length === 14 && T.SCOPES_V13.length === 13 &&
       !TM.scopesExact(T.SCOPES_BASIS.concat(['employee.bankaccount.read'])));
     // wv3208: de oude basisset (zonder documentrecht) blijft geldig; half documentrecht niet
     toets('scopes: oude basisset ja, basis + één documentscope nee', TM.scopesExact(T.SCOPES_BASIS.slice()) && !TM.scopesExact(T.SCOPES_BASIS.concat(['document.read'])) && !TM.scopesExact(T.SCOPES_BASIS.concat(['company.document.read'])));
-    toets('geen schrijfscope; bank alleen employee.bankaccount.read; documentscope alleen company.document.read en document.read', !T.SCOPES.some((s) => !/\.read$/.test(s) && s !== 'offline_access') &&
-      JSON.stringify(T.SCOPES.filter((s) => /bank/.test(s))) === JSON.stringify(['employee.bankaccount.read']) &&
-      !T.SCOPES.some((s) => /payrollsettings\.read$/.test(s) && s !== 'company.payrollsettings.read') &&
-      JSON.stringify(T.SCOPES.filter((s) => /document/.test(s)).sort()) === JSON.stringify(['company.document.read', 'document.read']));
+    // wv4470: de volle set = elk leesrecht dat Nmbrs kent (scopes_supported 1-12-2026) + offline_access, geen enkel schrijfrecht
+    const ALLE_LEES = ['company.document.read', 'company.info.read', 'company.leave.read', 'company.payrollsettings.read', 'debtor.info.read', 'document.read', 'employee.bankaccount.read',
+      'employee.document.read', 'employee.employment.read', 'employee.info.read', 'employee.leave.read', 'employee.orgstructure.read', 'employee.payment.read', 'employee.payrollsettings.read', 'user.info.read'];
+    toets('wv4470: geen schrijfscope; volle set = alle leesrechten + offline_access', !T.SCOPES.some((s) => !/\.read$/.test(s) && s !== 'offline_access') &&
+      JSON.stringify(T.SCOPES.filter((s) => s !== 'offline_access').sort()) === JSON.stringify(ALLE_LEES) && JSON.stringify(T.SCOPES_EXTRA) === JSON.stringify(['employee.document.read', 'employee.payrollsettings.read']));
 
     // 2. link en state
     const l = TM.linkMaak(DIR, 'cid-proef-0001');
@@ -201,7 +205,7 @@ srv.listen(0, '127.0.0.1', async function () {
     let u = await TM.terug(kluisDeps(DIR), st, 'code-goed', '');
     toets('ontbrekende scope → geweigerd, ingetrokken (refresh + access), niets in de kluis', u.soort === 'scope' && !K.rij.refresh && !TM.noodLees(DIR) && M.intrek.join(',') === 'refresh_token,access_token', [u, M.intrek]);
     toets('state na weigering verbruikt', !TM.stateOpen(DIR, st));
-    M.scope = SCOPES + ' employee.payrollsettings.read'; M.intrek = [];
+    M.scope = SCOPES + ' employee.info'; M.intrek = [];
     u = await TM.terug(kluisDeps(DIR), new URL(TM.linkMaak(DIR, 'cid-proef-0001').url).searchParams.get('state'), 'code-goed', '');
     toets('extra scope → geweigerd en ingetrokken', u.soort === 'scope' && !K.rij.refresh && M.intrek.length === 2, u);
     M.scope = SCOPES;
@@ -433,6 +437,52 @@ srv.listen(0, '127.0.0.1', async function () {
     d = sqlite(D5); const j5b = d.prepare('select journaal from loonrun').get().journaal; d.close();
     toets('volgende ronde haalt het journaal alsnog (review MOET 5)', /^ok:/.test(j5b) && k5.j.journalen === 1, j5b);
 
+    // 9b. wv4470: live opvragen (vraag): elk GET-eindpunt uit de spec, ongefilterd terug, niets bewaard, token in de cache
+    {
+      const DV = path.join(W, 'nmbrsv'), cache = { t: null, lees() { return this.t; }, zet(t) { this.t = t; } };
+      M.scope = SCOPES; M.refreshGeldig.add('rt-vraag-000000000001'); K.rij.refresh = 'rt-vraag-000000000001'; K.zetFout = 0; K.leesFout = false;
+      const dv = kluisDeps(DV, { cache: cache });
+      const rv = await TM.ronde(dv, 'ronde');
+      toets('vraag: ronde vult de cache (access + tot), niet op schijf', rv.ok === true && cache.t && /^at-/.test(cache.t.access) && cache.t.tot > Date.now() && ruweBytes(DV).indexOf(cache.t.access) < 0, rv.fout);
+      const tokens = () => M.log.filter((x) => x.p === '/connect/token').length;
+      const t0 = tokens(), voor = ruweBytes(DV).length;
+      let v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees/addresses', naam: 'Anna vd Proef' });
+      const la = M.log.filter((x) => /addresses$/.test(x.p)).pop() || {};
+      toets('vraag: adres op naam (tussenvoegsel "vd" genegeerd), Nmbrs-filter employeeId gebruikt, alle velden', v.ok === true && v.data.length === 1 && v.data[0].employeeId === E1 &&
+        v.data[0].addresses[0].city === 'Proefstad' && /employeeId=e0000000-0000-4000-8000-000000000001/.test(la.q) && v.medewerker.naam === 'Anna Proef', v);
+      toets('vraag: geen nieuw token (cache) en niets bewaard', tokens() === t0 && ruweBytes(DV).indexOf('Proefstad') < 0, [tokens(), t0]);
+      v = await TM.vraag(dv, { eindpunt: '/api/companies/{companyId}/employees/privateInfos', naam: 'Bert' });
+      toets('vraag: privateInfos (spec zonder employeeId) → zelf gefilterd op de medewerker', v.ok === true && v.data.length === 1 && v.data[0].bsn === '999999991' && v.gefilterd_op_medewerker === true, v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees', params: { companyId: C1 } });
+      toets('vraag: alle pagina\'s van een lijst (2 per pagina → 3 in 2 pagina\'s)', v.ok === true && v.aantal === 3 && v.paginas === 2, v);
+      M.doc202 = 1;
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/runs/{payrollRunId}/journalsemployee', params: { companyId: C1, payrollRunId: R10 }, query: { year: JAAR } });
+      toets('vraag: taak → document als tekst (journaal)', v.ok === true && v.soort === 'document' && /<Journals>/.test(v.tekst || ''), v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/runs/{payrollRunId}/journalsemployee', params: { companyId: C1, payrollRunId: R10 } });
+      toets('vraag: verplichte query (year) ontbreekt → geweigerd vóór het netwerk', v.ok === false && /year/.test(v.fout), v);
+      v = await TM.vraag(dv, { eindpunt: '/employees/{employeeId}/address', params: { employeeId: E1 } });
+      toets('vraag: schrijf-eindpunt (POST address) staat niet in de catalogus', v.ok === false && v.reden === 'eindpunt', v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees/addresses', params: { companyId: '../x' } });
+      toets('vraag: pad-parameter van vreemde vorm geweigerd', v.ok === false && /companyId/.test(v.fout), v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees/addresses', params: { companyId: C1 }, query: { foo: 1 } });
+      toets('vraag: onbekende queryparameter geweigerd', v.ok === false && /foo/.test(v.fout), v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees/children', params: { companyId: C1 } });
+      toets('vraag: 404 van Nmbrs → ok false met status', v.ok === false && v.status === 404 && v.reden === 'http', v);
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees/addresses', naam: 'Zz Niemand' });
+      toets('vraag: onbekende naam → reden naam', v.ok === false && v.reden === 'naam', v);
+      // buiten de vraag blijft de dagronde-lijst: adressen geweigerd
+      toets('vraag: buiten kindVraag blijft addresses geweigerd (dagronde)', weigert('GET', BASIS + '/api/companies/' + C1 + '/employees/addresses'));
+      cache.t = { access: 'at-verlopen-0000000000000000', sub: SUB, tot: Date.now() - 1 };
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/period', params: { companyId: C1 } });
+      toets('vraag: verlopen cache → ververst onder het slot, nieuw refresh in de kluis', v.ok === true && tokens() === t0 + 1 && cache.t.tot > Date.now() && K.rij.refresh === tok(M.teller) && !fs.existsSync(path.join(DV, 'ronde.lock')), v);
+      fs.writeFileSync(path.join(DV, 'ronde.lock'), JSON.stringify({ pid: process.pid, sinds: new Date().toISOString() })); cache.t = null;
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/period', params: { companyId: C1 } });
+      toets('vraag: ronde bezig en geen cache → bezig (na wachten)', v.ok === false && v.reden === 'bezig', v);
+      fs.unlinkSync(path.join(DV, 'ronde.lock'));
+      const ek = await kindEcht('eindpunten', {}, DV);
+      toets('vraag: eindpunten = 87 GET-eindpunten, geen documents/schrijfpad', ek.j && ek.j.aantal === 87 && !ek.j.eindpunten.some((x) => /documents\/\{taskId\}/.test(x.eindpunt)), ek.j && ek.j.aantal);
+    }
+
     // 10. kruisproef: veldfilter uit → de BSN-toets moet rood worden
     const KRUIS = path.join(W, 'kruis'); fs.mkdirSync(KRUIS);
     const kopie = path.join(KRUIS, 'nmbrs-data.js');
@@ -449,7 +499,7 @@ srv.listen(0, '127.0.0.1', async function () {
     const b1 = ssrc.indexOf('// ── wv2797: Nmbrs'), b2 = ssrc.indexOf('// ── einde Nmbrs ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     toets('server.js: Nmbrs-blok, route, smal, ronde en health aangehaakt', b1 > 0 && b2 > b1 && /if \(nmbrsIsPad\(req\)\) return nmbrsTerug\(req, res\);/.test(ssrc) && /actie === 'nmbrs'\) return nmbrsSmal\(d, wie\)/.test(ssrc) &&
-      /\bnmbrs: 20\b/.test(ssrc) && /nmbrsNaBankRonde\(\);/.test(ssrc) && /nmbrs: nmbrsInfo\(\)/.test(ssrc) && /\n  'nmbrs',\s+\/\/ wv2797/.test(ssrc));
+      /\bnmbrs: 60\b/.test(ssrc) && /nmbrsNaBankRonde\(\);/.test(ssrc) && /nmbrs: nmbrsInfo\(\)/.test(ssrc) && /\n  'nmbrs',\s+\/\/ wv2797/.test(ssrc));
     const DIR2 = path.join(W, 'nmbrs2');
     const logs = [], berichten = [], kluis = { nmbrs_client_id: 'cid-proef-0001', nmbrs_client_secret: 'geheim-proef-0001', nmbrs_subscription_key: SUB };
     let mgmt = 0;
@@ -530,6 +580,15 @@ srv.listen(0, '127.0.0.1', async function () {
     toets('server: signalen met de Socev-sleutel (wachter): naam, soort, datum, tekst; geen sleutel of bedrag', sm.status === 200 && sm.j.signalen.length >= 1 && sm.j.signalen.every((x) => JSON.stringify(Object.keys(x)) === JSON.stringify(['soort', 'entiteit', 'naam', 'datum', 'tekst'])), sm.j);
     sm = await S.nmbrsSmal({ opdracht: 'persoon', naam: 'Cor Toets' }, { mk: false });
     toets('server: persoon met de Socev-sleutel', sm.status === 200 && sm.j.treffers && sm.j.treffers[0].contract.uren_per_week === 24, sm.j);
+    // wv4470: vraag met de Socev-sleutel; log zonder naam of inhoud; met een pas (app) niet
+    sm = await S.nmbrsSmal({ opdracht: 'vraag', eindpunt: '/companies/{companyId}/employees/addresses', naam: 'Anna Proef' }, { mk: false });
+    toets('server: vraag (adres) met de Socev-sleutel', sm.status === 200 && sm.j.data && sm.j.data[0].addresses[0].city === 'Proefstad' && !Object.keys(sm.j).some((k) => k[0] === '_'), sm.j);
+    const lv = logs.filter((x) => / opdracht=vraag /.test(x + ' ')).pop() || '';
+    toets('server: vraag-log met eindpunt en aantal, zonder naam of adres', /door=socev/.test(lv) && /aantal=1/.test(lv) && !/Anna|Proefstad|e0000000/.test(lv), lv);
+    sm = await S.nmbrsSmal({ opdracht: 'vraag', eindpunt: '/companies/{companyId}/employees/addresses', naam: 'Anna Proef' }, { mk: false, pas: true });
+    toets('server: vraag met een pas → 403', sm.status === 403);
+    sm = await S.nmbrsSmal({ opdracht: 'vraag' }, { mk: false });
+    toets('server: vraag zonder eindpunt → 400', sm.status === 400);
     sm = await S.nmbrsSmal({ opdracht: 'stand' }, { mk: true });
     toets('server: stand lokaal (bedrijf, aantallen)', sm.status === 200 && sm.j.bedrijven && sm.j.bedrijven[0].medewerkers === 3 && sm.j.info.module === true, sm.j);
     const vm0 = S.nmbrsVaultMedewerkers();
