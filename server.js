@@ -4766,7 +4766,8 @@ function handleRequest(req, res) {
       bankluis: fs.existsSync(BANK_SCRIPT),
       bunqluis: fs.existsSync(path.join(__dirname, 'bunq-lezer.js')) && fs.existsSync(path.join(BANK_DIR, 'bunq', 'staat.json')),   // wv683
       bankarchief: fs.existsSync(path.join(__dirname, 'bank-archief.js')),   // wv687: transactiedatabase in deze release
-      homey: typeof HOMEY_POD !== 'undefined' && HOMEY_POD ? HOMEY_POD.homeyInfo() : null,   // wv3460: Homey (Athom MCP; gekoppeld, laatste meting, noodkopie; geen tokens)
+      homey: typeof HOMEY_POD !== 'undefined' && HOMEY_POD ? HOMEY_POD.homeyInfo() : null,
+      aireport: typeof AIREPORT_POD !== 'undefined' && AIREPORT_POD ? AIREPORT_POD.info() : null,   // wv4465: AI Report (MCP; client, gekoppeld, tools, leeslijst; geen tokens)   // wv3460: Homey (Athom MCP; gekoppeld, laatste meting, noodkopie; geen tokens)
       tibber_data: tibberInfo(),   // wv2707: Tibber-uurronde (laatste ronde, laatste uur; geen sleutel). Laadhistorie per auto (wv2625) uit sinds 22-11-2026 (wv3930)
       nmbrs: nmbrsInfo(),   // wv2797: Nmbrs (module in de release?, laatste ronde in aantallen, noodkopie, dood; geen tokens of namen)
       bankarchief_fout: bankArchiefFoutLaatst ? bankArchiefFoutLaatst.tijd : null,   // wv687: laatste schrijffout (tekst in api.log en de box)
@@ -36159,7 +36160,8 @@ const server = http.createServer(function (req, res) {
     if (openaiIsPad(req)) return openaiRoute(req, res);   // wv2055: OpenAI-hulp (intern, API_SECRET)
     if (berichtIsPad(req)) return berichtRoute(req, res);   // wv263: bericht aan David (intern, API_SECRET)
     if (bankIsPad(req)) return bankTerug(req, res);   // wv680: terugkeer van de bank na koppelen (bank.socev.dev)
-    if (HOMEY_POD && HOMEY_POD.homeyIsPad(req)) return HOMEY_POD.homeyTerug(req, res);   // wv3460: terugkeer van Homey (Athom) na Davids inlog (bank.socev.dev; form_post)
+    if (HOMEY_POD && HOMEY_POD.homeyIsPad(req)) return HOMEY_POD.homeyTerug(req, res);
+    if (typeof AIREPORT_POD !== 'undefined' && AIREPORT_POD && AIREPORT_POD.isPad(req)) return AIREPORT_POD.terugRoute(req, res);   // wv4465: terugkeer van AI Report na Davids inlog (bank.socev.dev; GET)   // wv3460: terugkeer van Homey (Athom) na Davids inlog (bank.socev.dev; form_post)
     if (nmbrsIsPad(req)) return nmbrsTerug(req, res);   // wv2797: terugkeer van Nmbrs na toestemming (bank.socev.dev)
     handleRequest(req, res);
   } catch (e) {
@@ -36877,7 +36879,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, nmbrs: 20, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 20, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties']);   // wv4153: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -37120,6 +37122,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'pma') return pmaSmal(d);   // wv4354: Socev leest PMA-cijfers op praktijk- en rolgroepniveau (per medewerker alleen met Davids schakelaar); nooit schrijven
   if (actie === 'holdinglener') return holdinglenerSmal(d, wie);   // wv4440: Socev leest HoldingLener (kern, positie, lening); nooit schrijven; wv4445: norm-voorstel alleen machinekamer
   if (actie === 'vastgoed') return vastgoedSmal(d);   // wv4227: Socev leest Vastgoed (kern, tab, zoek); nooit schrijven   // wv3756: Socev in het gewone gesprek (stand, dagboekregel); nooit handelen
+  if (actie === 'aireport') return typeof AIREPORT_POD !== 'undefined' && AIREPORT_POD ? AIREPORT_POD.smal(d, wie) : { status: 404, j: { ok: false, fout: 'aireport.js zit niet in deze release' } };   // wv4465: AI Report (zoek/tools: Socev; link/meet/toelaat/stand: API_SECRET)
   if (actie === 'homey') return HOMEY_POD ? HOMEY_POD.homeySmal(d, wie) : (!wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'homey alleen vanuit de machinekamer (API_SECRET)' } } : { status: 404, j: { ok: false, fout: 'homey.js zit niet in deze release' } });   // wv3460: Homey (Athom MCP), alleen API_SECRET (zie homeySmal in homey.js; wv3886)
   if (actie === 'tibber') return tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
   if (actie === 'nmbrs') return nmbrsSmal(d, wie);   // wv2797: Nmbrs (salarisadministratie), alleen API_SECRET (zie nmbrsSmal)
@@ -39062,6 +39065,30 @@ const HOMEY_POD = homeyMod && typeof homeyMod.pod === 'function' ? homeyMod.pod(
     get Date() { return Date; }
   }) : null;
 if (homeyMod && SERVER_ECHT && HOMEY_POD) { setTimeout(HOMEY_POD.homeyTik, 4 * 60000).unref(); setInterval(HOMEY_POD.homeyTik, 5 * 60000).unref(); }
+// ── wv4465 (David 01-12-2026 08:03): AI Report (mcp.aireport.nl), alleen lezen ─────────────────────────────────────────────
+// WAAROM. David wil dat Socev kan zoeken in de artikelen, nieuwsbrieven, podcasts en masterclasses van AI Report en altijd de link geeft.
+// HOE. aireport.js doet alles (openbare OAuth-client met PKCE, kindproces met één fetch achter verzoekToets, leeslijst); hier alleen de
+// koppeling: AIREPORT_DIR, require, /aireport/terug (router), /smal/aireport, /health. Kluisregel: aireport_mcp_refresh (pod schrijft zelf).
+const AIREPORT_DIR = typeof serverPad === 'function' ? serverPad('aireport_dir', process.env.AIREPORT_DIR, '/opt/data/aireport', serverProefDeel('aireport')) : (process.env.AIREPORT_DIR || '/opt/data/aireport');
+const AIREPORT_SCRIPT = process.env.AIREPORT_SCRIPT || path.join(__dirname, 'aireport.js');
+let aireportMod = null;
+try { aireportMod = require(AIREPORT_SCRIPT); } catch (e) { aireportMod = null; }   // niet in deze release: route 404, smal 404
+const AIREPORT_POD = aireportMod && typeof aireportMod.pod === 'function' ? aireportMod.pod({
+    get AIREPORT_DIR() { return AIREPORT_DIR; },
+    get AIREPORT_SCRIPT() { return AIREPORT_SCRIPT; },
+    get VAULT() { return VAULT; },
+    get VV() { return VV; },
+    get bankPagina() { return bankPagina; },
+    get logError() { return logError; },
+    get nu() { return nu; },
+    get reqPath() { return reqPath; },
+    get rolPrimair() { return rolPrimair; },
+    get schrijfLog() { return schrijfLog; },
+    get smalKind() { return smalKind; },
+    get tibberMgmt() { return tibberMgmt; },
+    get velden() { return velden; },
+    get Date() { return Date; }
+  }) : null;
 // ── wv3586 (David 20-11-2026 16:38, Ja 16:48): OVIS Energie — App Energie (Homey-fasemeting + Tibber-uurprijs), alleen lezen ──────────
 // WAAROM. Thuis klapt de hoofdzekering (3 × 25 A) bij laden + koken; David wil op zijn telefoon zien hoe vol elke fase nu is, wat de
 // laadpaal doet, het dagverloop en de stroomprijs. HOE. GET /app/energie rekent uit HOMEY_DIR (homey.js energieScherm, puur) en leest de

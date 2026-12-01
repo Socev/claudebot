@@ -1,0 +1,202 @@
+'use strict';
+// Toetst aireport.js (wv4465) tegen een nep-AI Report op 127.0.0.1: registratie (openbare client), inloglink met PKCE, terugkeer,
+// scope-weigering, iss-toets, eenmalige state, meten, leeslijst (alleen readOnlyHint), zoeken (Socev), verzoekToets en rotatie.
+// Alleen verzonnen gegevens. Draai: node --test test/aireport.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto'), { spawn } = require('child_process');
+
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aireport-toets-'));
+const SCRIPT = path.join(__dirname, '..', 'aireport.js');
+const nep = { scope: 'articles:read', challenge: null, refresh: null, access: null, n: 0, calls: [], regs: 0 };
+function b64url(b) { return Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function tokens() { nep.n++; nep.access = 'acc-proef-' + nep.n + '-xxxxxxxxxxxx'; nep.refresh = 'ref-proef-' + nep.n + '-xxxxxxxxxxxx'; return { access_token: nep.access, refresh_token: nep.refresh, token_type: 'Bearer', expires_in: 3600, scope: nep.scope }; }
+const server = http.createServer(function (req, res) {
+  let body = '';
+  req.on('data', function (c) { body += c; });
+  req.on('end', function () {
+    const stuur = function (st, j, extra) { res.writeHead(st, Object.assign({ 'Content-Type': 'application/json' }, extra || {})); res.end(j == null ? '' : typeof j === 'string' ? j : JSON.stringify(j)); };
+    if (req.method !== 'POST') return stuur(405, {});
+    if (req.url === '/oauth/register') { nep.regs++; const j = JSON.parse(body); return stuur(201, { client_id: 'proefclient-1', token_endpoint_auth_method: j.token_endpoint_auth_method, redirect_uris: j.redirect_uris }); }
+    if (req.url === '/oauth/token') {
+      const f = new URLSearchParams(body);
+      if (f.get('client_id') !== 'proefclient-1' || f.get('resource') !== 'https://mcp.aireport.nl/mcp' || req.headers.authorization) return stuur(400, { error: 'invalid_client' });
+      if (f.get('grant_type') === 'authorization_code') {
+        if (f.get('code') !== 'goedecode' || b64url(crypto.createHash('sha256').update(f.get('code_verifier') || '').digest()) !== nep.challenge) return stuur(400, { error: 'invalid_grant' });
+        return stuur(200, tokens());
+      }
+      if (f.get('grant_type') === 'refresh_token') { if (f.get('refresh_token') !== nep.refresh) return stuur(400, { error: 'invalid_grant' }); return stuur(200, tokens()); }
+      return stuur(400, { error: 'unsupported_grant_type' });
+    }
+    if (req.url === '/mcp') {
+      if (req.headers.authorization !== 'Bearer ' + nep.access) return stuur(401, {});
+      const m = JSON.parse(body);
+      if (m.method === 'notifications/initialized') return stuur(202, null);
+      if (m.method === 'initialize') return stuur(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'nep-aireport', version: '0' } } }, { 'mcp-session-id': 'sessie-1' });
+      if (m.method === 'tools/list') return stuur(200, { jsonrpc: '2.0', id: m.id, result: { tools: [
+        { name: 'search_articles', description: 'Zoek artikelen', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } }, required: ['query'] } },
+        { name: 'publish_article', description: 'Plaats', annotations: { readOnlyHint: false }, inputSchema: { type: 'object', properties: { title: { type: 'string' } } } },
+        { name: 'vaag', description: 'zonder hint', inputSchema: { type: 'object', properties: {} } }] } });
+      if (m.method === 'tools/call') { nep.calls.push(m.params); return stuur(200, 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'Artikel over agents: https://www.aireport.nl/artikel/proef' }] } }) + '\n\n', { 'Content-Type': 'text/event-stream' }); }
+      return stuur(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'onbekend' } });
+    }
+    stuur(404, {});
+  });
+});
+
+let am, P, kluis = null, box = '# box\n\n## [direct] 2026-12-01 08:00 — oud\n';
+const logs = [];
+function smalKind(cmd, args, invoer, ms, env) {
+  return new Promise(function (ok) {
+    const p = spawn(cmd, args, { env: env });
+    let out = '', err = '';
+    p.stdout.on('data', function (c) { out += c; }); p.stderr.on('data', function (c) { err += c; });
+    p.on('close', function (code) { ok({ code: code, stdout: out, stderr: err }); });
+    p.stdin.end(invoer);
+  });
+}
+async function mgmt(q) {
+  if (/^select name, decrypted_secret/.test(q)) return kluis ? [{ name: 'aireport_mcp_refresh', w: kluis }] : [];
+  if (/^select count\(\*\)::int as n from vault\.secrets/.test(q)) return [{ n: kluis ? 1 : 0 }];
+  const m = /\$ar\$([^$]+)\$ar\$/.exec(q);
+  if (m) { kluis = m[1]; return [{ n: 1 }]; }
+  if (/sha256/.test(q)) return [{ h: crypto.createHash('sha256').update(kluis || '').digest('hex') }];
+  throw new Error('onbekende query');
+}
+function pagina() { const r = { headersSent: false, status: null, writeHead: function (s) { this.status = s; this.headersSent = true; }, end: function (b) { this.body = String(b || ''); if (this._k) this._k(); } }; r.klaar = new Promise(function (k) { r._k = k; }); return r; }
+async function terugRoep(url) {
+  const res = pagina();
+  const req = { method: 'GET', url: url, headers: {}, resume: function () {} };
+  P.terugRoute(req, res);
+  await res.klaar;
+  return res;
+}
+function stateUit(url) { const q = new URL(url).searchParams; return q.get('state'); }
+
+test.before(async function () {
+  await new Promise(function (ok) { server.listen(0, '127.0.0.1', ok); });
+  process.env.AIREPORT_BASIS = 'http://127.0.0.1:' + server.address().port;
+  process.env.AIREPORT_PAUZE_MS = '0';
+  am = require(SCRIPT);
+  P = am.pod({ AIREPORT_DIR: DIR, AIREPORT_SCRIPT: SCRIPT, VAULT: '/x', VV: function () { return { lees: function () { return box; }, schrijf: function (p, t) { box = t; } }; },
+    bankPagina: function (res, st, kop) { res.writeHead(st); res.end(kop); }, logError: function (w, e) { if (process.env.TOETS_LOG) console.error(w, e); }, nu: function () { return ''; },
+    reqPath: function (req) { return new URL(req.url, 'http://x').pathname; }, rolPrimair: function () { return true; }, schrijfLog: function (t) { logs.push(t); }, smalKind: smalKind,
+    tibberMgmt: mgmt, velden: function (o) { return JSON.stringify(o); } });
+});
+test.after(function () { server.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
+
+test('link: alleen machinekamer; registreert één openbare client; PKCE S256, scope en resource in de link', async function () {
+  assert.strictEqual((await P.smal({ opdracht: 'link' }, { mk: false })).status, 403);
+  const r = await P.smal({ opdracht: 'link' }, { mk: true });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+  const q = new URL(r.j.url).searchParams;
+  assert.strictEqual(new URL(r.j.url).origin + new URL(r.j.url).pathname, 'https://mcp.aireport.nl/authorize');
+  assert.strictEqual(q.get('code_challenge_method'), 'S256'); assert.strictEqual(q.get('scope'), 'articles:read');
+  assert.strictEqual(q.get('resource'), 'https://mcp.aireport.nl/mcp'); assert.strictEqual(q.get('redirect_uri'), 'https://bank.socev.dev/aireport/terug');
+  assert.strictEqual(q.get('client_id'), 'proefclient-1');
+  await P.smal({ opdracht: 'link' }, { mk: true });
+  assert.strictEqual(nep.regs, 1, 'één registratie');
+  const c = JSON.parse(fs.readFileSync(path.join(DIR, 'client.json'), 'utf8'));
+  assert.ok(!('client_secret' in c));
+  assert.strictEqual(fs.statSync(DIR).mode & 0o777, 0o700);
+  assert.ok(!JSON.stringify(fs.readFileSync(path.join(DIR, 'states.json'), 'utf8')).includes(q.get('state')), 'state alleen als sha256');
+});
+
+test('terugkeer: onbekende state, POST en vreemde vorm = 404 zonder kluis', async function () {
+  assert.strictEqual((await terugRoep('/aireport/terug?code=goedecode&state=' + 'a'.repeat(64))).status, 404);
+  assert.strictEqual((await terugRoep('/aireport/terug?code=goedecode')).status, 404);
+  const res = pagina(); P.terugRoute({ method: 'POST', url: '/aireport/terug', headers: {}, resume: function () {} }, res); await res.klaar;
+  assert.strictEqual(res.status, 404);
+  assert.strictEqual(kluis, null);
+});
+
+test('terugkeer: verkeerde iss = niet gekoppeld; bredere scope = niets bewaard + box-rij', async function () {
+  let l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  nep.challenge = new URL(l).searchParams.get('code_challenge');
+  let r = await terugRoep('/aireport/terug?code=goedecode&iss=https%3A%2F%2Fkwaad.example&state=' + stateUit(l));
+  assert.match(r.body, /Niet gekoppeld/);
+  l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  nep.challenge = new URL(l).searchParams.get('code_challenge');
+  nep.scope = 'articles:read articles:write';
+  r = await terugRoep('/aireport/terug?code=goedecode&state=' + stateUit(l));
+  nep.scope = 'articles:read';
+  assert.match(r.body, /Niet gekoppeld/);
+  assert.strictEqual(kluis, null, 'niets in de kluis bij bredere scope');
+  assert.match(box, /aireport-scope-/);
+  assert.ok(!fs.existsSync(path.join(DIR, 'refresh.nood')) || !kluis, 'geen bewaard token');
+});
+
+test('terugkeer gelukt: refresh in de kluis, gekoppeld, toollijst gemeten; state is eenmalig', async function () {
+  try { fs.unlinkSync(path.join(DIR, 'refresh.nood')); } catch (e) {}
+  const l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  nep.challenge = new URL(l).searchParams.get('code_challenge');
+  const url = '/aireport/terug?code=goedecode&iss=https%3A%2F%2Fmcp.aireport.nl&state=' + stateUit(l);
+  const r = await terugRoep(url);
+  assert.match(r.body, /^Gekoppeld/);
+  assert.strictEqual(kluis, nep.refresh);
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(DIR, 'tools.json')); i++) await new Promise(function (k) { setTimeout(k, 100); });
+  const t = JSON.parse(fs.readFileSync(path.join(DIR, 'tools.json'), 'utf8'));
+  assert.deepStrictEqual(t.lijst.map(function (x) { return x.naam + ':' + x.alleen_lezen; }), ['search_articles:true', 'publish_article:false', 'vaag:null']);
+  assert.strictEqual(t.alleen_lezen, 1);
+  assert.ok(!fs.readFileSync(path.join(DIR, 'tools.json'), 'utf8').includes('acc-proef'), 'geen token in tools.json');
+  assert.strictEqual((await terugRoep(url)).status, 404, 'tweede keer dezelfde state');
+});
+
+test('leeslijst: alleen gemeten alleen-lezen tools; zoeken alleen toegelaten tool en velden', async function () {
+  assert.strictEqual((await P.smal({ opdracht: 'toelaat', namen: ['search_articles'] }, { mk: false })).status, 403);
+  assert.strictEqual((await P.smal({ opdracht: 'toelaat', namen: ['publish_article'] }, { mk: true })).status, 400);
+  assert.strictEqual((await P.smal({ opdracht: 'toelaat', namen: ['vaag'] }, { mk: true })).status, 400);
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: 'x' } }, { mk: false })).status, 400, 'nog niet toegelaten');
+  const z = await P.smal({ opdracht: 'toelaat', namen: ['search_articles'] }, { mk: true });
+  assert.deepStrictEqual(z.j.leeslijst, ['search_articles']);
+  const tl = await P.smal({ opdracht: 'tools' }, { mk: false });
+  assert.deepStrictEqual(tl.j.tools.map(function (x) { return x.naam; }), ['search_articles']);
+  const r = await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: 'agents', limit: 5 } }, { mk: false });
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.j.ok, true, JSON.stringify(r.j));
+  assert.match(r.j.tekst, /https:\/\/www\.aireport\.nl\/artikel\/proef/);
+  assert.ok(!JSON.stringify(r.j).includes('acc-proef'));
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'publish_article', argumenten: { title: 'x' } }, { mk: false })).status, 400);
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: 'x', extra: 1 } }, { mk: false })).status, 400);
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: { genest: 1 } } }, { mk: false })).status, 400);
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: 'x'.repeat(501) } }, { mk: false })).status, 400);
+  assert.deepStrictEqual(nep.calls.map(function (c) { return c.name; }), ['search_articles']);
+  assert.ok(!logs.join('\n').includes('agents'), 'de zoekvraag staat niet in het log');
+  assert.strictEqual((await P.smal({ opdracht: 'zoek', tool: 'search_articles', argumenten: { query: 'x' } }, { pas: { sessie: 'x' } })).status, 403);
+});
+
+test('verzoekToets: alleen POST op de drie paden, geen query, tools/call alleen toegelaten', function () {
+  const B = process.env.AIREPORT_BASIS, tg = { search_articles: { velden: ['query'] } };
+  const call = function (name, args) { return { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: name, arguments: args } }; };
+  assert.ok(am.verzoekToets('POST', B + '/mcp', call('search_articles', { query: 'x' }), tg));
+  assert.throws(function () { am.verzoekToets('POST', B + '/mcp', call('publish_article', {}), tg); });
+  assert.throws(function () { am.verzoekToets('POST', B + '/mcp', call('search_articles', { query: 'x' }), {}); });
+  assert.throws(function () { am.verzoekToets('GET', B + '/mcp', { jsonrpc: '2.0', method: 'tools/list' }); });
+  assert.throws(function () { am.verzoekToets('POST', B + '/mcp?x=1', { jsonrpc: '2.0', method: 'tools/list' }); });
+  assert.throws(function () { am.verzoekToets('POST', B + '/oauth/revoke', null); });
+  assert.throws(function () { am.verzoekToets('POST', 'https://kwaad.example/mcp', { jsonrpc: '2.0', method: 'tools/list' }); });
+  assert.throws(function () { am.verzoekToets('POST', B + '/mcp', { jsonrpc: '2.0', method: 'resources/read' }); });
+  assert.throws(function () { am.verzoekToets('POST', B + '/oauth/token', { jsonrpc: '2.0', method: 'tools/list' }); });
+  assert.strictEqual(am.scopeOk('articles:read'), true); assert.strictEqual(am.scopeOk(undefined), true);
+  assert.strictEqual(am.scopeOk('articles:read admin'), false); assert.strictEqual(am.scopeOk(''), false);
+});
+
+test('verversen: rotatie in de kluis; invalid_grant met nieuwer token in de kluis = niet dood (review MOET 1)', async function () {
+  const deps = P.deps();
+  const oud = kluis;
+  const v = await am.ververs(deps);
+  assert.strictEqual(v.ok, true); assert.strictEqual(v.geroteerd, true);
+  assert.notStrictEqual(kluis, oud); assert.strictEqual(kluis, nep.refresh);
+  assert.ok(!fs.existsSync(path.join(DIR, 'refresh.nood')));
+  // een andere ronde roteerde intussen: de server kent alleen het nieuwste token, de kluis ook
+  const echt = nep.refresh;
+  const deps2 = Object.assign({}, deps, { kluisLees: (function () { let n = 0; return async function () { n++; return n === 1 ? oud + '' : echt; }; })() });
+  const v2 = await am.ververs(deps2);
+  assert.strictEqual(v2.ok, false); assert.strictEqual(v2.reden, 'grant');
+  assert.strictEqual(am.doodLees(DIR), null, 'niet dood: de kluis heeft al een ander token');
+  // echt dood: kluis heeft nog steeds het afgewezen token
+  kluis = 'ref-ingetrokken-xxxxxxxxxxxx';
+  const v3 = await am.ververs(deps);
+  assert.strictEqual(v3.reden, 'grant'); assert.ok(am.doodLees(DIR));
+  const v4 = await am.ververs(deps);
+  assert.strictEqual(v4.reden, 'dood');
+});

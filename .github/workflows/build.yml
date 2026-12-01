@@ -128,6 +128,22 @@ jobs:
           if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|homey\.js$)' | xargs grep -nE "mcp\.athom\.com|api\.athom\.com" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan homey.js roept Athom aan"; exit 1; fi
           echo "homey.js: alleen lezen."
 
+      # aireport.js (wv4465): AI Report (MCP) alleen lezen. Eén fetch, altijd achter verzoekToets, redirects uit; alleen POST op
+      # /oauth/register, /oauth/token en /mcp; op /mcp alleen initialize/notifications/initialized/tools/list/tools/call; tools/call alleen
+      # via leesToets (toolnaam op de leeslijst én gemeten als readOnlyHint, platte argumenten); scope alleen articles:read; geen netwerk- of
+      # procesmodule; geen ander bestand (tests uitgezonderd) noemt aireport.nl.
+      - name: aireport.js mag alleen lezen
+        if: ${{ !cancelled() }}
+        run: |
+          C=$(grep -vE '^\s*(\*|//)' aireport.js)
+          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! echo "$C" | grep -qE "const doel = verzoekToets\('POST', BASIS \+ pad, o\.rpc, o\.toegelaten\);" || ! echo "$C" | grep -qE "redirect: 'error'"; then echo "::error::aireport.js: fetch buiten roep(), zonder verzoekToets of met redirects"; exit 1; fi
+          if ! echo "$C" | grep -qE "^const METHODEN = new Set\(\['initialize', 'notifications/initialized', 'tools/list', 'tools/call'\]\);$"; then echo "::error::aireport.js: MCP-methoden buiten initialize/tools/list/tools/call"; exit 1; fi
+          if ! echo "$C" | grep -qE "^  if \(rpc\.method === 'tools/call'\) leesToets\(rpc\.params, toegelaten\);$" || ! echo "$C" | grep -qE "x\.alleen_lezen === true && x\.destructief !== true\) uit\[x\.naam\]"; then echo "::error::aireport.js: tools/call zonder leeslijst + readOnlyHint"; exit 1; fi
+          if ! echo "$C" | grep -qE "^const SCOPE = 'articles:read';$" || ! echo "$C" | grep -qE "if \(!scopeOk\(j\.scope\)\) throw"; then echo "::error::aireport.js: scope niet beperkt tot articles:read"; exit 1; fi
+          if echo "$C" | grep -nE "require\(['\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|undici)['\"]\)|import\(|process\.binding"; then echo "::error::aireport.js laadt een netwerk- of procesmodule"; exit 1; fi
+          if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|aireport\.js$)' | xargs grep -nE "aireport\.nl" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan aireport.js roept AI Report aan"; exit 1; fi
+          echo "aireport.js: alleen lezen."
+
       # tibber-data.js (wv2625) is sinds 22-11-2026 weg (wv3930, laadhistorie per auto uit): geen enkel bestand (tests uitgezonderd) roept
       # de Tibber Data API nog aan. Daarna in dezelfde stap: nmbrs-data.js en tibber-uur.js alleen lezen.
       - name: Tibber Data API dicht, nmbrs-data.js en tibber-uur.js alleen lezen
