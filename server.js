@@ -6490,6 +6490,7 @@ APP_GLIJD_ROUTES.add('POST /app/briefing/punt');   // wv3685: een tik onder een 
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/wachter');   // wv4124: een wachterknop is David die werkt
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/regels');
 APP_GLIJD_ROUTES.add('POST /app/managers/afspraak/intrekken');   // wv4135: Intrekken = David die beslist   // wv4195: antwoorden per regel versturen is David die antwoordt
+APP_GLIJD_ROUTES.add('POST /app/voor-jou/groep');   // wv4471: Verplaats naar … is David die werkt
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/woord');   // wv3250: een steekwoordkeuze is David die werkt   // wv832: openen of zoeken in Second Brain = David die leest (Fable K11)
 ['POST /app/ideeen/naar-ideeenbus'].forEach(function (r) { APP_GLIJD_ROUTES.add(r); });   // wv761: naar de bus = David die werkt (reageren doet hij sinds wv942 op AIX zelf)
 APP_GLIJD_ROUTES.add('POST /app/financien/rekening');   // wv2292: Bewerk in Saldi = David die werkt
@@ -13641,6 +13642,132 @@ function appVjSplitsingRoute(req, res, d) {
   } else res._app.stil = true;
   appStuur(res, 200, { ok: true, aan: appVjSplitsing() });
 }
+// ── wv4471 (David 1-12-2026 08:08 "tabelstijl ... een lijst, ingedeeld naar substukken ... uitklapbaar"; Ja op "zo bouwen?", variant B) ──
+// Het Overzicht is één ingedeelde lijst. De pod geeft per kaart de groep (vj-groep.js: Davids verplaatsing, kaartveld groep, trefwoorden,
+// module, Socev zelf, anders Todo), simpel (☐), bij (waar het vandaan komt), sinds (aangemaakt) en samen (dezelfde zaak uit twee
+// bronnen). Davids "Verplaats naar …" staat in vj-groep.json: per kaart, en per bron (module, App, manager) zodat de volgende kaart van die
+// bron meteen goed staat. Alleen de pod schrijft dat bestand.
+const APP_VJ_GROEP_PAD = path.join(APP_DATA, 'vj-groep.json');
+function appVjVerplaatst() {
+  const j = appLeesJson(APP_VJ_GROEP_PAD, null);
+  const ok = function (o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+  return { kaart: ok(j && j.kaart), bron: ok(j && j.bron) };
+}
+// "Bij": het voorvoegsel van de titel ("GHAWA — …", "PMA — …") als dat kort is, anders de module of de App, anders Socev
+const APP_VJ_BIJ_MODULE = { kalender: 'Calendar', agenda: 'Agenda', facturen: 'Facturen', bank: 'Bank', financien: 'Financiën', intake: 'Intake', 'ovis-nza': 'OVIS NZa',
+  'wachter-kaarten': 'Nachtwachter', 'personeels-wachter': 'Personeels-wachter', nogbetalen: 'Nog betalen', mail: 'Mail', bandjes: 'Bandjes' };
+function appVjBij(p) {
+  const h = p && p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
+  const t = String(p && p.titel || ''), m = /^\s*([^—:?]{2,28}?)\s+[—:]\s+\S/.exec(t);
+  if (m && !/\s\S+\s\S+\s\S+\s/.test(m[1])) return appKort(appVjGewoon(m[1]), 28);
+  if (h.wachter === 'personeel') return 'Personeels-wachter';
+  if (typeof h.module === 'string' && APP_VJ_BIJ_MODULE[h.module]) return APP_VJ_BIJ_MODULE[h.module];
+  if (h.manager && typeof h.manager === 'string') return appKort(h.manager.charAt(0).toUpperCase() + h.manager.slice(1), 28);
+  if (h.register || h.grondwet) return 'Toestemmingenregister';
+  if (h.wv) return 'Socev';
+  return null;
+}
+function appVjGroepVelden(p, verplaatst, vandaag) {
+  if (!vjGroep) return {};
+  let g;
+  try { g = vjGroep.groepVan(p, verplaatst, vjMoment && vjMoment.isSocev); } catch (e) { logError('vj-groep', e); return {}; }
+  const dl = appVjDeadline(p);
+  return { groep: g.groep, sub: g.sub || undefined, groep_bron: g.bron || undefined, simpel: vjGroep.simpelVan(p) || undefined, bij: appVjBij(p) || undefined,
+    sinds: /^\d{4}-\d{2}-\d{2}/.test(String(p.aangemaakt || '')) ? appYmd(Date.parse(p.aangemaakt)) : undefined,
+    verlopen: dl && dl.datum < vandaag && !appVjVoorbij(p, vandaag) ? true : undefined, voorbij: appVjVoorbij(p, vandaag) || undefined };
+}
+// Kalender (review MOET 4): alleen een herinnering die over een afspraak informeert (vrije herinnering met een kloktijd of een woord als
+// kennismaking, afspraak, vergadering, via Zoom) gaat na de datum naar "Afgehandeld en voorbij". Een termijn of actie (aanzegging, iets uit
+// je deadlines) blijft open en rood tot hij afgehandeld is. Alleen weergave: de kaart blijft open in de databank.
+const APP_VJ_INFO_RE = /\b([01]?\d|2[0-3])[:.][0-5]\d\b|kennismak|afspraak|vergader|bijeenkomst|webinar|via zoom|via teams|borrel|etentje/i;
+function appVjVoorbij(p, vandaag) {
+  const h = p && p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
+  if (h.module !== 'kalender' || !h.herinnering || h.herinnering.vrij !== true) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) || !(p.deadline < vandaag)) return false;
+  return APP_VJ_INFO_RE.test(String(p.titel || ''));
+}
+// wv4471 (review MOET 5): Terug uit Afgehandeld kan 7 dagen, alleen voor een kaart die David zelf afvinkte of wegzette en waar niets achter
+// hangt dat al verder ging: geen klus (de rij is na Gedaan vrijgegeven), geen registerregel uit je deadlines (die is al bijgeschreven), geen besluit.
+const APP_VJ_HEROPEN_MS = 7 * 24 * 3600 * 1000;
+function appVjHeropenKan(p, nu) {
+  if (!p || (p.status !== 'gedaan' && p.status !== 'vervallen') || p.gesloten_door !== 'david' || p.soort === 'besluit') return false;
+  const g = Date.parse(p.gesloten_op || '');
+  if (!Number.isFinite(g) || (nu == null ? Date.now() : nu) - g > APP_VJ_HEROPEN_MS) return false;
+  const h = p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
+  if (Array.isArray(h.wv) && h.wv.length) return false;
+  if (/^herinnering-dl-/.test(String(p.sleutel || '')) || h.register) return false;
+  return true;
+}
+// Dezelfde zaak: de regel krijgt samen = [ids erin], een kaart die erin staat samen_in = id van de regel (de app toont hem binnen de regel)
+function appVjSamen(lijst) {
+  if (!vjGroep) return;
+  let m = {};
+  try {
+    const open = lijst.filter(function (x) { return x.groep && (x.status === 'open' || x.status === 'later') && !x.beantwoord; });
+    m = vjGroep.samenVoeg(open.map(function (x) { return { id: x.id, titel: x.titel, groep: x.groep, bron: x.groep_bron, deadline: x.deadline }; }));
+  } catch (e) { logError('vj-groep', e); return; }
+  Object.keys(m).forEach(function (k) {
+    const kind = lijst.find(function (x) { return x.id === Number(k); }), ouder = lijst.find(function (x) { return x.id === m[k]; });
+    if (!kind || !ouder) return;
+    kind.samen_in = ouder.id;
+    (ouder.samen = ouder.samen || []).push(kind.id);
+  });
+}
+// POST /app/voor-jou/groep {id, groep, per_bron}: David zet een kaart in een andere groep. per_bron (standaard aan) = ook de volgende kaarten
+// van dezelfde bron (module, App of manager); een kaart zonder vaste bron alleen zelf. Geen databank: alleen vj-groep.json.
+function appVjGroepRoute(req, res, d) {
+  if (!vjGroep) return appWeiger(res, 404, 'groepen zitten niet in deze versie van de pod', 'vj-groep module');
+  if (!appTeller('voorjou', APP_VJ_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur (max ' + APP_VJ_PER_UUR + ')', 'grens voor-jou');
+  const id = d && Number(d.id), g = d && vjGroep.geldigeGroep(d.groep);
+  if (!Number.isInteger(id) || id <= 0) return appWeiger(res, 400, 'id ontbreekt', 'vj groep id');
+  if (!g || g === 'lezen') return appWeiger(res, 400, 'onbekende groep', 'vj groep naam');
+  return appVjPunten().then(function (punten) {
+    const p = punten.find(function (x) { return x.id === id; });
+    if (!p) return appWeiger(res, 404, 'deze kaart staat niet (meer) open', 'vj groep kaart');
+    const bron = d.per_bron === false ? null : vjGroep.bronVan(p);
+    const j = appLeesJson(APP_VJ_GROEP_PAD, null) || {};
+    const kaart = j.kaart && typeof j.kaart === 'object' ? j.kaart : {}, per = j.bron && typeof j.bron === 'object' ? j.bron : {};
+    kaart[String(id)] = g;
+    if (bron) per[bron] = g;
+    // oude kaartregels (≥ 300) weg, de nieuwste blijven
+    const ks = Object.keys(kaart);
+    if (ks.length > 300) ks.sort(function (a, b) { return Number(a) - Number(b); }).slice(0, ks.length - 300).forEach(function (k) { delete kaart[k]; });
+    try { appSchrijfJson(APP_VJ_GROEP_PAD, { kaart: kaart, bron: per, op: new Date().toISOString() }); } catch (e) { logError('vj-groep', e); return appWeiger(res, 500, 'opslaan lukte niet', 'vj-groep.json schrijven'); }
+    appStaat.vjCache = null;
+    res._app.reden = 'voor jou groep ' + id + ' → ' + g + (bron ? ' (bron ' + bron + ')' : '');
+    appStuur(res, 200, { ok: true, id: id, groep: g, bron: bron, naam: vjGroep.GROEPEN.find(function (x) { return x.id === g; }).naam });
+  }, function (e) { logError('app-voor-jou', e); appWeiger(res, 503, 'de lijst is nu niet te lezen', 'vj groep lijst'); });
+}
+// Het seintje op een vast moment (07:15, 12:30, 17:15): wat sinds het vorige moment in de lijst kwam, in één zin met alleen groepsnamen en
+// aantallen (vj-groep.bundelZin). De kaart zelf stond al meteen in zijn groep; alleen de telefoon wacht op het moment. Niets nieuw = geen
+// seintje. Eén keer per moment, ook over een herstart heen (vj-seintje.json); alleen de actieve kant (appPushAlle).
+const APP_VJ_SEINT_PAD = path.join(APP_DATA, 'vj-seintje.json');
+const APP_VJ_SEINT_VENSTER_MS = 5 * 60 * 1000;
+async function appVjSeintTik(nu) {
+  if (!vjMoment || !vjGroep) return null;
+  const m = vjMoment.laatsteMoment(nu);
+  if (m == null || nu - m > APP_VJ_SEINT_VENSTER_MS) return null;
+  const st = appLeesJson(APP_VJ_SEINT_PAD, null) || {};
+  if (st.moment === new Date(m).toISOString() || appStaat.vjSeintBezig) return null;
+  appStaat.vjSeintBezig = true;
+  try {
+    const vorig = vjMoment.laatsteMoment(m - 1000);
+    const punten = await appVjPunten();
+    const vandaag = appYmd(nu), verplaatst = appVjVerplaatst();
+    const nieuw = punten.filter(function (p) {
+      const t = Date.parse(p.aangemaakt || '');
+      return appVjZichtbaar(p, vandaag, nu) && p.status === 'open' && Number.isFinite(t) && t > vorig && t <= m;
+    });
+    const zin = vjGroep.bundelZin(nieuw.map(function (p) { return vjGroep.groepVan(p, verplaatst, vjMoment.isSocev).groep; }));
+    appSchrijfJson(APP_VJ_SEINT_PAD, { moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() });
+    if (!zin || !vjGroep.ZIN_RE.test(zin)) return { zin: null };
+    appStaat.vjSeintZin = { zin: zin, op: nu };
+    const r = await appPushAlle('antwoord', 'voor jou ' + vjMoment.momentTekst(m, nu), function (id) { return appPushMag(id); }, { soort: 'voorjou' });
+    console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), zin: zin, apparaten: r.length }));
+    return { zin: zin, apparaten: r.length };
+  } catch (e) { logError('voor-jou-seintje', e); return null; } finally { appStaat.vjSeintBezig = false; }
+}
+if (APP_ECHT) { const t = setInterval(function () { appVjSeintTik(Date.now()).catch(function (e) { logError('voor-jou-seintje', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }
 // Telling voor /app/nieuw en Agents: zichtbare punten (en hoeveel met een deadline binnen 48 u) voor dit apparaat
 // wv4366: met de splitsing aan alleen Davids werk
 async function appVjTelling(a) {
@@ -13797,8 +13924,10 @@ async function appVoorJouRoute(req, res, a, kanaal) {
     try { afl = await appVjAfloopAlle(eigen, nu, af.map); } catch (e) { logError('vj-afloop', e); }
   }
   const split = appVjSplitsing();   // wv4366: Socev-werk apart (socev: true), telt niet mee
+  const verplaatst = appVjVerplaatst();   // wv4471: Davids "Verplaats naar …"
   const lijst = zichtbaar.concat(net, viaKaart).map(function (p) { return Object.assign(appVjKort(p, vandaag), appVjDoel(p, a), { bundel: vjMoment && vjMoment.isMk(p.herkomst) ? 'machinekamer' : undefined, socev: split && appVjIsSocev(p) ? true : undefined, terug_ms: appVjTerugMs(p.id, nu, a.id), beantwoord: appVjBeantwoordKort(p, vr, af.map), auto: p.soort === 'besluit' && typeof telVoorstelKort === 'function' ? telVoorstelKort(p.id) : undefined,   // wv1706: module + doel; wv3771: klaargezet in de auto (alleen weergave)
-    snel: snel[p.id], afloop: appVjAfloopVorm(afl.per[p.id]) }); });   // wv4232
+    snel: snel[p.id], afloop: appVjAfloopVorm(afl.per[p.id]) }, appVjGroepVelden(p, verplaatst, vandaag)); });   // wv4232; wv4471 groep
+  appVjSamen(lijst);   // wv4471: dezelfde zaak uit twee bronnen = één regel
   // wv3100 (David 14-11 23:28, "inbox zero"): wat David vandaag zelf afhandelde (Gedaan, Niet meer nodig, Ja / Nee / Anders op de kaart) en
   // niet meer in de lijst staat, voor de ingeklapte regel "Afgehandeld vandaag" onderaan Voor jou. De app haalt beantwoorde en net gekozen
   // punten zelf uit de lijst; dit is alleen de terugvindplek. Geen lijst van de ronde of een agent (gesloten_door david), hooguit 30.
@@ -13809,9 +13938,10 @@ async function appVoorJouRoute(req, res, a, kanaal) {
     const zelf = p.gesloten_door === 'david' || (p.gesloten_door === 'beheer' && p.status === 'gedaan' && /^Gezien: /.test(String(p.bewijs || '')));
     // wv4232 (L48): ook een eerder beantwoorde kaart zolang de afloop nog loopt, of als hij vandaag klaar kwam
     const x = afl.per[p.id], afloopNu = !!x && (x.open === true || (Number.isFinite(Date.parse(x.t || '')) && appYmd(Date.parse(x.t)) === vandaag));
-    return (p.status === 'gedaan' || p.status === 'vervallen') && zelf && Number.isFinite(g) && (appYmd(g) === vandaag || (p.gesloten_door === 'david' && afloopNu)) && !inLijst.has(p.id);
+    return (p.status === 'gedaan' || p.status === 'vervallen') && zelf && Number.isFinite(g) && (appYmd(g) === vandaag || (p.gesloten_door === 'david' && afloopNu) || appVjHeropenKan(p, nu)) && !inLijst.has(p.id);   // wv4471: wat terug kan, 7 dagen
   }).sort(function (x, y) { return String(y.gesloten_op).localeCompare(String(x.gesloten_op)); }).slice(0, 30)
-    .map(function (p) { return { id: p.id, titel: appKort(p.titel, 120), status: p.status, t: p.gesloten_op, beantwoord: appVjBeantwoordKort(p, vr, af.map), afloop: appVjAfloopVorm(afl.per[p.id]) }; });
+    .map(function (p) { return { id: p.id, titel: appKort(p.titel, 120), status: p.status, t: p.gesloten_op, beantwoord: appVjBeantwoordKort(p, vr, af.map), afloop: appVjAfloopVorm(afl.per[p.id]),
+      heropen: appVjHeropenKan(p, nu) || undefined }; });   // wv4471
   // wv4232 (Codex MOET 2): alleen een bericht waar een getoonde afloopregel naartoe tikt, staat niet ook los in Te lezen
   const aanKaart = new Set();
   lijst.concat(afgehandeld).forEach(function (x) { if (x.afloop && x.afloop.job_id) aanKaart.add(x.afloop.job_id); });
@@ -14004,7 +14134,7 @@ async function appMoetIets(kaarten, nu, af, uitgesteld) {
   let factuurKlaar = null;
   try { factuurKlaar = fb.length && typeof appMoetFactuurKlaar === 'function' ? appMoetFactuurKlaar(fb) : null; } catch (e) { logError('facturen-betaalmelding-klaar', e); }
   return appMoetIetsUit(per, appVragen(), appAgendaKnoppen(), kaarten, nu, jobs, af && af.map, stilNodig ? await appStilteNu() : null,
-    { weg: weg, factuurKlaar: factuurKlaar, momentSinds: vjMoment ? vjMoment.laatsteMoment(nu) : null, uitgesteld: uitgesteld });   // wv3967
+    { weg: weg, factuurKlaar: factuurKlaar, momentSinds: null, uitgesteld: uitgesteld });   // wv3967; wv4471: niets wacht meer op een vast moment
 }
 // wv2317: stilte_state voor Moet iets, 60 s bewaard (Voor jou en de draden vragen elke paar seconden). Onleesbaar: de laatste stand
 // van hooguit 10 min, anders null (dan blijft het bericht gewoon staan, zoals vóór wv2317).
@@ -14032,6 +14162,9 @@ const teLezenMod = (function () { try { if (typeof __dirname !== 'string') retur
 // wv3967: de vaste momenten van Voor jou (vj-moment.js, puur). Ontbreekt hij: geen momentstap en geen uitstel (de databank laat een
 // kaart dan om het moment zelf zien: faalt open, er raakt niets kwijt).
 const vjMoment = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'vj-moment.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('vj-moment-module', e); return null; } })();
+// wv4471 (Overzicht als lijst): groep, simpel, samen en de seintjeszin per Voor jou-kaart (vj-groep.js, puur). Ontbreekt hij: geen
+// groep in de lijst (de app zet alles dan onder Todo, of Onderhoud OVIS als socev).
+const vjGroep = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'vj-groep.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('vj-groep-module', e); return null; } })();
 const APP_TE_LEZEN = path.join(APP_DATA, 'te-lezen.json');
 const APP_TE_LEZEN_KLUS_MS = 30 * 60 * 1000;
 const APP_TE_LEZEN_FOUT_MS = 2 * 60 * 1000;
@@ -14556,7 +14689,7 @@ function appVjUitgangZet(id, soort, job) {
 }
 async function appVoorJouKeuze(req, res, a, d) {
   const id = d.id, keuze = String(d.keuze || ''), van = String(d.van || '');
-  if (!Number.isInteger(id) || id < 1 || id > 999999999 || !Object.hasOwn({ gedaan: 1, later: 1, vanavond: 1, wacht: 1, vervallen: 1, terug: 1 }, keuze)) return appWeiger(res, 400, 'ongeldige keuze', 'voor-jou velden');
+  if (!Number.isInteger(id) || id < 1 || id > 999999999 || !Object.hasOwn({ gedaan: 1, later: 1, vanavond: 1, wacht: 1, vervallen: 1, terug: 1, heropen: 1 }, keuze)) return appWeiger(res, 400, 'ongeldige keuze', 'voor-jou velden');
   if (keuze === 'vanavond' && !VJU) return appWeiger(res, 503, 'Vanavond kan nu niet; kies Morgen', 'vj-uitgang ontbreekt');
   const nu = Date.now(), vandaag = appYmd(nu);
   let tot = null, toon = null;
@@ -14568,7 +14701,7 @@ async function appVoorJouKeuze(req, res, a, d) {
     toon = VJU.vanavondTot(nu);
     if (!toon) return appWeiger(res, 400, 'na 22:00 kan Vanavond niet meer; kies Morgen', 'voor-jou vanavond te laat');
   }
-  if (keuze !== 'terug' && ['open', 'later'].indexOf(van) < 0) return appWeiger(res, 400, 'ongeldige keuze', 'voor-jou van');
+  if (keuze !== 'terug' && keuze !== 'heropen' && ['open', 'later'].indexOf(van) < 0) return appWeiger(res, 400, 'ongeldige keuze', 'voor-jou van');
   if (!(await appRolOk())) return appWeiger(res, 409, 'Socev draait nu op de reservekant; probeer het straks', 'rol passief');
   if (!appTeller('voorjou', APP_VJ_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur (max ' + APP_VJ_PER_UUR + ')', 'grens voor-jou');
   let punten;
@@ -14581,7 +14714,7 @@ async function appVoorJouKeuze(req, res, a, d) {
   // dat David het in de app deed, en bij een besluit ("Al beantwoord") zoekt hij het antwoord zelf in het register.
   const wat = keuze === 'gedaan' ? (p.soort === 'besluit' ? 'Al beantwoord' : 'Gedaan') : keuze === 'later' ? 'Later tot ' + appVjDag(tot)
     : keuze === 'wacht' ? 'Niet nu: wacht op iemand anders, vraag het opnieuw op ' + appVjDag(tot) : keuze === 'vanavond' ? 'Niet nu: vanavond om ' + VJU.klokNL(toon)
-    : keuze === 'vervallen' ? 'Niet meer nodig' : 'Terugdraaien';
+    : keuze === 'vervallen' ? 'Niet meer nodig' : keuze === 'heropen' ? 'Terug (weer open)' : 'Terugdraaien';
   const bewijs = 'app ' + appVjDag(vandaag) + ' ' + appKlok(new Date(nu).toISOString()) + ': David tikte ' + wat;
   let fn = 'mk_voor_jou_status';
   if (keuze === 'terug') {
@@ -14590,6 +14723,10 @@ async function appVoorJouKeuze(req, res, a, d) {
     // wv4194: Vanavond terug = weer meteen zichtbaar (open; een zichtbare later-kaart was dat in feite al)
     if (t.naar === 'vanavond') { fn = 'mk_voor_jou_toon'; body = { p_sleutel: p.sleutel, p_van: 'open', p_toon: null, p_door: 'david', p_bewijs: bewijs, p_was: t.toon || null }; }   // review MOET 1: alleen de eigen Vanavond
     else body = { p_sleutel: p.sleutel, p_van: t.naar, p_naar: t.van, p_door: 'david', p_bewijs: bewijs, p_later_tot: t.van === 'later' ? t.later_tot : null };
+  } else if (keuze === 'heropen') {
+    // wv4471 (Overzicht als lijst, review MOET 5): een afgevinkte kaart kan 7 dagen terug, vanuit Afgehandeld en voorbij
+    if (!appVjHeropenKan(p, nu)) return appWeiger(res, 409, 'deze kaart kan niet meer terug; zeg het Socev als hij toch nog moet', 'voor-jou heropen kan niet');
+    body = { p_sleutel: p.sleutel, p_van: p.status, p_naar: 'open', p_door: 'david', p_bewijs: bewijs };
   } else if (keuze === 'vanavond') {
     fn = 'mk_voor_jou_toon';
     body = { p_sleutel: p.sleutel, p_van: van, p_toon: new Date(toon).toISOString(), p_door: 'david', p_bewijs: bewijs };
@@ -14635,11 +14772,12 @@ async function appVoorJouKeuze(req, res, a, d) {
     if (keuze === 'terug') delete appStaat.vjTerug[id];
     return appStuur(res, 409, { ok: false, fout: 'dit punt is intussen veranderd; ververs de lijst', nu: r && typeof r.nu === 'string' ? r.nu : null });
   }
-  if (keuze === 'terug') { delete appStaat.vjTerug[id]; clearTimeout(appStaat.vjDoorzet[id]); delete appStaat.vjDoorzet[id]; clearTimeout(appStaat.vjVrijgeef[id]); delete appStaat.vjVrijgeef[id]; }
+  if (keuze === 'heropen') { /* geen ↩️ op Terug zelf: vink hem gewoon opnieuw af */ }
+  else if (keuze === 'terug') { delete appStaat.vjTerug[id]; clearTimeout(appStaat.vjDoorzet[id]); delete appStaat.vjDoorzet[id]; clearTimeout(appStaat.vjVrijgeef[id]); delete appStaat.vjVrijgeef[id]; }
   else appStaat.vjTerug[id] = { van: van, naar: keuze === 'wacht' ? 'later' : keuze, later_tot: van === 'later' ? (p.later_tot || null) : null, tot: nu + APP_VJ_TERUG_MS, apparaat: a.id,
     toon: keuze === 'vanavond' && r.punt && r.punt.toon_vanaf ? r.punt.toon_vanaf : undefined };
   if (keuze === 'vervallen') appVjDoorzetLater(id, p.sleutel);   // wv506: de klus erachter na de ↩️-minuut ook dicht
-  if (keuze !== 'terug' && keuze !== 'vanavond' && typeof hkNaKeuze === 'function') hkNaKeuze(p.sleutel);   // wv3905: herinneringskaart → de tik na de ↩️-minuut in het register
+  if (keuze !== 'terug' && keuze !== 'vanavond' && keuze !== 'heropen' && typeof hkNaKeuze === 'function') hkNaKeuze(p.sleutel);   // wv3905: herinneringskaart → de tik na de ↩️-minuut in het register
   const metKlus = p.soort !== 'besluit' && !!(p.herkomst && Array.isArray(p.herkomst.wv) && p.herkomst.wv.length);   // review wv1853 #5
   if (keuze === 'gedaan' && metKlus) appVjVrijgeefLater(id, p.sleutel);   // wv1853: de klus erachter na de ↩️-minuut vrij
   Object.keys(appStaat.vjTerug).forEach(function (k) { if (appStaat.vjTerug[k].tot <= nu) delete appStaat.vjTerug[k]; });
@@ -14648,7 +14786,7 @@ async function appVoorJouKeuze(req, res, a, d) {
   const melding = keuze === 'gedaan' && vwGezien ? 'Gedaan. Gezien: ' + vwGezien + '.' : keuze === 'gedaan' ? (metKlus ? 'Gedaan. De klus erachter gaat zo verder en meet of het gelukt is.' : 'Gedaan. Socev kijkt bij de volgende ronde of het ook zo gemeten wordt.')
     : keuze === 'later' ? 'Op later gezet tot ' + appVjDag(tot) + '.' : keuze === 'wacht' ? 'Komt ' + appVjDag(tot) + ' terug; dan vraagt Socev het opnieuw.'
     : keuze === 'vanavond' ? (blijft ? 'Deze kaart moet vandaag af; hij blijft in je lijst.' : 'Komt vanavond om ' + VJU.klokNL(Date.parse(q.toon_vanaf)) + ' terug.')
-    : keuze === 'vervallen' ? 'Weggehaald: niet meer nodig.' : 'Teruggedraaid.';
+    : keuze === 'vervallen' ? 'Weggehaald: niet meer nodig.' : keuze === 'heropen' ? 'Staat weer open.' : 'Teruggedraaid.';
   appStuur(res, 200, { ok: true, melding: melding, blijft: blijft || undefined, punt: Object.assign(appVjKort(Object.assign({}, p, { status: q.status || p.status, later_tot: q.later_tot, toon_vanaf: q.toon_vanaf }), vandaag), { terug_ms: appVjTerugMs(id, Date.now(), a.id) }) });
 }
 
@@ -18275,6 +18413,9 @@ function appSeintjeStand(req, res, reg) {
     const uit = { ok: true, toon: appSeintjeToon(a.id, s) };
     // wv4121: welke soorten sinds de vorige vraag van deze service worker (alleen vaste woorden; de tekst staat in sw.js)
     try { const h = appSeintjeSoortHaal(a.id); if (h) { uit.soorten = h.soorten; if (h.herhaal) uit.herhaal = true; } } catch (e) { logError('seintje-soort', e); }
+    // wv4471: de zin van het Voor jou-seintje (alleen groepsnamen en aantallen; vj-groep.ZIN_RE), hooguit 6 uur oud
+    const vz = appStaat.vjSeintZin;
+    if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;
     appStuur(res, 200, uit);
   }, function () { appWeiger(res, 409, 'passief', 'seintje-stand rol'); });
 }
@@ -18724,6 +18865,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/voor-jou') return appVoorJouRoute(req, res, a);   // wv335
         if (route === 'GET /app/voor-jou/kanaal') return appVoorJouRoute(req, res, a, true);   // wv926 (Fable #1) / wv946: de app vraagt alleen nog deze; /app/voor-jou blijft voor een oude app in de cache
         if (route === 'GET /app/voor-jou/splitsing' || route === 'POST /app/voor-jou/splitsing') return appVjSplitsingRoute(req, res, d);   // wv4366
+        if (route === 'POST /app/voor-jou/groep') return appVjGroepRoute(req, res, d);   // wv4471
         if (route.indexOf('GET /app/voor-jou/') === 0) return appVoorJouDetail(req, res, a, route.slice('GET /app/voor-jou/'.length));
         if (route === 'POST /app/voor-jou/keuze') return appVoorJouKeuze(req, res, a, d);
         if (route === 'POST /app/voor-jou/woord') return appVoorJouWoord(req, res, a, d);   // wv3250

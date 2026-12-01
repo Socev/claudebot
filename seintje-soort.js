@@ -8,7 +8,7 @@
 // bezorgde push door de volgende. Een vraag en daarna een rapport kunnen zo als één push binnenkomen; dan moet de service worker
 // beide soorten horen, anders overschrijft het rapport de vraag alsnog.
 
-const SOORTEN = ['vraag', 'storing', 'machinekamer', 'antwoord'];   // volgorde = voorrang bij tonen
+const SOORTEN = ['vraag', 'storing', 'voorjou', 'machinekamer', 'antwoord'];   // wv4471: voorjou = het seintje op een vast moment   // volgorde = voorrang bij tonen
 const BEWAAR_MS = 6 * 3600 * 1000;   // = APP_PUSH_TTL_S: langer houdt de pushdienst een seintje ook niet vast
 
 function geldig(s) { return SOORTEN.indexOf(s) >= 0; }
