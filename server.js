@@ -5155,6 +5155,35 @@ function handleRequest(req, res) {
     }); });
   }
 
+  // ── wv4466: huurfactuur RondOm 2027 (machinekamer; body-secret zoals /facturen/boekstuk). {actie: stand | proef (termijn: de vaste factuur van die
+  // maand naar Davids testalias via de verzender, zonder cc) | kaart (voorbeeld: proef|gmail; de eenmalige vrijgavekaart met de registerrij) |
+  // ronde (de tik nu)}. Versturen aan RondOm doet alleen de ronde, na Davids vrijgave en met de registerrij op 'aan'.
+  if (req.method === 'POST' && req.url === '/facturen/huur') {
+    return rolPoort(res, function () { readBody(req, function (d) {
+      if (!d) { res.writeHead(400); return res.end('bad json'); }
+      if (!SECRET || typeof d.secret !== 'string' || Buffer.byteLength(d.secret) !== Buffer.byteLength(SECRET) ||
+          !crypto.timingSafeEqual(Buffer.from(d.secret), Buffer.from(SECRET))) { res.writeHead(401); return res.end('unauthorized'); }
+      const stuur = function (st, j) { reqLogExtra(res, { huur: String(d.actie || '').slice(0, 10), ok: !!(j && j.ok) }); res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+      if (!HU_MOD || !facturenMod) return stuur(404, { ok: false, fout: 'de huurfactuur zit niet in deze versie van de pod' });
+      const fdb = facturenOpen();
+      if (!fdb || !rolPrimair()) return stuur(409, { ok: false, fout: 'Facturen draait alleen op de primaire Olares-kant' });
+      const actie = String(d.actie || '');
+      (async function () {
+        if (actie === 'stand') return stuur(200, { ok: true, huur: huInfo() });
+        if (actie === 'ronde') { await huTik(); return stuur(200, { ok: true, huur: huInfo() }); }
+        if (actie === 'kaart') { const x = await huKaartZet(fdb, d.voorbeeld === 'proef' ? 'proef' : 'gmail'); return stuur(x.status, x.j); }
+        if (actie === 'proef') {
+          if (!(await potVzVerzenderOk('huur'))) return stuur(409, { ok: false, fout: 'de verzender kent bron huur nog niet (gepubliceerde versie wijkt af van het image of workflow uit)' });
+          const u = await HU_MOD.proef(huIo(fdb), { termijn: String(d.termijn || ''), aan: HU_PROEF_AAN, van: HU_VAN });
+          facturenMod.audit(fdb, { wie: 'machinekamer', wat: 'huur_proef', object_soort: 'huur', object_id: HU_MOD.HUUR.sleutel + ':proef-' + String(d.termijn || '').slice(0, 7), entiteit: HU_MOD.HUUR.entiteit,
+            na: ({ ok: !!u.ok, status: u.status || null, code: u.code || null, reden: u.reden || null, sha256: u.sha256 || null }) });
+          return stuur(u.ok ? 200 : 409, u);
+        }
+        return stuur(400, { ok: false, fout: 'actie is stand, proef, kaart of ronde' });
+      })().catch(function (e) { logError('facturen-huur', e); stuur(500, { ok: false, fout: 'fout op de pod: ' + String(e && e.message || e).replace(/https?:\/\/\S+/g, '<url>').slice(0, 120) }); });
+    }); });
+  }
+
   // ── wv1275: datumdetector (SB2 fase 2). Body-secret zoals /run; geen rolPoort: alleen rekenen (en het schaduwlog), dus op beide
   // kanten. Uitkomst = socev-datum uit de scripts-release van dat moment (datums.js). 404 als de module niet in de release zit.
   if (req.method === 'POST' && reqPath(req) === '/datums') {
@@ -14573,6 +14602,8 @@ function appVjKnopStand(p, rv, afgeleid) {
   if (gev === null && /^herinnering-[0-9a-f]{10}$/.test(String(p.sleutel || '')) && typeof herinneringen !== 'undefined' && herinneringen) gev = 'versturen';
   // wv2316: de vrijgavekaart van het boekstuk Google Home is altijd gevoelig (versturen aan een derde), welke woorden er ook staan
   if (gev === null && /^boekstuk-vrijgave-\d{1,9}$/.test(String(p.sleutel || ''))) gev = 'versturen';
+  // wv4466: idem de vrijgavekaart van de huurfactuur RondOm
+  if (gev === null && /^huur-vrijgave-\d{1,9}$/.test(String(p.sleutel || ''))) gev = 'versturen';
   // wv2347: een kaart die de grondregels raakt (vlag van werkvoorraad.py --voor-jou, via mk_voor_jou_van_wv in herkomst) is altijd gevoelig
   if (gev === null && p.herkomst && typeof p.herkomst === 'object' && p.herkomst.grondwet === true) gev = 'grondwet';
   // wv4016: vraag uit de briefing: het strengste van Socevs label (herkomst.briefing.gevoelig) en de eigen classificatie hierboven
@@ -15374,6 +15405,15 @@ async function appVoorJouKnop(req, res, reg, a, s, d) {
       : !bs.reden && k.gevoelig ? ' (Boekstuk-vrijgave: de pod legt deze vrijgave zelf vast in de Facturen-databank zodra deze druk is aangenomen; vanaf de 3e van de volgende maand verstuurt de pod het boekstuk op een werkdag tussen 09:00 en 12:00 zelf aan je vader. Jij doet niets en verstuurt niets; bevestig het David in één zin.)'
       : ' (Boekstuk-vrijgave NIET vastgelegd: ' + (bs.reden || 'geen verse vingerafdruk') + '. Het boekstuk blijft elke maand een concept in Gmail. Zeg dat kort; jij verstuurt niets.)');
   }
+  // wv4466: vrijgavekaart van de huurfactuur RondOm ("… vanaf 4 januari elke maand zelf versturen (toestemmingenregister)?"). Zelfde vorm als het
+  // boekstuk: de pod legt de vrijgave zelf vast in facturen.sqlite (huur_vrijgave); de registerrij zet de machinekamer met dezelfde Ja.
+  if (!pot && !bs && /^huur-vrijgave-\d{1,9}$/.test(String(p.sleutel || ''))) {
+    bs = await huKnopVoor(p, a);
+    if (!bs.reden) bs.huur = true;
+    ctx = context + (keuze !== 'ja' ? ' (Huurfactuur-vrijgave: geen Ja, dus niets vrijgegeven; de huurfactuur RondOm wordt elke maand een concept in Gmail. Zeg dat kort; jij verstuurt niets.)'
+      : !bs.reden && k.gevoelig ? ' (Huurfactuur-vrijgave: de pod legt deze vrijgave zelf vast in de Facturen-databank zodra deze druk is aangenomen; de machinekamer zet daarna de regel in het toestemmingenregister. Vanaf 4 januari stuurt de pod de huurfactuur op de verzenddag tussen 09:00 en 12:00 zelf aan RondOm met Exact in cc. Jij doet niets en verstuurt niets; bevestig het David in één zin.)'
+      : ' (Huurfactuur-vrijgave NIET vastgelegd: ' + (bs.reden || 'geen verse vingerafdruk') + '. De huurfactuur wordt elke maand een concept in Gmail. Zeg dat kort; jij verstuurt niets.)');
+  }
   // wv3677: aantal-kaart van pot-antwoord ("Praktijk X geeft N door (mail van d-m). Overnemen?"). De pod schrijft het aantal zelf via de API
   // van de app (logboek oud → nieuw), alleen als de stand nog is wat de kaart toonde; nooit het taalmodel. Socev hoort wat er gebeurt.
   let aw = null;
@@ -15501,6 +15541,7 @@ async function appVoorJouKnop(req, res, reg, a, s, d) {
     { tekst: tekst, bericht: bericht, inhoudHash: inhoudHash, context: pot || bs || aw ? ctx : ov ? context + ov.context : ctxIb, gevoelig: k.gevoelig || (!pot && !!ib) || !!bs,
       bijStart: ov ? function (kz, g) { bijStart(kz, g); return ov.staart(a); } : bijStart,
       naStart: aw ? function (kz) { potAwNaStart(aw, kz); } : ov ? ov.naStart : pot && !pot.reden ? function (kz, gevoeligJa, ap, bevestiging, vraagId) { potVzVrijgeven(pot.v, kz, gevoeligJa, ap, bevestiging, vraagId); }
+        : bs && !bs.reden && bs.huur ? function (kz, gevoeligJa, ap, bevestiging, vraagId) { huVrijgeven(bs.v, kz, gevoeligJa, ap, bevestiging, vraagId); }
         : bs && !bs.reden ? function (kz, gevoeligJa, ap, bevestiging, vraagId) { bsVrijgeven(bs.v, kz, gevoeligJa, ap, bevestiging, vraagId); }
         : !pot && ib && !ib.afgehandeld ? function (kz, gevoeligJa, ap, bevestiging, vraagId) {
           if (kz === 'nee') { try { ideeen.bundelNee(ib.kaart); } catch (e) { logError('ideeen-plaats', e); } return; }
@@ -20071,6 +20112,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'doorgeefluik',         // wv1267: regel in de machinekamer als David een opdracht via Socev op de werklijst zette
   'manager',              // wv895: rapport van een manager-ronde op afroep (machinekamer; soort antwoord als David of Socev hem startte)
   'facturen-boekstuk',    // wv2316: boekstuk Google Home naar André (verstuurd = archief; concept of vraag = dag)
+  'facturen-huur',        // wv4466: huurfactuur RondOm 2027 (gestuurd = archief; concept of vraag = dag)
   'aankomst',             // wv4207 (3C199): kaart bij aankomst op de praktijk (wat daar vandaag speelt, wie er werkt); hoofdkanaal, soort dag
   'weer-avond',           // wv2605: avondseintje bij vroeg vertrek (gladheid/storm/onweer/KNMI 05:00–08:00 morgen); hoofdkanaal, soort dag
   'nieuwsbrief',          // wv2190: wekelijkse bloemlezing uit de nieuwsbrieven (za 09:15, AI - Nieuwsbrief-bloemlezing); hoofdkanaal, soort dag
@@ -24348,7 +24390,7 @@ function facturenInfo() {
   const routes = !!facturenRoutes;
   try {
     const f = facturenOpen();
-    if (f) return Object.assign(facturenMod.health(f), routes ? { routes: true, koerier: facturenKoerierInfo(f), kaart: facturenKaartInfo(), paypal: facturenPaypalInfo(), maandspec: facturenMaandspecInfo(), boekstuk: typeof bsInfo === 'function' ? bsInfo() : undefined, sepa_door: typeof sdInfo === 'function' ? sdInfo() : undefined, nogbetalen: typeof nbInfo === 'function' ? nbInfo() : undefined, nogbetalen_herinnering: typeof nhInfo === 'function' ? nhInfo() : undefined, waarnemers: !!docplanTotaal, roosternamen: !!docplanKoppel, jaaropgaaf: !!docplanJaaropgaaf, rekeningen: !!docplanRekeningen } : { aan: false, opslag: true, routes: false });
+    if (f) return Object.assign(facturenMod.health(f), routes ? { routes: true, koerier: facturenKoerierInfo(f), kaart: facturenKaartInfo(), paypal: facturenPaypalInfo(), maandspec: facturenMaandspecInfo(), boekstuk: typeof bsInfo === 'function' ? bsInfo() : undefined, huur: typeof huInfo === 'function' ? huInfo() : undefined, sepa_door: typeof sdInfo === 'function' ? sdInfo() : undefined, nogbetalen: typeof nbInfo === 'function' ? nbInfo() : undefined, nogbetalen_herinnering: typeof nhInfo === 'function' ? nhInfo() : undefined, waarnemers: !!docplanTotaal, roosternamen: !!docplanKoppel, jaaropgaaf: !!docplanJaaropgaaf, rekeningen: !!docplanRekeningen } : { aan: false, opslag: true, routes: false });
     return Object.assign({ aan: true, schema: null, passief: !facturenMagOpenen(), fout: facturenFout ? facturenFout.code : undefined }, routes ? { routes: true } : { aan: false, opslag: true, routes: false });
   } catch (e) { return { aan: routes, fout: true }; }
 }
@@ -24768,7 +24810,7 @@ async function facturenSpecMailluik(c) {
   if (!geheim) throw zeker('mailluik niet ingericht', 'het mailluik is op de pod niet ingericht');
   // wv2465: ook meerdere bijlagen (c.bijlagen: SEPA-batch + specificatie); anders de ene c.bijlage
   const bijl = Array.isArray(c.bijlagen) ? c.bijlagen : [c.bijlage];
-  const body = JSON.stringify({ secret: geheim, aan: c.aan, onderwerp: String(c.onderwerp || '').slice(0, 150), bericht: String(c.bericht || '').slice(0, 6000),
+  const body = JSON.stringify({ secret: geheim, aan: c.aan, ...(c.cc ? { cc: String(c.cc) } : {}), onderwerp: String(c.onderwerp || '').slice(0, 150), bericht: String(c.bericht || '').slice(0, 6000),
     ...(bijl.length ? { bijlagen: bijl.map(function (b) { return { naam: b.naam, mime: b.mime, inhoud_base64: b.inhoud_base64 }; }) } : {}), ...(c.thread_id ? { thread_id: String(c.thread_id) } : {}) });   // wv4027: zonder bijlage = gewoon tekstconcept
   for (let poging = 0; poging < 2; poging++) {
     let url;
@@ -40098,7 +40140,7 @@ function potVzInfo() {
 const POT_VZ_GEHEIM_NAAM = 'n8n_verzender_versturen_secret';
 // sha256 van de jsCode van de Code-knoop Toetsen in AI - Facturen-verzender, zoals gepubliceerd door wv921. Wijkt de workflow af, dan
 // verstuurt de pod niets en wordt alles concept (Fable #10). Bewuste wijziging aan de verzender = deze waarde mee wijzigen (nieuw image).
-const POT_VZ_TOETSEN_SHA = process.env.POT_VZ_TOETSEN_SHA_TOETS || '2e60f6b4c0f6baacc547ff86e4e9c95db9376dc84420dadd5fa81bc0d2c2c30b';
+const POT_VZ_TOETSEN_SHA = process.env.POT_VZ_TOETSEN_SHA_TOETS || 'f286cd96814b75e2a94b1622160e6a6eb4ce830e689b4dbdb51a86dcf90a3dc9';
 // wv4243 (C17 deel 4): de overgangshashes van wv2316/2465/2480/3369/3455 zijn weg; de gepubliceerde Toetsen-code is sinds 20-11 die van
 // POT_VZ_TOETSEN_SHA (gemeten 27-11). Elke bron eist nu dezelfde, gepubliceerde versie van de hele verzender (POT_VZ_WF_SHA hieronder).
 function potVzToetsenMag(ts) { return ts === POT_VZ_TOETSEN_SHA; }
@@ -40118,9 +40160,10 @@ async function potVzVerzendGeheim() {
 const POT_VZ_MERK_SHA = process.env.POT_VZ_MERK_SHA_TOETS || '92594dfa5edd9ea7b656dd1b4a8c1f831b86c22e0de42d7fa53c0f303b6117bb';
 const POT_VZ_GEHEIM_SHA = '675ccb2c6d979175f015301fb6b6614ccc2952f5f2f7a855a0262fd7b84019c9';
 // wv4243 (C17 deel 4, review verzenden § 7): sha256 van de hele gepubliceerde versie van AI - Facturen-verzender (alle knopen en
-// verbindingen, zie potVzWfHash), berekend uit de live gepubliceerde versie c4fb9551 op 27-11-2026. Bewuste wijziging aan de verzender in n8n =
+// verbindingen, zie potVzWfHash), berekend uit de live gepubliceerde versie c4fb9551 op 27-11-2026; wv4466 (1-12-2026): dezelfde versie met de
+// Toetsen- en Tel verstuurd-code van bron huur (tools/n8n). Bewuste wijziging aan de verzender in n8n =
 // deze waarde in dezelfde uitrol mee wijzigen; tot dan gaat alles als concept (box-rij 'toetsen').
-const POT_VZ_WF_SHA = process.env.POT_VZ_WF_SHA_TOETS || '3dbd8cc5126784a86c7908522813288a1cf010339167fb1c15c42599aa3711dd';
+const POT_VZ_WF_SHA = process.env.POT_VZ_WF_SHA_TOETS || '574bb460d6a70fc1a7253839ccc40edaab234569a9da1c77c2383c72ff9aec71';
 // Vaste vorm van een versie: knopen op naam gesorteerd, zonder position/id/webhookId (zet n8n zelf), credentials alleen {type: id},
 // zonder notitieknopen; verbindingen volledig; sleutels recursief gesorteerd.
 function potVzWfHash(nodes, connections) {
@@ -40632,6 +40675,131 @@ async function bsTik() {
   } finally { bsStaat.bezig = false; }
 }
 setInterval(function () { bsTik().catch(function (e) { logError('facturen-boekstuk', e); }); }, BS_TIK_MS).unref();
+// ── wv4466: huurfactuur RondOm 2027 elke maand zelf versturen (David 1-12-2026 07:54/07:58; Ja met verse vingerafdruk 10:29, vraag-id d7e31d39) ──
+// Ontwerp: vault "01_Ontwikkeling/Huurfactuur RondOm 2027 - elke maand zelf versturen (ontwerp 1-12-2026).md"; de logica staat in facturen-huur.js
+// (puur). Tik elke 10 minuten (zelfde ritme als het boekstuk), alleen de primaire kant: op de verzenddag van de maand (de 1e, of de eerstvolgende
+// werkdag) vanaf 09:00 de vaste PDF (FACTUREN_DIR/huur/<nummer>.pdf, sha256 in de module) aan RondOm met Exact in cc via AI - Facturen-verzender
+// bron huur met het eigen verzendgeheim van pot (geen nieuw geheim), alleen na Davids eenmalige vrijgave met verse vingerafdruk (huur_vrijgave)
+// én met de rij huurfactuur-rondom-2027 in het toestemmingenregister op 'aan'; anders een Gmail-concept aan dezelfde adressen via het mailluik
+// met één regel in de app. Staat en spoor in facturen.sqlite (huur_verzending, huur_vrijgave, audit). Schakelaar FACTUREN_HUUR: uit = niets,
+// concept = alleen concepten, anders automatisch na vrijgave en registerrij.
+const HU_MOD = (function () { const p = path.join(__dirname, 'facturen-huur.js'); try { return fs.existsSync(p) ? require(p) : null; } catch (e) { logError('facturen-huur', e); return null; } })();
+const HU_TIK_MS = 10 * 60 * 1000;
+const HU_PROEF_AAN = 'd.schaap+facturentest@gmail.com';   // Davids eigen testalias (ook op AAN_HUUR van de verzender, zonder cc)
+const HU_VAN = '"David Schaap" <dokterschaap@gmail.com>';   // zelfde afzender als bron pot en boekstuk (POT_VAN in de Toetsen-code)
+const HU_REGISTER = process.env.HUUR_REGISTER || '/opt/data/mk-scripts/toestemmingen.json';
+const huStaat = { bezig: false, laatste: null, uitkomst: null, fouten_op_rij: 0, rij: {}, box: {} };
+function huModus() { const w = String(process.env.FACTUREN_HUUR || '').trim().toLowerCase(); return w === 'uit' ? 'uit' : w === 'concept' ? 'concept' : 'auto'; }
+function huAan() { return !!HU_MOD && !!facturenMod && SERVER_ECHT && rolPrimair() && huModus() !== 'uit'; }
+// De vaste PDF op de pod (map 700 van claude, niet in de vault: daar kan socev een bestand vervangen). Ontbreekt of afwijkend = de module weigert.
+function huPdf(nummer) {
+  if (!/^HUUR2027\d{3}$/.test(String(nummer))) return null;
+  try { return fs.readFileSync(path.join(FACTUREN_DIR, 'huur', nummer + '.pdf')); } catch (e) { return null; }
+}
+// Staat de rij huurfactuur-rondom-2027 in het toestemmingenregister op 'aan'? Niet te lezen = nee (dan concept).
+function huRegisterAan() {
+  try { const r = JSON.parse(fs.readFileSync(HU_REGISTER, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === HU_MOD.HUUR.registerrij && x.status === 'aan'; })); }
+  catch (e) { return false; }
+}
+const HU_ZET = ['status', 'reden', 'verzonden_op', 'message_id'];
+const HU_RIJ = ['termijn', 'nummer', 'status', 'aan', 'cc', 'pdf_sha256', 'reden', 'aangemaakt_op', 'bijgewerkt_op'];
+function huStaatIo(fdb) {
+  const R = HU_MOD.HUUR.sleutel, wanneer = function () { return new Date().toISOString(); };
+  return {
+    lees: function (t) { return fdb.db.prepare('SELECT * FROM huur_verzending WHERE reeks = ? AND termijn = ?').get(R, t) || null; },
+    open: function () { return fdb.db.prepare("SELECT * FROM huur_verzending WHERE reeks = ? AND status IN ('verzenden','concept_bezig','onzeker') ORDER BY termijn").all(R); },
+    reserveer: function (rij) {
+      return facturenMod.transactie(fdb, function () {
+        const v = HU_RIJ.map(function (k) { return rij[k] === undefined ? null : rij[k]; });
+        // geen OR IGNORE (slikt ook een CHECK-fout); alleen een bestaande termijn (of zijn nummer, de unieke index kan eerst botsen) = "bestond al"
+        let r;
+        try { r = fdb.db.prepare('INSERT INTO huur_verzending (reeks, ' + HU_RIJ.join(', ') + ') VALUES (?' + ', ?'.repeat(HU_RIJ.length) + ')').run(R, ...v); }
+        catch (e) { if (/UNIQUE constraint failed: huur_verzending\.(reeks, huur_verzending\.termijn|nummer)$/.test(String(e && e.message))) return false; throw e; }   // nummer hoort 1-op-1 bij de termijn
+        if (Number(r.changes) !== 1) return false;
+        facturenMod.audit(fdb, { wie: 'pod (huur-ronde)', wat: 'huur_' + rij.status, object_soort: 'huur', object_id: R + ':' + rij.termijn, entiteit: HU_MOD.HUUR.entiteit,
+          na: ({ nummer: rij.nummer, reden: rij.reden || null, sha256: rij.pdf_sha256 || null }), wanneer: wanneer() });
+        return true;
+      });
+    },
+    zet: function (t, van, velden) {
+      const k = Object.keys(velden).filter(function (x) { return HU_ZET.indexOf(x) >= 0; });
+      return facturenMod.transactie(fdb, function () {
+        const r = fdb.db.prepare('UPDATE huur_verzending SET ' + k.map(function (x) { return x + ' = ?'; }).join(', ') + ', bijgewerkt_op = ? WHERE reeks = ? AND termijn = ? AND status = ?')
+          .run(...k.map(function (x) { return velden[x] == null ? null : velden[x]; }), wanneer(), R, t, van);
+        if (Number(r.changes) !== 1) return false;
+        facturenMod.audit(fdb, { wie: 'pod (huur-ronde)', wat: 'huur_' + (velden.status || van), object_soort: 'huur', object_id: R + ':' + t, entiteit: HU_MOD.HUUR.entiteit,
+          voor: ({ status: van }), na: ({ reden: velden.reden || null, message_id: velden.message_id || null }), wanneer: wanneer() });
+        return true;
+      });
+    },
+    vrijgave: function () { return fdb.db.prepare('SELECT * FROM huur_vrijgave WHERE reeks = ? AND vraag_id IS NOT NULL AND ingetrokken_op IS NULL ORDER BY id DESC LIMIT 1').get(R) || null; },
+  };
+}
+async function huBericht(tekst, soort) {
+  const d = { kanaal: 'hoofd', bron: 'facturen-huur', klasse: 'normaal', tekst: tekst, sleutel: 'facturen-huur-' + crypto.createHash('sha256').update(tekst).digest('hex').slice(0, 16) };
+  if (soort) d.soort = soort;
+  const r = await berichtIntern(d);
+  if (!r || r.status !== 200) throw new Error('bericht niet bezorgd (' + (r && r.status) + ')');
+}
+function huIo(fdb) {
+  return {
+    pdf: huPdf, zoek: bsZoek, staat: huStaatIo(fdb), registerAan: huRegisterAan,
+    verzenderOk: function () { return potVzVerzenderOk('huur'); },
+    verstuur: potVzVerstuur,
+    concept: async function (c) { return facturenSpecMailluik(c); },
+    // "gestuurd." is alleen nieuws (archief, geen seintje); al het andere vraagt iets van David (dag)
+    bericht: function (tekst) { return huBericht(tekst, / gestuurd\.$/.test(tekst) ? undefined : 'dag'); },
+  };
+}
+// Box: één rij per reden per dag (onthouden in het geheugen; een storing pas na 5 tikken op rij)
+function huBox(reden, tekst) {
+  const dag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  if (huStaat.box[reden] === dag) return;
+  huStaat.box[reden] = dag;
+  try {
+    const pad = path.join(VAULT, '00_Systeem', 'Meldingen', 'machinekamer.md');
+    const t = VV().lees(pad);
+    const eerste = /\n## \[[a-z]{2,10}\] \d{4}-\d{2}-\d{2}/.exec(t);
+    if (!eerste) return;
+    const tijd = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16);
+    const rij = '\n## [direct] ' + tijd + ' — Huurfactuur RondOm: ' + String(reden).slice(0, 40) + ' #rondom-maandfacturen (pod, automatisch)\n' +
+      '- status: open\n- van: pod huTik (server.js, elke 10 min; hooguit 1× per dag per reden)\n' +
+      '- gemeten: ' + String(tekst || '').replace(/[\r\n]+/g, ' ').replace(/https?:\/\/\S+/g, '<url>').slice(0, 220) + '\n' +
+      '- gevolg als er niets gebeurt: de huurfactuur van deze maand gaat niet vanzelf; om 12:00 wordt het een concept (of er komt een regel aan David).\n' +
+      '- voorstel: /health facturen.huur bekijken; staat in facturen.sqlite huur_verzending (alleen lezen); verzender: POT_VZ_TOETSEN_SHA/POT_VZ_WF_SHA tegen de gepubliceerde verzender.\n';
+    VV().schrijf(pad, t.slice(0, eerste.index) + rij + t.slice(eerste.index));
+  } catch (e) { logError('facturen-huur-box', e); }
+}
+function huInfo() {
+  if (!HU_MOD) return undefined;
+  let v = null, rijen = [];
+  try { const f = facturenOpen(); if (f) { v = f.db.prepare("SELECT id, kaart_sleutel, vraag_id IS NOT NULL AS vrij, ingetrokken_op IS NOT NULL AS ingetrokken FROM huur_vrijgave WHERE reeks = 'rondom-2027' ORDER BY id DESC LIMIT 1").get() || null;
+    rijen = f.db.prepare("SELECT termijn, status, verzonden_op FROM huur_verzending WHERE reeks = 'rondom-2027' ORDER BY termijn").all(); } } catch (e) { v = null; }
+  const pdfOk = HU_MOD.REEKS.filter(function (r) { const b = huPdf(r.nummer); return !!b && crypto.createHash('sha256').update(b).digest('hex') === r.sha256; }).length;
+  return { aan: huAan(), modus: huModus(), register_aan: huRegisterAan(), laatste_tik: huStaat.laatste, fouten_op_rij: huStaat.fouten_op_rij,
+    termijnen: HU_MOD.REEKS.length, pdf_ok: pdfOk, volgende: (HU_MOD.REEKS.find(function (r) { return !rijen.some(function (x) { return x.termijn === r.termijn; }); }) || {}).termijn || null,
+    vrijgave: v ? { id: v.id, vrij: !!v.vrij, ingetrokken: !!v.ingetrokken } : null, verzonden: rijen.map(function (x) { return { termijn: x.termijn, status: x.status }; }), uitkomst: huStaat.uitkomst };
+}
+async function huTik() {
+  if (huStaat.bezig || !huAan()) return;
+  const fdb = facturenOpen();
+  if (!fdb) return;
+  huStaat.bezig = true;
+  try {
+    const u = await HU_MOD.ronde(huIo(fdb), { nu: Date.now(), modus: huModus(), van: HU_VAN });
+    huStaat.laatste = new Date().toISOString(); huStaat.fouten_op_rij = 0;
+    if (u.stap !== 'niets' && u.stap !== 'al') huStaat.uitkomst = { termijn: u.termijn, stap: u.stap, reden: u.reden ? String(u.reden).slice(0, 160) : undefined };
+    if (u.stap !== 'niets' && u.stap !== 'al' && u.stap !== 'wacht') schrijfLog(nu() + ' facturen-huur ' + velden({ termijn: u.termijn, stap: u.stap, fouten: u.fouten.join(',') || undefined }));
+    ['luik', 'toetsen'].forEach(function (r) { huStaat.rij[r] = u.fouten.indexOf(r) >= 0 ? (huStaat.rij[r] || 0) + 1 : 0; if (huStaat.rij[r] === 5) huBox(r, 'stap ' + r + ' faalde 5 tikken op rij' + (r === 'toetsen' ? ' (de gepubliceerde verzender wijkt af van het image of kent bron huur niet)' : '')); });
+    if (u.stap === 'onzeker' || u.stap === 'concept_onzeker' || u.stap === 'concept_mislukt' || u.stap === 'niet_gemaakt') huBox(u.stap, 'termijn ' + u.termijn + ': ' + u.stap + (u.reden ? ' (' + u.reden + ')' : ''));
+    if (u.fouten.indexOf('bericht') >= 0) huBox('bericht', 'termijn ' + u.termijn + ': de regel aan David kwam niet aan (stap ' + u.stap + ')');
+  } catch (e) {
+    huStaat.fouten_op_rij++;
+    logError('facturen-huur', e);
+    if (huStaat.fouten_op_rij === 5) huBox('ronde', 'de ronde faalde 5 keer op rij: ' + String(e && e.message || e).slice(0, 120));
+  } finally { huStaat.bezig = false; }
+}
+setInterval(function () { huTik().catch(function (e) { logError('facturen-huur', e); }); }, HU_TIK_MS).unref();
 // ── wv2465: SEPA-batch van Tolgaarde meteen zelf naar nogbetalen@ (David 5-11-2026 ± 12:00; Ja met verse vingerafdruk 12:21) ─────────────
 // Grondwet 1, aanvulling 5-11-2026. De logica en de staat staan in facturen.js (sepaDoor: rij in sepa_verzending, gemaakt in de transactie
 // van de batch). Hier: na elke batch (sdPlan) en elke 10 minuten (vangnet na een herstart) de rijen op 'wacht' afwerken, alleen op de
@@ -41051,6 +41219,55 @@ function bsVrijgeven(v, keuze, gevoeligJa, a, bevestiging, vraagId) {
     logError('facturen-boekstuk-knop', e);
     bsBox('vrijgave', 'vastleggen van de vrijgave faalde: ' + String(e && e.message || e).slice(0, 100));
     bsBericht('Je Ja op het Google Home-boekstuk kon ik niet vastleggen. Het gaat dus nog niet vanzelf: elke maand staat het als concept in Gmail.', 'dag').catch(function (e2) { logError('facturen-boekstuk-knop', e2); });
+  }
+}
+// wv4466: eenmalige vrijgave van de huurfactuur RondOm (zelfde vorm als het boekstuk). De kaart draagt ook de registerrij letterlijk
+// (titel met 'toestemmingenregister', herkomst.grondwet), zodat de machinekamer na dezelfde Ja de rij huurfactuur-rondom-2027 kan zetten
+// (toestemming.py zet --kaart huur-vrijgave-<id>); versturen vraagt beide (huRegisterAan + vrijgave).
+async function huKaartZet(fdb, voorbeeld) {
+  const R = HU_MOD.HUUR.sleutel;
+  const al = fdb.db.prepare('SELECT id FROM huur_vrijgave WHERE reeks = ? AND vraag_id IS NOT NULL AND ingetrokken_op IS NULL').get(R);
+  if (al) return { status: 409, j: { ok: false, fout: 'al vrijgegeven (vrijgave ' + al.id + ')' } };
+  let v = fdb.db.prepare('SELECT * FROM huur_vrijgave WHERE reeks = ? AND vraag_id IS NULL AND ingetrokken_op IS NULL ORDER BY id DESC LIMIT 1').get(R) || null;
+  if (v && v.reeks_hash !== HU_MOD.reeksHash()) { fdb.db.prepare('UPDATE huur_vrijgave SET ingetrokken_op = ? WHERE id = ? AND vraag_id IS NULL').run(new Date().toISOString(), v.id); v = null; }
+  if (!v) {
+    const r = fdb.db.prepare('INSERT INTO huur_vrijgave (reeks, reeks_hash, aangemaakt_op) VALUES (?, ?, ?)').run(R, HU_MOD.reeksHash(), new Date().toISOString());
+    v = fdb.db.prepare('SELECT * FROM huur_vrijgave WHERE id = ?').get(Number(r.lastInsertRowid));
+  }
+  const p = await appSbRpc('mk_voor_jou_zet', { p: HU_MOD.kaartVrijgave({ id: v.id, voorbeeld: voorbeeld }) });
+  const sl = 'huur-vrijgave-' + v.id;
+  if (!p || p.sleutel !== sl) return { status: 502, j: { ok: false, fout: 'kaart niet teruggegeven', voor_jou: p && p.voor_jou } };
+  fdb.db.prepare('UPDATE huur_vrijgave SET kaart_sleutel = ?, kaart_tekst_hash = ? WHERE id = ? AND vraag_id IS NULL').run(sl, HU_MOD.kaartHash(p), v.id);
+  facturenMod.audit(fdb, { wie: 'machinekamer', wat: 'huur_vrijgave_kaart', object_soort: 'huur', object_id: R + ':vrijgave-' + v.id, entiteit: HU_MOD.HUUR.entiteit, na: ({ voorbeeld: voorbeeld }) });
+  appStaat.vjCache = null;
+  return { status: 200, j: { ok: true, vrijgave: v.id, sleutel: sl, voor_jou: p.voor_jou || null } };
+}
+async function huKnopVoor(p, a) {
+  if (!HU_MOD) return { reden: 'deze pod kent de huurfactuur niet' };
+  if (appVastJaDicht(a)) return { reden: 'een Ja vanaf een vaste plek telt niet' };
+  const fdb = facturenOpen();
+  if (!fdb) return { reden: 'Facturen draait niet op deze kant' };
+  let v = null;
+  try { v = fdb.db.prepare('SELECT * FROM huur_vrijgave WHERE kaart_sleutel = ?').get(String(p.sleutel)) || null; } catch (e) { logError('facturen-huur-knop', e); return { reden: 'de Facturen-databank was niet te lezen' }; }
+  const reden = HU_MOD.vrijgaveToets(p, v);
+  return reden ? { reden: reden } : { v: v };
+}
+function huVrijgeven(v, keuze, gevoeligJa, a, bevestiging, vraagId) {
+  if (keuze !== 'ja' || gevoeligJa !== true || !a || appVastJaDicht(a) || bevestiging !== HU_MOD.BEVESTIGING) return;
+  try {
+    const fdb = facturenOpen();
+    if (!fdb) throw new Error('Facturen niet open');
+    facturenMod.transactie(fdb, function () {
+      const r = fdb.db.prepare('UPDATE huur_vrijgave SET vraag_id = ?, bevestiging = ?, bevestigd_op = ? WHERE id = ? AND kaart_tekst_hash = ? AND reeks_hash = ? AND vraag_id IS NULL AND ingetrokken_op IS NULL')
+        .run(String(vraagId).slice(0, 40), String(bevestiging), new Date().toISOString(), v.id, v.kaart_tekst_hash, HU_MOD.reeksHash());
+      if (Number(r.changes) !== 1) throw new Error('vrijgave ' + v.id + ' niet vastgelegd (al vrij, ingetrokken of kaart veranderd)');
+      facturenMod.audit(fdb, { wie: 'david (app, verse vingerafdruk)', wat: 'huur_vrijgegeven', object_soort: 'huur', object_id: HU_MOD.HUUR.sleutel + ':vrijgave-' + v.id, entiteit: HU_MOD.HUUR.entiteit, na: ({ vraag_id: String(vraagId).slice(0, 40) }) });
+    });
+    schrijfLog(nu() + ' facturen-huur vrijgave ' + velden({ vrijgave: v.id, vastgelegd: 1 }));
+  } catch (e) {
+    logError('facturen-huur-knop', e);
+    huBox('vrijgave', 'vastleggen van de vrijgave faalde: ' + String(e && e.message || e).slice(0, 100));
+    huBericht('Je Ja op de huurfactuur RondOm kon ik niet vastleggen. Het gaat dus nog niet vanzelf: elke maand staat hij als concept in Gmail.', 'dag').catch(function (e2) { logError('facturen-huur-knop', e2); });
   }
 }
 

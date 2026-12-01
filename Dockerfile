@@ -229,6 +229,7 @@ COPY facturen-paypal.js /app/release-bootstrap/facturen-paypal.js
 COPY facturen-maandspec.js /app/release-bootstrap/facturen-maandspec.js
 COPY facturen-aanhef.js /app/release-bootstrap/facturen-aanhef.js
 COPY facturen-boekstuk.js /app/release-bootstrap/facturen-boekstuk.js
+COPY facturen-huur.js /app/release-bootstrap/facturen-huur.js
 COPY paypal-zakelijk-lezer.js /app/release-bootstrap/paypal-zakelijk-lezer.js
 COPY fin-reconcile.js /app/release-bootstrap/fin-reconcile.js
 COPY bewaker.js /app/release-bootstrap/bewaker.js

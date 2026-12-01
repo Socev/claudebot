@@ -1493,6 +1493,55 @@ function M32(db, vervang) {
     db.exec("ALTER TABLE leverancier ADD COLUMN portaal_url TEXT CHECK (portaal_url IS NULL OR (length(portaal_url) BETWEEN 9 AND 500 AND portaal_url LIKE 'https://%'))");
   }
 }
+/*
+ * wv4466 (David 1-12-2026 07:54/07:58, Ja met verse vingerafdruk 10:29, vraag-id d7e31d39): de huurfactuur van Tolgaarde aan RondOm, in 2027
+ * elke maand zelf versturen (facturen-huur.js; ontwerp vault 01_Ontwikkeling/Huurfactuur RondOm 2027 - elke maand zelf versturen (ontwerp
+ * 1-12-2026).md). Eén rij per reeks en termijn = de grens tegen dubbel versturen (de rij 'verzenden' staat vóór de aanroep van de verzender);
+ * rijen gaan nooit weg en alleen vooruit (trigger, zelfde overgangen als boekstuk_verzending). De eenmalige vrijgave (Ja met verse
+ * vingerafdruk op de pod-kaart) in huur_vrijgave. Geen mailtekst of PDF erin. LET OP terugrol: een release van vóór wv4466 opent deze
+ * database niet meer (schema_nieuwer); lichtste terugrol is `DELETE FROM schema_migratie WHERE versie = 33` (de oude code kent de tabellen
+ * niet en hindert ze niet). Herhaalbaar (IF NOT EXISTS).
+ */
+const M33 = `
+CREATE TABLE IF NOT EXISTS huur_verzending (
+  reeks TEXT NOT NULL CHECK (reeks IN ('rondom-2027')),
+  termijn TEXT NOT NULL CHECK (termijn GLOB '2027-[0-1][0-9]' AND substr(termijn, 6, 2) BETWEEN '01' AND '12'),
+  nummer TEXT NOT NULL CHECK (nummer GLOB 'HUUR2027[0-9][0-9][0-9]'),
+  status TEXT NOT NULL CHECK (status IN ('verzenden','verstuurd','onzeker','onzeker_gemeld','concept_bezig','concept','concept_mislukt','concept_onzeker','door_david','niet_gemaakt')),
+  aan TEXT CHECK (aan IS NULL OR length(aan) BETWEEN 3 AND 200),
+  cc TEXT CHECK (cc IS NULL OR length(cc) BETWEEN 3 AND 200),
+  pdf_sha256 TEXT CHECK (pdf_sha256 IS NULL OR (length(pdf_sha256) = 64 AND pdf_sha256 NOT GLOB '*[^0-9a-f]*')),
+  message_id TEXT CHECK (message_id IS NULL OR length(message_id) <= 80),
+  reden TEXT CHECK (reden IS NULL OR length(reden) <= 300),
+  verzonden_op TEXT,
+  aangemaakt_op TEXT NOT NULL,
+  bijgewerkt_op TEXT NOT NULL,
+  PRIMARY KEY (reeks, termijn)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS huur_verzending_nummer ON huur_verzending (nummer);
+CREATE TRIGGER IF NOT EXISTS huur_verzending_blijft BEFORE DELETE ON huur_verzending BEGIN SELECT RAISE(ABORT, 'huur_verzending: rijen blijven'); END;
+CREATE TRIGGER IF NOT EXISTS huur_verzending_vooruit BEFORE UPDATE ON huur_verzending
+  WHEN NEW.reeks IS NOT OLD.reeks OR NEW.termijn IS NOT OLD.termijn OR NEW.nummer IS NOT OLD.nummer OR NEW.aangemaakt_op IS NOT OLD.aangemaakt_op
+    OR (NEW.status <> OLD.status AND NOT (
+      (OLD.status = 'verzenden' AND NEW.status IN ('verstuurd','onzeker','concept_bezig')) OR
+      (OLD.status = 'onzeker' AND NEW.status IN ('verstuurd','onzeker_gemeld')) OR
+      (OLD.status = 'concept_bezig' AND NEW.status IN ('concept','concept_mislukt','concept_onzeker'))))
+  BEGIN SELECT RAISE(ABORT, 'huur_verzending: alleen vooruit'); END;
+CREATE TABLE IF NOT EXISTS huur_vrijgave (
+  id INTEGER PRIMARY KEY,
+  reeks TEXT NOT NULL CHECK (reeks IN ('rondom-2027')),
+  reeks_hash TEXT NOT NULL CHECK (length(reeks_hash) = 64),
+  kaart_sleutel TEXT UNIQUE CHECK (kaart_sleutel IS NULL OR kaart_sleutel GLOB 'huur-vrijgave-[0-9]*'),
+  kaart_tekst_hash TEXT CHECK (kaart_tekst_hash IS NULL OR length(kaart_tekst_hash) = 64),
+  vraag_id TEXT CHECK (vraag_id IS NULL OR length(vraag_id) <= 40),
+  bevestiging TEXT CHECK (bevestiging IS NULL OR length(bevestiging) <= 40),
+  bevestigd_op TEXT,
+  ingetrokken_op TEXT,
+  aangemaakt_op TEXT NOT NULL,
+  CHECK (vraag_id IS NULL OR (bevestiging IS NOT NULL AND bevestigd_op IS NOT NULL))
+);
+CREATE TRIGGER IF NOT EXISTS huur_vrijgave_blijft BEFORE DELETE ON huur_vrijgave BEGIN SELECT RAISE(ABORT, 'huur_vrijgave: rijen blijven'); END;
+`;
 const MIGRATIES = [
   { versie: 1, naam: 'tabellen, CHECKs en triggers (ontwerp v2 § 4.4 + App-bouwplan § 4.2)', sql: M1 },
   { versie: 2, naam: 'indexen, één levende opdracht per factuur, instellingen', sql: M2 },
@@ -1525,13 +1574,14 @@ const MIGRATIES = [
   { versie: 30, naam: 'signaal: DocPlan, bekende waarnemer op een onbekende rekening, rekening_onbekend (wv3898)', fn: (db) => M30(db) },
   { versie: 31, naam: 'DocPlan-factuurtoets: roosteroordeel per factuur voor de regel in Facturen (wv3899)', sql: M31 },
   { versie: 32, naam: "bonjacht op de lijsten van de boekhouder: bron 'bonjacht', bonjacht_lijst, bonjacht_regel, leverancier.portaal_url (wv3973)", fn: (db) => M32(db) },
+  { versie: 33, naam: 'huurfactuur RondOm 2027 zelf versturen: huur_verzending, huur_vrijgave (wv4466)', sql: M33 },
 ];
 const SCHEMA_VERSIE = MIGRATIES[MIGRATIES.length - 1].versie;
 const TABELLEN = ['meta', 'entiteit', 'rekening', 'gebruiker', 'gebruiker_entiteit', 'bron', 'bron_ronde', 'bericht', 'document', 'leverancier',
   'leverancier_iban', 'tekstanker', 'geen_factuur', 'factuur', 'besluit', 'pot_afschrift', 'opdracht', 'bank_bestand', 'uitzondering',
   'bank_transactie', 'koppeling', 'voorstel', 'signaal', 'audit', 'factuur_archief', 'feit', 'sepa_batch', 'sepa_regel', 'afzender_regel',
   'kaart', 'kaart_bestand', 'kaart_regel', 'kaart_incasso', 'paypal_regel', 'boekstuk_verzending', 'boekstuk_vrijgave', 'sepa_verzending',
-  'betaal_verzending', 'ontkoppeling', 'herinnering_mail', 'betaal_herinnering', 'roosteroordeel', 'bonjacht_lijst', 'bonjacht_regel'];
+  'betaal_verzending', 'ontkoppeling', 'herinnering_mail', 'betaal_herinnering', 'roosteroordeel', 'bonjacht_lijst', 'bonjacht_regel', 'huur_verzending', 'huur_vrijgave'];
 
 // ───────────────────────────── openen, migreren, transacties ─────────────────────────────
 
