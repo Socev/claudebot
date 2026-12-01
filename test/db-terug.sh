@@ -14,7 +14,7 @@ T="$(mktemp -d /tmp/db-terug.XXXXXX)"; chmod 700 "$T"
 P=$((56000 + RANDOM % 900)); P2=$((P + 1))
 WPID=""
 groen=0; rood=0
-ok(){ if eval "$2"; then echo "OK    $1"; groen=$((groen+1)); else echo "FOUT  $1   [$2]"; rood=$((rood+1)); fi; }
+ok(){ if eval "$2"; then echo "OK    $1"; groen=$((groen+1)); else echo "FOUT  $1   [$2]   uit=${uit:-}"; rood=$((rood+1)); fi; }   # wv4393: uit erbij (CI 1263 rood op K3/W, lokaal groen)
 opruimen(){
   : > "$T/stop/stop" 2>/dev/null
   for _ in $(seq 1 30); do [ -n "$WPID" ] && kill -0 "$WPID" 2>/dev/null || break; sleep 0.5; done
