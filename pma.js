@@ -30,7 +30,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const SCHEMA_VERSIE = 4;   // 2 = wv3045: export.met_patient (export zonder kolom patientnummer); 3 = wv3047: persoon, rol_periode, rooster_hand, registreerder.bevestigd; 4 = wv3111: registreerder.negeer
+const SCHEMA_VERSIE = 5;   // 2 = wv3045: export.met_patient (export zonder kolom patientnummer); 3 = wv3047: persoon, rol_periode, rooster_hand, registreerder.bevestigd; 4 = wv3111: registreerder.negeer; 5 = wv4486: regel.vergoed
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (sleutel TEXT PRIMARY KEY, waarde TEXT);
 CREATE TABLE IF NOT EXISTS praktijk (code TEXT PRIMARY KEY, naam TEXT NOT NULL, agb TEXT NOT NULL UNIQUE);
@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS inschrijf (praktijk TEXT NOT NULL, peildatum TEXT NOT
   UNIQUE (praktijk, peildatum, patient, code, volgnr));
 CREATE TABLE IF NOT EXISTS regel (sleutel TEXT PRIMARY KEY, praktijk TEXT NOT NULL, dag TEXT NOT NULL, patient TEXT NOT NULL, code TEXT, omschrijving TEXT NOT NULL,
   type TEXT NOT NULL CHECK (type IN ('V','O')), reg_agb TEXT, registreerder TEXT NOT NULL, tarief_cent INTEGER NOT NULL, factuurdatum TEXT,
-  volgnr INTEGER NOT NULL, voorlopig INTEGER NOT NULL CHECK (voorlopig IN (0,1)), export_id INTEGER NOT NULL REFERENCES export(id));
+  volgnr INTEGER NOT NULL, voorlopig INTEGER NOT NULL CHECK (voorlopig IN (0,1)), export_id INTEGER NOT NULL REFERENCES export(id),
+  vergoed INTEGER CHECK (vergoed IN (0,1)));
 CREATE INDEX IF NOT EXISTS regel_dag ON regel (praktijk, dag);
 CREATE TABLE IF NOT EXISTS dagbron (praktijk TEXT NOT NULL, dag TEXT NOT NULL, export_id INTEGER NOT NULL REFERENCES export(id), PRIMARY KEY (praktijk, dag));
 CREATE TABLE IF NOT EXISTS kwartaalbron (praktijk TEXT NOT NULL, peildatum TEXT NOT NULL, export_id INTEGER NOT NULL REFERENCES export(id), PRIMARY KEY (praktijk, peildatum));
@@ -109,6 +110,16 @@ const KOP_DATA = ['id', 'patientnummer', 'Verrichting', 'Omschrijving', 'Type', 
 // wv3045 (David 14-11-2026, bewust): de export zonder de kolom patientnummer is de normale vorm. Dan staat patient = '' in de databank
 // (ZONDER); alles wat niet van het nummer afhangt werkt gewoon, unieke patiënten, dubbele basisregels en in-/uitstroom worden NIET.
 const KOP_ZONDER = KOP_DATA.filter((k) => k !== 'patientnummer');
+// wv4486 (David 1-12-2026, export Groenhouten 2024): Promedico zet sinds eind 2026 twee kolommen tussen Soort en Tarief: Vergoed (ja/nee) en
+// Actief (ja/nee). De lezer kent nu vier koppen (met/zonder patientnummer × zonder/met deze twee) en leest de velden op naam.
+// Gemeten in die export: Vergoed = nee precies bij de 48 regels van type O (niet declareren, tarief 0); Actief = nee bij 6 regels type V met
+// factuurdatum en tarief, zonder actieve tweeling op dezelfde dag. Besluit (veilige uitleg): Actief = nee is een vervallen of teruggedraaide
+// verrichting en telt niet mee (wel geteld in de samenvatting als niet_actief); Vergoed = nee blijft een verrichting en staat in regel.vergoed
+// (0; 1 = ja; NULL = export in de oude vorm, onbekend). Oude exports lezen precies zoals voorheen.
+const metVA = (kop) => { const i = kop.indexOf('Soort') + 1; return kop.slice(0, i).concat(['Vergoed', 'Actief'], kop.slice(i)); };
+const KOPPEN = [KOP_DATA, KOP_ZONDER, metVA(KOP_DATA), metVA(KOP_ZONDER)];
+const KOP_MAX = Math.max(...KOPPEN.map((k) => k.length));
+const janee = (x) => (x === 'ja' ? 1 : x === 'nee' ? 0 : null);   // wv4486 (Codex MOET 1): geen opzoektabel, anders gaan 'constructor' en '__proto__' door
 const ZONDER = '';
 const NIET = 'niet in deze export';
 const ZIP_MAX = 8 * 1024 * 1024;            // één ZIP (een jaar Tolgaarde ± 1,2 MB)
@@ -247,18 +258,26 @@ function leesExport(zipBuf, pseudo) {
   // wv3409: elke rij gaat tijdens het splitsen meteen door de controle; de eerste foute rij breekt af (geen lijst van alle rijen vooraf)
   const inschrijf = [], regels = [];
   const volgI = new Map(), volgR = new Map();
-  let voorlopig = 0, gelijk = 0, metPatient = null, nKol = 0;
-  splitsCsv(utf8(data[0].data, 'het verrichtingenbestand'), { maxVelden: KOP_DATA.length, maxVeld: VELD_MAX, rij: (v, r) => {
+  let voorlopig = 0, gelijk = 0, metPatient = null, nKol = 0, metVa = false, nietActief = 0, nietVergoed = 0, ix = null;
+  splitsCsv(utf8(data[0].data, 'het verrichtingenbestand'), { maxVelden: KOP_MAX, maxVeld: VELD_MAX, rij: (v, r) => {
     if (r === 0) {
       const kop = v.join(';');
-      metPatient = kop === KOP_DATA.join(';');
-      if (!metPatient && kop !== KOP_ZONDER.join(';')) throw new LeesFout('het verrichtingenbestand heeft niet de bekende kolommen');
-      nKol = metPatient ? KOP_DATA.length : KOP_ZONDER.length;
+      const k = KOPPEN.find((x) => x.join(';') === kop);
+      if (!k) throw new LeesFout('het verrichtingenbestand heeft niet de bekende kolommen');
+      metPatient = k.includes('patientnummer'); metVa = k.includes('Vergoed'); nKol = k.length;
+      ix = Object.fromEntries(k.map((n, i) => [n, i]));   // wv4486: op naam, niet op positie
       return;
     }
     const wat = 'regel ' + (r + 1);
     if (v.length !== nKol) throw new LeesFout(wat + ': ' + v.length + ' velden in plaats van ' + nKol);
-    const [pnr, code, oms, type, ragb, reg, soort, tar, bd, fd] = metPatient ? v.slice(1) : [null].concat(v.slice(1));
+    const veld = (n) => v[ix[n]];
+    const pnr = metPatient ? veld('patientnummer') : null, code = veld('Verrichting'), oms = veld('Omschrijving'), type = veld('Type'),
+      ragb = veld('Registreerder AGB'), reg = veld('Registreerder'), soort = veld('Soort'), tar = veld('Tarief'), bd = veld('Boekingsdatum'), fd = veld('Factuurdatum');
+    let vergoed = null, actief = 1;
+    if (metVa) {
+      vergoed = janee(veld('Vergoed')); actief = janee(veld('Actief'));
+      if (vergoed === null || actief === null) throw new LeesFout(wat + ': Vergoed of Actief is niet ja of nee');
+    }
     if (metPatient && !/^\d{1,20}$/.test(pnr)) throw new LeesFout(wat + ': patiëntnummer niet in de bekende vorm');
     if (!['I', 'V', 'O'].includes(type)) throw new LeesFout(wat + ': onbekend type "' + type.slice(0, 10) + '"');
     if (!['INSCHRIJFGELD', 'NORMAAL'].includes(soort)) throw new LeesFout(wat + ': onbekende soort "' + soort.slice(0, 20) + '"');
@@ -270,9 +289,11 @@ function leesExport(zipBuf, pseudo) {
     const fdag = fd === '' ? null : datum(fd, wat + ' factuurdatum');
     const tc = cent(tar, wat);
     if (dag < begin || dag > eind) throw new LeesFout(wat + ': boekingsdatum ' + bd + ' ligt buiten de periode van de export');
+    if (type === 'I' && !isKwartaalStart(dag)) throw new LeesFout(wat + ': inschrijfgeld op ' + bd + ', niet op de eerste dag van een kwartaal');
+    if (!actief) { nietActief++; return; }   // wv4486: niet actief = vervallen; volledig gecontroleerd, telt verder nergens mee
+    if (vergoed === 0) nietVergoed++;
     const patient = metPatient ? pseudo(pr.code, pnr) : ZONDER;
     if (type === 'I') {
-      if (!isKwartaalStart(dag)) throw new LeesFout(wat + ': inschrijfgeld op ' + bd + ', niet op de eerste dag van een kwartaal');
       const k = dag + '|' + patient + '|' + code;
       const n = (volgI.get(k) || 0) + 1; volgI.set(k, n);
       inschrijf.push({ peildatum: dag, patient, code, tarief_cent: tc, registreerder: reg, volgnr: n, naam: oms });
@@ -283,11 +304,13 @@ function leesExport(zipBuf, pseudo) {
       const vl = type === 'V' && !fdag ? 1 : 0;   // type O (niet declareren, Philadelphia) krijgt nooit een factuurdatum
       voorlopig += vl;
       regels.push({ sleutel: sha(inhoud + '\u0001' + n).slice(0, 32), dag, patient, code: code || null, omschrijving: oms, type, reg_agb: ragb || null,
-        registreerder: reg, tarief_cent: tc, factuurdatum: fdag, volgnr: n, voorlopig: vl });
+        registreerder: reg, tarief_cent: tc, factuurdatum: fdag, volgnr: n, voorlopig: vl, vergoed });
     }
   } });
   if (metPatient === null) throw new LeesFout('het verrichtingenbestand heeft niet de bekende kolommen');
-  return { praktijk: pr.code, praktijk_naam: pr.naam, agb, exportdatum, begin, eind, gegevensset: set, inschrijf, regels, voorlopig, gelijk, met_patient: metPatient };
+  const uit = { praktijk: pr.code, praktijk_naam: pr.naam, agb, exportdatum, begin, eind, gegevensset: set, inschrijf, regels, voorlopig, gelijk, met_patient: metPatient };
+  if (metVa) Object.assign(uit, { met_vergoed_actief: true, niet_actief: nietActief, niet_vergoed: nietVergoed });   // wv4486: alleen bij de nieuwe vorm (oude samenvatting blijft gelijk)
+  return uit;
 }
 
 
@@ -566,6 +589,9 @@ function maak(o) {
       if (!db.prepare('PRAGMA table_info(registreerder)').all().some((k) => k.name === 'bevestigd')) {
         db.exec('ALTER TABLE registreerder ADD COLUMN bevestigd TEXT');   // wv3047: wanneer David de koppeling naam → persoon bevestigde (leeg = nog te koppelen)
       }
+      if (!db.prepare('PRAGMA table_info(regel)').all().some((k) => k.name === 'vergoed')) {
+        db.exec('ALTER TABLE regel ADD COLUMN vergoed INTEGER CHECK (vergoed IN (0,1))');   // wv4486: kolom Vergoed uit de nieuwe exportvorm; NULL = oude vorm (onbekend)
+      }
       if (!db.prepare('PRAGMA table_info(registreerder)').all().some((k) => k.name === 'negeer')) {
         db.exec('ALTER TABLE registreerder ADD COLUMN negeer TEXT');   // wv3111: wanneer David zei "deze naam negeren" (niet koppelen, niet meetellen bij personen, niet meer tonen bij te koppelen)
       }
@@ -675,7 +701,7 @@ function maak(o) {
     const samenvatting = {
       praktijk: ex.praktijk, praktijk_naam: ex.praktijk_naam, exportdatum: ex.exportdatum, begin: ex.begin, eind: ex.eind, met_patientnummer: ex.met_patient,
       regels: { inschrijf: ex.inschrijf.length, verrichting: ex.regels.filter((r) => r.type === 'V').length, overig: ex.regels.filter((r) => r.type === 'O').length,
-        voorlopig: ex.voorlopig, gelijke_regels: ex.gelijk },
+        voorlopig: ex.voorlopig, gelijke_regels: ex.gelijk, ...(ex.met_vergoed_actief ? { niet_actief: ex.niet_actief, niet_vergoed: ex.niet_vergoed } : {}) },
       dagen: d, regelverschil: rg, kwartalen,
       nog_in_te_delen: [...onbekend.entries()].sort().map(([code, n]) => ({ code, n })),
     };
@@ -684,7 +710,7 @@ function maak(o) {
 
   function schrijfExport(db, ex, exportId, p) {
     const delR = db.prepare('DELETE FROM regel WHERE praktijk = ? AND dag = ?');
-    const insR = db.prepare('INSERT INTO regel (sleutel, praktijk, dag, patient, code, omschrijving, type, reg_agb, registreerder, tarief_cent, factuurdatum, volgnr, voorlopig, export_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    const insR = db.prepare('INSERT INTO regel (sleutel, praktijk, dag, patient, code, omschrijving, type, reg_agb, registreerder, tarief_cent, factuurdatum, volgnr, voorlopig, export_id, vergoed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const zetDag = db.prepare('INSERT INTO dagbron (praktijk, dag, export_id) VALUES (?, ?, ?) ON CONFLICT(praktijk, dag) DO UPDATE SET export_id = excluded.export_id');
     const reg = db.prepare('INSERT INTO registreerder (praktijk, naam, persoon, soort, eerst) VALUES (?, ?, NULL, ?, ?) ON CONFLICT(praktijk, naam) DO NOTHING');
     const namen = new Set();
@@ -692,7 +718,7 @@ function maak(o) {
     for (const dag of p.winDagen) {
       delR.run(ex.praktijk, dag);
       for (const r of p.nieuwPerDag.get(dag) || []) {
-        insR.run(r.sleutel, ex.praktijk, dag, r.patient, r.code, r.omschrijving, r.type, r.reg_agb, r.registreerder, r.tarief_cent, r.factuurdatum, r.volgnr, r.voorlopig, exportId);
+        insR.run(r.sleutel, ex.praktijk, dag, r.patient, r.code, r.omschrijving, r.type, r.reg_agb, r.registreerder, r.tarief_cent, r.factuurdatum, r.volgnr, r.voorlopig, exportId, r.vergoed === undefined ? null : r.vergoed);
         namen.add(r.registreerder); verwachtR++;
       }
       zetDag.run(ex.praktijk, dag, exportId);

@@ -31,6 +31,9 @@ function zip(bestanden) {   // [{ naam, data: Buffer }] → Buffer (deflate, vla
 
 const KOP = 'id;patientnummer;Verrichting;Omschrijving;Type;Registreerder AGB;Registreerder;Soort;Tarief;Boekingsdatum;Factuurdatum';
 const KOP_ZONDER = KOP.replace(';patientnummer', '');   // wv3045: Davids normale vorm sinds 14-11-2026 (e.zonderPnr)
+// wv4486: nieuwe vorm (export Groenhouten 2024, 1-12-2026) met Vergoed en Actief tussen Soort en Tarief (e.va); per regel r.vergoed / r.actief
+// ('ja'/'nee'; standaard Vergoed = nee bij type O, anders ja; Actief = ja)
+const metVA = (kop) => kop.replace(';Soort;', ';Soort;Vergoed;Actief;');
 const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
 const nl = (iso) => iso.slice(8, 10) + '-' + iso.slice(5, 7) + '-' + iso.slice(0, 4);
 const EIGEN_AGB = '01999999';   // verzonnen
@@ -40,8 +43,9 @@ function maakExport(e) {
   const info = 'AGB;Export datum;Begin periode;Eind periode;Naam populatie;Naam gegevensset;Type\r\n' +
     [e.agb || '009870', nl(e.exportdatum), nl(e.begin), nl(e.eind), 'ExportEigenpatienten_' + nl(e.exportdatum).replace(/-/g, ''), e.set || 'PMA', 'Praktijk'].join(';');
   let id = 700000;
-  const rijen = [e.kop || (e.zonderPnr ? KOP_ZONDER : KOP)].concat(e.regels.map((r) => [String(++id)].concat(e.zonderPnr ? [] : [r.pnr], [r.code || '', r.oms, r.type, r.agb === undefined ? EIGEN_AGB : r.agb, r.reg, r.soort || (r.type === 'I' ? 'INSCHRIJFGELD' : 'NORMAAL'),
-    r.tarief, nl(r.dag), r.factuur === undefined ? (r.type === 'I' ? nl(r.dag) : '') : (r.factuur ? nl(r.factuur) : '')]).map(q).join(';')));
+  const kop = e.zonderPnr ? KOP_ZONDER : KOP;
+  const rijen = [e.kop || (e.va ? metVA(kop) : kop)].concat(e.regels.map((r) => [String(++id)].concat(e.zonderPnr ? [] : [r.pnr], [r.code || '', r.oms, r.type, r.agb === undefined ? EIGEN_AGB : r.agb, r.reg, r.soort || (r.type === 'I' ? 'INSCHRIJFGELD' : 'NORMAAL')],
+    e.va ? [r.vergoed || (r.type === 'O' ? 'nee' : 'ja'), r.actief || 'ja'] : [], [r.tarief, nl(r.dag), r.factuur === undefined ? (r.type === 'I' ? nl(r.dag) : '') : (r.factuur ? nl(r.factuur) : '')]).map(q).join(';')));
   const naam = 'export_ExportEigenpatienten_' + nl(e.exportdatum).replace(/-/g, '') + '_PMA_VERRICHTING.csv';
   return zip((e.extra || []).concat([{ naam: 'export_info.csv', data: Buffer.from(info, 'utf8') }, { naam, data: Buffer.from(rijen.join('\r\n') + '\r\n', 'utf8') }]));
 }
@@ -139,4 +143,4 @@ const NEP_PERSONEEL = {   // wv3047: verzonnen Nmbrs en dossiers
   dossiers: [{ pad: '10_Zakelijk/Tolgaarde/Medewerkers/Anke Proefsen - doktersassistente.md', naam: 'Anke Proefsen', rol: 'doktersassistente' },
     { pad: '10_Zakelijk/Tolgaarde/Medewerkers/Quinten Artsma - huisarts (praktijkhouder).md', naam: 'Quinten Artsma', rol: 'huisarts (praktijkhouder)' }],
 };
-module.exports = { exportPersoneel, NEP_PERSONEEL, zip, maakExport, KOP_ZONDER, exportA, exportB, inschrijving, verrichtingen, patienten, KOP, MODULES, BASIS, C, REG, nl };
+module.exports = { exportPersoneel, NEP_PERSONEEL, zip, maakExport, KOP_ZONDER, metVA, exportA, exportB, inschrijving, verrichtingen, patienten, KOP, MODULES, BASIS, C, REG, nl };
