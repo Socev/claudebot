@@ -105,10 +105,11 @@ const srv = http.createServer(function (req, res) {
     if (M.redirect && u.pathname === '/api/companies') { res.writeHead(302, { Location: 'http://127.0.0.1:' + srv.address().port + '/elders' }); return res.end(); }
     if (u.pathname === '/api/documents/' + TAAK) {
       if (M.doc202-- > 0) return stuur(202, 'Document is being processed');
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(JOURNAAL);
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(M.grootDoc ? '<?xml version="1.0"?><a>' + '"\\\n'.repeat(1700000) + '</a>' : JOURNAAL);
     }
     if (M.vast403 && /fixedhours$/.test(u.pathname)) return stuur(403, { title: 'Forbidden' });
     if (M.taak503 > 0 && /journalsemployee$/.test(u.pathname)) { M.taak503--; return stuur(503, { title: 'Unavailable' }); }
+    if (M.veelPaginas && /hourcodes$/.test(u.pathname)) { const p = Number(u.searchParams.get('pageNumber') || 1); return stuur(200, { pagination: { pageNumber: p, pageSize: 100, totalPages: 60, totalRecords: 6000 }, data: [{ code: p, description: 'x' }] }); }
     const f = API[u.pathname];
     if (f) return stuur(200, f(req));
     if (/^\/api\/employees\/[^/]+\/(fixedhours|variablehours)$/.test(u.pathname)) return stuur(200, pagina([], req));
@@ -455,6 +456,16 @@ srv.listen(0, '127.0.0.1', async function () {
       toets('vraag: privateInfos (spec zonder employeeId) → zelf gefilterd op de medewerker', v.ok === true && v.data.length === 1 && v.data[0].bsn === '999999991' && v.gefilterd_op_medewerker === true, v);
       v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/employees', params: { companyId: C1 } });
       toets('vraag: alle pagina\'s van een lijst (2 per pagina → 3 in 2 pagina\'s)', v.ok === true && v.aantal === 3 && v.paginas === 2, v);
+      // review MOET 1: meer pagina's dan MAX_PAGINAS (50) → onvolledig gemeld
+      M.veelPaginas = true;
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/hourcodes', params: { companyId: C1 } });
+      M.veelPaginas = false;
+      toets('vraag: na 50 pagina\'s onvolledig gemeld (review MOET 1)', v.ok === true && v.paginas === 50 && v.onvolledig === true && v.totaal_paginas === 60, [v.paginas, v.onvolledig, v.totaal_paginas]);
+      // review MOET 2: groot document met veel aanhalingstekens past na serialisatie
+      M.grootDoc = true; M.doc202 = 0;
+      v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/runs/{payrollRunId}/journalsemployee', params: { companyId: C1, payrollRunId: R10 }, query: { year: JAAR } });
+      M.grootDoc = false;
+      toets('vraag: groot document afgekapt en past ná serialisatie (review MOET 2)', v.ok === true && v.afgekapt === true && JSON.stringify(v).length <= 1800000 && v.tekst.length > 100000, v.fout || [v.afgekapt, JSON.stringify(v).length]);
       M.doc202 = 1;
       v = await TM.vraag(dv, { eindpunt: '/companies/{companyId}/runs/{payrollRunId}/journalsemployee', params: { companyId: C1, payrollRunId: R10 }, query: { year: JAAR } });
       toets('vraag: taak → document als tekst (journaal)', v.ok === true && v.soort === 'document' && /<Journals>/.test(v.tekst || ''), v);

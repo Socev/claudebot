@@ -1788,7 +1788,7 @@ async function kindVraag(invoer, dir) {
     const L = nieuweLezer(invoer.access, invoer.sub, false);
     const kop = { ok: true, eindpunt: c.pad, naam_spec: c.naam, medewerker: wie ? { naam: wie.naam, employeeId: wie.employeeId, bedrijf: wie.bedrijf } : undefined };
     const blader = c.q.indexOf('pageNumber') >= 0 && !qs.has('pageNumber');
-    let lijst = null, r = null, paginas = 0;
+    let lijst = null, r = null, paginas = 0, tpLaatst = null;
     for (let p = 1; p <= (blader ? MAX_PAGINAS : 1); p++) {
       if (blader) { qs.set('pageNumber', String(p)); if (!qs.has('pageSize')) qs.set('pageSize', '100'); }
       const s = qs.toString();
@@ -1799,6 +1799,7 @@ async function kindVraag(invoer, dir) {
       if (!blader || !data) break;
       lijst = (lijst || []).concat(data);
       const tp = r.j.pagination && Number(r.j.pagination.totalPages);
+      tpLaatst = tp > 0 ? tp : null;
       if (!data.length || !(tp > p)) break;
     }
     if (r.status !== 200 && !(lijst && lijst.length)) {
@@ -1816,8 +1817,12 @@ async function kindVraag(invoer, dir) {
         const B = require('./nmbrs-betaal.js');
         const o = B.ontpak(d.buf, d.ct);
         if (o.tekst != null) {
-          if (o.tekst.length > VRAAG_MAX - 2000) return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, afgekapt: true, tekens: o.tekst.length, tekst: o.tekst.slice(0, VRAAG_MAX - 2000), uitleg: 'te groot voor één antwoord: vraag het per medewerker of per run' });
-          return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, tekst: o.tekst });
+          const doc = Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, tekst: o.tekst });
+          if (vraagPast(doc)) return doc;
+          // review wv4470 MOET 2: toetsen ná serialisatie (aanhalingstekens en regeleinden worden langer)
+          let n = Math.min(o.tekst.length, VRAAG_MAX);
+          while (n > 0 && !vraagPast(Object.assign({}, doc, { tekst: o.tekst.slice(0, n), afgekapt: true, tekens: o.tekst.length, uitleg: 'te groot voor één antwoord: alleen het begin; vraag het per medewerker of per run' }))) n = Math.floor(n * 0.8);
+          return Object.assign(doc, { tekst: o.tekst.slice(0, n), afgekapt: true, tekens: o.tekst.length, uitleg: 'te groot voor één antwoord: alleen het begin; vraag het per medewerker of per run' });
         }
         const b64 = d.buf.toString('base64');
         if (b64.length > VRAAG_MAX - 2000) return Object.assign(kop, { soort: 'document', ct: d.ct, bytes: d.buf.length, afgekapt: true, uitleg: 'binair document te groot voor één antwoord' });
@@ -1833,6 +1838,8 @@ async function kindVraag(invoer, dir) {
     }
     const uit = Object.assign(kop, { status: r.status, paginas: paginas, aantal: Array.isArray(data) ? data.length : undefined, data: data });
     if (lijst && r.status !== 200) Object.assign(uit, { onvolledig: true, fout: 'pagina ' + paginas + ' gaf HTTP ' + r.status });
+    // review wv4470 MOET 1: grens van MAX_PAGINAS bereikt terwijl Nmbrs meer pagina's meldt
+    else if (lijst && tpLaatst > paginas) Object.assign(uit, { onvolledig: true, totaal_paginas: tpLaatst, fout: 'alleen de eerste ' + paginas + ' van ' + tpLaatst + ' pagina\'s; vraag verder met query.pageNumber' });
     if (!vraagPast(uit)) {
       if (!Array.isArray(data)) return Object.assign(kop, { ok: false, reden: 'groot', fout: 'antwoord te groot voor één keer; vraag het smaller (medewerker, jaar, periode)' });
       let n = data.length;
