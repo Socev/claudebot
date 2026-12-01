@@ -174,7 +174,7 @@ test('migratie 5 (wv1299): schema 4 → 5 verruimt bank/formaat met TRIODOS/trio
   const dir = map('m5');
   dbOpSchema4(dir).close();
   const f = D.open(dir);
-  assert.deepEqual(f.toegepast, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+  assert.deepEqual(f.toegepast, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
   assert.equal(f.schema, D.SCHEMA_VERSIE);
   assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   assert.equal(f.db.prepare('PRAGMA foreign_key_check').all().length, 0);
@@ -232,7 +232,7 @@ test('migratie 5 (wv1299): een fout ná het bijwerken van sqlite_master rolt vol
   assert.deepEqual(tabelSql(db), voor);
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   db.close();
-  const f = D.open(dir); assert.deepEqual(f.toegepast, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]); assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); D.sluit(f);
+  const f = D.open(dir); assert.deepEqual(f.toegepast, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]); assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); D.sluit(f);
 });
 
 test('migratie 5 (wv1299): al verruimd maar de rij in schema_migratie ontbreekt (lichte terugrol) → opnieuw toepassen verandert niets', () => {
@@ -1087,7 +1087,7 @@ test("migratie 11 (wv1326): signaal krijgt soort 'afwijkend_bedrag'; vanaf schem
   const dir2 = path.dirname(d2.pad);
   D.sluit(d2);
   const e2 = D.open(dir2);
-  assert.deepEqual(e2.toegepast, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+  assert.deepEqual(e2.toegepast, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
   assert.equal(sigSql(e2.db), vers);
   D.sluit(e2);
 });
@@ -1097,18 +1097,18 @@ test("migratie 15 (wv1919): bron krijgt soort 'intake'; vanaf schema 14 = nieuw 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'facturen-m15-'));
   const nieuw = D.open(dir);
   const vers = nieuw.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bron'").get().sql;
-  assert.ok(vers.includes("soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')"));   // wv3973: M32 voegt 'bonjacht' toe
+  assert.ok(vers.includes("soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht','met_de_hand')"));   // wv3973: M32 voegt 'bonjacht' toe; wv4490: M34 'met_de_hand'
   nieuw.db.prepare("INSERT INTO bron (id, soort, naam, actief) VALUES ('eeeeeeeeeeee0001', 'intake', 'intake:gmail:proef', 1)").run();
   assert.throws(() => nieuw.db.prepare("INSERT INTO bron (id, soort, naam, actief) VALUES ('eeeeeeeeeeee0002', 'iets', 'x', 1)").run(), /CHECK/);
   // terug naar schema 14 (oude CHECK, rij 15 weg; zonder intake-bron), dan opnieuw openen: M15 verruimt
   nieuw.db.exec("DELETE FROM bron WHERE soort = 'intake'");
   nieuw.db.exec('PRAGMA writable_schema = ON');
-  nieuw.db.prepare("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type = 'table' AND name = 'bron'").run(",'bankluis','intake','bonjacht')", ",'bankluis')");
+  nieuw.db.prepare("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type = 'table' AND name = 'bron'").run(",'bankluis','intake','bonjacht','met_de_hand')", ",'bankluis')");
   nieuw.db.exec('PRAGMA writable_schema = OFF');
-  nieuw.db.exec('DELETE FROM schema_migratie WHERE versie IN (15, 32)');   // wv3973: M32 verruimt dezelfde CHECK daarna nog eens
+  nieuw.db.exec('DELETE FROM schema_migratie WHERE versie IN (15, 32, 34)');   // wv3973: M32 verruimt dezelfde CHECK daarna nog eens; wv4490: M34 ook
   D.sluit(nieuw);
   const f = D.open(dir);
-  assert.deepEqual(f.toegepast, [15, 32]);
+  assert.deepEqual(f.toegepast, [15, 32, 34]);
   assert.equal(f.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bron'").get().sql, vers);
   assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   D.sluit(f);
@@ -1316,4 +1316,32 @@ test('conceptVerdwenen (wv3074): concept_klaar → concept_verwijderd met audit 
   assert.deepEqual(D.verzondenGezien(f, op.id, { nu: NU + 2000, message_id: 'm1' }), { ok: true, gewijzigd: true });
   assert.equal(f.db.prepare('SELECT status FROM factuur WHERE id = ?').get(op.factuur).status, 'verstuurd');
   D.sluit(f);
+});
+
+test("migratie 34 (wv4490): factuur.status 'met_de_hand' en bron.soort 'met_de_hand'; vanaf schema 33 = nieuw aangemaakt; al verruimd → overslaan; onzin blijft geweigerd", () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'facturen-m34-'));
+  const sql = (db, t) => db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t).sql;
+  const nieuw = D.open(dir);
+  const fv = sql(nieuw.db, 'factuur'), bv = sql(nieuw.db, 'bron');
+  assert.equal(fv.split("'met_de_hand'").length - 1, 1, 'precies één keer in de status-CHECK');
+  assert.ok(bv.includes("soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht','met_de_hand')"));
+  nieuw.db.prepare("INSERT INTO bron (id, soort, naam, actief) VALUES ('eeeeeeeeeeee0034', 'met_de_hand', 'met_de_hand', 1)").run();
+  assert.throws(() => nieuw.db.prepare("INSERT INTO bron (id, soort, naam, actief) VALUES ('eeeeeeeeeeee0035', 'iets', 'x', 1)").run(), /CHECK/);
+  // terug naar schema 33 (beide CHECKs zonder met_de_hand, rij 34 weg), dan opnieuw openen: M34 verruimt; de bronrij blijft
+  nieuw.db.exec('PRAGMA writable_schema = ON');
+  nieuw.db.prepare("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type = 'table' AND name = 'factuur'").run(",'concept_verwijderd','met_de_hand')", ",'concept_verwijderd')");
+  nieuw.db.prepare("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type = 'table' AND name = 'bron'").run(",'bonjacht','met_de_hand')", ",'bonjacht')");
+  nieuw.db.exec('PRAGMA writable_schema = OFF');
+  nieuw.db.exec('DELETE FROM schema_migratie WHERE versie = 34');
+  D.sluit(nieuw);
+  const f = D.open(dir);
+  assert.deepEqual(f.toegepast, [34]);
+  assert.equal(sql(f.db, 'factuur'), fv); assert.equal(sql(f.db, 'bron'), bv);
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM bron WHERE soort = 'met_de_hand'").get().n, 1);
+  assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  D.sluit(f);
+  const g = new DatabaseSync(path.join(dir, D.BESTAND)); g.exec('DELETE FROM schema_migratie WHERE versie = 34'); g.close();
+  const h = D.open(dir); assert.deepEqual(h.toegepast, [34]); D.sluit(h);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

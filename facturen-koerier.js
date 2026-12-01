@@ -57,7 +57,10 @@ const GRENS = {
   bijlageBytes: 20 * 1024 * 1024,
   tekst: 200000,
   intake: 10,               // OVIS Intake-stukken per ronde (wv1919)
+  handBerichten: 30,        // wv4490: met de hand verstuurde mails per ronde (de rest de volgende ronde)
 };
+// wv4490: de eerste ronde van de bron met_de_hand kijkt terug tot het begin van de F5-meting (23-10-2026); daarna zoals het postvak.
+const HAND_START = '2026-10-23';
 // wv2969 (David 12-11-2026, eisen van de Exact-Scanservice; vault 10_Zakelijk/_Gedeeld/Relaties/Exact.md): naar een entiteit met route exact
 // gaat alleen de PDF (geen UBL-XML: geen bewijs dat de scanmail XML verwerkt, 0 mails van Exact sinds 9-2026), ≤ 15 MB, ≤ 150 pagina's,
 // bestandsnaam ≤ 99 tekens incl. extensie en uniek binnen de mail. Wat niet past wordt geweigerd met een reden die David in Facturen ziet
@@ -417,6 +420,14 @@ async function ronde(fdb, io, o) {
     else uit.intake = { overgeslagen: 'tijd' };
   }
 
+  // 5b2. met de hand naar de boekhouder (wv4490): Davids eigen verzonden mail aan het Exact-inkoopadres van een entiteit → in de app als
+  //      met_de_hand (nooit nog eens versturen). Na het postvak en de Intake: een stuk dat daar deze ronde binnenkwam, gaat hier van te_beoordelen af.
+  const handBron = fdb.db.prepare("SELECT * FROM bron WHERE soort = 'met_de_hand' ORDER BY naam LIMIT 1").get() || D.transactie(fdb, function () {
+    const b = { id: D.nieuwId(), soort: 'met_de_hand', naam: 'met_de_hand', actief: 1 }; D.voegToe(fdb, 'bron', b); return b; });
+  if (handBron.actief !== 1) uit.met_de_hand = { aan: false };
+  else if (luikOk && klok() - start <= GRENS.rondeMs * 2) { try { uit.met_de_hand = await leesMetDeHand(fdb, handBron, io, pdf, { klok, wie, start }); if (!uit.met_de_hand.ok) uit.ok = false; } catch (e) { fout('met_de_hand', e); } }
+  else uit.met_de_hand = { overgeslagen: luikOk ? 'tijd' : 'lees-luik' };
+
   // 5c. bonjacht (wv3973, besluit 2C57): lijsten "betaald, bon ontbreekt" van de boekhouder herkennen, de bon zoeken en in Beoordelen zetten.
   //     Alleen lezen via het lees-luik; zonder lijst gebeurt er niets (één zoekvraag per account). Een fout raakt de rest van de ronde niet.
   if (luikOk && klok() - start <= GRENS.rondeMs * 2) {
@@ -715,7 +726,9 @@ async function leesPostvak(fdb, bron, io, pdf, o) {
   hartslag(fdb, 'verzamelpostvak', bron.naam, o, { ok, aantallen: tel, fouten, niet_gelezen: nietGelezen.length ? nietGelezen : null });
   return { ok, aantallen: tel };
 }
-async function leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen) {
+// x (wv4490, alleen de bron met_de_hand): { na(shas) in dezelfde transactie, zonderEigenAfzender: een eigen adres als afzender wordt leeg }
+async function leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen, x) {
+  x = x || {};
   let lijst;
   try { lijst = await io.luik({ actie: 'mail_bijlage', id: m.id }); } catch (e) { throw new LuikFout(foutSoort(e)); }
   if (!lijst || typeof lijst !== 'object') throw new LuikFout('geen_lijst');
@@ -752,6 +765,12 @@ async function leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen) {
     try { const vol = await io.luik({ actie: 'mail_lezen', id: m.id }); const a = oorspronkelijkeAfzender(vol && vol.tekst); if (a) afzender = a; }
     catch (e) { /* dan blijft de doorstuurder de afzender (bronnen.md) */ }
   }
+  // wv4490: Davids eigen verzonden mail (een PDF uit een portaal, of het origineel niet te vinden): zijn eigen adres is geen leverancier
+  // (de kern zou zijn naam als leveranciersnaam nemen, of het stuk als uitgaand zien)
+  if (x.zonderEigenAfzender && afzender) {
+    const a = String(afzender).toLowerCase(), zelf = String(m.van || '').toLowerCase().match(/[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}/);
+    if ((zelf && a.indexOf(zelf[0]) >= 0) || eigen.some((e) => a.indexOf(e) >= 0)) afzender = null;
+  }
   // stukken eerst naar schijf (atomair, idempotent), dan in één transactie bericht + besliskader
   const ruw = new Map();
   for (const d of documenten) { const st = D.stukSchrijf(fdb, d._bytes); d.sha256 = st.sha256; ruw.set(d.sha256, d._bytes); delete d._bytes; }
@@ -767,6 +786,7 @@ async function leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen) {
     if (!documenten.length) return;
     const v = F.verwerkBericht(fdb, { bericht: { id, message_id: m.id, afzender, onderwerp: m.onderwerp }, documenten }, { wie: o.wie, nu: o.klok() });
     n = v.facturen.length; vf = v.facturen;
+    if (x.na) x.na(documenten.map((d) => d.sha256));   // wv4490: in dezelfde transactie (met_de_hand), zodat er geen moment te_beoordelen tussen zit
   });
   if (vf) schaduwPdf(fdb, io, nieuwId, { afzender, onderwerp: m.onderwerp }, documenten, ruw, vf, totaalBijlagen - documenten.length);
   for (const d of documenten) { d.tekst = null; d.ubl_xml = null; d.ocr_tekst = null; d.model_kandidaat = null; }   // vluchtig: weg (de schaduw houdt zijn eigen verwijzing tot hij klaar is)
@@ -774,6 +794,85 @@ async function leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen) {
   return n;
 }
 
+
+// ───────────────────────────── met de hand naar de boekhouder (wv4490) ─────────────────────────────
+
+/*
+ * wv4490 (Facturen na F5, bouwplan Facturen-app § 10): David stuurt soms zelf een factuur naar het Exact-inkoopadres van een entiteit (een
+ * doorgestuurde leveranciersmail, of een PDF die hij uit een portaal haalde). Gemeten 23-10 t/m 1-12: 13 van de 20 stonden niet in de app;
+ * 10 daarvan kwamen nooit langs de facturenlens van de Intake (nooit in de Intake, of een eigen bestand). Daarom leest de koerier die eigen
+ * verzonden mail zelf: in:sent met bijlage aan een inkoopadres uit de entiteitentabel (route exact; het mailadres van de boekhouder krijgt
+ * ook correspondentie en blijft erbuiten), zonder het token van de koerier ([ref F…]). Elk bericht gaat door hetzelfde besliskader als het
+ * postvak (leesBericht); een factuur die daar op te_beoordelen uitkomt, of die al op te_beoordelen stond (zelfde sha256, uit het postvak of de
+ * Intake), gaat in dezelfde transactie naar met_de_hand met de entiteit van het adres (D.metDeHand). Nooit een opdracht: wat David zelf
+ * verstuurde, verstuurt de app niet nog eens; een later binnenkomend zelfde bestand is dubbel op sha256.
+ */
+function inkoopAdressen(fdb) {
+  const r = fdb.db.prepare("SELECT sleutel, lower(boekhoud_doel) AS a FROM entiteit WHERE boekhoud_route = 'exact' AND sleutel <> 'prive' AND boekhoud_doel LIKE '%_@_%'").all();
+  return r.filter((x) => /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/.test(x.a));
+}
+// De entiteit van een met de hand verstuurde mail: precies één inkoopadres in aan/cc → die entiteit; geen of meer → null.
+function handEntiteit(m, adressen) {
+  const ontv = [].concat(m.aan || [], m.cc || []).join(',').toLowerCase().match(/[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}/g) || [];
+  const ents = [...new Set(adressen.filter((x) => ontv.includes(x.a)).map((x) => x.sleutel))];
+  return ents.length === 1 ? ents[0] : null;
+}
+function isMetDeHand(m, adressen) {
+  const lab = Array.isArray(m && m.labels) ? m.labels : [];
+  if (!lab.includes('SENT') || lab.includes('DRAFT')) return false;
+  if (/\[ref F[VA][0-9a-f]{16}\]/.test(String(m.onderwerp || ''))) return false;   // de koerier zelf (concept dat David verstuurde, of direct)
+  return handEntiteit(m, adressen) !== null;
+}
+async function leesMetDeHand(fdb, bron, io, pdf, o) {
+  const tel = { berichten_gezien: 0, nieuw: 0, bijlagen: 0, te_groot: 0, fout: 0, facturen: 0, claude: 0, met_de_hand: 0, al_in_app: 0, zonder_factuur: 0 };
+  const fouten = [], nietGelezen = [];
+  const adressen = inkoopAdressen(fdb);
+  const rond = (r) => { D.transactie(fdb, function () { rondeVoor(fdb, bron.id, o, r); }); return r; };
+  if (!adressen.length) return rond({ ok: true, aantallen: tel, niet_gelezen: ['geen inkoopadressen'] });
+  const eigen = (json(D.metaLees(fdb, 'koerier_eigen_adressen'), null) || ['d.schaap@gmail.com', 'dokterschaap@gmail.com']).map((x) => String(x).toLowerCase());
+  const vandaag = dagAmsterdam(o.start);
+  const laatst = fdb.db.prepare('SELECT max(start) AS s FROM bron_ronde WHERE bron = ? AND ok = 1').get(bron.id).s;
+  let van = laatst ? plusDagen(dagAmsterdam(Date.parse(laatst)), -2) : [HAND_START, plusDagen(vandaag, -GRENS.bronDagen)].sort()[0];
+  if (laatst && van < plusDagen(vandaag, -GRENS.bronDagen)) van = plusDagen(vandaag, -GRENS.bronDagen);
+  // bleef er de vorige keer iets liggen (plafond of tijd), dan kijkt dit venster terug tot de dag van de oudste die bleef liggen
+  const rest = D.metaLees(fdb, 'koerier_hand_rest');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(rest || '')) && rest < van) van = rest;
+  const query = 'in:sent has:attachment {' + adressen.map((x) => 'to:' + x.a).join(' ') + '}';
+  const mails = new Map();
+  let afgekapt = false;
+  async function venster(a, b, diepte) {
+    const lijst = await zoek(io, query + ' after:' + gmailDag(a) + ' before:' + gmailDag(b));
+    const dagen = K.dagenTussen(a, b);
+    if (lijst.length >= 25 && dagen > 1 && diepte < 8) { const m = plusDagen(a, Math.floor(dagen / 2)); await venster(a, m, diepte + 1); await venster(m, b, diepte + 1); return; }
+    if (lijst.length >= 25) afgekapt = true;
+    for (const m of lijst) if (!mails.has(m.id)) mails.set(m.id, m);
+  }
+  try { await venster(plusDagen(van, -1), plusDagen(vandaag, 1), 0); }
+  catch (e) { return rond({ ok: false, aantallen: tel, fouten: [{ wat: 'mail_zoeken', melding: foutSoort(e) }] }); }
+  if (afgekapt) nietGelezen.push('meer dan 25 mails op één dag');
+  const bekend = fdb.db.prepare('SELECT 1 FROM bericht WHERE bron = ? AND message_id = ?');
+  const kand = [...mails.values()].filter((m) => isMetDeHand(m, adressen));
+  const nieuw = kand.filter((m) => !bekend.get(bron.id, m.id)).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  tel.berichten_gezien = kand.length;
+  let gelezen = 0;
+  for (const m of nieuw) {
+    if (gelezen >= GRENS.handBerichten || o.klok() - o.start > GRENS.rondeMs * 2) break;
+    gelezen++;
+    const ent = handEntiteit(m, adressen);
+    try {
+      tel.facturen += await leesBericht(fdb, bron, io, pdf, m, eigen, o, tel, nietGelezen, { zonderEigenAfzender: true, na: function (shas) {
+        const r = D.metDeHand(fdb, shas, { nu: o.klok(), wie: o.wie, entiteit: ent, message_id: m.id });
+        tel.met_de_hand += r.gezet.length; tel.al_in_app += r.al; tel.zonder_factuur += r.zonder;
+      } });
+      tel.nieuw++;
+    } catch (e) { tel.fout++; fouten.push({ wat: 'bericht', id: kort(m.id, 40), melding: foutSoort(e) }); if (e instanceof LuikFout) break; }
+  }
+  if (nieuw.length > gelezen) {
+    nietGelezen.push('nog ' + (nieuw.length - gelezen) + ' mails voor de volgende ronde');
+    D.metaZet(fdb, 'koerier_hand_rest', String(nieuw[gelezen].dag_lokaal || dagAmsterdam(Date.parse(nieuw[gelezen].datum) || o.start)).slice(0, 10));
+  } else if (D.metaLees(fdb, 'koerier_hand_rest')) D.metaZet(fdb, 'koerier_hand_rest', '');
+  return rond({ ok: tel.fout === 0, aantallen: tel, fouten, niet_gelezen: nietGelezen.length ? nietGelezen : null });
+}
 
 // ───────────────────────────── OVIS Intake als tweede bron (wv1919) ─────────────────────────────
 
@@ -925,4 +1024,4 @@ async function knoopVul(fdb, io, factuurIds, domein, o) {
   return n;
 }
 
-module.exports = { ronde, leesIntake, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };
+module.exports = { ronde, leesIntake, leesMetDeHand, isMetDeHand, handEntiteit, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };

@@ -1366,8 +1366,8 @@ function leerUitBevestiging(voorstel, bevestigd, leverancier) {
 
 // ───────────────────────────── status, betaalspoor, opdracht ─────────────────────────────
 
-const STATUSSEN = ['te_beoordelen', 'geen_factuur', 'dubbel', 'in_wachtrij', 'prive_archief', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt', 'concept_verwijderd'];
-const GEBEURTENISSEN = ['aangeboden_factuur', 'aangeboden_geen_factuur', 'aangeboden_dubbel', 'bevestigen', 'geen_factuur', 'terugdraaien', 'koerier_haalt_op', 'gelukt', 'verzonden_gezien', 'mislukt_definitief', 'geweigerd', 'opnieuw_proberen', 'terug_naar_beoordelen', 'toch_factuur', 'concept_verdwenen'];
+const STATUSSEN = ['te_beoordelen', 'geen_factuur', 'dubbel', 'in_wachtrij', 'prive_archief', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt', 'concept_verwijderd', 'met_de_hand'];
+const GEBEURTENISSEN = ['aangeboden_factuur', 'aangeboden_geen_factuur', 'aangeboden_dubbel', 'bevestigen', 'geen_factuur', 'terugdraaien', 'koerier_haalt_op', 'gelukt', 'verzonden_gezien', 'mislukt_definitief', 'geweigerd', 'opnieuw_proberen', 'terug_naar_beoordelen', 'toch_factuur', 'concept_verdwenen', 'met_de_hand_gezien'];
 // [van, gebeurtenis, naar, voorwaarde(ctx) → null of reden van weigering]. van null = nieuw document.
 const STATUS_OVERGANGEN = [
   [null, 'aangeboden_factuur', 'te_beoordelen'],
@@ -1393,6 +1393,10 @@ const STATUS_OVERGANGEN = [
   ['verzending_mislukt', 'terug_naar_beoordelen', 'te_beoordelen'],
   ['geen_factuur', 'toch_factuur', 'te_beoordelen'],
   ['dubbel', 'toch_factuur', 'te_beoordelen'],
+  // wv4490 (Facturen na F5: "alles wat David met de hand aan de boekhoudadressen stuurde, staat ook in de App"): David stuurde dit stuk zelf
+  // naar het Exact-inkoopadres van een entiteit (zijn eigen verzonden mail, gelezen door de koerier) → met_de_hand. Eindstatus: geen
+  // Bevestigen meer (dat zou hem een tweede keer naar de boekhouder sturen), geen betaalspoor; de factuur blijft in de databank.
+  ['te_beoordelen', 'met_de_hand_gezien', 'met_de_hand'],
 ];
 function bevestigFout(c) { return bevestigBlokkades(c, c.poort || null)[0] || null; }
 // Eén overgang; geeft { ok, naar } of { ok:false, fout, reden }. Elke combinatie die niet in de tabel staat wordt geweigerd.

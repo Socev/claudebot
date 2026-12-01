@@ -24552,8 +24552,11 @@ function facturenKoerierInfo(fdb) {
   // wv3074: facturen waarvan David het Gmail-concept weggooide (stil, alleen deze teller)
   let conceptVerwijderd = null;
   try { conceptVerwijderd = Number(fdb.db.prepare("SELECT count(*) AS n FROM factuur WHERE status = 'concept_verwijderd'").get().n); } catch (e) { conceptVerwijderd = null; }
+  // wv4490: facturen die David zelf naar het Exact-inkoopadres stuurde (de koerier las zijn verzonden mail)
+  let metDeHand = null;
+  try { metDeHand = Number(fdb.db.prepare("SELECT count(*) AS n FROM factuur WHERE status = 'met_de_hand'").get().n); } catch (e) { metDeHand = null; }
   return { aan: true, laatste_ronde: k ? k.op : null, ok: k ? !!k.ok : null, fout: k && k.fout ? String(k.fout).slice(0, 120) : null, verzendmodus: facturenMod.metaLees(fdb, 'verzendmodus'),
-    concept_verwijderd: conceptVerwijderd,
+    concept_verwijderd: conceptVerwijderd, met_de_hand: metDeHand,
     direct: direct, verzending: k && k.verzending ? { direct: k.verzending.direct || 0, direct_terug: k.verzending.direct_terug || 0, direct_onzeker: k.verzending.direct_onzeker || 0 } : null };
 }
 // Het klaarstaande bestand van dít apparaat en deze beurt (zelfde map als appUpload): bytes + naam, en weg() ruimt het op.

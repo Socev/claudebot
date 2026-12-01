@@ -315,7 +315,8 @@ function facturenVan(snap, entiteit, periode) {
       vervaldatum: f.vervaldatum, bedrag_centen: f.incl == null ? null : Number(f.incl), ibans: [f.iban].filter(Boolean), soort: 'factuur', fv2_betaalwijze: f.betaalwijze });
   }
   for (const f of app) {
-    const mee = !APP_NIET.includes(f.status) && (f.status === 'verstuurd' || APP_SPOREN.includes(f.betaalspoor));
+    // wv4490: met_de_hand = David stuurde hem zelf naar de boekhouder; telt mee zoals verstuurd (geen betaalspoor)
+    const mee = !APP_NIET.includes(f.status) && (f.status === 'verstuurd' || f.status === 'met_de_hand' || APP_SPOREN.includes(f.betaalspoor));
     if (!mee) { const s = 'app_' + f.status; uitgesloten[s] = (uitgesloten[s] || 0) + 1; continue; }
     let extra = [];
     try { extra = JSON.parse(f.ibans_betaal || '[]'); } catch (e) { extra = []; }

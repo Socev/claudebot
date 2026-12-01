@@ -62,8 +62,10 @@ const CATEGORIE_V16 = CATEGORIE_V1.concat(['winstvoorschot']);
 // factuur.status: M1 maakte de tabel met STATUS_V1; migratie 25 (wv3074) verruimt die CHECK met concept_verwijderd. L.status is de huidige lijst.
 const STATUS_V1 = ['te_beoordelen', 'geen_factuur', 'dubbel', 'in_wachtrij', 'prive_archief', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt'];
 const STATUS_V25 = STATUS_V1.concat(['concept_verwijderd']);
+const STATUS_V34 = STATUS_V25.concat(['met_de_hand']);   // wv4490: migratie 34
+const BRON_V34 = "soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht','met_de_hand')";   // wv4490: migratie 34 (bron van Davids eigen verzonden mail)
 const L = {
-  status: STATUS_V25,
+  status: STATUS_V34,
   onderweg: ['in_wachtrij', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt'],
   betaalspoor: ['te_betalen', 'ingevoerd', 'incasso_verwacht', 'betaald_vooraf', 'betaald_gezien'],
   betaalwijze: ['zelf', 'incasso', 'betaald', 'onbekend'],
@@ -759,7 +761,7 @@ function M7(db) {
  */
 const M15_VERVANG = [
   ['bron', "soort IN ('verzamelpostvak','upload','bankluis')", "soort IN ('verzamelpostvak','upload','bankluis','intake')",
-    ["soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')"]],   // wv3973: M32 verruimde verder = ook al verruimd
+    ["soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')", BRON_V34]],   // wv3973: M32 verruimde verder = ook al verruimd; wv4490: M34
 ];
 function M15(db, vervang) { return M5(db, vervang || M15_VERVANG, 'migratie_15'); }
 
@@ -1257,7 +1259,8 @@ const M24_VERVANG = [
  * (de verruimde CHECK hindert de oude code niet). Herhaalbaar.
  */
 const M25_VERVANG = [
-  ['factuur', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V1) + ')', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V25) + ')'],
+  ['factuur', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V1) + ')', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V25) + ')',
+    ['status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V34) + ')']],   // wv4490: M34 verruimde verder = ook al verruimd
 ];
 function M25(db, vervang) { return M5(db, vervang || M25_VERVANG, 'migratie_25'); }
 
@@ -1444,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS roosteroordeel (
  * zonder bijbehorende code doet niets). Herhaalbaar.
  */
 const M32_VERVANG = [
-  ['bron', "soort IN ('verzamelpostvak','upload','bankluis','intake')", "soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')"],
+  ['bron', "soort IN ('verzamelpostvak','upload','bankluis','intake')", "soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')", [BRON_V34]],   // wv4490: M34
 ];
 const M32_TABELLEN = `
 CREATE TABLE IF NOT EXISTS bonjacht_lijst (
@@ -1502,6 +1505,21 @@ function M32(db, vervang) {
  * database niet meer (schema_nieuwer); lichtste terugrol is `DELETE FROM schema_migratie WHERE versie = 33` (de oude code kent de tabellen
  * niet en hindert ze niet). Herhaalbaar (IF NOT EXISTS).
  */
+/*
+ * wv4490 (Facturen na F5; wv961: "alles wat David met de hand aan de boekhoudadressen stuurde, staat ook in de App" bleef rood: 13 van de 20
+ * met de hand naar het Exact-inkoopadres gestuurde stukken van 23-10 t/m 1-12 stonden niet in de app, 10 daarvan kwamen nooit langs de
+ * facturenlens). De koerier leest Davids eigen verzonden mail aan het inkoopadres van een entiteit (bron 'met_de_hand') en zet de factuur op
+ * 'met_de_hand': hij staat in de app, maar gaat nooit (nog eens) naar de boekhouder. Zelfde weg als M25/M32 (writable_schema, één vervanging
+ * per tabel, al verruimd = overslaan). LET OP terugrol: een release van vóór wv4490 opent deze database niet meer (schema_nieuwer); lichtste
+ * terugrol is eerst `UPDATE bron SET actief = 0 WHERE soort = 'met_de_hand'`, dan de rijen terug (`UPDATE factuur SET status = 'te_beoordelen'
+ * WHERE status = 'met_de_hand'` — LET OP: Bevestigen stuurt ze dan alsnog; liever 'geen_factuur') en dan `DELETE FROM schema_migratie WHERE
+ * versie = 34` (de verruimde CHECKs hinderen de oude code niet; de oude koerier kiest bronnen op soort en kent 'met_de_hand' niet). Herhaalbaar.
+ */
+const M34_VERVANG = [
+  ['factuur', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V25) + ')', 'status TEXT NOT NULL CHECK (status IN ' + IN(STATUS_V34) + ')'],
+  ['bron', "soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')", BRON_V34],
+];
+function M34(db, vervang) { return M5(db, vervang || M34_VERVANG, 'migratie_34'); }
 const M33 = `
 CREATE TABLE IF NOT EXISTS huur_verzending (
   reeks TEXT NOT NULL CHECK (reeks IN ('rondom-2027')),
@@ -1575,6 +1593,7 @@ const MIGRATIES = [
   { versie: 31, naam: 'DocPlan-factuurtoets: roosteroordeel per factuur voor de regel in Facturen (wv3899)', sql: M31 },
   { versie: 32, naam: "bonjacht op de lijsten van de boekhouder: bron 'bonjacht', bonjacht_lijst, bonjacht_regel, leverancier.portaal_url (wv3973)", fn: (db) => M32(db) },
   { versie: 33, naam: 'huurfactuur RondOm 2027 zelf versturen: huur_verzending, huur_vrijgave (wv4466)', sql: M33 },
+  { versie: 34, naam: "met de hand naar de boekhouder: factuur.status 'met_de_hand', bron.soort 'met_de_hand' (wv4490)", fn: (db) => M34(db) },
 ];
 const SCHEMA_VERSIE = MIGRATIES[MIGRATIES.length - 1].versie;
 const TABELLEN = ['meta', 'entiteit', 'rekening', 'gebruiker', 'gebruiker_entiteit', 'bron', 'bron_ronde', 'bericht', 'document', 'leverancier',
@@ -2186,6 +2205,47 @@ function conceptVerdwenen(fdb, opId, o) {
   });
 }
 
+/*
+ * wv4490: David stuurde deze stukken (sha256) zelf naar het Exact-inkoopadres van een entiteit (zijn eigen verzonden mail; de koerier las hem
+ * als bericht van de bron 'met_de_hand'). Elke factuur op dat document die nog op te_beoordelen staat → met_de_hand (kern met_de_hand_gezien),
+ * met de entiteit van het adres (David koos hem door dat adres te gebruiken) en een audit- en besluitrij. Een factuur die al verder is
+ * (bevestigd, verstuurd, geen factuur, dubbel) blijft zoals hij is. Nooit een opdracht, nooit een verzending.
+ * o = { nu, wie, entiteit|null, message_id } → { gezet: [factuur-id], al: n (factuur stond er al, niet op te_beoordelen), zonder: n (geen factuur) }
+ */
+function metDeHand(fdb, shas, o) {
+  o = o || {};
+  const tijd = nuIso(o.nu), wie = o.wie || 'koerier';
+  const ent = o.entiteit && fdb.db.prepare("SELECT sleutel FROM entiteit WHERE sleutel = ? AND sleutel <> 'prive'").get(o.entiteit) ? o.entiteit : null;
+  const mail = o.message_id ? String(o.message_id).slice(0, 100) : null;
+  return transactie(fdb, function () {
+    const uit = { gezet: [], al: 0, zonder: 0 };
+    const gezien = new Set();
+    for (const sha of [...new Set(shas || [])]) {
+      const d = fdb.db.prepare('SELECT id FROM document WHERE sha256 = ?').get(sha);
+      const fs2 = d ? fdb.db.prepare('SELECT id, status, entiteit FROM factuur WHERE document = ? OR ubl_document = ?').all(d.id, d.id) : [];
+      if (!fs2.length) { uit.zonder++; continue; }
+      for (const f of fs2) {
+        if (gezien.has(f.id)) continue;
+        gezien.add(f.id);
+        if (f.status !== 'te_beoordelen') { uit.al++; continue; }
+        const ov = K.statusOvergang('te_beoordelen', 'met_de_hand_gezien', {});
+        if (!ov.ok) throw new DbFout(ov.fout, ov.reden);
+        const naar = ent || f.entiteit || null;
+        const n = fdb.db.prepare("UPDATE factuur SET status = ?, entiteit = ?, bijgewerkt_op = ?, versie = versie + 1 WHERE id = ? AND status = 'te_beoordelen'").run(ov.naar, naar, tijd, f.id).changes;
+        if (!n) continue;
+        audit(fdb, { wie, wat: 'met_de_hand_gezien', object_soort: 'factuur', object_id: f.id, entiteit: naar, voor: { status: 'te_beoordelen', entiteit: f.entiteit || null },
+          na: { status: ov.naar, entiteit: naar, message_id: mail }, wanneer: tijd });
+        voegToe(fdb, 'besluit', { factuur: f.id, stap: 'verzending', veld: 'status', waarde: ov.naar, bron: 'mens',
+          toelichting: 'David stuurde dit stuk zelf naar het inkoopadres' + (ent ? ' van ' + ent : '') + ' (zijn verzonden mail); niet nog eens versturen', wie, wanneer: tijd });
+        if (ent && ent !== f.entiteit) voegToe(fdb, 'besluit', { factuur: f.id, stap: 'entiteit', veld: 'entiteit', waarde: ent, bron: 'mens',
+          toelichting: 'het inkoopadres waar David hem zelf heen stuurde' + (f.entiteit ? ' (was ' + f.entiteit + ')' : ''), wie, wanneer: tijd });
+        uit.gezet.push(f.id);
+      }
+    }
+    return uit;
+  });
+}
+
 // ───────────────────────────── stukken (bestanden) ─────────────────────────────
 
 function sha256(buf) { return crypto.createHash('sha256').update(alsBuffer(buf)).digest('hex'); }
@@ -2322,9 +2382,9 @@ function health(fdb) {
 }
 
 module.exports = {
-  DbFout, SCHEMA_VERSIE, MIGRATIES, TABELLEN, LIJSTEN: L, BESTAND, MAX_STUK, BACKUP_DAGEN, M5_VERVANG, _M5: M5, M15_VERVANG, _M15: M15, M16_VERVANG, _M16: M16, M17_VERVANG, _M17: M17, M18_VERVANG, _M18: M18, M24_VERVANG, _M24: M24, M25_VERVANG, _M25: M25, M6_VERVANG, _M6: M6, M10_VERVANG, _M10: M10, M11_VERVANG, _M11: M11, _M7: M7,
+  DbFout, SCHEMA_VERSIE, MIGRATIES, TABELLEN, LIJSTEN: L, BESTAND, MAX_STUK, BACKUP_DAGEN, M5_VERVANG, _M5: M5, M15_VERVANG, _M15: M15, M16_VERVANG, _M16: M16, M17_VERVANG, _M17: M17, M18_VERVANG, _M18: M18, M24_VERVANG, _M24: M24, M25_VERVANG, _M25: M25, M34_VERVANG, _M34: M34, M6_VERVANG, _M6: M6, M10_VERVANG, _M10: M10, M11_VERVANG, _M11: M11, _M7: M7,
   open, sluit, migreer, transactie, nieuwId, voegToe, audit, metaLees, metaZet, leesJson, factuurVoorKern,
-  terugdraaien, LEVEND, mislukteSignalenVervallen, claimOpdrachten, weigerOpdracht, reserveer, reserveerKies, directBesluit, factuurTwijfel, DIRECT_TWIJFEL, directVandaag, DIRECT_PER_DAG, terugNaarConcept, verzendNotitie, opdrachtResultaat, verzondenGezien, conceptVerdwenen,
+  terugdraaien, LEVEND, mislukteSignalenVervallen, claimOpdrachten, weigerOpdracht, reserveer, reserveerKies, directBesluit, factuurTwijfel, DIRECT_TWIJFEL, directVandaag, DIRECT_PER_DAG, terugNaarConcept, verzendNotitie, opdrachtResultaat, verzondenGezien, conceptVerdwenen, metDeHand,
   stukPad, stukSchrijf, stukLees, stukBestaat, sha256, bronPad, bronSchrijf, bronBestaat,
   backup, herstel, tellingen, health,
 };

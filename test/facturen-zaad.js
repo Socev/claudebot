@@ -387,6 +387,13 @@ function zaai(fdb, o) {
       D.audit(fdb, { wie: 'koerier', wat: 'concept_verdwenen', object_soort: 'factuur', object_id: weg.id, entiteit: weg.entiteit, voor: { status: 'concept_klaar' },
         na: { status: 'concept_verwijderd', opdracht: weg.oid, reden: 'zaad' }, wanneer: tijd(-1, 9) });
     }
+    // wv4490: één factuur die David zelf naar het inkoopadres stuurde (na de hoofdlus; de laatste te_beoordelen van een zakelijke entiteit)
+    const hand = fdb.db.prepare("SELECT id, entiteit FROM factuur WHERE status = 'te_beoordelen' AND entiteit IN ('tolgaarde','groenhouten') ORDER BY id DESC LIMIT 1").get();
+    if (hand) {
+      fdb.db.prepare("UPDATE factuur SET status = 'met_de_hand' WHERE id = ?").run(hand.id);
+      D.audit(fdb, { wie: 'koerier', wat: 'met_de_hand_gezien', object_soort: 'factuur', object_id: hand.id, entiteit: hand.entiteit, voor: { status: 'te_beoordelen' },
+        na: { status: 'met_de_hand', reden: 'zaad' }, wanneer: tijd(-1, 10) });
+    }
     D.metaZet(fdb, 'zaad', JSON.stringify({ vandaag, zaad: Number.isInteger(o.zaad) ? o.zaad : 824, door: 'test/facturen-zaad.js' }));
     return { facturen: facturen.length, stukken: tel.stukken, transacties: txs.length, tellingen: D.tellingen(fdb), ids: { eigenaar, praktijkmanager: pm, rekening: rek, afschriften: potAf } };
   });

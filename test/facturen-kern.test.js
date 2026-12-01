@@ -566,8 +566,8 @@ test('statusovergangen: precies de tabel uit § 4.4, elke andere combinatie gewe
       } else { assert.equal(r.ok, false, (van || '—') + ' ' + g + ' hoort geweigerd'); assert.equal(r.fout, 'ongeldige_overgang'); geweigerd++; }
     }
   }
-  assert.equal(toegestaan, 18);   // wv3074: concept_klaar → concept_verdwenen, concept_verwijderd → verzonden_gezien
-  assert.equal(geweigerd, (K.STATUSSEN.length + 1) * K.GEBEURTENISSEN.length - 18);
+  assert.equal(toegestaan, 19);   // wv3074: concept_klaar → concept_verdwenen, concept_verwijderd → verzonden_gezien; wv4490: te_beoordelen → met_de_hand_gezien
+  assert.equal(geweigerd, (K.STATUSSEN.length + 1) * K.GEBEURTENISSEN.length - 19);
   assert.equal(K.statusOvergang('bestaat_niet', 'bevestigen').fout, 'onbekende_status');
   assert.equal(K.statusOvergang('te_beoordelen', 'betalen').fout, 'onbekende_gebeurtenis');
 });
@@ -592,6 +592,10 @@ test('statusovergangen: voorwaarden (privé, terugdraaien na claimen, modus)', (
   assert.deepEqual(K.statusOvergang('concept_verwijderd', 'verzonden_gezien', {}), { ok: true, naar: 'verstuurd' });
   for (const g of K.GEBEURTENISSEN) if (g !== 'verzonden_gezien') assert.equal(K.statusOvergang('concept_verwijderd', g, { entiteit: 'tolgaarde', betaalwijze: 'zelf', iban: IBAN.A, modus: 'concept' }).ok, false, g);
   for (const van of K.STATUSSEN) if (van !== 'concept_klaar') assert.equal(K.statusOvergang(van, 'concept_verdwenen', {}).ok, false, van);
+  // wv4490: David stuurde hem zelf → met_de_hand; alleen vanuit te_beoordelen, en daarna kan hij nergens meer heen (nooit nog eens versturen)
+  assert.deepEqual(K.statusOvergang('te_beoordelen', 'met_de_hand_gezien', {}), { ok: true, naar: 'met_de_hand' });
+  for (const van of [null].concat(K.STATUSSEN)) if (van !== 'te_beoordelen') assert.equal(K.statusOvergang(van, 'met_de_hand_gezien', {}).ok, false, String(van));
+  for (const g of K.GEBEURTENISSEN) assert.equal(K.statusOvergang('met_de_hand', g, { entiteit: 'tolgaarde', betaalwijze: 'zelf', iban: IBAN.A, modus: 'versturen', opdracht_status: 'wacht' }).ok, false, g);
   // privé komt langs geen enkele weg in de wachtrij
   for (const van of [null].concat(K.STATUSSEN)) for (const g of K.GEBEURTENISSEN) {
     const r = K.statusOvergang(van, g, { entiteit: 'prive', betaalwijze: 'zelf', iban: IBAN.A, opdracht_status: 'wacht', modus: 'versturen' });
