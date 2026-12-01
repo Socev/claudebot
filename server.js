@@ -32401,6 +32401,95 @@ function vastgoedInfo() {
   if (!vastgoedApp) return { aan: false };
   try { return Object.assign(vastgoedApp.info(), { tik: vastgoedTikStand }); } catch (e) { return { aan: true, fout: true }; }
 }
+// ── wv4182 (besluitenpagina nr 149 = 2C49, David Ja 25-11-2026 22:27): kelderdossier als pdf en de dagelijkse ronde ──
+// Pdf: vastgoed.js maakt de markdown (zelfde inhoud als het scherm Kelder), omzet.js maakt er in zijn eigen kindproces een pdf van
+// (Chromium, JS uit, netwerk dicht) en appBewaar zet hem in Bestanden (30 dagen, label "Kelderdossier"). Niets naar buiten.
+// Ronde: elke 15 min een tik; op de hoofdpod (SERVER_ECHT, rolPrimair) tussen 07:00 en 21:59 Amsterdam eens per dag vastgoed.ronde()
+// (dossier lezen; openbare gegevens alleen als ze ouder zijn dan 30 dagen; vergelijken met de vorige momentopname). Een gevonden
+// wijziging ligt als melding_open in vastgoed.sqlite (samen met de wijzigingen in één transactie, review Codex MOET 2); de tik verstuurt
+// hem (bron vastgoed, soort dag, vaste sleutel) en wist hem pas na een 200. Mislukt het, dan de volgende tik opnieuw met dezelfde sleutel.
+// Geen wijziging = geen bericht. /health vastgoed.tik: laatste ronde, fout (zonder inhoud).
+const vastgoedTikStand = { laatst: null, fout: null, verstuurd: 0, pdf: null };
+let vastgoedTikBezig = false;
+async function vastgoedKelderPdf() {
+  if (!vastgoedApp || typeof vastgoedApp.kelder !== 'function') return { ok: false, status: 404, reden: 'geen module', fout: 'Vastgoed zit niet in deze versie van de pod' };
+  if (!omzetter) return { ok: false, status: 503, reden: 'geen omzetter', fout: 'de pdf-maker zit niet in deze versie van de pod' };
+  let d;
+  try { d = vastgoedApp.kelder(); } catch (e) { return { ok: false, status: e && e.status || 503, reden: 'dossier', fout: e && e.status ? e.message : 'het kelderdossier is nu niet te lezen' }; }
+  const dag = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date());
+  const naam = 'Kelderdossier ' + dag.replace(/\//g, '-');
+  let r;
+  try { r = await omzetter.omzet({ naam: naam + '.md', soort: 'md', tekst: d.md, formaat: 'pdf' }); }
+  catch (e) { logError('vastgoed-kelder-pdf', new Error('omzetten faalde')); return { ok: false, status: 503, reden: 'omzet', fout: 'de pdf lukte nu niet' }; }
+  if (!r || r.status !== 200 || !r.j || !r.j.inhoud) return { ok: false, status: 503, reden: 'omzet ' + (r && r.status), fout: 'de pdf lukte nu niet' };
+  const id = crypto.randomBytes(8).toString('hex');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vg-kelder-'));
+  try {
+    fs.writeFileSync(path.join(dir, naam + '.pdf'), Buffer.from(r.j.inhoud, 'base64'), { mode: 0o600 });
+    const m = appBewaar(id, dir, { soort: 'beurt', kanaal: 'hoofd', app: true, label: 'Kelderdossier (Vastgoed)', ok: true });
+    if (!m || !m.bestanden || !m.bestanden.length) return { ok: false, status: 507, reden: 'bestanden vol', fout: 'Bestanden is vol; ruim eerst iets op' };
+  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* tijdelijk */ } }
+  vastgoedTikStand.pdf = new Date().toISOString();
+  return { ok: true, naam: naam + '.pdf' };
+}
+// wv4228 (besluitenpagina nr 940 = L40): de data uit Binnenkort (ALV, energielabel, rentevast, WOZ-seintje, toekomstige data van de woning) ook
+// in het deadline-register (00_Systeem/Deadlines.md, ## Actueel) en zo in OVIS Calendar. Idempotent op een sleutel in de kolom Bron; een regel die
+// er al met de hand staat (zelfde datum en hetzelfde woord) komt er niet bij. Geen bedragen. Eens per dag vanuit de tik.
+let vastgoedRegisterDag = null;
+async function vastgoedBinnenkortRegister(dag) {
+  try {
+    const V = require(path.join(__dirname, 'vastgoed.js'));
+    const u = await vastgoedApp.app({ pad: '/app/vastgoed', methode: 'GET' });
+    const nb = u && u.status === 200 && u.body && u.body.nu_binnenkort;
+    if (!nb) return { ok: false, reden: 'overzicht niet te lezen' };
+    const regels = V.binnenkortRegels(nb.binnenkort);
+    if (!regels.length) return { ok: true, gezet: 0 };
+    let gezet = 0, tabel = true;
+    VV().wijzig(dlRegister(), function (t) {
+      const nodig = V.binnenkortNodig(t, regels);
+      const n = nodig.length ? V.binnenkortErbij(t, nodig) : null;   // review Codex MOET 2: een verschoven datum vervangt de oude regel
+      if (n === null && nodig.some(function (r) { return String(t).indexOf('(' + r.sleutel + ')') < 0; })) tabel = false;
+      gezet = n === null ? 0 : nodig.filter(function (r) { return String(t).indexOf('(' + r.sleutel + ')') < 0; }).length;
+      return n;
+    }, { grendel: 5 });
+    return tabel ? { ok: true, gezet: gezet } : { ok: false, reden: 'tabel Actueel niet gevonden' };
+  } catch (e) { logError('vastgoed-register', new Error('register niet bijgewerkt')); return { ok: false, reden: 'register niet bij te werken' }; }
+}
+async function vastgoedTik(o) {
+  const x = o || {};
+  if (!vastgoedApp || typeof vastgoedApp.ronde !== 'function' || vastgoedTikBezig) return { ok: false };
+  if (!x.nu && (!SERVER_ECHT || !rolPrimair())) return { ok: false, reden: 'niet primair' };
+  const nuMs = x.nu || Date.now();
+  const uur = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nuMs)));
+  if (uur < 7 || uur > 21) return { ok: true, buiten_uren: true };
+  const dag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nuMs));
+  vastgoedTikBezig = true;
+  try {
+    let r = null;
+    if (vastgoedApp.rondeDag() !== dag) {
+      r = await vastgoedApp.ronde({ dag: dag });
+      vastgoedTikStand.laatst = new Date().toISOString();
+      vastgoedTikStand.ronde = { nulpunt: !!r.nulpunt, wijzigingen: r.wijzigingen, opgehaald: r.opgehaald };   // alleen aantallen (geen log: test/vastgoed.sh)
+      if (r.pdf_nodig) { const p = await vastgoedKelderPdf(); if (p.ok) vastgoedApp.kelderPdfGezet(r.kelder_hash); }
+    }
+    if (vastgoedRegisterDag !== dag) { const rg = await vastgoedBinnenkortRegister(dag); if (rg.ok) vastgoedRegisterDag = dag; vastgoedTikStand.register = { dag: dag, ok: !!rg.ok, gezet: rg.gezet || 0, reden: rg.reden || null }; }   // wv4228
+    const m = vastgoedApp.meldingOpen();
+    if (m && m.tekst && m.sleutel) {
+      const b = await (x.bericht || berichtIntern)({ kanaal: 'hoofd', bron: 'vastgoed', klasse: 'normaal', soort: 'dag', tekst: m.tekst, sleutel: 'vastgoed-' + m.sleutel });
+      if (!b || b.status !== 200) throw berichtFout(b);
+      vastgoedApp.meldingVerstuurd(m.sleutel);
+      vastgoedTikStand.verstuurd++;
+    }
+    vastgoedTikStand.fout = null;
+    return { ok: true, ronde: r };
+  } catch (e) {
+    vastgoedTikStand.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.message) || e).replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 80) };
+    logError('vastgoed-tik', new Error('ronde of bericht faalde'));
+    return { ok: false };
+  } finally { vastgoedTikBezig = false; }
+}
+if (vastgoedApp && SERVER_ECHT) { setTimeout(function () { vastgoedTik().catch(function () {}); }, 120000).unref(); setInterval(function () { vastgoedTik().catch(function () {}); }, 15 * 60000).unref(); }
+// ── einde OVIS Vastgoed ──
 // ── OVIS HoldingLener fase 1 (wv4440, David 30-11-2026 11:13 "Bouwen maar!"; plan vault "01_Ontwikkeling/OVIS HoldingLener - herbouwplan v2
 // (Fable 5.2, 30-11-2026)" § 7–8) ──
 // Eén register van Davids leningen (privé, privé met Cynthia, Holding, Tolgaarde, Groenhouten, Praktijkhouders BV, de mensen om hem heen en
@@ -32811,95 +32900,7 @@ async function holdinglenerTik(o) {
   } finally { holdinglenerTikBezig = false; }
 }
 if (holdinglenerApp && SERVER_ECHT) { setTimeout(function () { holdinglenerTik().catch(function () {}); }, 150000).unref(); setInterval(function () { holdinglenerTik().catch(function () {}); }, 15 * 60000).unref(); }
-// ── wv4182 (besluitenpagina nr 149 = 2C49, David Ja 25-11-2026 22:27): kelderdossier als pdf en de dagelijkse ronde ──
-// Pdf: vastgoed.js maakt de markdown (zelfde inhoud als het scherm Kelder), omzet.js maakt er in zijn eigen kindproces een pdf van
-// (Chromium, JS uit, netwerk dicht) en appBewaar zet hem in Bestanden (30 dagen, label "Kelderdossier"). Niets naar buiten.
-// Ronde: elke 15 min een tik; op de hoofdpod (SERVER_ECHT, rolPrimair) tussen 07:00 en 21:59 Amsterdam eens per dag vastgoed.ronde()
-// (dossier lezen; openbare gegevens alleen als ze ouder zijn dan 30 dagen; vergelijken met de vorige momentopname). Een gevonden
-// wijziging ligt als melding_open in vastgoed.sqlite (samen met de wijzigingen in één transactie, review Codex MOET 2); de tik verstuurt
-// hem (bron vastgoed, soort dag, vaste sleutel) en wist hem pas na een 200. Mislukt het, dan de volgende tik opnieuw met dezelfde sleutel.
-// Geen wijziging = geen bericht. /health vastgoed.tik: laatste ronde, fout (zonder inhoud).
-const vastgoedTikStand = { laatst: null, fout: null, verstuurd: 0, pdf: null };
-let vastgoedTikBezig = false;
-async function vastgoedKelderPdf() {
-  if (!vastgoedApp || typeof vastgoedApp.kelder !== 'function') return { ok: false, status: 404, reden: 'geen module', fout: 'Vastgoed zit niet in deze versie van de pod' };
-  if (!omzetter) return { ok: false, status: 503, reden: 'geen omzetter', fout: 'de pdf-maker zit niet in deze versie van de pod' };
-  let d;
-  try { d = vastgoedApp.kelder(); } catch (e) { return { ok: false, status: e && e.status || 503, reden: 'dossier', fout: e && e.status ? e.message : 'het kelderdossier is nu niet te lezen' }; }
-  const dag = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date());
-  const naam = 'Kelderdossier ' + dag.replace(/\//g, '-');
-  let r;
-  try { r = await omzetter.omzet({ naam: naam + '.md', soort: 'md', tekst: d.md, formaat: 'pdf' }); }
-  catch (e) { logError('vastgoed-kelder-pdf', new Error('omzetten faalde')); return { ok: false, status: 503, reden: 'omzet', fout: 'de pdf lukte nu niet' }; }
-  if (!r || r.status !== 200 || !r.j || !r.j.inhoud) return { ok: false, status: 503, reden: 'omzet ' + (r && r.status), fout: 'de pdf lukte nu niet' };
-  const id = crypto.randomBytes(8).toString('hex');
-  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vg-kelder-'));
-  try {
-    fs.writeFileSync(path.join(dir, naam + '.pdf'), Buffer.from(r.j.inhoud, 'base64'), { mode: 0o600 });
-    const m = appBewaar(id, dir, { soort: 'beurt', kanaal: 'hoofd', app: true, label: 'Kelderdossier (Vastgoed)', ok: true });
-    if (!m || !m.bestanden || !m.bestanden.length) return { ok: false, status: 507, reden: 'bestanden vol', fout: 'Bestanden is vol; ruim eerst iets op' };
-  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* tijdelijk */ } }
-  vastgoedTikStand.pdf = new Date().toISOString();
-  return { ok: true, naam: naam + '.pdf' };
-}
-// wv4228 (besluitenpagina nr 940 = L40): de data uit Binnenkort (ALV, energielabel, rentevast, WOZ-seintje, toekomstige data van de woning) ook
-// in het deadline-register (00_Systeem/Deadlines.md, ## Actueel) en zo in OVIS Calendar. Idempotent op een sleutel in de kolom Bron; een regel die
-// er al met de hand staat (zelfde datum en hetzelfde woord) komt er niet bij. Geen bedragen. Eens per dag vanuit de tik.
-let vastgoedRegisterDag = null;
-async function vastgoedBinnenkortRegister(dag) {
-  try {
-    const V = require(path.join(__dirname, 'vastgoed.js'));
-    const u = await vastgoedApp.app({ pad: '/app/vastgoed', methode: 'GET' });
-    const nb = u && u.status === 200 && u.body && u.body.nu_binnenkort;
-    if (!nb) return { ok: false, reden: 'overzicht niet te lezen' };
-    const regels = V.binnenkortRegels(nb.binnenkort);
-    if (!regels.length) return { ok: true, gezet: 0 };
-    let gezet = 0, tabel = true;
-    VV().wijzig(dlRegister(), function (t) {
-      const nodig = V.binnenkortNodig(t, regels);
-      const n = nodig.length ? V.binnenkortErbij(t, nodig) : null;   // review Codex MOET 2: een verschoven datum vervangt de oude regel
-      if (n === null && nodig.some(function (r) { return String(t).indexOf('(' + r.sleutel + ')') < 0; })) tabel = false;
-      gezet = n === null ? 0 : nodig.filter(function (r) { return String(t).indexOf('(' + r.sleutel + ')') < 0; }).length;
-      return n;
-    }, { grendel: 5 });
-    return tabel ? { ok: true, gezet: gezet } : { ok: false, reden: 'tabel Actueel niet gevonden' };
-  } catch (e) { logError('vastgoed-register', new Error('register niet bijgewerkt')); return { ok: false, reden: 'register niet bij te werken' }; }
-}
-async function vastgoedTik(o) {
-  const x = o || {};
-  if (!vastgoedApp || typeof vastgoedApp.ronde !== 'function' || vastgoedTikBezig) return { ok: false };
-  if (!x.nu && (!SERVER_ECHT || !rolPrimair())) return { ok: false, reden: 'niet primair' };
-  const nuMs = x.nu || Date.now();
-  const uur = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nuMs)));
-  if (uur < 7 || uur > 21) return { ok: true, buiten_uren: true };
-  const dag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nuMs));
-  vastgoedTikBezig = true;
-  try {
-    let r = null;
-    if (vastgoedApp.rondeDag() !== dag) {
-      r = await vastgoedApp.ronde({ dag: dag });
-      vastgoedTikStand.laatst = new Date().toISOString();
-      vastgoedTikStand.ronde = { nulpunt: !!r.nulpunt, wijzigingen: r.wijzigingen, opgehaald: r.opgehaald };   // alleen aantallen (geen log: test/vastgoed.sh)
-      if (r.pdf_nodig) { const p = await vastgoedKelderPdf(); if (p.ok) vastgoedApp.kelderPdfGezet(r.kelder_hash); }
-    }
-    if (vastgoedRegisterDag !== dag) { const rg = await vastgoedBinnenkortRegister(dag); if (rg.ok) vastgoedRegisterDag = dag; vastgoedTikStand.register = { dag: dag, ok: !!rg.ok, gezet: rg.gezet || 0, reden: rg.reden || null }; }   // wv4228
-    const m = vastgoedApp.meldingOpen();
-    if (m && m.tekst && m.sleutel) {
-      const b = await (x.bericht || berichtIntern)({ kanaal: 'hoofd', bron: 'vastgoed', klasse: 'normaal', soort: 'dag', tekst: m.tekst, sleutel: 'vastgoed-' + m.sleutel });
-      if (!b || b.status !== 200) throw berichtFout(b);
-      vastgoedApp.meldingVerstuurd(m.sleutel);
-      vastgoedTikStand.verstuurd++;
-    }
-    vastgoedTikStand.fout = null;
-    return { ok: true, ronde: r };
-  } catch (e) {
-    vastgoedTikStand.fout = { op: new Date().toISOString(), reden: String(e && (e.code || e.message) || e).replace(/[^\p{L}\p{N} ._:()-]/gu, ' ').slice(0, 80) };
-    logError('vastgoed-tik', new Error('ronde of bericht faalde'));
-    return { ok: false };
-  } finally { vastgoedTikBezig = false; }
-}
-if (vastgoedApp && SERVER_ECHT) { setTimeout(function () { vastgoedTik().catch(function () {}); }, 120000).unref(); setInterval(function () { vastgoedTik().catch(function () {}); }, 15 * 60000).unref(); }
-// ── einde OVIS Vastgoed ──
+// ── einde OVIS HoldingLener ── (wv4393: blok stond binnen het Vastgoed-knipsel; verplaatst, code ongewijzigd)
 // ── OVIS NZa scherm (wv3099, 15-11-2026; fase 1b van het plan vault "01_Ontwikkeling/OVIS NZa - plan (Fable 5.2, 14-11-2026)" § 3) ──
 // Het eigen scherm /nza (pc: Dossier, Stukken, Zaken; telefoon: Vraag, Nieuw, Stuk) leest het NZa-dossier via nza.py scherm (zelfde script
 // en dezelfde regels als de agent van fase 1a; index /opt/data/ovis-nza/nza.db read-only). Alleen lezen, geen netwerk. Routes achter de
