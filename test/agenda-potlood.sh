@@ -57,7 +57,9 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
   let R = [
     r(1, '2026-11-25', { hele_dag: false, begin: '19:30', eind: '21:00', precisie: 'minuut' }),
     r(2, '2026-11-25', { hele_dag: false, begin: '19:30', eind: '21:00', precisie: 'minuut', onderwerp: 'Proefoverleg 1', stuk_pad: '20_Prive/Proef/ander.md' }),  // zelfde vondst, ander stuk
-    r(3, '2026-11-26', { soort: 'deadline', stuk_pad: '10_Zakelijk/HAGRO/notulen proef.md' }),
+    r(3, '2026-11-26', { stuk_pad: '10_Zakelijk/HAGRO/notulen proef.md' }),
+    r(10, '2026-11-26', { soort: 'deadline', onderwerp: 'Proeftermijn 10', stuk_pad: '20_Prive/Proef/termijn.md' }),   // wv4459: nooit een potlood
+    r(11, '2026-11-27', { onderwerp: 'Proefofferte 11', stuk_pad: '10_Zakelijk/Proef/offerte 11 (getekend).md' }),   // wv4459: afgehandeld
     r(4, '2026-11-27', { nu_in: 'agenda' }),
     r(5, '2026-11-28', { precisie: 'maand' }),
     r(6, '2026-11-29', { stuk_pad: null }),
@@ -71,7 +73,9 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
   toets('3 kaarten', u.kaart === 3 && acties(L, 'david_plaatsen').length === 3, u);
   const p = acties(L, 'socev_plaatsen'), k = acties(L, 'david_plaatsen');
   toets('titel met potloodmarkering', p.every((x) => x.titel.indexOf('✏️ ') === 0), p.map((x) => x.titel));
-  toets('deadline herkenbaar', p.some((x) => x.titel === '✏️ Deadline: Proefoverleg 3'), p.map((x) => x.titel));
+  toets('wv4459: deadline geen potlood en geen kaart', !L.log.some((x) => /Proeftermijn 10/.test(String(x.titel || ''))), p.map((x) => x.titel));
+  toets('wv4459: getekend stuk geen potlood', !L.log.some((x) => /Proefofferte 11/.test(String(x.titel || ''))), p.map((x) => x.titel));
+  toets('wv4459: modelvraag niet over deadlines', MODELVRAGEN.length > 0 && MODELVRAGEN.every((q) => !/deadline die David/.test(q.sys) && /al geregeld/.test(q.sys)));
   toets('bron in omschrijving', p.every((x) => /\nStuk: https:\/\/app\.socev\.dev\//.test(x.omschrijving)), p.map((x) => x.omschrijving));
   toets('samengevoegd: id 1+2 één potlood', p.filter((x) => x.start === '2026-11-25T19:30').length === 1);
   toets('eind ontbreekt: +1 uur en gezegd', p.some((x) => x.start === '2026-11-30T10:00' && x.eind === '2026-11-30T11:00' && /1 uur aangenomen/.test(x.omschrijving)), p);
@@ -496,6 +500,25 @@ fs.writeFileSync(REG, JSON.stringify({ rijen: [{ id: 'agenda-socev-potlood', sta
     m4 = maak(() => R4, L4, { naam: 'intake-kapot', mutatiesRonde: 6, overslaan: () => { throw new Error('kapot'); } });
     u4 = await m4.ronde({ nu: NU });
     toets('wv4134: Intake-staat onleesbaar → geen nieuw potlood', u4.nieuw === 0 && acties(L4, 'socev_plaatsen').length === 0, u4);
+  }
+  // wv4459: een deadline-potlood van vóór v5 ruimt de ronde zelf op (eigen ✏️-event), de vondst blijft (geen klopt_niet), komt niet terug
+  {
+    const RD = [r(501, '2026-11-26', { soort: 'deadline' }), r(502, '2026-11-27')];
+    const LD = nepLuik();
+    const md = maak(() => RD, LD, { naam: 'dl', mutatiesRonde: 6 });
+    const sp = path.join(TMP, 'dl.json');
+    const s0 = { versie: 1, items: {}, dagen: {} };
+    LD.events.set('evdl', { event_id: 'evdl', titel: '✏️ Deadline: Proefoverleg 501', start: '2026-11-26' });
+    LD.events.set('evvreemd', { event_id: 'evvreemd', titel: 'Iets van David', start: '2026-11-26' });
+    s0.items.dl1 = { s: 'potlood', ev: 'evdl', ids: [501], dag: '2026-11-26', kaart: true, kp: 1, op: '2026-11-22' };
+    s0.items.dl2 = { s: 'potlood', ev: 'evvreemd', ids: [501], dag: '2026-11-26', kaart: true, kp: 1, op: '2026-11-22' };
+    fs.writeFileSync(sp, JSON.stringify(s0));
+    const ud = await md.ronde({ nu: NU });
+    const s1 = JSON.parse(fs.readFileSync(sp, 'utf8'));
+    toets('wv4459: oud deadline-potlood weg', ud.deadline_weg === 1 && !LD.events.has('evdl') && s1.items.dl1.s === 'vervallen' && s1.items.dl1.r === 'deadline', ud);
+    toets('wv4459: nooit een event zonder potloodmarkering weg', LD.events.has('evvreemd') && s1.items.dl2.s === 'potlood');
+    toets('wv4459: geen klopt_niet voor de deadline', !md.oordelen.some((x) => x[0] === 501), md.oordelen);
+    toets('wv4459: afspraak ernaast gewoon potlood', ud.nieuw === 1, ud);
   }
   // geen titels in de staat
   const st = fs.readFileSync(path.join(TMP, 'p.json'), 'utf8');

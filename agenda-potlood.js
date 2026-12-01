@@ -50,6 +50,13 @@
  *    blijven staan (fail-closed, nooit "niet meer gewenst" op een gat).
  *  - weggehaald = nooit terug, ook als de vertrekplaats, reistijd of tijd verandert: elk blok draagt bk = sha van het event_id van de afspraak
  *    (of de potloodsleutel); een weggehaald blok zonder bk (van vóór v4) blokkeert die soort op die afspraakdag.
+ *
+ * v5 (wv4459, doorgeefluik David 1-12-2026 07:14 Ja: "geen deadlines meer als agendakaart, alleen een herinnering van mij, en nooit een kaart
+ * voor iets wat al getekend of afgehandeld is"; aanleiding: 1-12 07:07 een potlood + kaart "Deadline: RSVP afscheidsborrel" en een voor een al
+ * getekende offerte): een vondst van soort deadline wordt nooit meer een potlood of agendakaart (kandidaten slaat hem over; de herinnering loopt
+ * via het deadline-register en Socev). Bestaande deadline-potloden ruimt de ronde zelf op (socev_verwijderen, alleen eigen ✏️-event, status
+ * vervallen, r deadline; de vondst blijft staan, hij is niet fout). De modelvraag zegt "nee" bij iets wat al geregeld is (getekend, betaald,
+ * afgezegd, al aangemeld), en een stuk met "(getekend)" of "(afgehandeld)" in de naam is hard nee.
  */
 const fs = require('fs');
 const path = require('path');
@@ -139,6 +146,7 @@ function nietVoorDavid(k, tekst) {
     if (ROOSTER_RE.test(String(z.voor || '') + ' ' + tr + ' ' + String(z.na || ''))) return 'rooster';
   }
   if (/(^|\/)Medewerkers\//.test(String(k.stuk_pad || ''))) return 'medewerker';
+  if (/\((?:getekend|ondertekend|afgehandeld|geannuleerd|afgezegd)\)/i.test(String(k.stuk_pad || ''))) return 'afgehandeld';   // wv4459
   if (typeof tekst === 'string' && !VAN_DAVID.test(kopVeld(tekst, 'afzender'))) {
     const m = AANHEF_RE.exec(lijfVan(tekst).slice(0, 8000));
     if (m) {
@@ -150,11 +158,12 @@ function nietVoorDavid(k, tekst) {
 }
 const MODEL_SYSTEEM = [
   'Je beoordeelt voor David Schaap (huisarts; praktijkhouder en werkgever van de huisartsenpraktijken Tolgaarde en Groenhouten in Leusden; actief in de HAGRO)',
-  'of een datum die een automatische detector in een stuk vond een afspraak is waar David ZELF bij moet zijn, of een deadline die David ZELF moet halen.',
+  'of een datum die een automatische detector in een stuk vond een afspraak is waar David ZELF bij moet zijn.',
   'Antwoord "nee" bij: een werkrooster of vaste werkdagen; een afspraak, spreekuur of gesprek van een medewerker, patiënt of ander (ook als David werkgever is,',
   'in cc staat of de brief doorkreeg); een brief of uitnodiging gericht aan iemand anders; openingstijden; een leverdatum of ingangsdatum zonder handeling van David;',
-  'een datum die al voorbij is of alleen ter informatie genoemd wordt. Antwoord "twijfel" als het stuk het niet duidelijk maakt. Alleen "ja" als David zelf',
-  'aanwezig moet zijn of zelf iets moet doen vóór die datum.',
+  'een datum die al voorbij is of alleen ter informatie genoemd wordt; een termijn of uiterste datum (aanmelden vóór, tekenen vóór, betalen vóór, geldig tot):',
+  'dat is geen afspraak; iets wat al geregeld is (getekend, betaald, afgezegd, al aangemeld of afgehandeld). Antwoord "twijfel" als het stuk het niet',
+  'duidelijk maakt. Alleen "ja" als David zelf op die dag of dat tijdstip aanwezig moet zijn.',
   'wat: één gewone Nederlandse zin wat de afspraak is en met wie, bijvoorbeeld "Gesprek met <naam> over <onderwerp>, bij <plaats>" (bij nee of twijfel: kort waarom niet).',
   'titel: korte agendatitel (hooguit 60 tekens), zonder RE:, FW: of "Afspraak uit:". Gebruik alleen wat in het stuk staat; verzin niets.',
 ].join('\n');
@@ -191,6 +200,7 @@ function kandidaten(regels, vandaag, o) {
     if (r.precisie !== 'dag' && r.precisie !== 'minuut') continue;
     if (r.van < van || r.van > tot) continue;
     if (r.nu_in) continue;                         // lijkt al in je agenda of Deadlines: geen potlood
+    if (r.soort === 'deadline') continue;          // wv4459: een deadline nooit als agendakaart; herinneren doet Socev (deadline-register)
     if (!stukLink(r.stuk_pad)) continue;           // review MOET 1: bron verplicht; zonder vindbaar stuk geen potlood
     const onderwerp = kort(r.onderwerp || r.titel, 120);
     if (!onderwerp) continue;
@@ -532,6 +542,15 @@ function maak(o) {
         continue;
       }
       const rs = (it.ids || []).map((id) => perId.get(Number(id))).filter(Boolean);
+      // wv4459: een deadline hoort niet in de agenda; een potlood van vóór v5 gaat weg (alleen ons eigen ✏️-event; de vondst blijft staan)
+      if (rs.length && rs.every((r) => r.soort === 'deadline')) {
+        if (!magMuteren() || String(ev.titel || '').indexOf(mark) !== 0) continue;
+        tel.mutaties++;
+        let a = null;
+        try { a = await o.luik({ actie: 'socev_verwijderen', event_id: String(it.ev), aanleiding: 'potlood wv4459: een deadline hoort niet in de agenda' }); } catch (e) { a = null; }
+        if (a && a.ok === true) { it.s = 'vervallen'; it.r = 'deadline'; it.op = vandaag; tel.deadline_weg = (tel.deadline_weg || 0) + 1; } else tel.fout++;
+        continue;
+      }
       // review MOET 2: alleen weghalen als de afspraak nu echt in Davids agenda lijkt te staan (spiegel van vannacht, nu_in);
       // een vondst die uit de lijst verdween bewijst niets: dan blijft het potlood tot de dag voorbij is of David hem weghaalt
       const inAgenda = rs.length > 0 && rs.every((r) => r.nu_in === 'agenda');
