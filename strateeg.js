@@ -287,6 +287,7 @@ function maak(o) {
       case 'stop': return 'Verkocht omdat de koers ' + pct(-od.verlies, 0) + ' % onder de aankoopprijs kwam (stop).';
       case 'signaal_uit': return 'Boek Signaal: uit de zes hoogste scores gevallen (dagelijkse wissel, geen kosten).';
       case 'signaal_in': return 'Boek Signaal: nummer ' + (r ? r.rang : '?') + ' van de voorspelling (dagelijkse wissel, geen kosten).';
+      case 'signaal_bij': return 'Boek Signaal: aangevuld tot het doelgewicht; eerder te klein gekocht omdat een verkoop nog op een verse koers wachtte (geen kosten).';
       case 'maatstaf': return extra || 'Maatstaf gekocht op de startdag.';
       default: return '';
     }
@@ -382,9 +383,17 @@ function maak(o) {
         const erbij = doel.filter((i) => !sb.posities.some((p) => p.isin === i) && prijzen[i] > 0);
         const per = boekWaarde(sb) * (1 - REGELS.contant_min) / REGELS.posities;
         for (const i of erbij) { const bedrag = Math.min(per, sb.contant); if (bedrag < 20) continue; const aantal = Math.floor((bedrag / prijzen[i]) * 1e4) / 1e4; if (aantal > 0 && boekOrder(sb, { isin: i, kant: 'koop', aantal, reden_code: 'signaal_in' }, prijzen[i], msNu, dag, false, vs)) orders++; }
+        // wv3998: een naam die eerder te klein gekocht werd (verkoop van een oude naam lukte nog niet: geen verse koers) aanvullen tot het doelgewicht
+        for (const p of sb.posities.slice()) {
+          if (!doel.includes(p.isin) || !(prijzen[p.isin] > 0) || erbij.includes(p.isin)) continue;
+          const nu_ = p.aantal * prijzen[p.isin]; if (nu_ >= per * 0.5) continue;
+          const bedrag = Math.min(per - nu_, sb.contant); if (bedrag < 20) continue;
+          const aantal = Math.floor((bedrag / prijzen[p.isin]) * 1e4) / 1e4; if (aantal > 0 && boekOrder(sb, { isin: p.isin, kant: 'koop', aantal, reden_code: 'signaal_bij' }, prijzen[p.isin], msNu, dag, false, vs)) orders++;
+        }
         if (sb.posities.length >= REGELS.posities) sb.opgezet = 1;
         boekSchrijf(sb);
-        if (doel.every((i) => sb.posities.some((p) => p.isin === i))) M.zet('signaal_dag', dag);   // Codex-MOET: ontbrekende namen later die dag opnieuw
+        // Codex-MOET: ontbrekende namen later die dag opnieuw; wv3998: ook een oude naam die nog niet verkocht kon worden (30-11: Signaal hield er zeven)
+        if (doel.every((i) => sb.posities.some((p) => p.isin === i)) && sb.posities.every((p) => doel.includes(p.isin))) M.zet('signaal_dag', dag);
       }
       // maatstaven op de startdag (signaalkwartier): gelijk gewogen alle 40 en de wereld-ETF; geen verse koers = laatste slot
       if (isMaatstafStart) {

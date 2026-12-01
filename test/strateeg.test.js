@@ -320,3 +320,29 @@ test('wat hielp (wv3999): uit meta, alleen bekende oordelen, tekst ingekort, kap
   assert.strictEqual(w.factoren.length, 2); assert.strictEqual(w.factoren[0].zin.length, 300); assert.strictEqual(w.factoren[1].oordeel, 'geen bewijs');
   N.m._M.zet('wat_hielp', '{kapot'); assert.strictEqual(N.m.app({ methode: 'GET', pad: '/app/beleggen/strateeg' }).body.wat_hielp, null);
 });
+
+test('Boek Signaal (wv3998): oude naam zonder verse koers → dag niet klaar; later verkocht en de te klein gekochte naam aangevuld', async () => {
+  let weg = [], oud = null;
+  const N = nepModule({ start: Date.UTC(2026, 10, 30, 5, 0), volgorde: (l) => l.filter((x) => !weg.includes(x)).concat(weg),
+    vlak: (isin, klok) => isin === oud && klok >= Date.UTC(2026, 11, 1, 15, 0) && klok < Date.UTC(2026, 11, 1, 15, 25) });
+  await N.m.tik(); N.zet(Date.UTC(2026, 10, 30, 6, 0)); await N.m.tik();
+  N.zet(Date.UTC(2026, 10, 30, 15, 16)); await N.m.tik();
+  const db = N.m._db();
+  const pos = () => db.prepare("SELECT isin, aantal FROM positie WHERE boek = 'signaal'").all();
+  const dag1 = pos().map((p) => p.isin); assert.strictEqual(dag1.length, 6);
+  // 1-12: twee namen vallen uit de doellijst; de ene heeft om 16:16 geen verse koers (zoals Meta op 30-11)
+  weg = [dag1[0], dag1[1]]; oud = dag1[0];
+  N.zet(Date.UTC(2026, 11, 1, 6, 0)); assert.strictEqual((await N.m.tik()).gedaan, 'dagronde');
+  N.zet(Date.UTC(2026, 11, 1, 15, 16)); assert.strictEqual((await N.m.tik()).gedaan, 'kwartier');
+  assert.ok(pos().some((p) => p.isin === oud), 'zonder verse koers niet verkocht');
+  assert.strictEqual(pos().length, 7);
+  assert.notStrictEqual(N.m._M.get('signaal_dag'), '2026-12-01', 'oude naam nog in het boek → niet klaar voor vandaag');
+  N.zet(Date.UTC(2026, 11, 1, 15, 31)); assert.strictEqual((await N.m.tik()).gedaan, 'kwartier');
+  assert.ok(!pos().some((p) => p.isin === oud), 'later die dag verkocht');
+  assert.strictEqual(pos().length, 6);
+  assert.strictEqual(N.m._M.get('signaal_dag'), '2026-12-01');
+  const bij = db.prepare("SELECT reden_zin FROM opdracht WHERE boek = 'signaal' AND reden_code = 'signaal_bij'").all();
+  assert.strictEqual(bij.length, 1, 'de te klein gekochte naam aangevuld'); assert.ok(bij[0].reden_zin.length > 20);
+  const o = N.m.app({ methode: 'GET', pad: '/app/beleggen/strateeg' }).body;
+  const w = o.boeken.signaal.posities.map((p) => p.waarde); assert.ok(Math.min(...w) / Math.max(...w) > 0.5, 'geen naam blijft op een fractie van het doelgewicht');
+});
