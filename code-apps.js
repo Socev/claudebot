@@ -342,14 +342,17 @@ function pod(S) {
     if (vj && mc && nu_ - mc.op < 20000) moet = mc.moet;
     else if (vj) { try { moet = await S.appMoetIets(vj, nu_, await S.appVjAfgeleid(vj, nu_)); S.appStaat.dradenMoet = { op: nu_, moet: moet }; } catch (e) { moet = []; } }
     const uit = S.appDradenUit({ items: wv.items, stand: wv.stand, reg: S.appAgentsReg(), log: log, moet: moet, vj: vj, a: a, nu: nu_ });
-    const label = {};
-    wv.items.forEach(function (w) { if (w && w.id != null) label[Number(w.id)] = w.label; });
+    const label = {}, status = {};
+    wv.items.forEach(function (w) { if (w && w.id != null) { label[Number(w.id)] = w.label; status[Number(w.id)] = w.status; } });
     const per = {};
     ['wacht_op_jou', 'loopt', 'vastgelopen', 'in_de_wacht', 'gesloten'].forEach(function (stand) {
       (uit[stand] || []).forEach(function (d) {
         const id = S.CODE_APPS.appVanLabel(label[d.wv]);
         if (!id) return;
-        (per[id] = per[id] || []).push({ wv: d.wv, stand: stand, onderwerp: d.onderwerp, zin: d.zin || null, sinds: d.sinds || null });
+        // wv4456: af = David kan hem in OVIS Code afvinken (Hoeft niet meer via POST /app/agents/rij); de databank staat dat alleen toe
+        // voor open en geblokkeerd, en nooit voor een klus die loopt
+        const af = stand !== 'loopt' && stand !== 'gesloten' && (status[d.wv] === 'open' || status[d.wv] === 'geblokkeerd');
+        (per[id] = per[id] || []).push({ wv: d.wv, stand: stand, onderwerp: d.onderwerp, zin: d.zin || null, sinds: d.sinds || null, af: af });
       });
     });
     codeKlussenCache = { op: Date.now(), per: per };   // wv3243: voor de overkoepelende regel bij de start van een beurt (geen await daar)

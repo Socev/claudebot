@@ -11241,14 +11241,16 @@ async function appAgentsRij(req, res, a, d) {
   if (!(await appRolOk())) return appWeiger(res, 409, 'Socev draait nu op de reservekant; probeer het later', 'rol passief');
   if (!appTeller('agentsrij', APP_AGENTS_STUUR_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur (max ' + APP_AGENTS_STUUR_PER_UUR + ')', 'grens agentsrij');
   let r;
-  try { r = await appSbRpc('mk_werkvoorraad_app_stuur', { p_id: wv, p_actie: actie, p_door: String(a.naam || a.id || 'app').slice(0, 40), p_niet_voor: nv }, 15000); }
+  // wv4456: dezelfde tik vanuit OVIS Code (Klaar / niet meer nodig op een klus) zegt dat in de notitie: "app (<apparaat>, OVIS Code): Hoeft niet meer"
+  const door = String(a.naam || a.id || 'app').slice(0, 40) + (d.bron === 'ovis-code' ? ', OVIS Code' : '');
+  try { r = await appSbRpc('mk_werkvoorraad_app_stuur', { p_id: wv, p_actie: actie, p_door: door, p_niet_voor: nv }, 15000); }
   catch (e) { logError('app-agentsrij', e); return appWeiger(res, 502, 'dat lukte nu niet; probeer het zo nog eens', 'agentsrij rpc'); }
   appStaat.wvCache = null;   // de volgende lezing toont de nieuwe stand
   if (!r || r.ok !== true) {
     const f = APP_AGENTS_STUUR_FOUT[r && r.fout] || [502, 'dat lukte nu niet; probeer het zo nog eens'];
     return appWeiger(res, f[0], f[1], 'agentsrij wv' + wv + ' ' + actie + ': ' + String((r && r.fout) || 'onbekend antwoord').slice(0, 40));
   }
-  res._app.reden = 'agentsrij wv' + wv + ' ' + actie + (r.wachters ? ' (' + r.wachters + ' wachters)' : '');
+  res._app.reden = 'agentsrij wv' + wv + ' ' + actie + (d.bron === 'ovis-code' ? ' (OVIS Code)' : '') + (r.wachters ? ' (' + r.wachters + ' wachters)' : '');
   appStuur(res, 200, { ok: true, wv: wv, actie: actie, status: r.status || null, wachters: Number(r.wachters) || 0 });
 }
 // ── wv1029: idee 14 fase 2 — klussen als tabjes in de machinekamer (ontwerp "Machinekamer - parallelle draden" § 4.3.2 a) ──
