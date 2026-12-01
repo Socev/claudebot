@@ -10,7 +10,8 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aireport-toets-'));
 const SCRIPT = path.join(__dirname, '..', 'aireport.js');
 const nep = { scope: 'articles:read', challenge: null, refresh: null, access: null, n: 0, calls: [], regs: 0 };
 function b64url(b) { return Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-function tokens() { nep.n++; nep.access = 'acc-proef-' + nep.n + '-xxxxxxxxxxxx'; nep.refresh = 'ref-proef-' + nep.n + '-xxxxxxxxxxxx'; return { access_token: nep.access, refresh_token: nep.refresh, token_type: 'Bearer', expires_in: 3600, scope: nep.scope }; }
+// tokens in de vorm van AI Report: <gebruiker>:<grant>:<geheim> (wv4469)
+function tokens() { nep.n++; nep.access = 'auth0|proefgebruiker:grant' + nep.n + ':accxxxxxxxxxxxx'; nep.refresh = 'auth0|proefgebruiker:grant' + nep.n + ':refxxxxxxxxxxxx'; return { access_token: nep.access, refresh_token: nep.refresh, token_type: 'Bearer', expires_in: 3600, scope: nep.scope }; }
 const server = http.createServer(function (req, res) {
   let body = '';
   req.on('data', function (c) { body += c; });

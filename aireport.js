@@ -130,7 +130,8 @@ async function roep(pad, o) {
 }
 
 // ── client, tokens ────────────────────────────────────────────────────────────────────────────────────────────────────
-const TOKEN_VORM = /^[A-Za-z0-9._~+\/=-]{16,4096}$/;
+// AI Report (Cloudflare workers-oauth-provider) geeft codes en tokens als <gebruiker>:<grant>:<geheim> (gemeten 1-12-2026, wv4469); geen $, spatie of stuurteken (kluis-SQL gebruikt $ar$-quoting, header-veilig).
+const TOKEN_VORM = /^[A-Za-z0-9._~+\/=:@|-]{16,4096}$/;
 const CLIENT_VORM = /^[\x21-\x7e]{4,200}$/;
 function mapKlaar(dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700); }
 function sha(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
@@ -277,7 +278,7 @@ async function terug(deps, state, code, iss, fout) {
     const c = clientLees(dir);
     if (!c) return { status: 502, soort: 'mislukt', reden: 'sleutel' };
     const w = await deps.kind('wissel', { client_id: c.client_id, code: code, verifier: verifier });
-    if (!w.j || w.j.ok !== true) return { status: 200, soort: 'mislukt', reden: (w.j && w.j.reden) || 'kind' };
+    if (!w.j || w.j.ok !== true) return { status: 200, soort: 'mislukt', reden: (w.j && w.j.reden) || 'kind', fout: w.j && typeof w.j.fout === 'string' ? w.j.fout.replace(/[^\w :.-]/g, '').slice(0, 80) : undefined };
     if (!w.j._refresh) return { status: 200, soort: 'mislukt', reden: 'geen refresh token' };
     try { await kluisBewaar(deps, w.j._refresh); }
     catch (e) { doodWis(dir); return { status: 200, soort: 'gekoppeld', reden: 'kluis', nood: true, _access: w.j._access, verloopt_s: w.j.verloopt_s }; }
@@ -590,7 +591,7 @@ function pod(S, mod) {
     terugTijden.push(t);
     am.terug(deps(), state, code, iss, fout ? 'ja' : '').then(function (u) {
       res._log.aireport = u.soort;
-      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, nood: u.nood || undefined }));
+      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, fout: u.fout || undefined, nood: u.nood || undefined }));
       if (u.soort === 'dicht') return kaal404();
       if (u.soort === 'bezig') return S.bankPagina(res, 503, 'Nog even geduld', 'Socev was net bezig met AI Report. Laad deze pagina over een minuut opnieuw; de link is nog geldig.');
       if (u.soort !== 'gekoppeld') {
