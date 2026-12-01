@@ -1397,6 +1397,9 @@ const STATUS_OVERGANGEN = [
   // naar het Exact-inkoopadres van een entiteit (zijn eigen verzonden mail, gelezen door de koerier) → met_de_hand. Eindstatus: geen
   // Bevestigen meer (dat zou hem een tweede keer naar de boekhouder sturen), geen betaalspoor; de factuur blijft in de databank.
   ['te_beoordelen', 'met_de_hand_gezien', 'met_de_hand'],
+  // review wv4490 MOET 1: al bevestigd maar de opdracht wacht nog (bedenktijd) → de opdracht vervalt, de factuur wordt met_de_hand (het
+  // betaalspoor en een betaalverzoek aan Cynthia lopen door; met_de_hand telt daarom mee in ONDERWEG van facturen.js)
+  ['in_wachtrij', 'met_de_hand_gezien', 'met_de_hand', (c) => (c.opdracht_status === 'wacht' ? null : 'opdracht is al opgehaald')],
 ];
 function bevestigFout(c) { return bevestigBlokkades(c, c.poort || null)[0] || null; }
 // Eén overgang; geeft { ok, naar } of { ok:false, fout, reden }. Elke combinatie die niet in de tabel staat wordt geweigerd.

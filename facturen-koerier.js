@@ -58,6 +58,7 @@ const GRENS = {
   tekst: 200000,
   intake: 10,               // OVIS Intake-stukken per ronde (wv1919)
   handBerichten: 30,        // wv4490: met de hand verstuurde mails per ronde (de rest de volgende ronde)
+  handMs: 60000,            // wv4490: de ingang loopt vóór de verzending; daarna geen nieuw bericht meer (de rest de volgende ronde)
 };
 // wv4490: de eerste ronde van de bron met_de_hand kijkt terug tot het begin van de F5-meting (23-10-2026); daarna zoals het postvak.
 const HAND_START = '2026-10-23';
@@ -303,6 +304,15 @@ async function ronde(fdb, io, o) {
   // 0b. wv2356: facturen die op "eerst nabellen" wachten opnieuw langs de IBAN-poort (eerdere eigen betalingen, archief, nagebeld, feit)
   try { const ih = F.ibanHerbereken(fdb, start); if (ih.bekend) uit.iban_bekend = ih.bekend; } catch (e) { fout('iban', e); }
 
+  // 0c. met de hand naar de boekhouder (wv4490): Davids eigen verzonden mail aan het Exact-inkoopadres van een entiteit → in de app als
+  //     met_de_hand. Vóór de verzending (review MOET 1): een bevestigde factuur waarvan de opdracht nog wacht, vervalt hier eerst. Komt
+  //     hetzelfde stuk later via het postvak of de Intake, dan is het daar dubbel op sha256; stond het er al (te_beoordelen), dan gaat het hier om.
+  const handBron = fdb.db.prepare("SELECT * FROM bron WHERE soort = 'met_de_hand' ORDER BY naam LIMIT 1").get() || D.transactie(fdb, function () {
+    const b = { id: D.nieuwId(), soort: 'met_de_hand', naam: 'met_de_hand', actief: 1 }; D.voegToe(fdb, 'bron', b); return b; });
+  if (handBron.actief !== 1) uit.met_de_hand = { aan: false };
+  else if (luikOk) { try { uit.met_de_hand = await leesMetDeHand(fdb, handBron, io, pdf, { klok, wie, start }); if (!uit.met_de_hand.ok) uit.ok = false; } catch (e) { fout('met_de_hand', e); } }
+  else uit.met_de_hand = { overgeslagen: luikOk ? 'tijd' : 'lees-luik' };
+
   // 1. voorronde: opgehaald > 30 min mét reservering → eerst zoeken (anders maakt de claim hem bij poging 3 stil "mislukt" terwijl het
   //    concept er staat, of verstuurt hij opnieuw; Fable F4 MOET 2)
   for (const op of fdb.db.prepare("SELECT * FROM opdracht WHERE status = 'opgehaald' AND verzend_reservering IS NOT NULL AND opgehaald_op <= ? ORDER BY opgehaald_op LIMIT 20")
@@ -377,7 +387,14 @@ async function ronde(fdb, io, o) {
 
   // 3. claimen en verzenden — niet als het lees-luik stuk is (dan kan de koerier niet eerst zoeken) of het pod-plafond bereikt is
   const laatsteUur = Number(fdb.db.prepare('SELECT count(*) AS n FROM opdracht WHERE verzend_reservering_op >= ?').get(nuIso(start - 3600000)).n);
+  // review wv4490 ronde 2 MOET 1: is Davids eigen verzonden mail niet (helemaal) gelezen (zoekfout, ingang faalde, of nog mails voor de
+  // volgende ronde), dan deze ronde niets versturen: een wachtende opdracht kan juist bij zo'n mail horen. Een los bericht dat faalde of een
+  // volle dag blokkeert niet (dat zou blijvend zijn); de uitval is zichtbaar in de hartslag.
+  const mh = uit.met_de_hand || {};
+  const handOnvolledig = mh.aan !== false && (!mh.aantallen || (mh.fouten || []).some((x) => x.wat === 'mail_zoeken') ||
+    (mh.niet_gelezen || []).some((x) => /volgende ronde/.test(x)));
   if (!luikOk) uit.verzending.niet_gestart = 'lees-luik';
+  else if (handOnvolledig) uit.verzending.niet_gestart = 'met_de_hand';
   else if (laatsteUur >= GRENS.perUur) { uit.verzending.plafond = true; }
   else {
     // één voor één claimen zolang het rondebudget het toelaat: wat geclaimd is, wordt ook geprobeerd (diffreview wv855 #7)
@@ -419,14 +436,6 @@ async function ronde(fdb, io, o) {
     if (klok() - start <= GRENS.rondeMs * 2) { try { uit.intake = await leesIntake(fdb, io, pdf, { klok, wie, start }); if (!uit.intake.ok) uit.ok = false; } catch (e) { fout('intake', e); } }
     else uit.intake = { overgeslagen: 'tijd' };
   }
-
-  // 5b2. met de hand naar de boekhouder (wv4490): Davids eigen verzonden mail aan het Exact-inkoopadres van een entiteit → in de app als
-  //      met_de_hand (nooit nog eens versturen). Na het postvak en de Intake: een stuk dat daar deze ronde binnenkwam, gaat hier van te_beoordelen af.
-  const handBron = fdb.db.prepare("SELECT * FROM bron WHERE soort = 'met_de_hand' ORDER BY naam LIMIT 1").get() || D.transactie(fdb, function () {
-    const b = { id: D.nieuwId(), soort: 'met_de_hand', naam: 'met_de_hand', actief: 1 }; D.voegToe(fdb, 'bron', b); return b; });
-  if (handBron.actief !== 1) uit.met_de_hand = { aan: false };
-  else if (luikOk && klok() - start <= GRENS.rondeMs * 2) { try { uit.met_de_hand = await leesMetDeHand(fdb, handBron, io, pdf, { klok, wie, start }); if (!uit.met_de_hand.ok) uit.ok = false; } catch (e) { fout('met_de_hand', e); } }
-  else uit.met_de_hand = { overgeslagen: luikOk ? 'tijd' : 'lees-luik' };
 
   // 5c. bonjacht (wv3973, besluit 2C57): lijsten "betaald, bon ontbreekt" van de boekhouder herkennen, de bon zoeken en in Beoordelen zetten.
   //     Alleen lezen via het lees-luik; zonder lijst gebeurt er niets (één zoekvraag per account). Een fout raakt de rest van de ronde niet.
@@ -837,17 +846,20 @@ async function leesMetDeHand(fdb, bron, io, pdf, o) {
   // bleef er de vorige keer iets liggen (plafond of tijd), dan kijkt dit venster terug tot de dag van de oudste die bleef liggen
   const rest = D.metaLees(fdb, 'koerier_hand_rest');
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(rest || '')) && rest < van) van = rest;
-  const query = 'in:sent has:attachment {' + adressen.map((x) => 'to:' + x.a).join(' ') + '}';
+  // review wv4490 ZOU 1: ook cc; MOET 2: een volle dag (25 = het plafond van het luik) per adres opnieuw; nog vol = niet geslaagd (zichtbaar)
+  const query = (l) => 'in:sent has:attachment {' + l.map((x) => 'to:' + x.a + ' cc:' + x.a).join(' ') + '}';
   const mails = new Map();
   let afgekapt = false;
-  async function venster(a, b, diepte) {
-    const lijst = await zoek(io, query + ' after:' + gmailDag(a) + ' before:' + gmailDag(b));
+  async function venster(a, b, diepte, l) {
+    const lijst = await zoek(io, query(l) + ' after:' + gmailDag(a) + ' before:' + gmailDag(b));
     const dagen = K.dagenTussen(a, b);
-    if (lijst.length >= 25 && dagen > 1 && diepte < 8) { const m = plusDagen(a, Math.floor(dagen / 2)); await venster(a, m, diepte + 1); await venster(m, b, diepte + 1); return; }
+    if (lijst.length >= 25 && dagen > 1 && diepte < 8) { const m = plusDagen(a, Math.floor(dagen / 2)); await venster(a, m, diepte + 1, l); await venster(m, b, diepte + 1, l); return; }
+    if (lijst.length >= 25 && l.length > 1) { for (const x of l) await venster(a, b, diepte + 1, [x]); return; }
     if (lijst.length >= 25) afgekapt = true;
     for (const m of lijst) if (!mails.has(m.id)) mails.set(m.id, m);
   }
-  try { await venster(plusDagen(van, -1), plusDagen(vandaag, 1), 0); }
+  // in stukken van hooguit 7 dagen: het luik haalt volle mails op en meldt bij een groot venster 'deels mislukt' (terugtoets 1-12)
+  try { const eind = plusDagen(vandaag, 1); for (let a = plusDagen(van, -1); a < eind; a = plusDagen(a, 7)) await venster(a, [plusDagen(a, 7), eind].sort()[0], 0, adressen); }
   catch (e) { return rond({ ok: false, aantallen: tel, fouten: [{ wat: 'mail_zoeken', melding: foutSoort(e) }] }); }
   if (afgekapt) nietGelezen.push('meer dan 25 mails op één dag');
   const bekend = fdb.db.prepare('SELECT 1 FROM bericht WHERE bron = ? AND message_id = ?');
@@ -855,8 +867,9 @@ async function leesMetDeHand(fdb, bron, io, pdf, o) {
   const nieuw = kand.filter((m) => !bekend.get(bron.id, m.id)).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
   tel.berichten_gezien = kand.length;
   let gelezen = 0;
+  const leesStart = o.klok();   // het budget telt vanaf het lezen (het zoeken zelf is begrensd door het luik), anders kan een trage zoekvraag elke ronde alles opeten
   for (const m of nieuw) {
-    if (gelezen >= GRENS.handBerichten || o.klok() - o.start > GRENS.rondeMs * 2) break;
+    if (gelezen >= GRENS.handBerichten || (gelezen > 0 && o.klok() - leesStart > GRENS.handMs)) break;
     gelezen++;
     const ent = handEntiteit(m, adressen);
     try {
@@ -871,7 +884,8 @@ async function leesMetDeHand(fdb, bron, io, pdf, o) {
     nietGelezen.push('nog ' + (nieuw.length - gelezen) + ' mails voor de volgende ronde');
     D.metaZet(fdb, 'koerier_hand_rest', String(nieuw[gelezen].dag_lokaal || dagAmsterdam(Date.parse(nieuw[gelezen].datum) || o.start)).slice(0, 10));
   } else if (D.metaLees(fdb, 'koerier_hand_rest')) D.metaZet(fdb, 'koerier_hand_rest', '');
-  return rond({ ok: tel.fout === 0, aantallen: tel, fouten, niet_gelezen: nietGelezen.length ? nietGelezen : null });
+  // een volle dag die ook per adres vol bleef: niet geslaagd, zodat het venster de volgende ronde niet voorbij die dag schuift
+  return rond({ ok: tel.fout === 0 && !afgekapt, aantallen: tel, fouten, niet_gelezen: nietGelezen.length ? nietGelezen : null });
 }
 
 // ───────────────────────────── OVIS Intake als tweede bron (wv1919) ─────────────────────────────

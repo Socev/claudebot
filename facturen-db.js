@@ -2208,8 +2208,9 @@ function conceptVerdwenen(fdb, opId, o) {
 /*
  * wv4490: David stuurde deze stukken (sha256) zelf naar het Exact-inkoopadres van een entiteit (zijn eigen verzonden mail; de koerier las hem
  * als bericht van de bron 'met_de_hand'). Elke factuur op dat document die nog op te_beoordelen staat → met_de_hand (kern met_de_hand_gezien),
- * met de entiteit van het adres (David koos hem door dat adres te gebruiken) en een audit- en besluitrij. Een factuur die al verder is
- * (bevestigd, verstuurd, geen factuur, dubbel) blijft zoals hij is. Nooit een opdracht, nooit een verzending.
+ * met de entiteit van het adres (David koos hem door dat adres te gebruiken) en een audit- en besluitrij. Staat hij bevestigd in_wachtrij met
+ * een wachtende opdracht: die opdracht vervalt en de factuur wordt met_de_hand (entiteit en betaalspoor blijven). Een factuur die al verder is
+ * (opgehaald, verstuurd, geen factuur, dubbel) blijft zoals hij is. Nooit een opdracht, nooit een verzending.
  * o = { nu, wie, entiteit|null, message_id } → { gezet: [factuur-id], al: n (factuur stond er al, niet op te_beoordelen), zonder: n (geen factuur) }
  */
 function metDeHand(fdb, shas, o) {
@@ -2227,14 +2228,22 @@ function metDeHand(fdb, shas, o) {
       for (const f of fs2) {
         if (gezien.has(f.id)) continue;
         gezien.add(f.id);
-        if (f.status !== 'te_beoordelen') { uit.al++; continue; }
-        const ov = K.statusOvergang('te_beoordelen', 'met_de_hand_gezien', {});
+        if (f.status !== 'te_beoordelen' && f.status !== 'in_wachtrij') { uit.al++; continue; }
+        let opWeg = null, naar = ent || f.entiteit || null;
+        if (f.status === 'in_wachtrij') {
+          // review wv4490 MOET 1: bevestigd, opdracht wacht nog (bedenktijd): de opdracht vervalt in deze transactie, anders stuurt de koerier
+          // hem straks een tweede keer. Al opgehaald = te laat (blijft zoals hij is). De entiteit blijft die van Bevestigen (betaalspoor).
+          const op = fdb.db.prepare("SELECT id FROM opdracht WHERE factuur = ? AND status = 'wacht'").get(f.id);
+          if (!op) { uit.al++; continue; }
+          if (fdb.db.prepare("UPDATE opdracht SET status = 'teruggedraaid', bijgewerkt_op = ? WHERE id = ? AND status = 'wacht'").run(tijd, op.id).changes !== 1) { uit.al++; continue; }
+          opWeg = op.id; naar = f.entiteit;
+        }
+        const ov = K.statusOvergang(f.status, 'met_de_hand_gezien', { opdracht_status: opWeg ? 'wacht' : null });
         if (!ov.ok) throw new DbFout(ov.fout, ov.reden);
-        const naar = ent || f.entiteit || null;
-        const n = fdb.db.prepare("UPDATE factuur SET status = ?, entiteit = ?, bijgewerkt_op = ?, versie = versie + 1 WHERE id = ? AND status = 'te_beoordelen'").run(ov.naar, naar, tijd, f.id).changes;
-        if (!n) continue;
-        audit(fdb, { wie, wat: 'met_de_hand_gezien', object_soort: 'factuur', object_id: f.id, entiteit: naar, voor: { status: 'te_beoordelen', entiteit: f.entiteit || null },
-          na: { status: ov.naar, entiteit: naar, message_id: mail }, wanneer: tijd });
+        const n = fdb.db.prepare('UPDATE factuur SET status = ?, entiteit = ?, bijgewerkt_op = ?, versie = versie + 1 WHERE id = ? AND status = ?').run(ov.naar, naar, tijd, f.id, f.status).changes;
+        if (n !== 1) throw new DbFout('race', 'factuur veranderde tijdens met_de_hand');
+        audit(fdb, { wie, wat: 'met_de_hand_gezien', object_soort: 'factuur', object_id: f.id, entiteit: naar, voor: { status: f.status, entiteit: f.entiteit || null },
+          na: { status: ov.naar, entiteit: naar, message_id: mail, opdracht_vervallen: opWeg }, wanneer: tijd });
         voegToe(fdb, 'besluit', { factuur: f.id, stap: 'verzending', veld: 'status', waarde: ov.naar, bron: 'mens',
           toelichting: 'David stuurde dit stuk zelf naar het inkoopadres' + (ent ? ' van ' + ent : '') + ' (zijn verzonden mail); niet nog eens versturen', wie, wanneer: tijd });
         if (ent && ent !== f.entiteit) voegToe(fdb, 'besluit', { factuur: f.id, stap: 'entiteit', veld: 'entiteit', waarde: ent, bron: 'mens',

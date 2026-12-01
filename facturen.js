@@ -52,7 +52,8 @@ const ZONDER_FACTUUR = { aan: false };
 const ZONDER_FACTUUR_LES = 'Uitgezet op verzoek van David (2-11-2026): afschrijvingen zonder factuur controleert de boekhouder; de app meldt ze niet meer.';
 const zfFilter = (a) => (ZONDER_FACTUUR.aan ? '' : ' AND ' + a + ".soort <> 'geen_factuur'");
 // wv3074: concept_verwijderd (Gmail-concept door David weggegooid) telt voor betalen en SEPA mee zoals concept_klaar; alleen het versturen stopt
-const ONDERWEG = ['in_wachtrij', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt', 'concept_verwijderd'];
+// wv4490: met_de_hand (David stuurde hem zelf naar de boekhouder) telt ook mee; zonder Bevestigen heeft hij geen betaalspoor en valt hij daar vanzelf buiten
+const ONDERWEG = ['in_wachtrij', 'wordt_verstuurd', 'concept_klaar', 'verstuurd', 'verzending_mislukt', 'concept_verwijderd', 'met_de_hand'];
 const BETAAL_STATUS = ONDERWEG.concat(['prive_archief']);
 const STAPPEN = { beoordelen: ['te_beoordelen'], wachtrij: ['in_wachtrij', 'wordt_verstuurd'], prive: ['prive_archief'], geen: ['geen_factuur'],
   dubbel: ['dubbel'], mislukt: ['verzending_mislukt'], verstuurd: ['concept_klaar', 'verstuurd', 'concept_verwijderd', 'met_de_hand'] };   // wv4490: met_de_hand = David stuurde hem zelf

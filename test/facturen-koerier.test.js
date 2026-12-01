@@ -35,7 +35,7 @@ function nepGmail(o) {
       const tok = tokens(q);
       if (/^in:sent has:attachment \{/.test(q)) {
         // wv4490: Davids eigen verzonden mail met bijlage aan een van de inkoopadressen ({to:a to:b} = of), binnen het venster
-        const naar = ((/\{([^}]*)\}/.exec(q) || [])[1] || '').split(/\s+/).filter(Boolean).map((x) => x.replace(/^to:/, ''));
+        const naar = ((/\{([^}]*)\}/.exec(q) || [])[1] || '').split(/\s+/).filter(Boolean).map((x) => x.replace(/^(to|cc):/, ''));
         const na = /after:(\d{4})\/(\d{2})\/(\d{2})/.exec(q), voor = /before:(\d{4})\/(\d{2})\/(\d{2})/.exec(q);
         const van = na ? na.slice(1).join('-') : '0000', tot = voor ? voor.slice(1).join('-') : '9999';
         lijst = g.mails.filter((m) => m.labels.includes('SENT') && (g.bijlagen[m.id] || []).length && naar.some((a) => String(m.aan || '').toLowerCase().indexOf(a) >= 0) &&
@@ -1348,6 +1348,16 @@ test('wv4490: Davids eigen verzonden mail aan een inkoopadres → in de app als 
   const dag = '2026-10-21';
   const mail = (id, x, bytes) => { g.mails.push(Object.assign({ id, thread_id: id, van: 'David <d.schaap@gmail.com>', labels: ['SENT'], datum: dag + 'T08:00:00.000Z', datum_lokaal: dag + 'T10:00:00+02:00', dag_lokaal: dag }, x));
     if (bytes) g.bijlagen[id] = [{ naam: id + '.pdf', mime: 'application/pdf', bytes }]; };
+  // 6. hetzelfde stuk kwam deze ronde ook via het postvak binnen (te_beoordelen) en David stuurde het zelf naar Holding → met_de_hand, Holding
+  const zes = stuk('HAND-6', 126);
+  g.mails.push({ id: 'post000000000006', thread_id: 'post000000000006', van: 'facturen@leverancier-a.invalid', aan: 'd.schaap+facturen@gmail.com', onderwerp: 'Factuur HAND-6',
+    labels: ['INBOX'], datum: dag + 'T07:00:00.000Z', datum_lokaal: dag + 'T09:00:00+02:00', dag_lokaal: dag });
+  g.bijlagen.post000000000006 = [{ naam: 'f6.pdf', mime: 'application/pdf', bytes: zes }];
+  t.fdb.db.prepare("UPDATE bron SET actief = 1 WHERE soort = 'verzamelpostvak'").run();
+  const u0 = await t.ronde(g, NU - 2 * UUR);   // het stuk komt eerst via het postvak binnen (te_beoordelen); David stuurt het pas daarna zelf door
+  assert.equal(u0.met_de_hand.ok, true, JSON.stringify(u0.met_de_hand));
+  const post6 = () => t.fdb.db.prepare("SELECT f.* FROM factuur f JOIN document d ON d.id = f.document JOIN bericht b ON b.id = d.bericht WHERE b.message_id = 'post000000000006'").get();
+  assert.equal(post6().status, 'te_beoordelen');
   // 1. doorgestuurde leveranciersmail aan het inkoopadres van Tolgaarde; in de tekst de oorspronkelijke afzender
   mail('hand000000000001', { aan: inkoop('tolgaarde'), onderwerp: 'Fwd: Uw factuur HAND-1' }, stuk('HAND-1', 121));
   g.teksten.hand000000000001 = 'Zie bijlage\n\n---------- Forwarded message ---------\nFrom: Leverancier A <facturen@leverancier-a.invalid>\n';
@@ -1357,22 +1367,16 @@ test('wv4490: Davids eigen verzonden mail aan een inkoopadres → in de app als 
   mail('hand000000000003', { aan: inkoop('tolgaarde'), onderwerp: 'Inkoopfactuur Tolgaarde [ref FV0123456789abcdef]' }, stuk('HAND-3', 123));
   mail('hand000000000004', { aan: 'boekhouder@kantoor.invalid', onderwerp: 'Fwd: factuur' }, stuk('HAND-4', 124));
   mail('hand000000000005', { aan: inkoop('tolgaarde'), onderwerp: 'Fwd: factuur', labels: ['SENT', 'DRAFT'] }, stuk('HAND-5', 125));
-  // 6. hetzelfde stuk kwam deze ronde ook via het postvak binnen (te_beoordelen) en David stuurde het zelf naar Holding → met_de_hand, Holding
-  const zes = stuk('HAND-6', 126);
-  g.mails.push({ id: 'post000000000006', thread_id: 'post000000000006', van: 'facturen@leverancier-a.invalid', aan: 'd.schaap+facturen@gmail.com', onderwerp: 'Factuur HAND-6',
-    labels: ['INBOX'], datum: dag + 'T07:00:00.000Z', datum_lokaal: dag + 'T09:00:00+02:00', dag_lokaal: dag });
-  g.bijlagen.post000000000006 = [{ naam: 'f6.pdf', mime: 'application/pdf', bytes: zes }];
   mail('hand000000000006', { aan: inkoop('holding'), onderwerp: 'Fwd: Factuur HAND-6' }, zes);
-  t.fdb.db.prepare("UPDATE bron SET actief = 1 WHERE soort = 'verzamelpostvak'").run();
   const opdrachtenVoor = t.n('SELECT count(*) AS n FROM opdracht');
   const u = await t.ronde(g, NU);
   assert.equal(u.met_de_hand.ok, true, JSON.stringify(u.met_de_hand));
   assert.equal(u.met_de_hand.aantallen.berichten_gezien, 3, JSON.stringify(u.met_de_hand));
   assert.equal(u.met_de_hand.aantallen.met_de_hand, 3);
   const q = g.zoek.filter((x) => /^in:sent has:attachment \{/.test(x));
-  assert.ok(q.length >= 1 && q[0].indexOf(inkoop('tolgaarde')) > 0 && q[0].indexOf('boekhouder@kantoor.invalid') < 0, q[0]);
+  assert.ok(q.length >= 1 && q[0].indexOf('to:' + inkoop('tolgaarde')) > 0 && q[0].indexOf('cc:' + inkoop('tolgaarde')) > 0 && q[0].indexOf('boekhouder@kantoor.invalid') < 0, q[0]);
   const fac = (msg) => t.fdb.db.prepare("SELECT f.* FROM factuur f JOIN document d ON d.id = f.document JOIN bericht b ON b.id = d.bericht WHERE b.message_id = ?").get(msg);
-  const f1 = fac('hand000000000001'), f2 = fac('hand000000000002'), f6 = fac('post000000000006');
+  const f1 = fac('hand000000000001'), f2 = fac('hand000000000002'), f6 = post6();
   assert.equal(f1.status, 'met_de_hand'); assert.equal(f1.entiteit, 'tolgaarde');
   assert.equal(f2.status, 'met_de_hand'); assert.equal(f2.entiteit, 'groenhouten', 'het inkoopadres wint van de tekst');
   assert.equal(f6.status, 'met_de_hand'); assert.equal(f6.entiteit, 'holding', 'al via het postvak binnen, toch van te_beoordelen af');
@@ -1412,4 +1416,40 @@ test('wv4490: D.metDeHand zet alleen te_beoordelen om; verder gevorderde facture
   assert.equal(t.fac(b.id).status, 'verstuurd');
   assert.equal(t.fac(c.id).status, 'geen_factuur');
   assert.deepEqual(D.metDeHand(t.fdb, [a.sha256], { nu: NU }), { gezet: [], al: 1, zonder: 0 }, 'herhaalbaar');
+});
+
+test('wv4490 review MOET 1: bevestigd met een wachtende opdracht en David stuurt hem zelf → de opdracht vervalt vóór de verzending, betaalspoor blijft; al opgehaald blijft', async () => {
+  const t = opzet(), g = nepGmail();
+  const { op } = t.bevestig();
+  assert.equal(t.op(op.id).status, 'wacht');
+  const f = t.fac(op.factuur);
+  const doc = t.fdb.db.prepare('SELECT d.sha256 FROM document d WHERE d.id = ?').get(f.document);
+  const bytes = D.stukLees(t.fdb, doc.sha256);
+  const aan = t.fdb.db.prepare('SELECT boekhoud_doel AS a FROM entiteit WHERE sleutel = ?').get(f.entiteit).a;
+  g.mails.push({ id: 'handwacht0000001', thread_id: 'handwacht0000001', van: 'David <d.schaap@gmail.com>', aan, onderwerp: 'Fwd: factuur', labels: ['SENT'],
+    datum: '2026-10-22T12:40:00.000Z', datum_lokaal: '2026-10-22T14:40:00+02:00', dag_lokaal: '2026-10-22' });
+  g.bijlagen.handwacht0000001 = [{ naam: 'f.pdf', mime: 'application/pdf', bytes }];
+  const u = await t.ronde(g, VERSTUUR + 5 * MIN);   // na verstuur_na: zonder de ingang vóór de verzending ging hij nu de deur uit
+  assert.equal(u.met_de_hand.aantallen.met_de_hand, 1, JSON.stringify(u.met_de_hand));
+  assert.equal(t.op(op.id).status, 'teruggedraaid');
+  const na = t.fac(f.id);
+  assert.equal(na.status, 'met_de_hand');
+  assert.equal(na.entiteit, f.entiteit);
+  assert.equal(na.betaalspoor, f.betaalspoor, 'betaalspoor loopt door');
+  assert.ok(!g.verzonden.some((v) => v.token === 'FV' + f.id), 'niet verstuurd');
+  assert.equal(t.n("SELECT count(*) AS n FROM audit WHERE wat = 'met_de_hand_gezien' AND object_id = ? AND json_extract(na, '$.opdracht_vervallen') = ?", [f.id, op.id]), 1);
+});
+
+test('wv4490 review ronde 2 MOET 1: is de eigen verzonden mail niet gelezen (zoekfout), dan verstuurt de koerier deze ronde niets; daarna wel', async () => {
+  const t = opzet(), g = nepGmail();
+  const { op } = t.bevestig();
+  const echt = g.luik;
+  g.luik = async (b) => (b.actie === 'mail_zoeken' && /^in:sent has:attachment \{/.test(String(b.query)) ? { query: b.query, aantal: 0, mails: [], melding: 'fout bij zoeken: proef' } : echt(b));
+  const u = await t.ronde(g, VERSTUUR + 5 * MIN);
+  assert.equal(u.verzending.niet_gestart, 'met_de_hand', JSON.stringify(u.verzending));
+  assert.equal(t.op(op.id).status, 'wacht');
+  g.luik = echt;
+  const u2 = await t.ronde(g, VERSTUUR + 65 * MIN);
+  assert.equal(u2.verzending.niet_gestart, undefined, JSON.stringify(u2.verzending));
+  assert.notEqual(t.op(op.id).status, 'wacht');
 });
