@@ -5,11 +5,14 @@
 //
 // Twee bestanden, bewust gescheiden (Codex-ontwerpreview ZOU 1):
 //   merk  (socev-app-data/vj-knoplink.json): kaart-id → { sleutel, tekst, tot, op, weg_sinds } — GEEN link; blijft tot de kaart dicht is,
-//         zodat de kaart na het verlopen of na een pod-herstart nog kan zeggen "de knop is verlopen".
-//   links (/tmp/socev-vj-knoplink/links.json, map 0700, bestand 0600): kaart-id → link. Buiten socev-app-data (die gaat mee in de warme
-//         kopie naar de uitwijk) en buiten elke back-up; een herstart van de pod wist hem. Hooguit 7 dagen, hooguit 50.
+//         zodat de kaart na het verlopen nog kan zeggen "de knop is verlopen".
+//   links (/opt/data/vj-knoplink/links.json, map 0700, bestand 0600): kaart-id → link, VERSLEUTELD (AES-256-GCM) met een sleutel die
+//         server.js afleidt uit het pod-geheim (staat niet op /opt/data). Hooguit 7 dagen, hooguit 50.
+// wv4482 (1-12-2026): tot nu stond links.json onleesbaar-vrij in /tmp, en een pod-herstart wiste hem: twee kaarten met "tik op de knop
+// hieronder" zonder knop (AI Report, Nmbrs). Nu overleeft hij een herstart. In de restic-back-up (NAS) staat alleen versleutelde tekst;
+// een gewisseld pod-geheim maakt hem onleesbaar = de kaart zegt "verlopen". Een oude /tmp-kopie wordt eenmalig overgenomen en gewist.
 // De link komt nooit in een log, een antwoord van de ingang of de databank; alleen in het detailantwoord van een open kaart aan de app.
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 const MAX_MS = 7 * 24 * 3600 * 1000;
 const MAX_N = 50;
@@ -20,9 +23,13 @@ const URL_RE = /^https:\/\/[^\s"'<>`\\]{3,1990}$/;
 
 function maak(o) {
   o = o || {};
-  const merkPad = o.merkPad, linkDir = o.linkDir || '/tmp/socev-vj-knoplink';
+  const merkPad = o.merkPad, linkDir = o.linkDir || '/opt/data/vj-knoplink';
   const linkPad = path.join(linkDir, 'links.json');
+  const oudPad = o.oudDir ? path.join(o.oudDir, 'links.json') : null;   // wv4482: links van vóór deze versie (onversleuteld, /tmp)
   const klok = o.klok || Date.now;
+  const sleutel = Buffer.isBuffer(o.sleutel) && o.sleutel.length === 32 ? o.sleutel : null;
+  const AAD = Buffer.from('socev-vj-knoplink-v1');
+  let oudGezien = !oudPad;
 
   function lees(p) { try { const j = JSON.parse(fs.readFileSync(p, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { return {}; } }
   function schrijf(p, data) {
@@ -31,10 +38,40 @@ function maak(o) {
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
     fs.renameSync(tmp, p);
   }
+  // links-bestand: { v: 1, iv, tag, ct }; niet te lezen (geen sleutel, ander geheim, kapot) = leeg → de kaart zegt "verlopen"
+  function leesLinks() {
+    let j;
+    try { j = JSON.parse(fs.readFileSync(linkPad, 'utf8')); } catch (e) { return { links: {}, kapot: fs.existsSync(linkPad) }; }
+    if (!sleutel || !j || j.v !== 1) return { links: {}, kapot: true };
+    try {
+      const dc = crypto.createDecipheriv('aes-256-gcm', sleutel, Buffer.from(String(j.iv), 'base64'));
+      dc.setAAD(AAD);
+      dc.setAuthTag(Buffer.from(String(j.tag), 'base64'));
+      const l = JSON.parse(Buffer.concat([dc.update(Buffer.from(String(j.ct), 'base64')), dc.final()]).toString('utf8'));
+      return { links: l && typeof l === 'object' && !Array.isArray(l) ? l : {}, kapot: false };
+    } catch (e) { return { links: {}, kapot: true }; }
+  }
+  function schrijfLinks(links) {
+    if (!sleutel) {   // zonder sleutel niets op schijf; wel een oud (onleesbaar) bestand weg
+      try { fs.unlinkSync(linkPad); } catch (e) { /* er was niets */ }
+      return;
+    }
+    const iv = crypto.randomBytes(12);
+    const ci = crypto.createCipheriv('aes-256-gcm', sleutel, iv);
+    ci.setAAD(AAD);
+    const ct = Buffer.concat([ci.update(JSON.stringify(links), 'utf8'), ci.final()]);
+    schrijf(linkPad, { v: 1, iv: iv.toString('base64'), tag: ci.getAuthTag().toString('base64'), ct: ct.toString('base64') });
+    try { fs.chmodSync(linkDir, 0o700); } catch (e) { /* bestond al met andere rechten: best effort */ }
+  }
   // verlopen links weg (de markering blijft: "verlopen"); oude markeringen weg
   function laad() {
-    const nu = klok(), merk = lees(merkPad), links = lees(linkPad);
-    let mw = false, lw = false;
+    const nu = klok(), merk = lees(merkPad), ll = leesLinks(), links = ll.links;
+    let mw = false, lw = ll.kapot;
+    if (!oudGezien) {   // eenmalig: de onversleutelde /tmp-kopie van vóór wv4482 overnemen (wat nog geldt) en wissen
+      const oud = lees(oudPad);
+      if (sleutel) Object.keys(oud).forEach(function (id) { if (typeof links[id] !== 'string' && typeof oud[id] === 'string') { links[id] = oud[id]; lw = true; } });
+      if (fs.existsSync(oudPad)) lw = true;
+    }
     Object.keys(links).forEach(function (id) {
       const m = merk[id];
       if (!m || !(m.tot > nu) || typeof links[id] !== 'string') { delete links[id]; lw = true; }
@@ -46,8 +83,12 @@ function maak(o) {
     return { merk: merk, links: links, mw: mw, lw: lw };
   }
   function bewaar(s) {
-    if (s.lw) schrijf(linkPad, s.links);
+    if (s.lw) schrijfLinks(s.links);
     if (s.mw) schrijf(merkPad, s.merk);
+    if (!oudGezien) {   // pas na een geslaagde schrijfslag de oude kopie weg
+      try { fs.rmSync(oudPad, { force: true }); fs.rmdirSync(path.dirname(oudPad)); } catch (e) { /* map niet leeg of al weg */ }
+      oudGezien = true;
+    }
   }
 
   // Zet: p = de open kaart (id, sleutel, status) die de pod zelf vers las. Geeft { ok, id, tot } of { ok: false, fout }; nooit de link.
@@ -57,6 +98,7 @@ function maak(o) {
     if (typeof url !== 'string' || !URL_RE.test(url)) return { ok: false, fout: 'link: alleen https, zonder spaties of aanhalingstekens, hooguit 2000 tekens' };
     const t = String(tekst == null ? '' : tekst).replace(/\s+/g, ' ').trim();
     if (t.length < 2 || t.length > 60) return { ok: false, fout: 'knoptekst: 2 tot 60 tekens' };
+    if (!sleutel) return { ok: false, fout: 'geen sleutel op de pod om de link te bewaren' };
     const s = laad(), nu = klok(), id = String(p.id);
     // één knoplink per kaart en per sleutel: een nieuwe vervangt de oude
     Object.keys(s.merk).forEach(function (k) { if (k === id || s.merk[k].sleutel === p.sleutel) { delete s.merk[k]; delete s.links[k]; } });
@@ -104,4 +146,10 @@ function maak(o) {
   return { zet: zet, voor: voor, opruim: opruim, tik: tik, info: info, linkPad: linkPad };
 }
 
-module.exports = { maak: maak, MAX_MS: MAX_MS, MAX_N: MAX_N, WEG_MS: WEG_MS, URL_RE: URL_RE };
+// wv4482: sleutel voor links.json uit het pod-geheim (HKDF); leeg geheim = geen sleutel (dan geen knopstap)
+function sleutelUit(geheim) {
+  if (typeof geheim !== 'string' || geheim.length < 16) return null;
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(geheim, 'utf8'), Buffer.from('socev-vj-knoplink'), Buffer.from('links-v1'), 32));
+}
+
+module.exports = { maak: maak, sleutelUit: sleutelUit, MAX_MS: MAX_MS, MAX_N: MAX_N, WEG_MS: WEG_MS, URL_RE: URL_RE };

@@ -13789,13 +13789,16 @@ function appVjModuleKaart(p) {
   return !!h.module && !bron(h.wv) && !bron(h.register) && !bron(h.todoist);
 }
 // wv4192 (besluitenpagina nr 391 = 3C91, David Ja 25-11-2026 22:30): knopstap. vj-knoplink.js bewaart de volledige link van een kaart
-// buiten de kaarttekst (link in /tmp, markering zonder link in socev-app-data); de app krijgt hem alleen in het detail van die open kaart.
+// buiten de kaarttekst (link versleuteld in /opt/data/vj-knoplink sinds wv4482, markering zonder link in socev-app-data); de app krijgt hem
+// alleen in het detail van die open kaart.
 // Ontbreekt de module, dan gewoon geen knopstap. De link komt nooit in een log of in het antwoord aan de kaartmaker.
 let VJ_KNOPLINK_MOD;
 function vjKnoplink() {
   if (VJ_KNOPLINK_MOD === undefined) {
     try {
-      VJ_KNOPLINK_MOD = require(path.join(__dirname, 'vj-knoplink.js')).maak({ merkPad: path.join(APP_DATA, 'vj-knoplink.json'), linkDir: process.env.VJ_KNOPLINK_DIR || '/tmp/socev-vj-knoplink' });
+      // wv4482: links versleuteld onder /opt/data (overleeft een pod-herstart); sleutel uit het pod-geheim; oude /tmp-kopie eenmalig over
+      const VJK = require(path.join(__dirname, 'vj-knoplink.js'));
+      VJ_KNOPLINK_MOD = VJK.maak({ merkPad: path.join(APP_DATA, 'vj-knoplink.json'), linkDir: process.env.VJ_KNOPLINK_DIR || appStandaard('/opt/data/vj-knoplink', 'vj-knoplink'), oudDir: APP_ECHT ? '/tmp/socev-vj-knoplink' : null, sleutel: VJK.sleutelUit(typeof SECRET === 'string' ? SECRET : '') });
       // elk uur verlopen links van schijf, ook zonder verkeer (pas bij het eerste gebruik: het poortblok draait in de toetsen los in een vm)
       const tm = setInterval(function () { try { VJ_KNOPLINK_MOD.tik(); } catch (e) { logError('vj-knoplink', e); } }, 3600 * 1000);
       if (tm && tm.unref) tm.unref();
