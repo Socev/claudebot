@@ -44,8 +44,8 @@ function maakExport(e) {
     [e.agb || '009870', nl(e.exportdatum), nl(e.begin), nl(e.eind), 'ExportEigenpatienten_' + nl(e.exportdatum).replace(/-/g, ''), e.set || 'PMA', 'Praktijk'].join(';');
   let id = 700000;
   const kop = e.zonderPnr ? KOP_ZONDER : KOP;
-  const rijen = [e.kop || (e.va ? metVA(kop) : kop)].concat(e.regels.map((r) => [String(++id)].concat(e.zonderPnr ? [] : [r.pnr], [r.code || '', r.oms, r.type, r.agb === undefined ? EIGEN_AGB : r.agb, r.reg, r.soort || (r.type === 'I' ? 'INSCHRIJFGELD' : 'NORMAAL')],
-    e.va ? [r.vergoed || (r.type === 'O' ? 'nee' : 'ja'), r.actief || 'ja'] : [], [r.tarief, nl(r.dag), r.factuur === undefined ? (r.type === 'I' ? nl(r.dag) : '') : (r.factuur ? nl(r.factuur) : '')]).map(q).join(';')));
+  const rijen = [e.kop || (e.va ? (e.vaAchter ? kop + ';Vergoed;Actief' : metVA(kop)) : kop)].concat(e.regels.map((r) => [String(++id)].concat(e.zonderPnr ? [] : [r.pnr], [r.code || '', r.oms, r.type, r.agb === undefined ? EIGEN_AGB : r.agb, r.reg, r.soort || (r.type === 'I' ? 'INSCHRIJFGELD' : 'NORMAAL')],
+    e.va && !e.vaAchter ? [r.vergoed || (r.type === 'O' ? 'nee' : 'ja'), r.actief || 'ja'] : [], [r.tarief, nl(r.dag), r.factuur === undefined ? (r.type === 'I' ? nl(r.dag) : '') : (r.factuur ? nl(r.factuur) : '')], e.va && e.vaAchter ? [r.vergoed || (r.type === 'O' ? 'nee' : 'ja'), r.actief || 'ja'] : []).map(q).join(';')));
   const naam = 'export_ExportEigenpatienten_' + nl(e.exportdatum).replace(/-/g, '') + '_PMA_VERRICHTING.csv';
   return zip((e.extra || []).concat([{ naam: 'export_info.csv', data: Buffer.from(info, 'utf8') }, { naam, data: Buffer.from(rijen.join('\r\n') + '\r\n', 'utf8') }]));
 }

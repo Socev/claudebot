@@ -118,6 +118,13 @@ const KOP_ZONDER = KOP_DATA.filter((k) => k !== 'patientnummer');
 // (0; 1 = ja; NULL = export in de oude vorm, onbekend). Oude exports lezen precies zoals voorheen.
 const metVA = (kop) => { const i = kop.indexOf('Soort') + 1; return kop.slice(0, i).concat(['Vergoed', 'Actief'], kop.slice(i)); };
 const KOPPEN = [KOP_DATA, KOP_ZONDER, metVA(KOP_DATA), metVA(KOP_ZONDER)];
+// wv4487 (David 1-12-2026, exports Tolgaarde 2024/2025): Promedico zet Vergoed en Actief daar ACHTERAAN (na Factuurdatum), bij Groenhouten tussen
+// Soort en Tarief. Elke plek is goed zolang beide precies één keer voorkomen en de overige kolommen in de bekende volgorde staan (lezen gaat op naam).
+function kopVaElders(v) {
+  if (v.filter((n) => n === 'Vergoed').length !== 1 || v.filter((n) => n === 'Actief').length !== 1) return null;
+  const rest = v.filter((n) => n !== 'Vergoed' && n !== 'Actief').join(';');
+  return rest === KOP_DATA.join(';') || rest === KOP_ZONDER.join(';') ? v.slice() : null;
+}
 const KOP_MAX = Math.max(...KOPPEN.map((k) => k.length));
 const janee = (x) => (x === 'ja' ? 1 : x === 'nee' ? 0 : null);   // wv4486 (Codex MOET 1): geen opzoektabel, anders gaan 'constructor' en '__proto__' door
 const ZONDER = '';
@@ -262,7 +269,7 @@ function leesExport(zipBuf, pseudo) {
   splitsCsv(utf8(data[0].data, 'het verrichtingenbestand'), { maxVelden: KOP_MAX, maxVeld: VELD_MAX, rij: (v, r) => {
     if (r === 0) {
       const kop = v.join(';');
-      const k = KOPPEN.find((x) => x.join(';') === kop);
+      const k = KOPPEN.find((x) => x.join(';') === kop) || kopVaElders(v);
       if (!k) throw new LeesFout('het verrichtingenbestand heeft niet de bekende kolommen');
       metPatient = k.includes('patientnummer'); metVa = k.includes('Vergoed'); nKol = k.length;
       ix = Object.fromEntries(k.map((n, i) => [n, i]));   // wv4486: op naam, niet op positie

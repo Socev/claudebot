@@ -121,3 +121,23 @@ test('herbouw leest de nieuwe vorm uit de bron opnieuw met dezelfde uitkomst', (
   assert.deepStrictEqual(REGELS(t.map), voor);
   assert.deepStrictEqual(db(t.map, 'SELECT sleutel, vergoed FROM regel ORDER BY sleutel'), vg);
 });
+
+// wv4487: Tolgaarde-export (1-12-2026) zet Vergoed en Actief achteraan; zelfde uitkomst als de vorm met de kolommen tussen Soort en Tarief.
+test('Vergoed en Actief achteraan geven dezelfde regels en samenvatting als tussen Soort en Tarief; dubbel of half = geweigerd', () => {
+  for (const vorm of [(e) => e, zonder]) {
+    const a = nieuw(), b = nieuw();
+    const sa = inlees(a.m, va(vorm(M.exportA())));
+    fs.mkdirSync(b.map, { recursive: true, mode: 0o700 });
+    if (fs.existsSync(path.join(a.map, 'sleutel'))) { fs.copyFileSync(path.join(a.map, 'sleutel'), path.join(b.map, 'sleutel')); fs.chmodSync(path.join(b.map, 'sleutel'), 0o600); }
+    const sb = inlees(b.m, Object.assign(va(vorm(M.exportA())), { vaAchter: true }));
+    assert.deepStrictEqual(REGELS(b.map), REGELS(a.map));
+    assert.deepStrictEqual(INSCHRIJF(b.map), INSCHRIJF(a.map));
+    assert.deepStrictEqual(sb, sa);
+  }
+  const m = nieuw().m;
+  const basis = 'id;Verrichting;Omschrijving;Type;Registreerder AGB;Registreerder;Soort;Tarief;Boekingsdatum;Factuurdatum';
+  for (const kop of [basis + ';Vergoed', basis + ';Vergoed;Vergoed;Actief', 'id;Omschrijving;Verrichting;Type;Registreerder AGB;Registreerder;Soort;Tarief;Boekingsdatum;Factuurdatum;Vergoed;Actief']) {
+    const c = controleer(m, Object.assign(zonder(M.exportA()), { kop }));
+    assert.strictEqual(c.status, 400, kop);
+  }
+});
