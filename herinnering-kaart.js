@@ -7,6 +7,8 @@
 //  1. POST /herinnering/kaart (Socev met SOCEV_AGENT_SLEUTEL, of het pod-geheim): { sleutel: 'dl:…' } of { datum, titel } voor een
 //     [jij]-regel uit 00_Systeem/Deadlines.md (## Actueel; zoeken zoals deadline-lijstje.js: op sleutel, anders datum + titel bij precies één
 //     treffer), of { titel, datum, vrij: true } voor een herinnering zonder registerregel. Eén kaart per regel (sleutel herinnering-dl-<16>).
+//     wv4471: { …, vrij: true, afspraak: true } = een afspraak die alleen informeert (kennismaking, vergadering): na de datum staat hij in de
+//     app onder Afgehandeld en voorbij in plaats van rood als verlopen. Zonder afspraak blijft elke herinnering open tot hij afgehandeld is.
 //     Bestaat de kaart al: niets nieuws (open → 'al open'; Later met de uiterste datum morgen of eerder → weer open; dicht → 'al dicht', dan
 //     zwijgt de heartbeat). Een nieuwe kaart is meteen zichtbaar (spoed: de heartbeat koos het moment al) en de registerregel krijgt
 //     "**GESEIND d-m HH:MM (in Voor jou).**" (zelfde merkteken als het actielijstje: de heartbeat seint hem dan pas weer de avond vóór de datum).
@@ -67,7 +69,7 @@ function kaart(item, vandaag) {
     soort: 'doen', titel: t + ' — ' + wanneer, waarom: waarom, stappen: stappen, deadline: item.datum, waar: 'overal',
     prive: /priv|gezin|famil|gezondheid/i.test(String(item.entiteit || '')),
     volgorde: item.datum <= plus(vandaag, 1) ? 5 : 30,
-    herkomst: { module: 'kalender', handmatig: 'herinnering', herinnering: vrij ? { vrij: true } : { deadline: item.sleutel, datum: item.datum, titel: String(item.titel).slice(0, 200) } },
+    herkomst: { module: 'kalender', handmatig: 'herinnering', herinnering: vrij ? (item.afspraak === true ? { vrij: true, afspraak: true } : { vrij: true }) : { deadline: item.sleutel, datum: item.datum, titel: String(item.titel).slice(0, 200) } },
     spoed: 'herinnering',
   };
 }
@@ -140,7 +142,7 @@ function maak(o) {
       if (!echteDatum(v.datum) || String(v.titel || '').trim().length < 4) return { ok: false, fout: 'vrije herinnering vraagt titel en een bestaande datum (JJJJ-MM-DD)' };
       // Codex MOET 1: de datum komt van een taalmodel; alleen een bestaande kalenderdag, hooguit 14 dagen terug en een jaar vooruit
       if (dagNr(v.datum) < dagNr(vandaag) - 14 || dagNr(v.datum) > dagNr(vandaag) + 366) return { ok: false, fout: 'uiterste datum ligt te ver weg (14 dagen terug tot een jaar vooruit)' };
-      item = { sleutel: '', datum: v.datum, titel: String(v.titel).slice(0, 200), entiteit: String(v.entiteit || '').slice(0, 60), actie: String(v.wat || '').slice(0, 300) };
+      item = { sleutel: '', datum: v.datum, titel: String(v.titel).slice(0, 200), entiteit: String(v.entiteit || '').slice(0, 60), actie: String(v.wat || '').slice(0, 300), afspraak: v.afspraak === true };
     }
     const k = kaart(item, vandaag);
     // Merkteken GESEIND … (in Voor jou) in de regel; idempotent ('al gemerkt'). Codex ronde 2 MOET 1: ook bij een bestaande kaart, zodat

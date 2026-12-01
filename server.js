@@ -13176,7 +13176,7 @@ function herinneringKaartRoute(req, res) {
     if (!hkKaart) return berichtStuur(res, 503, { ok: false, fout: 'herinnering-kaart.js ontbreekt' });
     if (!appTeller('herinnering-kaart', 60, 3600000)) return berichtStuur(res, 429, { ok: false, fout: 'te vaak dit uur (max 60)' });
     const v = { sleutel: typeof d.sleutel === 'string' ? d.sleutel : '', datum: typeof d.datum === 'string' ? d.datum : '', titel: typeof d.titel === 'string' ? d.titel : '',
-      wat: typeof d.wat === 'string' ? d.wat : '', entiteit: typeof d.entiteit === 'string' ? d.entiteit : '', vrij: d.vrij === true };
+      wat: typeof d.wat === 'string' ? d.wat : '', entiteit: typeof d.entiteit === 'string' ? d.entiteit : '', vrij: d.vrij === true, afspraak: d.afspraak === true };   // wv4471: afspraak
     appRolOk().then(async function (primair) {
       if (!primair) return berichtStuur(res, 409, { ok: false, fout: 'passief' });
       await hkVerwerkStil('route');
@@ -13676,15 +13676,14 @@ function appVjGroepVelden(p, verplaatst, vandaag) {
     sinds: /^\d{4}-\d{2}-\d{2}/.test(String(p.aangemaakt || '')) ? appYmd(Date.parse(p.aangemaakt)) : undefined,
     verlopen: dl && dl.datum < vandaag && !appVjVoorbij(p, vandaag) ? true : undefined, voorbij: appVjVoorbij(p, vandaag) || undefined };
 }
-// Kalender (review MOET 4): alleen een herinnering die over een afspraak informeert (vrije herinnering met een kloktijd of een woord als
-// kennismaking, afspraak, vergadering, via Zoom) gaat na de datum naar "Afgehandeld en voorbij". Een termijn of actie (aanzegging, iets uit
-// je deadlines) blijft open en rood tot hij afgehandeld is. Alleen weergave: de kaart blijft open in de databank.
-const APP_VJ_INFO_RE = /\b([01]?\d|2[0-3])[:.][0-5]\d\b|kennismak|afspraak|vergader|bijeenkomst|webinar|via zoom|via teams|borrel|etentje/i;
+// Kalender (review MOET 4): alleen een herinnering die uitdrukkelijk een afspraak is (herkomst.herinnering.afspraak, gezet door wie de
+// herinnering maakt: POST /herinnering/kaart met afspraak: true) gaat na de datum naar "Afgehandeld en voorbij". Al het andere (een termijn,
+// iets uit je deadlines, een vrije herinnering zonder dat merk) blijft open en rood tot hij afgehandeld is: onbekend = open (Codex wv4471
+// ronde 2: geen trefwoordheuristiek). Alleen weergave: de kaart blijft open in de databank.
 function appVjVoorbij(p, vandaag) {
   const h = p && p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
-  if (h.module !== 'kalender' || !h.herinnering || h.herinnering.vrij !== true) return false;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) || !(p.deadline < vandaag)) return false;
-  return APP_VJ_INFO_RE.test(String(p.titel || ''));
+  if (h.module !== 'kalender' || !h.herinnering || h.herinnering.vrij !== true || h.herinnering.afspraak !== true) return false;
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) && p.deadline < vandaag;
 }
 // wv4471 (review MOET 5): Terug uit Afgehandeld kan 7 dagen, alleen voor een kaart die David zelf afvinkte of wegzette en waar niets achter
 // hangt dat al verder ging: geen klus (de rij is na Gedaan vrijgegeven), geen registerregel uit je deadlines (die is al bijgeschreven), geen besluit.
@@ -13759,12 +13758,16 @@ async function appVjSeintTik(nu) {
       return appVjZichtbaar(p, vandaag, nu) && p.status === 'open' && Number.isFinite(t) && t > vorig && t <= m;
     });
     const zin = vjGroep.bundelZin(nieuw.map(function (p) { return vjGroep.groepVan(p, verplaatst, vjMoment.isSocev).groep; }));
-    appSchrijfJson(APP_VJ_SEINT_PAD, { moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() });
-    if (!zin || !vjGroep.ZIN_RE.test(zin)) return { zin: null };
+    const klaar = function (extra) { appSchrijfJson(APP_VJ_SEINT_PAD, Object.assign({ moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() }, extra || {})); };
+    if (!zin || !vjGroep.ZIN_RE.test(zin)) { klaar(); return { zin: null }; }
     appStaat.vjSeintZin = { zin: zin, op: nu };
     const r = await appPushAlle('antwoord', 'voor jou ' + vjMoment.momentTekst(m, nu), function (id) { return appPushMag(id); }, { soort: 'voorjou' });
-    console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), zin: zin, apparaten: r.length }));
-    return { zin: zin, apparaten: r.length };
+    // Codex wv4471 MOET 2: pas als verwerkt noteren als minstens één apparaat het seintje kreeg (of er geen apparaat is); mislukt alles, dan
+    // probeert de volgende tik (elke minuut, binnen 5 min na het moment) het opnieuw
+    const ok = r.filter(function (x) { return x && x.ok; }).length;
+    if (ok > 0 || r.length === 0) klaar({ apparaten: r.length, ok: ok });
+    console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), zin: zin, apparaten: r.length, ok: ok }));
+    return { zin: zin, apparaten: r.length, ok: ok };
   } catch (e) { logError('voor-jou-seintje', e); return null; } finally { appStaat.vjSeintBezig = false; }
 }
 if (APP_ECHT) { const t = setInterval(function () { appVjSeintTik(Date.now()).catch(function (e) { logError('voor-jou-seintje', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }
