@@ -12648,7 +12648,7 @@ async function appAutokastje(req, res) {
 const APP_VANDAAG_CACHE_MS = 3 * 60 * 1000;   // n8n bewaart elke run van de Agenda-API met inhoud (Fable-review wv136 #1): zuinig lezen
 const APP_AGENDA_WF = process.env.APP_AGENDA_WF || 'JD0yNxPq79jXk25J';          // AI - Agenda-Wachter API (alleen lezen)
 const APP_PORTIE_TABEL = process.env.APP_PORTIE_TABEL || 'jTz5tgWWPhkFz9Be';    // n8n Data Table voorwerk_portie
-const APP_PORTIE_LEES = 200;   // wv3710: de weekstapel van maandag (± 45 rijen) moet er de hele week in zitten (2 pagina's van 100)
+const APP_PORTIE_LEES = 400;   // wv3710: de weekstapel moet er de hele week in zitten; wv4503: sinds 2-12-2026 komt de stapel elke werkdag (± 40 rijen per dag), dus 4 pagina's van 100
 const APP_VOORWERK_DIR = path.join(process.env.APP_VAULT_DIR || process.env.VAULT_DIR || '/opt/data/AI_SecondBrain', '00_Systeem', 'Voorwerk');
 const APP_VOORWERK_MAX = 64 * 1024;
 const APP_GMAIL_CONCEPTEN = 'https://mail.google.com/mail/?authuser=d.schaap@gmail.com#drafts';
@@ -13075,7 +13075,7 @@ const dlLijstje = DL_LIJSTJE && DL_LIJSTJE.maak({
   droog: dlDroog,
   lees: function () { return VV().lees(dlRegister(), 'utf8'); },
   wijzig: function (f) { return VV().wijzig(dlRegister(), f); },
-  rijen: function () { return appN8nRijen(APP_PORTIE_TABEL, null, 100); },
+  rijen: function () { return appN8nRijen(APP_PORTIE_TABEL, null, 200); },   // wv4503: stapel elke werkdag, ± 40 rijen per dag
   vandaag: function () { return appYmd(Date.now()); },
   log: function (s) { schrijfLog(nu() + ' ' + s); },
 });
