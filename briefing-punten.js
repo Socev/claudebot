@@ -32,6 +32,17 @@ const LINK_RE = /\[([^\]\n]+)\]\(([^)\s]+)\)/;
 // verwijzing aan het eind: ' ([[pad]])', ' — [[pad]]', ' (bron: [[pad|x]])', ' [[pad]].' ; ook een md-link in dezelfde vorm
 const STAART_RE = /\s*[—–-]?\s*\(?\s*(?:bron:\s*)?(?:\[\[[^\]\n]+\]\]|\[[^\]\n]+\]\([^)\s]+\))\s*\)?\s*([.;]?)\s*$/i;
 
+// wv4514: de bronstaartjes uit de getoonde tekst (David 2-12: "staartje (gezien wo 2-12 07:01 in Todoist) en vaultlinks weg"). De peilzin van
+// nakijk.py gaat naar punt.gezien, een wikilink midden in de zin wordt zijn naam; de bron blijft punt.bron (Open). De id blijft uit de
+// volle tekst, zodat een tik van vandaag na deze wijziging bij hetzelfde punt blijft.
+const GEZIEN_RE = /\s*\(\s*((?:promedico\s+)?gezien\s[^()\n]{3,160}|niet na te kijken[^()\n]{0,80})\)/gi;
+function zonderStaart(t) {
+  let gezien = null;
+  let u = String(t || '').replace(GEZIEN_RE, function (m, g) { if (!gezien) gezien = g.trim().slice(0, 160); return ''; });
+  u = u.replace(/\s*\(\s*\[\[[^\]\n]+\]\]\s*\)/g, '').replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, function (m, x) { return String(x).split('/').pop(); });
+  u = u.replace(/\s+([.;,])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+  return { tekst: u || String(t || '').trim(), gezien: gezien };
+}
 function plat(r) {
   return String(r || '').replace(/\*\*|__|`/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\[([^\]]*)\]\((?:[^)]*)\)/g, '$1')
     .replace(/\s+/g, ' ').trim();
@@ -44,7 +55,8 @@ const NIET_DOOR_KOP = /geld deze maand/i;
 // blok "Van gisteren" in het punt-model (metDoor; Codex-ontwerpreview MOET 1: bovenaan met vaste code, niet via het taalmodel). Ze blijven
 // daar tot David een andere tik geeft (Gedaan/Klopt niet/Open); nog eens Later = de dag erna weer. Later op een ander punt blijft zoals het was.
 // MOET 2: geen grens van vijf; DOOR_MAX is alleen een vangnet.
-const KERN_KOP = /^[^\p{L}]*(de drie van vandaag|ook vandaag|nieuw sinds vanochtend|van gisteren)\s*$/iu;
+// wv4514 (David 2-12-2026, twee takken): de kop "Vandaag" is ook een kernkop (Later = doorschuiven naar morgen, zoals bij De drie).
+const KERN_KOP = /^[^\p{L}]*(de drie van vandaag|vandaag|ook vandaag|nieuw sinds vanochtend|van gisteren)\s*$/iu;
 const DOOR_MAX = 20, DOOR_KOP = 'Van gisteren';
 function isKernRubriek(r) { return KERN_KOP.test(String(r || '')); }
 
@@ -83,11 +95,13 @@ function punten(tekst, dag, o) {
     const p = plat(zin);
     if (!p || /:$/.test(p)) { md.push(ruw); continue; }   // tussenkop van een sublijst
     const bron = bronVan(zin, o.bestaat);
-    const getoond = (bron ? zin.replace(STAART_RE, '$1') : zin).trim() || zin;
+    const st = zonderStaart((bron ? zin.replace(STAART_RE, '$1') : zin).trim() || zin);   // wv4514
+    const getoond = st.tekst;
     let id = puntId(dag, p);
     gezien[id] = (gezien[id] || 0) + 1;
     if (gezien[id] > 1) id += '-' + gezien[id];
     const punt = { id: id, tekst: getoond.slice(0, 1200), rubriek: rubriek, bron: bron };
+    if (st.gezien) punt.gezien = st.gezien;   // wv4514
     if (nietDoor) punt.niet_door = true;
     else if (!gambia && isKernRubriek(rubriek)) punt.kern = true;   // wv4158
     if (gambia) {
@@ -305,6 +319,25 @@ function puntBij(model, begin) {
   return best;
 }
 const GESPREK_NIET = /geld deze maand|uit je apps|gambia-weekreview/i;
+const TAK_KOP = /^[^\p{L}]*(later|ter info|socev zelf)\s*$/iu;   // wv4514
+// wv4514 Codex MOET 1: een Later-punt met een datum vooraan t/m overmorgen (of voorbij) hoort bij Vandaag (vaste regel; app: dagenTot in
+// briefingPunten.ts, n8n: Spreektekst). Jaar = waar die datum het dichtst bij dag ligt. null = geen datum vooraan.
+const VOOR_DATUM_RE = /^\s*(?:(?:ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\.?\s+)?(\d{1,2})-(\d{1,2})(?:-(\d{4}))?(?!\d)/i;
+const BIJNA_DAGEN = 2;
+function dagenTot(tekst, dag) {
+  const m = VOOR_DATUM_RE.exec(String(tekst || '').replace(/^[\s*_]+/, '')), v = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dag || ''));
+  if (!m || !v) return null;
+  const d = Number(m[1]), mn = Number(m[2]), nu = Date.UTC(Number(v[1]), Number(v[2]) - 1, Number(v[3]));
+  if (mn < 1 || mn > 12 || d < 1 || d > 31) return null;
+  let best = null;
+  (m[3] ? [Number(m[3])] : [Number(v[1]) - 1, Number(v[1]), Number(v[1]) + 1]).forEach(function (j) {
+    const t = Date.UTC(j, mn - 1, d);
+    if (new Date(t).getUTCDate() !== d) return;
+    const n = Math.round((t - nu) / 86400000);
+    if (best === null || Math.abs(n) < Math.abs(best)) best = n;
+  });
+  return best;
+}
 const GESPREK_MAX = 40;
 // wv4080: één stuk = één stemaanroep (pod: hooguit 45 s; gemeten 3,3 s + 25 ms per teken). 27-11 stond er een lijst van 4.687 tekens in
 // de briefing ("Je acties van vandaag (396)"): die haalde twee keer de 45 s niet en het gesprek bleef staan. Een tekst- of puntstuk
@@ -335,22 +368,59 @@ function gesprek(model, vragen, o) {
     stukken.push({ soort: 'vraag', punt_id: v.punt_id || null, tekst: v.vraag, uitleg: v.uitleg, spreek: spreek(v.uitleg + '\n' + v.vraag), kaart: k });
   };
   let weg = false, laatstePunt = -1;
-  model.blokken.forEach(function (b) {
+  // wv4514 (twee takken): staat er een kop Later / Ter info / Socev zelf, dan alleen het stuk daarvóór (Vandaag) hardop; van Later en
+  // Ter info het aantal, als één tekststuk na het laatste punt. Vragen bij een punt in een tak gaan mee als vraag zonder punt.
+  const takken = model.punten.some(function (p) { return TAK_KOP.test(String(p.rubriek || '')); });
+  const tel = { later: 0, info: 0 };
+  let inTak = false;
+  // per kop een eigen tekstblok (een tekstblok loopt tot het volgende punt en kan dus Vandaag-regels én de kop Later bevatten)
+  const blokken = !takken ? model.blokken : [].concat.apply([], model.blokken.map(function (b) {
+    if (b.md == null) return [b];
+    const uit = [];
+    String(b.md).split('\n').forEach(function (r) { if (isKop(r.trim()) || !uit.length) uit.push([r]); else uit[uit.length - 1].push(r); });
+    return uit.map(function (l) { return { md: l.join('\n') }; }).filter(function (x) { return x.md.trim(); });
+  }));
+  blokken.forEach(function (b) {
     if (b.md != null) {
       const koppen = String(b.md).split('\n').map(function (r) { return r.trim(); }).filter(function (r) { return r && isKop(r); });
       if (koppen.length) weg = GESPREK_NIET.test(plat(koppen[koppen.length - 1]));
+      if (takken && koppen.length) {
+        const k = plat(koppen[koppen.length - 1]).replace(/:$/, '');
+        inTak = TAK_KOP.test(k) || (!isKernRubriek(k) && !/goedemorgen|ochtendbericht|je acties van vandaag/i.test(k) && inTak);
+      }
       // een blok dat begint met een kop van n8n slaat alleen dat blok over; een gewone kop daarna zet het weer aan
-      if (weg || GESPREK_NIET.test(b.md)) return;
+      if (weg || GESPREK_NIET.test(b.md) || (takken && inTak)) return;
+      const ac = takken ? /^\s*\*\*\s*(?:✅\s*)?je acties van vandaag\s*(?:\((\d+)\))?\s*\*\*/im.exec(b.md) : null;
+      if (ac) {
+        const n = Number(ac[1]) || 0;
+        if (n) stukken.push({ soort: 'tekst', tekst: plat(b.md).slice(0, 1500), spreek: n === 1 ? 'Op je lijstje staat vandaag één actie.' : 'Op je lijstje staan vandaag ' + n + ' acties.' });
+        return;
+      }
       const z = spreek(b.md).trim();
       if (z) stukken.push({ soort: 'tekst', tekst: plat(b.md).slice(0, 1500), spreek: gesprekKort(z) });
       return;
     }
     const p = b.punt;
     if (!p || p.niet_door || p.gambia || GESPREK_NIET.test(String(p.rubriek || ''))) return;
+    const bijna = String(p.rubriek || '').toLowerCase() === 'later' && o.dag && (function (n) { return n !== null && n <= BIJNA_DAGEN; })(dagenTot(p.tekst, o.dag));
+    if (takken && (inTak || TAK_KOP.test(String(p.rubriek || ''))) && !bijna) {
+      const r = String(p.rubriek || '').toLowerCase();
+      if (r === 'later') tel.later++; else if (r !== 'socev zelf') tel.info++;
+      (bij[p.id] || []).forEach(function (v) { los.push(v); });
+      return;
+    }
     stukken.push({ soort: 'punt', punt_id: p.id, tekst: plat(p.tekst).slice(0, 1200), rubriek: p.rubriek || null, spreek: gesprekKort(spreek(p.tekst)) });
     (bij[p.id] || []).forEach(vraagStuk);
     laatstePunt = stukken.length - 1;   // ná de eigen vragen van dit punt
   });
+  if (takken && (tel.later || tel.info)) {
+    const d = [];
+    if (tel.later) d.push(tel.later === 1 ? 'één ding voor later' : tel.later + ' dingen voor later');
+    if (tel.info) d.push(tel.info === 1 ? 'één berichtje ter info' : tel.info + ' berichtjes ter info');
+    const z = 'Verder staan in de app: ' + d.join(' en ') + '.';
+    stukken.splice(laatstePunt + 1, 0, { soort: 'tekst', tekst: z, spreek: z });
+    laatstePunt++;
+  }
   // vragen zonder punt: na het laatste punt (vóór een slotzin), anders achteraan
   if (los.length) {
     const rest = laatstePunt >= 0 ? stukken.splice(laatstePunt + 1) : [];
@@ -383,4 +453,4 @@ function correctiesVoorWachter(m, vandaag, dagen) {
 }
 
 module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag };
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag };

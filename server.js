@@ -10332,7 +10332,8 @@ async function appBroedstoofKnop(req, res, reg, a, s, d) {
 // agenda, elke 15 min). Op een vaste plek alleen de kop, zoals /app/vandaag daar de Gezin-agenda weglaat (Fable wv891 #5).
 const APP_BRIEFING_REGELS = 4;
 function appBriefingPlat(r) {
-  return String(r || '').replace(/^#+\s*/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]*)\]\((?:[^)]*)\)/g, '$1')
+  return String(r || '').replace(/\s*\(\s*\[\[[^\]\n]*\]\]\s*\)/g, '').replace(/\s*\(\s*(?:(?:promedico\s+)?gezien\s[^()\n]{3,160}|niet na te kijken[^()\n]{0,80})\)/gi, '')   // wv4514: geen bronstaartjes in de voorvertoning
+    .replace(/^#+\s*/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]*)\]\((?:[^)]*)\)/g, '$1')
     .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/\s+/g, ' ').trim();
 }
 // kop: een regel met "Goedemorgen", anders de eerste vetgedrukte regel met een weekdag, anders geen (Fable wv891 #11). Tussenkoppen
@@ -10348,7 +10349,7 @@ function appBriefingVorm(x) {
   // wv4151 (3C37/3C115): krantvorm. Staat er een kop "De drie van vandaag", dan is de voorvertoning precies dat stuk (de drie punten en de
   // regel met de vraag die n8n Opmaak eronder zet), tot de volgende kop; anders zoals vroeger de eerste regels na de kop.
   const kopNaam = function (r) { return appBriefingPlat(r).replace(/:$/, '').trim().toLowerCase(); };
-  const dr = l.findIndex(function (r, i) { return i > k && isKop(r) && kopNaam(r) === 'de drie van vandaag'; });
+  const dr = l.findIndex(function (r, i) { return i > k && isKop(r) && (kopNaam(r) === 'de drie van vandaag' || kopNaam(r) === 'vandaag'); });   // wv4514: kop Vandaag (twee takken)
   let stuk = l.slice(k + 1);
   if (dr >= 0) { const na = l.slice(dr + 1), e = na.findIndex(isKop); stuk = e >= 0 ? na.slice(0, e) : na; }
   const regels = stuk.filter(function (r) {
@@ -10373,7 +10374,8 @@ function appBriefingDelen(l) {
   if (i < 0) return [];
   const laatste = l[i];
   // een vroege versie zelf, of een volledig bericht (eigen kop De drie van vandaag: de rij briefing_vroeg kwam om 07:00 niet aan) staat alleen
-  if (BRIEFING_VROEG_RE.test(String(laatste.antwoord)) || /^\s*\*\*\s*De drie van vandaag\s*\*\*:?\s*$/im.test(String(laatste.antwoord))) return [laatste];
+  // wv4514: ook de kop Vandaag (twee takken); een aanvulling (kop "Ochtendbericht, aanvulling") staat nooit alleen, ook als het model er toch Vandaag in zet
+  if (BRIEFING_VROEG_RE.test(String(laatste.antwoord)) || (/^\s*\*\*\s*(?:De drie van vandaag|Vandaag)\s*\*\*:?\s*$/im.test(String(laatste.antwoord)) && !/^\s*\*\*[^*\n]*ochtendbericht, aanvulling\s*\*\*/im.test(String(laatste.antwoord)))) return [laatste];
   const dag = appYmd(Date.parse(laatste.t));
   for (let j = i - 1; j >= 0; j--) {
     const x = l[j];
@@ -22535,7 +22537,7 @@ async function telGesprekStukken() {
     vragen.push({ n: bv.n, punt_id: bv.punt, vraag: hv || k.vraag || k.titel, uitleg: uitleg, kaart_id: p.id });
   }
   vragen.sort(function (x, y) { return x.n - y.n; });
-  const stukken = BP.gesprek(b.p, vragen, { spreek: appSpreektekst, kaart: function (v) { const k = kaarten[v.kaart_id]; return k ? { id: k.id, tekst_id: k.tekst_id, gevoelig: k.gevoelig, reden: k.reden } : null; } });
+  const stukken = BP.gesprek(b.p, vragen, { dag: b.dag, spreek: appSpreektekst, kaart: function (v) { const k = kaarten[v.kaart_id]; return k ? { id: k.id, tekst_id: k.tekst_id, gevoelig: k.gevoelig, reden: k.reden } : null; } });
   if (!stukken || !stukken.some(function (s) { return s.soort === 'punt'; })) return null;
   // andere open vragen in het hoofdkanaal (niet die van deze briefing): "Er liggen nog n vragen van eerder"
   let nog = 0;

@@ -187,3 +187,15 @@ test('server.js en uitrol.sh: bron, meldsoort, klok, health en release-lijst', f
   const u = fs.readFileSync(path.join(__dirname, '..', 'uitrol.sh'), 'utf8');
   assert.ok(/RELEASE_OPTIONEEL="[^"]* aankomst-kaart\.js[ "]/.test(u));
 });
+
+// wv4514: twee takken (geen rubriek per praktijk meer). Verzonnen tekst.
+test('wv4514 kaart Tolgaarde uit Vandaag + Later/Ter info met de praktijknaam; geen andere praktijk', function () {
+  const b = ['**🌅 Ochtendbericht**', '**Goedemorgen David, woensdag 2 december**', '**Vandaag**', '• Tolgaarde: verzonnen monteur komt om 10:00.', '• Groenhouten: nepoverleg.',
+    '**Later**', '• vr 11-12: Tolgaarde: proefformulier inleveren.', '• Nepbuur: cadeau.', '**Ter info**', '_Werk_', '• Tolgaarde: verzonnen printer besteld.', '• Groenhouten: nepcollega.',
+    '**Socev zelf**', '• Tolgaarde-mail kwam niet in je inbox.'].join('\n');
+  const k = AK.kaart({ praktijk: 'Tolgaarde', ymd: '2026-12-02', briefing: b, rooster: [] });
+  assert.ok(/monteur/.test(k.tekst) && /proefformulier/.test(k.tekst) && /printer/.test(k.tekst), k.tekst);
+  assert.ok(!/Groenhouten|Nepbuur|niet in je inbox/.test(k.tekst), k.tekst);
+  assert.ok(k.tekst.indexOf('monteur') < k.tekst.indexOf('proefformulier'), 'Vandaag eerst');
+  assert.strictEqual(k.leeg, false);
+});

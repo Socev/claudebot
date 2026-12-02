@@ -8,7 +8,8 @@
 // twee praktijken meldt (≤ 30 min oud) én de briefing van vandaag (het 07:00-deel) in het hoofdkanaal staat. Eén kaart per dag; de
 // eerste praktijk telt. Niets voor die praktijk en geen rooster = geen kaart (stilte), wel vastgelegd als leeg.
 // Inhoud zonder taalmodel: rooster uit de agenda-tijdlijn (soort dienst, feed rooster-tg-/rooster-gh-), de rubriek van die praktijk uit
-// de briefing, en punten uit De drie / Ook vandaag / Je acties die de praktijk noemen.
+// de briefing, en punten uit De drie / Ook vandaag / Je acties die de praktijk noemen. wv4514: ook kop Vandaag, en uit Later / Ter info
+// de punten die de praktijk noemen (er is geen rubriek per praktijk meer).
 //
 // maak(o): o.staatPad, o.locatie() → {klasse, plek, leeftijd_s, toekomst}, o.rooster(ymd) → rijen van sb_kalender_tijdlijn,
 //          o.briefing() → {dag, tekst, compleet} | null, o.melden(tekst, sleutel) (gooit als niet bezorgd), o.log(o), o.nu() (toets)
@@ -85,7 +86,14 @@ function kaart(inv) {
         if (isPunt(r)) { const k = sleutel(r); if (gezien.has(k)) return; gezien.add(k); }
         rubriek.push(isPunt(r) ? alsPunt(r) : r);
       });
-    } else if (s.kop && (/^de drie van vandaag$/.test(s.kop) || /^ook vandaag$/.test(s.kop) || /je acties van vandaag/.test(s.kop))) {
+    } else if (s.kop && (/^(later|ter info)$/.test(s.kop))) {
+      // wv4514 (twee takken, geen rubriek per praktijk meer): uit Later en Ter info de punten die deze praktijk noemen ("Tolgaarde: …")
+      s.regels.forEach(function (r) {
+        if (!isPunt(r) || !P.noem.test(r)) return;
+        const k = sleutel(r); if (gezien.has(k)) return; gezien.add(k);
+        rubriek.push(alsPunt(r));
+      });
+    } else if (s.kop && (/^de drie van vandaag$/.test(s.kop) || /^(ook )?vandaag$/.test(s.kop) || /^nieuw sinds vanochtend$/.test(s.kop) || /je acties van vandaag/.test(s.kop))) {
       s.regels.forEach(function (r) {
         if (!isPunt(r) || !P.noem.test(r)) return;
         const k = sleutel(r); if (gezien.has(k)) return; gezien.add(k);

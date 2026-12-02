@@ -13,7 +13,7 @@ const NEP = [
   '',
   '**Zondag 22 november**',
   '',
-  '**Vandaag**',
+  '**Vandaag te doen**',   // wv4514: kop Vandaag is sindsdien een kernkop; deze toets gaat over een gewone rubriek
   '• Om 10:00 koffie met de buren. ([[20_Prive/Buren]])',
   '• Proefconcept aan de bakker staat klaar — [[10_Werk/Bakker|bakker]]',
   '• Deze week:',
@@ -32,7 +32,7 @@ const BESTAAT = function (p) { return p === '20_Prive/Buren' || p === '10_Werk/B
 test('vijf punten, tussenkop met dubbele punt is geen punt, rubriek klopt', function () {
   const r = P.punten(NEP, DAG, { bestaat: BESTAAT });
   assert.strictEqual(r.punten.length, 5);
-  assert.deepStrictEqual(r.punten.map(function (x) { return x.rubriek; }), ['Vandaag', 'Vandaag', 'Vandaag', 'Vannacht verwerkt', 'Vannacht verwerkt']);
+  assert.deepStrictEqual(r.punten.map(function (x) { return x.rubriek; }), ['Vandaag te doen', 'Vandaag te doen', 'Vandaag te doen', 'Vannacht verwerkt', 'Vannacht verwerkt']);
   assert.ok(r.blokken.some(function (b) { return b.md && /Deze week:/.test(b.md); }), 'tussenkop blijft tekst');
   assert.ok(r.blokken.some(function (b) { return b.md && /VRAAG AAN DAVID/.test(b.md); }), 'vraag blijft tekst');
   assert.ok(r.blokken[0].md && /Weer: droog/.test(r.blokken[0].md), 'kop en weer vóór de punten');
@@ -345,4 +345,71 @@ test('wv4158: server.js telt Later op een kernpunt mee voor de rij van morgen', 
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.match(s, /x === 'later' && !!punt\.kern\)/);
   assert.match(s, /p = BP\.metDoor\(p, BP\.doorVan\(appBriefingPuntenLees\(\), dag\), dag\)/);
+});
+
+// ── wv4514: twee takken (Vandaag / Later / Ter info / Socev zelf). Verzonnen tekst. ──
+const TAKKEN = [
+  '**🌅 Ochtendbericht**', '', 'Weer: droog, 5 °C.', '',
+  '**Goedemorgen David, woensdag 2 december**', '',
+  '**Vandaag**',
+  '• Nepbakker: bestelling vóór morgen doorgeven (gezien wo 2-12 07:01 in Todoist) ([[20_Prive/Buren]])',
+  '• Proefclub wacht vandaag op je antwoord, zie [[10_Werk/Bakker|de bakker]] voor de rest.',
+  '', '❓ Je vraag van vandaag: Zal ik de proef bewaren? *(Ja/Nee onderaan)*', '',
+  '**✅ Je acties van vandaag (2)**', '1. Verzonnen actie een', '2. Verzonnen actie twee', '',
+  '**Later**', '• vr 11-12: Nepschool: sportdag, gymschoenen mee.', '• Proefvereniging: kies een cadeau.', '',
+  '**Ter info**', '_Werk_', '• Nepkliniek: de nieuwe printer is besteld (Promedico gezien di 1-12 14:03).', '_Privé_', '• Neef was jarig.', '',
+  '**Socev zelf**', '• Eén proefmail kwam niet in je inbox.', '',
+  'VRAAG AAN DAVID: Zal ik de proef bewaren?',
+].join('\n');
+test('wv4514: staartjes uit de getoonde tekst, peilzin in gezien, id uit de volle tekst', function () {
+  const r = P.punten(TAKKEN, DAG, { bestaat: BESTAAT });
+  const a = r.punten[0];
+  assert.strictEqual(a.tekst, 'Nepbakker: bestelling vóór morgen doorgeven');
+  assert.strictEqual(a.gezien, 'gezien wo 2-12 07:01 in Todoist');
+  assert.deepStrictEqual(a.bron, { soort: 'pagina', pad: '20_Prive/Buren', naam: 'Buren' });
+  assert.strictEqual(a.id, P.puntId(DAG, '• Nepbakker: bestelling vóór morgen doorgeven (gezien wo 2-12 07:01 in Todoist) ([[20_Prive/Buren]])'.replace(/^• /, '')));
+  assert.strictEqual(r.punten[1].tekst, 'Proefclub wacht vandaag op je antwoord, zie de bakker voor de rest.');
+  const pk = r.punten.find(function (p) { return /printer/.test(p.tekst); });
+  assert.strictEqual(pk.tekst, 'Nepkliniek: de nieuwe printer is besteld.');
+  assert.strictEqual(pk.gezien, 'Promedico gezien di 1-12 14:03');
+});
+test('wv4514: kop Vandaag = kernkop (Later schuift door); Later / Ter info / Socev zelf niet', function () {
+  const r = P.punten(TAKKEN, DAG, { bestaat: BESTAAT });
+  assert.deepStrictEqual(r.punten.map(function (p) { return !!p.kern; }), [true, true, false, false, false, false, false]);
+  assert.deepStrictEqual(r.punten.map(function (p) { return p.rubriek; }), ['Vandaag', 'Vandaag', 'Later', 'Later', 'Ter info', 'Ter info', 'Socev zelf']);
+  const m = P.metDoor(r, [{ tekst: 'Oud doorgeschoven proefpunt', sinds: '2026-11-21' }], DAG);
+  const i = m.blokken.findIndex(function (b) { return b.md === '**Van gisteren**'; }), v = m.blokken.findIndex(function (b) { return b.md && /^\*\*Vandaag\*\*/m.test(b.md); });
+  assert.ok(i >= 0 && v > i, 'Van gisteren vóór Vandaag');
+});
+test('wv4514: gesprek (Onderweg) leest alleen Vandaag + telling; vraag bij een punt in een tak gaat mee', function () {
+  const r = P.punten(TAKKEN, DAG, { bestaat: BESTAAT });
+  const later = r.punten.find(function (p) { return /cadeau/.test(p.tekst); });
+  const s = P.gesprek(r, [{ punt_id: later.id, vraag: 'Zal ik er een kiezen?', uitleg: 'Verzonnen uitleg.', kaart_id: 'k1' }], { kaart: function () { return { id: 'k1' }; } });
+  const alles = s.map(function (x) { return x.spreek; }).join(' | ');
+  assert.ok(/Nepbakker/.test(alles) && /Proefclub/.test(alles), alles);
+  assert.ok(!/sportdag|printer|jarig|proefmail/.test(alles), 'Later/Ter info/Socev zelf niet hardop: ' + alles);
+  assert.ok(/Op je lijstje staan vandaag 2 acties\./.test(alles), 'acties als telling');
+  assert.ok(!/Verzonnen actie een/.test(alles));
+  const tel = s.findIndex(function (x) { return /^Verder staan in de app: 2 dingen voor later en 2 berichtjes ter info\.$/.test(x.spreek); });
+  const vr = s.findIndex(function (x) { return x.soort === 'vraag'; });
+  assert.ok(tel > 0 && vr > tel, 'telling na de punten, vraag erna: ' + tel + ' ' + vr);
+  // oude krant: geen takken = alles zoals vroeger
+  const oud = P.gesprek(P.punten(NEP, DAG, { bestaat: BESTAAT }), [], {});
+  assert.ok(oud.some(function (x) { return /Nepvereniging/.test(x.spreek); }) && !oud.some(function (x) { return /Verder staan in de app/.test(x.spreek); }));
+});
+test('wv4514: server.js voorvertoning + delen herkennen Vandaag, aanvulling staat nooit alleen', function () {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const knip = function (naam) { const a = src.indexOf('function ' + naam + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && --d === 0) break; } return src.slice(a, i + 1); };
+  const vm = require('vm'), ctx = { APP_BRIEFING_REGELS: 4, appKort: function (s, n) { return String(s).slice(0, n); }, appYmd: function (ms) { return new Date(ms).toISOString().slice(0, 10); },
+    BRIEFING_VROEG_RE: /De rest van je ochtendbericht volgt om 07:00\./ };
+  vm.createContext(ctx);
+  vm.runInContext([knip('appBriefingPlat'), knip('appBriefingVorm'), knip('appBriefingIsBericht'), knip('appBriefingDelen')].join('\n') + '\nthis.V = appBriefingVorm; this.D = appBriefingDelen;', ctx);
+  const b = ctx.V({ job_id: 'a', t: '2026-12-02T06:00:00Z', antwoord: TAKKEN });
+  assert.strictEqual(JSON.stringify(b.regels.slice(0, 3)), JSON.stringify(['• Nepbakker: bestelling vóór morgen doorgeven', '• Proefclub wacht vandaag op je antwoord, zie de bakker voor de rest.', '❓ Je vraag van vandaag: Zal ik de proef bewaren? *(Ja/Nee onderaan)*']));
+  const x = function (id, t, a) { return { soort: 'socev', bron: 'briefing', klasse: 'normaal', job_id: id, t: t, antwoord: a }; };
+  const vroeg = x('aaaaaaaaaaaaaaaa', '2026-12-02T04:30:00Z', '**Goedemorgen**\n\n**Vandaag**\n• a\n\n*De rest van je ochtendbericht volgt om 07:00.*');
+  const aanv = x('bbbbbbbbbbbbbbbb', '2026-12-02T06:03:00Z', '**🌅 Ochtendbericht, aanvulling**\n\n**Vandaag**\n• toch een kop\n\n**Later**\n• b');
+  const vol = x('cccccccccccccccc', '2026-12-02T06:03:00Z', TAKKEN);
+  assert.strictEqual(ctx.D([vroeg, aanv]).length, 2, 'aanvulling met kop Vandaag blijft bij de vroege versie');
+  assert.strictEqual(ctx.D([vroeg, vol]).length, 1, 'volledig bericht met eigen Vandaag staat alleen');
 });
