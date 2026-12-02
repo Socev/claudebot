@@ -807,7 +807,7 @@ test('wv1717: Outlook-bijlage als eigen stuk (outlook-mail@1, representatie + bi
     // de gewone mail (alleen representatie) blijft werken
     const m = env(); m.bron_id = mailId; m.onderdelen = [m.onderdelen[0]]; m.onderdelen[0] = tdeel('r1', 'representatie', naam.outlook('2026-10-27', '21:04', 'Rooster'), '---\n---\n\nmail\n');
     assert.strictEqual((await post(o, K.outlook, m)).status, 201);
-    // xlsx mag, xlsm niet (naampoort), twee bijlagen niet, een afbeelding niet
+    // xlsx mag, xlsm niet (naampoort), twee bijlagen niet; jpg/png wel sinds wv4516 (werk-pc, geen inhoudsfilter; Intake leest met OCR), gif niet
     const x = env(); x.bron_id = mailId + '#bijlage-x'; x.onderdelen[0] = tdeel('r1', 'representatie', naam.outlook('2026-10-27', '21:06', 'bijlage-x'), '---\n---\n\nx\n');
     x.onderdelen[1] = bdeel('b1', 'bijlage', 'Rooster.xlsx', Buffer.from('PK\u0003\u0004proef'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     assert.strictEqual((await post(o, K.outlook, x)).status, 201);
@@ -816,7 +816,10 @@ test('wv1717: Outlook-bijlage als eigen stuk (outlook-mail@1, representatie + bi
     const z = env(); z.bron_id = mailId + '#bijlage-z'; z.onderdelen.push(bdeel('b2', 'bijlage', 'tweede.pdf', PDF('x'), 'application/pdf'));
     const rz = await post(o, K.outlook, z); assert.strictEqual(rz.status, 400); assert.strictEqual(rz.j.reden, 'te_veel:bijlage');
     const f = env(); f.bron_id = mailId + '#bijlage-f'; f.onderdelen[1] = bdeel('b1', 'bijlage', 'scan.jpg', Buffer.from([0xff, 0xd8, 0xff, 0]), 'image/jpeg');
-    assert.strictEqual((await post(o, K.outlook, f)).status, 400);
+    assert.strictEqual((await post(o, K.outlook, f)).status, 201);
+    const g = env(); g.bron_id = mailId + '#bijlage-g'; g.onderdelen[0] = tdeel('r1', 'representatie', naam.outlook('2026-10-27', '21:07', 'bijlage-g'), '---\n---\n\ng\n');
+    g.onderdelen[1] = bdeel('b1', 'bijlage', 'plaatje.gif', Buffer.from('GIF89a\u0001\u0000'), 'image/gif');
+    assert.strictEqual((await post(o, K.outlook, g)).status, 400);
   } finally { await o.sluit(); }
 });
 

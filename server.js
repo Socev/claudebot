@@ -26210,9 +26210,10 @@ function promedicoAgendaRoute(req, res) {
   });
 }
 // ── wv4501: bijlagefilter voor Outlook-bijlagen van de werk-pc (2-12-2026) ─────────────────────────────────────────
-// De werk-pc stuurt factuur-pdf's uit de offline-cache van de nieuwe Outlook naar n8n /outlook-bijlage (bron pc, zonder tekst).
-// n8n laat ze hier beoordelen door precies het meeleespod-filter (meelees-bijlagen.py = kopie van meeleespod/bijlagen.py,
-// via bijlage-filter.py; pypdf + pdftotext) en vertrouwt alleen deze uitslag. POST /outlook-bijlage/filter
+// De werk-pc stuurt bijlagen uit de offline-cache van de nieuwe Outlook naar n8n /outlook-bijlage (bron pc, zonder tekst).
+// n8n laat ze hier lezen door bijlage-filter.py (pdftotext / Office-XML) en vertrouwt alleen deze uitslag (soort, sha256, tekst).
+// wv4516 (David 2-12: "nooit filteren"): geen inhoudsfilter meer (scan, foto, weinig tekst, lang = gewoon door; Intake leest
+// en labelt); alleen technisch: echt pdf/docx/xlsx/jpg/png, niet leeg, <= 11 MB. POST /outlook-bijlage/filter
 // {secret (pod-geheim, n8n-credential body-secret), naam, bytes_b64} → {ok, door, reden, soort, tekst, sha256, filter}.
 // Bytes alleen in het geheugen en op /dev/shm in het kindproces; in api.log alleen door/weg + redencode; nooit naam of tekst.
 const BIJLAGE_FILTER_MAX = 16 * 1024 * 1024, BIJLAGE_FILTER_B64_MAX = Math.ceil(11 * 1024 * 1024 / 3) * 4 + 4;
@@ -26253,8 +26254,7 @@ function bijlageFilterRoute(req, res) {
     let k;
     try {
       k = spawn('python3', ['-I', path.join(__dirname, 'bijlage-filter.py')], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 90000, killSignal: 'SIGKILL',
-        env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', BIJLAGE_FILTER_WERK: werk,
-          BIJLAGE_FILTER_PYLIB: process.env.BIJLAGE_FILTER_PYLIB || '/opt/data/bijlage-filter/pylib' } });
+        env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', BIJLAGE_FILTER_WERK: werk } });
     } catch (e) { return af(500, { ok: false, fout: 'filter start niet' }, 'start'); }
     k.on('error', function () { af(500, { ok: false, fout: 'filter start niet' }, 'start'); });
     k.stdout.on('data', function (c) { un += c.length; if (un <= 2 * 1024 * 1024) uit.push(c); });
