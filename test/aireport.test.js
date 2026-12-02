@@ -26,7 +26,7 @@ const server = http.createServer(function (req, res) {
         if (f.get('code') !== 'goedecode' || b64url(crypto.createHash('sha256').update(f.get('code_verifier') || '').digest()) !== nep.challenge) return stuur(400, { error: 'invalid_grant' });
         return stuur(200, tokens());
       }
-      if (f.get('grant_type') === 'refresh_token') { if (f.get('refresh_token') !== nep.refresh) return stuur(400, { error: 'invalid_grant' }); return stuur(200, tokens()); }
+      if (f.get('grant_type') === 'refresh_token') { if (f.get('refresh_token') !== nep.refresh) return stuur(400, { error: 'invalid_grant', error_description: 'Grant not found: auth0|x:g:geheim' }); return stuur(200, tokens()); }
       return stuur(400, { error: 'unsupported_grant_type' });
     }
     if (req.url === '/mcp') {
@@ -198,6 +198,8 @@ test('verversen: rotatie in de kluis; invalid_grant met nieuwer token in de klui
   kluis = 'ref-ingetrokken-xxxxxxxxxxxx';
   const v3 = await am.ververs(deps);
   assert.strictEqual(v3.reden, 'grant'); assert.ok(am.doodLees(DIR));
+  assert.ok(/invalid_grant \(Grant not found/.test(v3.fout), 'AI Reports omschrijving in de fout (wv4484): ' + v3.fout);
+  assert.ok(!/[:|]/.test(v3.fout.slice(v3.fout.indexOf('('))), 'geen tokenvorm in de omschrijving');
   const v4 = await am.ververs(deps);
   assert.strictEqual(v4.reden, 'dood');
 });

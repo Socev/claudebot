@@ -145,8 +145,10 @@ async function tokenVraag(form) {
   const r = await roep(TOKEN_PAD, { form: form });
   let j = null; try { j = JSON.parse(r.tekst); } catch (e) {}
   const err = j && typeof j.error === 'string' ? j.error.replace(/[^a-z_]/g, '').slice(0, 40) : '';
-  if (r.status === 400 && err === 'invalid_grant') throw new AiFout('grant', 'AI Report: invalid_grant (verlopen, ingetrokken of al gebruikt)', 400);
-  if (r.status === 400 || r.status === 401) throw new AiFout(err === 'invalid_client' || r.status === 401 ? 'client' : 'token', 'AI Report-token: HTTP ' + r.status + (err ? ' ' + err : ''), r.status);
+  // wv4484: AI Reports eigen omschrijving (bv. "Grant not found", "Refresh token has expired") erbij; zonder dubbele punt of teken dat een token kan dragen.
+  const besch = j && typeof j.error_description === 'string' ? j.error_description.replace(/[^A-Za-z0-9 .,'()-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  if (r.status === 400 && err === 'invalid_grant') throw new AiFout('grant', 'AI Report: invalid_grant (' + (besch || 'verlopen, ingetrokken of al gebruikt') + ')', 400);
+  if (r.status === 400 || r.status === 401) throw new AiFout(err === 'invalid_client' || r.status === 401 ? 'client' : 'token', 'AI Report-token: HTTP ' + r.status + (err ? ' ' + err : '') + (besch ? ' (' + besch + ')' : ''), r.status);
   if (r.status !== 200 || !j || typeof j.access_token !== 'string' || !TOKEN_VORM.test(j.access_token)) throw new AiFout('token', 'AI Report-token: HTTP ' + r.status, r.status);
   if (j.token_type != null && String(j.token_type).toLowerCase() !== 'bearer') throw new AiFout('token', 'AI Report-token: geen bearer');
   if (!scopeOk(j.scope)) throw new AiFout('scope', 'AI Report gaf een bredere scope dan ' + SCOPE + '; niets bewaard');
@@ -501,7 +503,7 @@ function pod(S, mod) {
     if (toegang && Date.now() < toegang.tot) return Promise.resolve({ ok: true, access: toegang.access });
     if (verversBezig) return verversBezig;
     verversBezig = am.ververs(deps()).then(function (v) {
-      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'ververs', ok: v.ok === true, reden: v.reden || undefined, geroteerd: v.geroteerd || undefined, nood: v.nood || undefined }));
+      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'ververs', ok: v.ok === true, reden: v.reden || undefined, fout: v.ok !== true && typeof v.fout === 'string' ? v.fout.replace(/[^\w ().,'-]/g, '').slice(0, 120) : undefined, geroteerd: v.geroteerd || undefined, verloopt_s: v.verloopt_s || undefined, nood: v.nood || undefined }));
       if (v.ok !== true) {
         if (['grant', 'kluis', 'scope', 'client'].indexOf(v.reden) >= 0 || v.nood) boxRij(v.nood ? 'kluis' : v.reden, v.fout);
         return { ok: false, reden: v.reden, fout: v.fout };
@@ -591,7 +593,7 @@ function pod(S, mod) {
     terugTijden.push(t);
     am.terug(deps(), state, code, iss, fout ? 'ja' : '').then(function (u) {
       res._log.aireport = u.soort;
-      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, fout: u.fout || undefined, nood: u.nood || undefined }));
+      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, fout: u.fout || undefined, verloopt_s: u.verloopt_s || undefined, nood: u.nood || undefined }));
       if (u.soort === 'dicht') return kaal404();
       if (u.soort === 'bezig') return S.bankPagina(res, 503, 'Nog even geduld', 'Socev was net bezig met AI Report. Laad deze pagina over een minuut opnieuw; de link is nog geldig.');
       if (u.soort !== 'gekoppeld') {
