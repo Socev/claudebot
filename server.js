@@ -10460,7 +10460,11 @@ function appBriefingVaultBestaat(pad) {
 }
 function appBriefingPuntenVan(tekst, dag) {
   if (!BP) return null;
-  try { return BP.punten(tekst, dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-punten', e); return null; }
+  let p = null;
+  try { p = BP.punten(tekst, dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-punten', e); return null; }
+  // wv4158 (3C154): wat David gisteren onder de kernpunten doorschoof (Later) bovenaan, als blok Van gisteren (met vaste code)
+  try { if (p && typeof BP.metDoor === 'function') p = BP.metDoor(p, BP.doorVan(appBriefingPuntenLees(), dag), dag); } catch (e) { logError('briefing-punten', e); }
+  return p;
 }
 function appBriefingPuntenLees() {
   const m = appLeesStreng(APP_BRIEFING_PUNTEN, { versie: 1, edities: {} });
@@ -10531,7 +10535,7 @@ async function appBriefingPuntZet(dag, punt, stand) {
   const deze = appBriefingPuntKeten.then(async function () {
     const m = BP.snoei(appBriefingPuntenLees(), Date.now(), 14);
     const oud = BP.zetStand(m, sl, punt, stand, Date.now());
-    const telt = function (x) { return x === 'gedaan' || x === 'klopt_niet' || x === 'laat_rusten'; };
+    const telt = function (x) { return x === 'gedaan' || x === 'klopt_niet' || x === 'laat_rusten' || (x === 'later' && !!punt.kern); };   // wv4158: Later op een kernpunt schuift door
     const raakt = oud !== stand && (telt(oud) || telt(stand));
     if (raakt) m.edities[sl].buffer = { ok: false, t: new Date().toISOString() };
     appSchrijfJson(APP_BRIEFING_PUNTEN, m);

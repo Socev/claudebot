@@ -38,6 +38,15 @@ function plat(r) {
 }
 function isKop(r) { return /^#/.test(r) || /^\*\*[^*]+\*\*:?$/.test(r); }
 const NIET_DOOR_KOP = /geld deze maand/i;
+// wv4158 (besluitenpagina nr 454 = 3C154, David Ja 25-11-2026): de kernpunten bovenaan het ochtendbericht (De drie van vandaag, Ook
+// vandaag, Nieuw sinds vanochtend). punt.kern = true. Later op een kernpunt = doorschuiven naar morgen: de tekst gaat (zoals Gedaan) in de
+// correctierij naar de briefing van morgen (alleen zodat het taalmodel ze niet herhaalt), en de pod zet ze morgen zelf bovenaan als
+// blok "Van gisteren" in het punt-model (metDoor; Codex-ontwerpreview MOET 1: bovenaan met vaste code, niet via het taalmodel). Ze blijven
+// daar tot David een andere tik geeft (Gedaan/Klopt niet/Open); nog eens Later = de dag erna weer. Later op een ander punt blijft zoals het was.
+// MOET 2: geen grens van vijf; DOOR_MAX is alleen een vangnet.
+const KERN_KOP = /^[^\p{L}]*(de drie van vandaag|ook vandaag|nieuw sinds vanochtend|van gisteren)\s*$/iu;
+const DOOR_MAX = 20, DOOR_KOP = 'Van gisteren';
+function isKernRubriek(r) { return KERN_KOP.test(String(r || '')); }
 
 // veilig vaultpad: relatief, geen '..', geen protocol
 function vaultPad(p) {
@@ -80,6 +89,7 @@ function punten(tekst, dag, o) {
     if (gezien[id] > 1) id += '-' + gezien[id];
     const punt = { id: id, tekst: getoond.slice(0, 1200), rubriek: rubriek, bron: bron };
     if (nietDoor) punt.niet_door = true;
+    else if (!gambia && isKernRubriek(rubriek)) punt.kern = true;   // wv4158
     if (gambia) {
       // Codex MOET 2: alleen een vette naam vooraan telt als contact; anders naamloos ('') - nooit vrije berichttekst als naam
       // (die zou na een tik alsnog in de correctierij naar de briefingsessie gaan)
@@ -111,7 +121,7 @@ function zetStand(m, sleutel, punt, stand, nuMs) {
   // niet_door (MOET 1): de tekst wordt niet eens bewaard, alleen de stand; Gambia-punt (wv3940): alleen de naam
   if (stand) e.punten[punt.id] = punt.niet_door ? { stand: stand, t: new Date(nuMs).toISOString(), niet_door: true }
     : punt.gambia ? { stand: stand, t: new Date(nuMs).toISOString(), gambia: String(punt.gambia.contact || '').slice(0, 80) }
-    : { stand: stand, t: new Date(nuMs).toISOString(), tekst: plat(punt.tekst).slice(0, 400) };
+    : Object.assign({ stand: stand, t: new Date(nuMs).toISOString(), tekst: plat(punt.tekst).slice(0, 400) }, stand === 'later' && punt.kern ? { door: true } : {});   // wv4158
   else delete e.punten[punt.id];
   return oud;
 }
@@ -147,19 +157,22 @@ function rustLopend(m, dag) {
 // met Gedaan van die dag en lopende Laat rusten van de laatste 6 dagen, alleen met naam; '' = niets door te geven
 function correctieTekst(m, sleutel, dag) {
   const e = m && m.edities && m.edities[sleutel];
-  const r = { gedaan: [], klopt_niet: [] }, gGedaan = [];
+  const r = { gedaan: [], klopt_niet: [] }, gGedaan = [], door = doorVan(m, volgendeDag(dag));   // wv4158: alles wat nog doorschuift
   if (e && e.punten) Object.keys(e.punten).forEach(function (id) {
     const x = e.punten[id];
     if ('gambia' in x) { if (x.stand === 'gedaan' && x.gambia) gGedaan.push(x.gambia); return; }
     if (r[x.stand] && !x.niet_door && x.tekst) r[x.stand].push(x);
   });
   const rust = rustLopend(m, dag);
-  if (!r.gedaan.length && !r.klopt_niet.length && !gGedaan.length && !rust.length) return '';
+  if (!r.gedaan.length && !r.klopt_niet.length && !gGedaan.length && !rust.length && !door.length) return '';
   const regel = function (x) { return '- ' + x.tekst; };
   const delen = ['David tikte in het ochtendbericht van ' + dag + ' (zijn eigen knoppen):'];
   // Codex ZOU (ronde 2): Gambia vooraan, zodat de afkap op 3500 tekens nooit een lopende Laat rusten wegknipt
   if (gGedaan.length) delen.push('Gambia-weekreview, afgehandeld (niet meer als open melden):\n' + gGedaan.map(function (c) { return '- ' + c; }).join('\n'));
   if (rust.length) delen.push('Gambia, laat rusten (David sloot dit contact voor deze week: begin niet opnieuw over wat in de review stond en vraag er niet naar; komt er iets wezenlijk nieuws, zoals een noodgeval, noem dat in een halve zin):\n' + rust.map(function (x) { return '- ' + x.contact + ' (t/m ' + x.tot + ')'; }).join('\n'));
+  // wv4158 (3C154): vóór Klopt niet/Gedaan, zodat de afkap op 3500 tekens ze niet wegknipt; hooguit DOOR_MAX, op tijd van de tik
+  if (door.length) delen.push('Doorgeschoven naar vandaag (David tikte Later bij deze punten bovenaan het ochtendbericht van ' + dag + '; de app zet ze zelf bovenaan onder de kop "Van gisteren"): neem ze NIET nog eens op als bolletje en tel ze niet mee in De drie van vandaag. Zegt een bron van vannacht er iets nieuws over (bijvoorbeeld dat het al gebeurd is), zeg dat dan in een halve zin.\n' +
+    door.map(function (x) { return '- ' + String(x.tekst).slice(0, 300); }).join('\n'));
   if (r.klopt_niet.length) delen.push('Klopt niet (niet opnieuw zo melden; is de bron vannacht veranderd, zeg dan in een halve zin wat er nieuw is):\n' + r.klopt_niet.map(regel).join('\n'));
   if (r.gedaan.length) delen.push('Gedaan (niet meer als open melden):\n' + r.gedaan.map(regel).join('\n'));
   let t = delen.join('\n\n');
@@ -167,6 +180,57 @@ function correctieTekst(m, sleutel, dag) {
   return t;
 }
 function volgendeDag(dag) { return dagPlus(dag, 1); }
+function doorSorteer(l) { return l.slice().sort(function (a, b) { return String(a.t).localeCompare(String(b.t)); }).slice(0, DOOR_MAX); }
+// wv4158: de doorgeschoven kernpunten die nog openstaan, oudste tik eerst: [{ tekst, sinds }]. Een punt blijft doorschuiven tot David
+// er in een latere editie een andere tik op geeft (Gedaan, Klopt niet, of Later op een gewoon punt), ook als hij een dag niet tikt
+// (MOET 1: niet stil verdwijnen); hooguit DOOR_DAGEN terug (daarna valt hij af, de snoei bewaart 14 dagen). Herkend op de platte tekst
+// (de pod zet hem morgen letterlijk zo terug).
+const DOOR_DAGEN = 7;
+function doorVan(m, dag) {
+  const open = new Map(), grens = dagPlus(dag, -DOOR_DAGEN);
+  Object.keys((m && m.edities) || {}).sort().forEach(function (k) {
+    const kd = String(k.split(':')[1] || '');
+    if (k.split(':')[0] !== 'briefing' || kd < grens || kd >= dag) return;
+    const pt = (m.edities[k] && m.edities[k].punten) || {};
+    Object.keys(pt).forEach(function (id) {
+      const x = pt[id];
+      if (!x || x.niet_door || 'gambia' in x || !x.tekst) return;
+      const t = plat(x.tekst).slice(0, 400);
+      if (x.stand === 'later' && x.door === true) open.set(t, { tekst: t, t: x.t, sinds: open.has(t) ? open.get(t).sinds : kd });
+      else open.delete(t);
+    });
+  });
+  return doorSorteer(Array.from(open.values())).map(function (x) { return { tekst: x.tekst, sinds: x.sinds }; });
+}
+// wv4158: zet de doorgeschoven punten als blok "Van gisteren" bovenaan het punt-model van vandaag: vóór de kop De drie van vandaag (of
+// Nieuw sinds vanochtend / Ook vandaag) als die er is, anders helemaal bovenaan. Het zijn gewone kernpunten van vandaag (id uit dag +
+// tekst), dus Gedaan / Later / Klopt niet / Open werken zoals bij elk punt. Staat dezelfde tekst al in het bericht, dan niet nog eens.
+function metDoor(model, door, dag) {
+  if (!model || !Array.isArray(door) || !door.length) return model;
+  const ids = new Set(model.punten.map(function (p) { return p.id; }));
+  const nieuw = [];
+  door.forEach(function (d) {
+    const id = puntId(dag, d.tekst);
+    if (ids.has(id)) return;
+    ids.add(id);
+    nieuw.push({ id: id, tekst: String(d.tekst).slice(0, 1200), rubriek: DOOR_KOP, bron: null, kern: true, door_van: d.sinds || dagPlus(dag, -1) });
+  });
+  if (!nieuw.length) return model;
+  const blok = [{ md: '**' + DOOR_KOP + '**' }].concat(nieuw.map(function (p) { return { punt: p }; }));
+  const blokken = model.blokken.slice();
+  let gezet = false;
+  for (let i = 0; i < blokken.length && !gezet; i++) {
+    if (blokken[i].md == null) continue;
+    const regels = String(blokken[i].md).split('\n');
+    const k = regels.findIndex(function (r) { return r.trim() && isKop(r.trim()) && isKernRubriek(plat(r.trim()).replace(/:$/, '')); });
+    if (k < 0) continue;
+    const voor = regels.slice(0, k).join('\n').replace(/\n+$/, ''), na = regels.slice(k).join('\n');
+    const vervang = (voor.trim() ? [{ md: voor }] : []).concat(blok, [{ md: na }]);
+    blokken.splice.apply(blokken, [i, 1].concat(vervang));
+    gezet = true;
+  }
+  return { blokken: gezet ? blokken : blok.concat(blokken), punten: nieuw.concat(model.punten) };
+}
 
 // ── wv4016 (Onderweg — dagbriefing als gesprek, fase 1; David Ja 22-11 22:33, vraag-id c4d5ba57) ──
 // 1. autovragen(tekst): het verborgen blok ```socev-autovragen (JSON-lijst, hooguit AV_MAX) uit de briefingtekst. Geeft altijd de tekst
@@ -318,5 +382,5 @@ function correctiesVoorWachter(m, vandaag, dagen) {
   return uit.slice(0, 60);
 }
 
-module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
+module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
   AV_MAX, AV_GEVOELIG, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag };

@@ -260,3 +260,89 @@ test('wv4080: gesprek kort een te lang tekst- of puntstuk in (één stemaanroep)
   assert.ok(w.length <= P.GESPREK_STUK_MAX && /woord De rest staat in de app\.$/.test(w), w.slice(-40));
   assert.strictEqual(P.gesprekKort('kort'), 'kort');
 });
+
+// wv4158 (3C154, David Ja 25-11-2026): Later op een kernpunt (De drie van vandaag, Ook vandaag, Nieuw sinds vanochtend) schuift door naar
+// morgen; Later elders niet. Alle toetsdata verzonnen.
+const KERN = [
+  '**🌅 Ochtendbericht**',
+  '**Goedemorgen David, woensdag 2 december**',
+  '**De drie van vandaag**',
+  '• Bel de nepverhuurder over de schuur. ([[20_Prive/Buren]])',
+  '• Teken het nepcontract voor de fietsenstalling.',
+  '• Kies een nepcadeau voor de buurman.',
+  '**Ook vandaag**',
+  '• Stuur de nepfoto naar de vereniging.',
+  '**Groenhouten**',
+  '• Het nepoverleg is verzet naar donderdag.',
+  '**🌅 Ochtendbericht, aanvulling**',
+  '**Nieuw sinds vanochtend**',
+  '• De nepbakker belde terug.',
+].join('\n');
+test('wv4158: kernpunten krijgen kern; Later op een kernpunt gaat als Doorgeschoven door, Later elders niet', function () {
+  const p = P.punten(KERN, DAG, { bestaat: BESTAAT }).punten;
+  assert.deepStrictEqual(p.map(function (x) { return !!x.kern; }), [true, true, true, true, false, true]);
+  assert.ok(P.isKernRubriek('De drie van vandaag') && P.isKernRubriek('Ook vandaag') && !P.isKernRubriek('Groenhouten') && !P.isKernRubriek('Ook vandaag nog dit'));
+  const m = { versie: 1, edities: {} }, sl = P.editieSleutel('briefing', DAG), t0 = Date.parse('2026-11-22T17:00:00Z');
+  P.zetStand(m, sl, p[0], 'gedaan', t0);
+  P.zetStand(m, sl, p[1], 'later', t0);
+  P.zetStand(m, sl, p[3], 'later', t0 + 1000);
+  P.zetStand(m, sl, p[4], 'later', t0);   // geen kernpunt
+  assert.strictEqual(m.edities[sl].punten[p[1].id].door, true);
+  assert.ok(!('door' in m.edities[sl].punten[p[4].id]));
+  const t = P.correctieTekst(m, sl, DAG);
+  assert.match(t, /Doorgeschoven naar vandaag[^\n]*\n- Teken het nepcontract voor de fietsenstalling\.\n- Stuur de nepfoto naar de vereniging\./);
+  assert.ok(!/nepoverleg/.test(t), 'Later buiten de kern gaat niet door');
+  assert.ok(t.indexOf('Doorgeschoven') < t.indexOf('Gedaan (niet meer'), 'doorgeschoven vóór Gedaan');
+  // Gedaan na Later: niet meer doorgeschoven
+  P.zetStand(m, sl, p[1], 'gedaan', t0 + 2000);
+  assert.ok(!('door' in m.edities[sl].punten[p[1].id]));
+  assert.ok(!/fietsenstalling\.\n- Stuur/.test(P.correctieTekst(m, sl, DAG)));
+  // alleen Later buiten de kern = niets door te geven
+  const m2 = { versie: 1, edities: {} };
+  P.zetStand(m2, sl, p[4], 'later', t0);
+  assert.strictEqual(P.correctieTekst(m2, sl, DAG), '');
+  // MOET 2: geen grens van vijf; alles gaat door, de oudste tik eerst
+  const m3 = { versie: 1, edities: {} };
+  for (let i = 0; i < 7; i++) P.zetStand(m3, sl, { id: 'p00000000000' + i, tekst: 'Nepklus ' + i, kern: true }, 'later', t0 + (7 - i) * 1000);
+  const t3 = P.correctieTekst(m3, sl, DAG);
+  assert.strictEqual((t3.match(/^- Nepklus/gm) || []).length, 7);
+  assert.match(t3, /- Nepklus 6\n[\s\S]*- Nepklus 0$/);
+});
+test('wv4158: metDoor zet Van gisteren vóór De drie van vandaag; blijft doorschuiven tot een andere tik (MOET 1)', function () {
+  const D1 = '2026-11-22', D2 = '2026-11-23', D3 = '2026-11-24';
+  const m = { versie: 1, edities: {} }, t0 = Date.parse('2026-11-22T17:00:00Z');
+  const p1 = P.punten(KERN, D1, {}).punten;
+  P.zetStand(m, P.editieSleutel('briefing', D1), p1[1], 'later', t0);   // Teken het nepcontract
+  P.zetStand(m, P.editieSleutel('briefing', D1), p1[3], 'later', t0 + 1);   // Stuur de nepfoto
+  P.zetStand(m, P.editieSleutel('briefing', D1), p1[4], 'later', t0);   // geen kern
+  const door = P.doorVan(m, D2);
+  assert.deepStrictEqual(door.map(function (x) { return x.tekst; }), ['Teken het nepcontract voor de fietsenstalling.', 'Stuur de nepfoto naar de vereniging.']);
+  const BER2 = KERN.replace('Teken het nepcontract voor de fietsenstalling.', 'Nep: bel de loodgieter.');
+  const mod = P.metDoor(P.punten(BER2, D2, {}), door, D2);
+  const md = mod.blokken.map(function (b) { return b.md != null ? 'MD:' + b.md.split('\n').filter(Boolean).join('|') : 'P:' + b.punt.rubriek + ':' + b.punt.tekst.slice(0, 12); });
+  assert.deepStrictEqual(md.slice(0, 4), ['MD:**🌅 Ochtendbericht**|**Goedemorgen David, woensdag 2 december**', 'MD:**Van gisteren**', 'P:Van gisteren:Teken het ne', 'MD:**De drie van vandaag**']);
+  assert.strictEqual(mod.punten[0].kern, true);
+  assert.strictEqual(mod.punten[0].id, P.puntId(D2, 'Teken het nepcontract voor de fietsenstalling.'));
+  // dezelfde tekst staat al in het bericht (de nepfoto): niet nog eens
+  assert.strictEqual(mod.punten.filter(function (p) { return /nepfoto/.test(p.tekst); }).length, 1);
+  // geen kernkop in het bericht: helemaal bovenaan
+  const kaal = P.metDoor(P.punten('**Groenhouten**\n• Nepregel.', D2, {}), door, D2);
+  assert.strictEqual(kaal.blokken[0].md, '**Van gisteren**');
+  // D2: David tikt niets → op D3 staan ze er nog; Gedaan op D2 → weg
+  assert.strictEqual(P.doorVan(m, D3).length, 2);
+  P.zetStand(m, P.editieSleutel('briefing', D2), mod.punten[0], 'gedaan', t0 + 86400000);
+  assert.deepStrictEqual(P.doorVan(m, D3).map(function (x) { return x.tekst; }), ['Stuur de nepfoto naar de vereniging.']);
+  // nog eens Later op het Van gisteren-punt: blijft (het is een kernpunt)
+  P.zetStand(m, P.editieSleutel('briefing', D2), mod.punten[0], 'later', t0 + 86400001);
+  assert.strictEqual(P.doorVan(m, D3).length, 2);
+  // na DOOR_DAGEN valt hij af
+  assert.strictEqual(P.doorVan(m, '2026-12-05').length, 0);
+  // de correctierij van D2 noemt ook wat al sinds D1 doorschuift
+  assert.match(P.correctieTekst(m, P.editieSleutel('briefing', D2), D2), /Doorgeschoven[^\n]*\n- Stuur de nepfoto naar de vereniging\.\n- Teken het nepcontract/);
+  assert.strictEqual(P.metDoor(null, door, D2), null);
+});
+test('wv4158: server.js telt Later op een kernpunt mee voor de rij van morgen', function () {
+  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(s, /x === 'later' && !!punt\.kern\)/);
+  assert.match(s, /p = BP\.metDoor\(p, BP\.doorVan\(appBriefingPuntenLees\(\), dag\), dag\)/);
+});
