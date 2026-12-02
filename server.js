@@ -26193,6 +26193,69 @@ function promedicoAgendaRoute(req, res) {
     stuur(r.status, r.j);
   });
 }
+// ── wv4501: bijlagefilter voor Outlook-bijlagen van de werk-pc (2-12-2026) ─────────────────────────────────────────
+// De werk-pc stuurt factuur-pdf's uit de offline-cache van de nieuwe Outlook naar n8n /outlook-bijlage (bron pc, zonder tekst).
+// n8n laat ze hier beoordelen door precies het meeleespod-filter (meelees-bijlagen.py = kopie van meeleespod/bijlagen.py,
+// via bijlage-filter.py; pypdf + pdftotext) en vertrouwt alleen deze uitslag. POST /outlook-bijlage/filter
+// {secret (pod-geheim, n8n-credential body-secret), naam, bytes_b64} → {ok, door, reden, soort, tekst, sha256, filter}.
+// Bytes alleen in het geheugen en op /dev/shm in het kindproces; in api.log alleen door/weg + redencode; nooit naam of tekst.
+const BIJLAGE_FILTER_MAX = 16 * 1024 * 1024, BIJLAGE_FILTER_B64_MAX = Math.ceil(11 * 1024 * 1024 / 3) * 4 + 4;
+let bijlageFilterBezig = 0;
+function bijlageFilterIsPad(req) { return reqPath(req) === '/outlook-bijlage/filter'; }
+function bijlageFilterRoute(req, res) {
+  const stuur = function (status, obj) { try { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(obj)); } catch (e) { /* verbinding weg */ } };
+  if (req.method !== 'POST') { req.resume(); return stuur(404, { ok: false, fout: 'onbekend' }); }
+  if (!rolPrimair()) { req.resume(); return stuur(503, { ok: false, fout: 'niet de actieve kant' }); }
+  const delen = []; let n = 0, te = false;
+  req.on('data', function (c) { if (te) return; n += c.length; if (n > BIJLAGE_FILTER_MAX) { te = true; delen.length = 0; return; } delen.push(c); });
+  req.on('error', function () {});
+  req.on('end', function () {
+    if (te) return stuur(413, { ok: false, fout: 'te groot' });
+    let d = null;
+    try { d = JSON.parse(Buffer.concat(delen).toString('utf8') || '{}'); } catch (e) { d = null; }   // nooit e.message loggen
+    delen.length = 0;
+    if (!d || typeof d !== 'object') return stuur(400, { ok: false, fout: 'geen json' });
+    if (!berichtGeheimOk(d)) return stuur(401, { ok: false, fout: 'sleutel' });
+    delete d.secret;
+    if (typeof d.naam !== 'string' || !d.naam.trim() || d.naam.length > 300) return stuur(400, { ok: false, fout: 'vorm naam' });
+    if (typeof d.bytes_b64 !== 'string' || !d.bytes_b64 || d.bytes_b64.length > BIJLAGE_FILTER_B64_MAX) return stuur(400, { ok: false, fout: 'vorm bytes' });
+    // review ZOU 1: de plek pas hier reserveren (vlak vóór het kindproces), anders lopen gelijktijdige verzoeken erlangs
+    if (bijlageFilterBezig >= 2) { reqLogExtra(res, { bijlage_filter: 'bezig' }); return stuur(429, { ok: false, fout: 'bezig' }); }
+    // review MOET 2/3: de werkmap staat op /dev/shm (tmpfs; zonder tmpfs geen filter) en wordt hier opgeruimd, ook als het
+    // kindproces op de time-out wordt gedood
+    // /dev/shm is klein (64 MB, ook Chromium gebruikt hem): te weinig ruimte = storing (503), geen weigering van de bijlage
+    try { const v = fs.statfsSync('/dev/shm'); if (v.bavail * v.bsize < d.bytes_b64.length * 2 + 8 * 1024 * 1024) { reqLogExtra(res, { bijlage_filter: 'tmpfs vol' }); return stuur(503, { ok: false, fout: 'tmpfs vol' }); } } catch (e) { return stuur(503, { ok: false, fout: 'geen tmpfs' }); }
+    let werk = '';
+    try { werk = fs.mkdtempSync('/dev/shm/bijlfilter-'); fs.chmodSync(werk, 0o700); } catch (e) { return stuur(503, { ok: false, fout: 'geen tmpfs' }); }
+    bijlageFilterBezig++;
+    let klaar = false, uit = [], un = 0;
+    const af = function (status, obj, log) {
+      if (klaar) return; klaar = true; bijlageFilterBezig--;
+      try { fs.rmSync(werk, { recursive: true, force: true }); } catch (e) { logError('bijlage-filter-opruimen', e); }
+      reqLogExtra(res, { bijlage_filter: log }); stuur(status, obj);
+    };
+    let k;
+    try {
+      k = spawn('python3', ['-I', path.join(__dirname, 'bijlage-filter.py')], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 90000, killSignal: 'SIGKILL',
+        env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', BIJLAGE_FILTER_WERK: werk,
+          BIJLAGE_FILTER_PYLIB: process.env.BIJLAGE_FILTER_PYLIB || '/opt/data/bijlage-filter/pylib' } });
+    } catch (e) { return af(500, { ok: false, fout: 'filter start niet' }, 'start'); }
+    k.on('error', function () { af(500, { ok: false, fout: 'filter start niet' }, 'start'); });
+    k.stdout.on('data', function (c) { un += c.length; if (un <= 2 * 1024 * 1024) uit.push(c); });
+    k.on('close', function (code, sig) {
+      if (code !== 0) return af(500, { ok: false, fout: 'filter faalde' }, 'faalde ' + (sig || code));
+      let r = null;
+      try { r = JSON.parse(Buffer.concat(uit).toString('utf8')); } catch (e) { r = null; }
+      if (!r || typeof r.door !== 'boolean' || typeof r.reden !== 'string') return af(500, { ok: false, fout: 'filter uitvoer' }, 'uitvoer');
+      const reden = String(r.reden).replace(/[^a-z0-9_]/g, '').slice(0, 40);
+      af(200, { ok: true, door: r.door === true, reden, soort: String(r.soort || '').slice(0, 20), tekst: r.door === true ? String(r.tekst || '') : '',
+        sha256: /^[0-9a-f]{64}$/.test(String(r.sha256 || '')) ? r.sha256 : '', filter: String(r.filter || '').slice(0, 12) }, (r.door ? 'door' : 'weg ' + reden));
+    });
+    k.stdin.on('error', function () {});
+    k.stdin.end(JSON.stringify({ naam: d.naam, bytes_b64: d.bytes_b64 }));
+    d = null;
+  });
+}
 async function appMailman(req, res, a, s, d, route) {
   if (!mailman) return appWeiger(res, 404, 'MailMan zit niet in deze versie van de pod', 'mailman ontbreekt');
   if (route === 'POST /app/mailman/mail') return appMailmanMail(res, a, d || {});   // wv2029: voorbeeld rechts in de Werkstroom
@@ -36353,6 +36416,7 @@ const server = http.createServer(function (req, res) {
     if (mailmanIsPad(req)) return mailmanRoute(req, res);
     if (herinneringKaartIsPad(req)) return herinneringKaartRoute(req, res);   // wv3905: herinnering als Voor jou-kaart (Socev-sleutel of pod-geheim)
     if (voorwerkDeadlinesIsPad(req)) return voorwerkDeadlinesRoute(req, res);   // wv3707: n8n AI - Voorwerk leest de rijpe [jij]-deadlines (pod-geheim)
+    if (bijlageFilterIsPad(req)) return bijlageFilterRoute(req, res);   // wv4501: meeleespod-bijlagefilter voor Outlook-bijlagen van de werk-pc (n8n; pod-geheim)
     if (promedicoAgendaIsPad(req)) return promedicoAgendaRoute(req, res);   // wv3132: ontvanger Promedico-agenda-extensie (n8n; pod-geheim + kluisgeheim), nooit door naar handleRequest   // wv1856: OVIS MailMan (n8n; eigen sleutel of pod-geheim), nooit door naar handleRequest
     if (telIsPad(req)) return handleTel(req, res);   // wv264: spraak via de telefoon (Tasker)
     if (openaiIsPad(req)) return openaiRoute(req, res);   // wv2055: OpenAI-hulp (intern, API_SECRET)
