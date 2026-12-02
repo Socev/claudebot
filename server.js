@@ -13192,7 +13192,7 @@ const hkKaart = HK_MOD && HK_MOD.maak({
   lees: function () { return VV().lees(dlRegister(), 'utf8'); },
   wijzig: function (f) { return VV().wijzig(dlRegister(), f); },
   lijst: async function () { const j = await appSbRpc('mk_voor_jou_lijst', { p_alles: false }); return (j && j.punten) || []; },
-  zet: async function (p) { await appSbRpc('mk_voor_jou_zet', { p: p }); appStaat.vjCache = null; },
+  zet: async function (p) { const r = await appSbRpc('mk_voor_jou_zet', { p: p }); appStaat.vjCache = null; return r; },   // wv4518: de bewaarde kaart (toon_vanaf)
   status: async function (b) { const r = await appSbRpc('mk_voor_jou_status', b); appStaat.vjCache = null; return r; },
   vandaag: function () { return appYmd(Date.now()); },
   log: function (s) { schrijfLog(nu() + ' ' + s); },
@@ -13209,7 +13209,8 @@ function herinneringKaartRoute(req, res) {
     if (!hkKaart) return berichtStuur(res, 503, { ok: false, fout: 'herinnering-kaart.js ontbreekt' });
     if (!appTeller('herinnering-kaart', 60, 3600000)) return berichtStuur(res, 429, { ok: false, fout: 'te vaak dit uur (max 60)' });
     const v = { sleutel: typeof d.sleutel === 'string' ? d.sleutel : '', datum: typeof d.datum === 'string' ? d.datum : '', titel: typeof d.titel === 'string' ? d.titel : '',
-      wat: typeof d.wat === 'string' ? d.wat : '', entiteit: typeof d.entiteit === 'string' ? d.entiteit : '', vrij: d.vrij === true, afspraak: d.afspraak === true };   // wv4471: afspraak
+      wat: typeof d.wat === 'string' ? d.wat : '', entiteit: typeof d.entiteit === 'string' ? d.entiteit : '', vrij: d.vrij === true, afspraak: d.afspraak === true,   // wv4471: afspraak
+      toon_vanaf: typeof d.toon_vanaf === 'string' ? d.toon_vanaf.trim().slice(0, 10) : '' };   // wv4518: vanaf welke dag in Voor jou (JJJJ-MM-DD)
     appRolOk().then(async function (primair) {
       if (!primair) return berichtStuur(res, 409, { ok: false, fout: 'passief' });
       await hkVerwerkStil('route');
@@ -13316,6 +13317,17 @@ function appVjZichtbaar(p, vandaag, nu) {
 }
 // wv3967: wacht deze open kaart nog op een vast moment?
 function appVjWacht(p, nu) { return p.status === 'open' && Date.parse(p.toon_vanaf || '') > nu; }
+// wv4518: een herinneringskaart die de pod pas op een latere dag in Voor jou zet (herkomst.herinnering.toon = toon_vanaf = 07:00 die dag;
+// herinnering-kaart.js). Geen "wacht op het volgende moment"-regel in het Overzicht (David 2-12: "Ik wil niet NU iets zien wat ik
+// 04-01 moet doen!"). Zonder nu: alleen het merk (het seintje telt hem als nieuw op de dag dat hij verschijnt). Davids eigen Vanavond zet een
+// ander toon_vanaf en valt er dus buiten, ook op dezelfde dag (Codex ZOU 1: het tijdstip moet precies gelijk zijn).
+function appVjHerinneringLater(p, nu) {
+  const h = p && p.herkomst && p.herkomst.herinnering;
+  if (!h || !/^herinnering-(?:dl|v)-/.test(String(p.sleutel || '')) || typeof h.toon !== 'string') return false;
+  const t = Date.parse(p.toon_vanaf || '');
+  if (!Number.isFinite(t) || t !== Date.parse(h.toon)) return false;
+  return nu == null ? true : t > nu;
+}
 function appVjDichtbij(p, vandaag) { const e = appVjDeadline(p); return !!e && e.datum <= appYmdPlus(vandaag, 1); }   // echte deadline ≤ 48 u: vandaag, morgen of al over tijd (wv4193)
 // wv4193 (besluitenpagina nr 352 = 3C52, David Ja 25-11-2026 22:29): een datum op een kaart betekent alleen nog iets als er buiten Socev
 // iets afloopt. Echt = met herkomst.deadline_reden (het kaartscript eist die sinds wv4193; de reden staat bij de datum), of van een
@@ -13787,7 +13799,8 @@ async function appVjSeintTik(nu) {
     const punten = await appVjPunten();
     const vandaag = appYmd(nu), verplaatst = appVjVerplaatst();
     const nieuw = punten.filter(function (p) {
-      const t = Date.parse(p.aangemaakt || '');
+      // wv4518: een herinnering die pas later in Voor jou komt (toon_vanaf), telt als nieuw op het moment dat hij verschijnt
+      const t = Math.max(Date.parse(p.aangemaakt || ''), appVjHerinneringLater(p) ? Date.parse(p.toon_vanaf) : -Infinity);
       return appVjZichtbaar(p, vandaag, nu) && p.status === 'open' && Number.isFinite(t) && t > vorig && t <= m;
     });
     const zin = vjGroep.bundelZin(nieuw.map(function (p) { return vjGroep.groepVan(p, verplaatst, vjMoment.isSocev).groep; }));
@@ -13993,7 +14006,7 @@ async function appVoorJouRoute(req, res, a, kanaal) {
   // wv594: Moet iets + gezien door David; een fout hier raakt de kaarten niet (moet_iets null = de app toont alleen de kaarten).
   // wv926 (Fable-diffreview #1): alleen op GET /app/voor-jou/kanaal (sinds wv946 de enige weg van de app); /app/voor-jou blijft zoals main.
   // wv3967: wat nog op een vast moment wacht (kaarten; in het kanaal ook de uitgestelde machinekamer-vragen), met het eerstvolgende moment
-  const wachtend = eigen.filter(function (p) { return appVjWacht(p, nu) && !(split && appVjIsSocev(p)); });   // wv4366 (Codex MOET 1): Socev zelf telt niet
+  const wachtend = eigen.filter(function (p) { return appVjWacht(p, nu) && !(split && appVjIsSocev(p)) && !appVjHerinneringLater(p, nu); });   // wv4366 (Codex MOET 1): Socev zelf telt niet; wv4518: een herinnering voor later ook niet
   const wacht = { n: wachtend.length, moment: null, tekst: null };
   const basisAntwoord = { ok: true, punten: lijst, later: later, afgehandeld: afgehandeld, zichtbaar: 5, meer: Math.max(0, zichtbaar.length - 5),
     bijgewerkt: new Date(appStaat.vjCache && appStaat.vjCache.op || nu).toISOString(), fout: null, wacht: wacht, splitsing: split };

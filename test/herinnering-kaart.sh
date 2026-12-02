@@ -8,6 +8,7 @@
 #   4. Later → verzet-merkteken; Niet meer nodig → VERVALLEN in Afgehandeld; elke tik maar één keer
 #   5. regel elders afgehandeld (actielijstje) → open kaart door agent dicht; lijkende regel zonder zekere treffer → kaart blijft open
 #   6. vrije herinnering (geen regel): kaart zonder register; titel+datum vereist
+#   8. wv4518: vrije herinnering > 7 dagen vooruit pas 3 werkdagen vóór de datum (toon_vanaf 07:00 NL), "pas vanaf", toon_vanaf uit de aanroep, Later
 # Gebruik: bash test/herinnering-kaart.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -166,6 +167,61 @@ const R = HK.maak(o);
   toets('6h lijstje-merkteken zonder verzet → GESEIND … (in Voor jou)', u.ok && /\| \*\*GESEIND 8-3 \d{2}:\d{2} \(in Voor jou\)\.\*\* \*\*Proefofferte tekenen voor de verbouwing/.test(t), t.split('\n').filter((r) => /2030-03-14/.test(r)));
   const dls2 = await DL.maak({ mag: () => true, droog: async () => droog(), lees: o.lees, wijzig: o.wijzig, rijen: async () => [], vandaag: () => '2030-03-08', log: () => {} }).deadlines();
   toets('6i beide niet meer in het actielijstje', !dls2.some((i) => /Proefofferte/.test(i.titel)), dls2.map((i) => i.titel));
+  // 8. wv4518: vrije herinnering ver vooruit pas vlak vóór de datum (toon_vanaf), registerkaart en korte termijn meteen
+  vj.clear(); NU = Date.parse('2026-12-02T11:26:00Z');   // wo 2-12-2026 12:26 NL, zoals de SPH-kaart
+  const R4 = HK.maak(o);
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding drie verzonnen collega’s', datum: '2026-12-03', wat: 'aanmelden' });
+  let k8 = vj.get(u.kaart);
+  toets('8a datum morgen: meteen (spoed, geen toon_vanaf)', u.ok && u.nieuw && k8.spoed === 'herinnering' && !k8.toon_vanaf && !u.toon_vanaf, k8);
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding over een week', datum: '2026-12-09' });
+  k8 = vj.get(u.kaart);
+  toets('8b datum over 7 dagen: nog meteen (grens)', u.ok && k8.spoed === 'herinnering' && !k8.toon_vanaf, k8);
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding verzonnen praktijkclub', datum: '2027-01-04', wat: 'drie collega’s aanmelden' });
+  k8 = vj.get(u.kaart);
+  toets('8c datum over 33 dagen (ma 4-1): toon_vanaf wo 30-12 07:00 NL, geen spoed, merk toon', u.ok && u.nieuw && k8.toon_vanaf === '2026-12-30T06:00:00.000Z' && k8.spoed === undefined && k8.herkomst.herinnering.toon === '2026-12-30T06:00:00.000Z' && k8.herkomst.herinnering.vrij === true && k8.deadline === '2027-01-04', k8);
+  toets('8d antwoord zegt vanaf wanneer (voor Socevs zin)', u.toon_vanaf === '2026-12-30T06:00:00.000Z' && u.zichtbaar_vanaf === 'woensdag 30-12-2026', u);
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding verzonnen praktijkclub', datum: '2027-01-04' });
+  toets('8e tweede aanroep: geen tweede kaart, zelfde moment', u.ok && u.al === 'open' && u.toon_vanaf === '2026-12-30T06:00:00.000Z' && vj.get(u.kaart).toon_vanaf === '2026-12-30T06:00:00.000Z', u);
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving (kan pas vanaf 1-1)', datum: '2027-01-04' });
+  toets('8f "kan pas vanaf 1-1" in de titel: niet vóór 1-1', u.ok && vj.get(u.kaart).toon_vanaf === '2027-01-01T06:00:00.000Z', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving twee', datum: '2027-01-04', wat: 'David: inschrijven, kan pas na 2-1-2027' });
+  toets('8g "pas na 2-1-2027" in wat: vanaf 3-1', u.ok && vj.get(u.kaart).toon_vanaf === '2027-01-03T06:00:00.000Z', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving drie (pas vanaf 1-12)', datum: '2027-01-04' });
+  toets('8h "pas vanaf" vroeger dan de marge: de vaste marge', u.ok && vj.get(u.kaart).toon_vanaf === '2026-12-30T06:00:00.000Z', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving vier', datum: '2027-01-04', toon_vanaf: '2026-12-20' });
+  toets('8i toon_vanaf uit de aanroep telt', u.ok && vj.get(u.kaart).toon_vanaf === '2026-12-20T06:00:00.000Z', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving vijf', datum: '2027-01-04', toon_vanaf: '2026-12-02' });
+  toets('8j toon_vanaf vandaag: meteen', u.ok && !vj.get(u.kaart).toon_vanaf && vj.get(u.kaart).spoed === 'herinnering', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving zes', datum: '2027-01-04', toon_vanaf: '2027-02-01' });
+  toets('8k toon_vanaf na de datum: op de datum', u.ok && vj.get(u.kaart).toon_vanaf === '2027-01-04T06:00:00.000Z' && vj.get(u.kaart).herkomst.herinnering.toon === '2027-01-04T06:00:00.000Z', vj.get(u.kaart));
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefinschrijving zeven', datum: '2027-01-04', toon_vanaf: '30-12' });
+  toets('8l toon_vanaf in een andere vorm: geweigerd', !u.ok && /toon_vanaf/.test(u.fout), u);
+  // Later blijft werken: David tikt Later op een kaart die al zichtbaar is; datum morgen of eerder → weer open
+  const sl8 = HK.vrijSleutel('Proefaanmelding verzonnen praktijkclub', '2027-01-04');
+  vj.get(sl8).toon_vanaf = null;   // de dag is gekomen (de databank toont hem; de pod vergelijkt toon_vanaf met nu)
+  await tik(sl8, 'later', { p_later_tot: '2027-01-03' });
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding verzonnen praktijkclub', datum: '2027-01-04' });
+  toets('8m Later: blijft later', u.ok && u.al === 'later' && vj.get(sl8).status === 'later', u);
+  NU = Date.parse('2027-01-03T08:00:00Z');
+  u = await R4.kaartVoor({ vrij: true, titel: 'Proefaanmelding verzonnen praktijkclub', datum: '2027-01-04' });
+  toets('8n Later, datum morgen: weer open', u.ok && u.al === 'weer open' && vj.get(sl8).status === 'open', u);
+  // registerkaart ver vooruit: de heartbeat koos het moment, dus meteen
+  fs.writeFileSync(pad, REG.replace('2030-03-10', '2027-02-15'));
+  NU = Date.parse('2026-12-02T11:26:00Z');
+  const sVer = droog().items.find((i) => /Proefcertificaat/.test(i.titel)).sleutel;
+  u = await R4.kaartVoor({ sleutel: sVer });
+  toets('8o registerkaart ver vooruit: meteen (spoed, geen toon_vanaf)', u.ok && u.nieuw && vj.get(u.kaart).spoed === 'herinnering' && !vj.get(u.kaart).toon_vanaf, vj.get(u.kaart));
+  // oude databank (negeert toon_vanaf): antwoord zegt niet dat hij later komt
+  const zet0 = o.zet;
+  o.zet = async (p) => { await zet0(Object.assign({}, p, { toon_vanaf: null })); return Object.assign({}, vj.get(p.sleutel), { toon_vanaf: null }); };
+  u = await HK.maak(o).kaartVoor({ vrij: true, titel: 'Proefinschrijving acht', datum: '2027-01-04' });
+  o.zet = zet0;
+  toets('8p databank zonder toon_vanaf: antwoord zonder toon_vanaf', u.ok && u.nieuw && !u.toon_vanaf && !u.zichtbaar_vanaf, u);
+  toets('8q hulpjes: werkdagen over weekend, zomer/winter, pas-vormen', HK.werkdagenTerug('2027-01-04', 3) === '2026-12-30' && HK.werkdagenTerug('2027-01-06', 3) === '2027-01-01'
+    && HK.nlOchtend('2027-07-10') === '2027-07-10T05:00:00.000Z' && HK.nlOchtend('2026-03-29') === '2026-03-29T05:00:00.000Z' && HK.nlOchtend('2026-10-25') === '2026-10-25T06:00:00.000Z'
+    && HK.pasVanaf('kan pas vanaf 28-12', '2027-01-04') === '2026-12-28' && HK.pasVanaf('niet vóór 2-1', '2027-01-04') === '2027-01-02' && HK.pasVanaf('niet voor vrijdag 1/1', '2027-01-04') === '2027-01-01'
+    && HK.pasVanaf('vanaf 1-1 open', '2027-01-04') === null && HK.pasVanaf('pas vanaf 31-2', '2027-03-04') === null,
+    [HK.werkdagenTerug('2027-01-06', 3), HK.nlOchtend('2026-10-25'), HK.pasVanaf('kan pas vanaf 28-12', '2027-01-04'), HK.pasVanaf('niet voor vrijdag 1/1', '2027-01-04')]);
   // 7. schoon
   toets('7a schoon haalt wvN, vaultpaden en .md weg', HK.schoon('zie wv3707 en 00_Systeem/Deadlines.md en [[01_Ontwikkeling/Plan|plan]] klaar', 200) === 'zie en en plan klaar', HK.schoon('zie wv3707 en 00_Systeem/Deadlines.md en [[01_Ontwikkeling/Plan|plan]] klaar', 200));
   console.log(fout ? fout + ' ROOD' : 'alles groen');
