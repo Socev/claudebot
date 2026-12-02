@@ -28431,6 +28431,12 @@ function eindjesTg(o) {
     return JSON.parse(String(r.stdout || '').trim().split('\n').pop());
   });
 }
+// wv4535: Signal lezen vanuit het gesprek (POST /smal/signal), alleen SELECT via eindjesSql (eigen databank).
+const signalLezen = (function () {
+  const p = path.join(__dirname, 'signal-lezen.js');
+  if (!fs.existsSync(p)) return null;
+  try { return require(p).maak({ sql: eindjesSql }); } catch (e) { logError('signal-lezen', e); return null; }
+})();
 const openEindjes = (function () {
   const p = path.join(__dirname, 'open-eindjes.js');
   if (!fs.existsSync(p)) return null;
@@ -37197,6 +37203,8 @@ function socevSmalOpts(runOpts, chatId) {
 //                           wv3929 (2C08): met Davids eigen D1-leestoken (kluis cloudflare_d1_fin_lezen), nooit het pod-token (zie finLeesToken)
 //   POST /smal/telegram     {opdracht: dialogen|lees, chat, dagen, aantal} -> telegram-reader.js (zelf alleen-lezen)
 //   POST /smal/health-opgaven  {} -> health-import.py --alleen-opgaven als claude (wv887; zie healthOpgaven)
+//   POST /smal/signal          {opdracht: gesprekken | lees (gesprek, dagen ≤ 14, max ≤ 200) | zoek (zoek, dagen)} -> Signal alleen lezen uit de
+//                              eigen databank (wv4535; signal-lezen.js); Socev-sleutel en API_SECRET.
 //   POST /smal/mk-noodknop     {vraag_id? | opdracht: 'stand'} -> stopt de lopende machinekamerbeurt (wv3083; zie mkNoodknop): Socev alleen met Davids verse Ja.
 //   POST /smal/manager-ronde   {naam, reden?} -> ronde op afroep van een manager (wv895; zie managers.js): sinds wv4128 (C64) alleen
 //                              API_SECRET (machinekamer); de Socev-sleutel krijgt 403. Rapport in de machinekamer.
@@ -37206,7 +37214,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60, signal: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties']);   // wv4153: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -37531,6 +37539,13 @@ async function smalActie(actie, d, wie) {
   if (actie === 'osint') return smalOsint(d, !(wie && wie.mk));   // Socev-sleutel of beurtpas = socev; API_SECRET = machinekamer
   // wv4125 (besluit nr 419 / 3C119): Pakjes lezen voor de Actie-Bewaker ("is X al besteld of bezorgd?" vóór hij "nog niet gedaan" meldt).
   // Alleen de lijst, ingekort door pakjes.kaal (geen adres, volgcode, volglink of bestelnummer); verversen, verbergen en "Is geleverd" blijven de app.
+  if (actie === 'signal') {
+    // wv4535: Signal lezen vanuit het gesprek (alleen lezen; logica en grenzen in signal-lezen.js). Leeslog: opdracht, gesprek, dagen, aantal; geen inhoud.
+    if (!signalLezen) return { status: 404, j: { ok: false, fout: 'signal-lezen.js zit niet in deze release' } };
+    const u = await signalLezen.actie(d);
+    schrijfLog(nu() + ' signal-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), gesprek: u.gesprek || undefined, dagen: u.dagen, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
+    return { status: u.ok ? 200 : 400, j: u };
+  }
   if (actie === 'rooster') {
     // wv4328 (David Ja 27-11-2026, doorgeefluik 7e0c5460): nakijk.py kijkt vóór "waarnemer nog gezocht" in het artsenrooster (DocPlan-feeds
     // rooster-tg/gh-artsen en -gezocht). Alleen lezen: per dag per praktijk wie er staat en hoeveel GEZOCHT-diensten open of vervallen zijn.
