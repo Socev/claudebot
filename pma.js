@@ -9,7 +9,7 @@
 //   het scherm krijgt alleen aantallen, en een aantal patiënten onder de vijf wordt "< 5". De kolom `id` wordt niet bewaard.
 // - Geen uitgaand verzoek, geen log, geen proces: deze module laadt alleen fs, path, crypto, zlib en node:sqlite (CI-poort test/pma.sh).
 //   De controle tegen fin-datahub krijgt hij als getallen van server.js (o.finPatienten), nooit zelf.
-// - Strikt: andere kolommen, een onbekende soort of type, een datum buiten de periode, inschrijfgeld op een andere dag dan de eerste van een
+// - Strikt: andere kolommen, een onbekende soort of type, meer dan BUITEN_MAX datums buiten de periode (wv4515: tot zover overslaan en melden), inschrijfgeld op een andere dag dan de eerste van een
 //   kwartaal, een onbekende praktijk (AGB) of een ZIP met andere bestanden = weigeren met de reden; nooit gokken.
 //
 // Overlap (plan § 2): er is geen regelnummer en volledig gelijke regels komen echt voor. Een export is de waarheid voor elke boekingsdag binnen
@@ -30,6 +30,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
+const BUITEN_MAX = 25;   // wv4515: zoveel regels met een boekingsdatum buiten de periode worden overgeslagen en gemeld; meer = weigeren
 const SCHEMA_VERSIE = 5;   // 2 = wv3045: export.met_patient (export zonder kolom patientnummer); 3 = wv3047: persoon, rol_periode, rooster_hand, registreerder.bevestigd; 4 = wv3111: registreerder.negeer; 5 = wv4486: regel.vergoed
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (sleutel TEXT PRIMARY KEY, waarde TEXT);
@@ -266,6 +267,7 @@ function leesExport(zipBuf, pseudo) {
   const inschrijf = [], regels = [];
   const volgI = new Map(), volgR = new Map();
   let voorlopig = 0, gelijk = 0, metPatient = null, nKol = 0, metVa = false, nietActief = 0, nietVergoed = 0, ix = null;
+  let buiten = 0; const buitenPer = new Map();   // wv4515
   splitsCsv(utf8(data[0].data, 'het verrichtingenbestand'), { maxVelden: KOP_MAX, maxVeld: VELD_MAX, rij: (v, r) => {
     if (r === 0) {
       const kop = v.join(';');
@@ -295,8 +297,16 @@ function leesExport(zipBuf, pseudo) {
     const dag = datum(bd, wat + ' boekingsdatum');
     const fdag = fd === '' ? null : datum(fd, wat + ' factuurdatum');
     const tc = cent(tar, wat);
-    if (dag < begin || dag > eind) throw new LeesFout(wat + ': boekingsdatum ' + bd + ' ligt buiten de periode van de export');
     if (type === 'I' && !isKwartaalStart(dag)) throw new LeesFout(wat + ': inschrijfgeld op ' + bd + ', niet op de eerste dag van een kwartaal');
+    // wv4515 (David 2-12-2026): Promedico zet soms een enkele boeking van buiten de gekozen periode in de export (GH 2025 met één regel van
+    // 1-1-2024). Zo'n regel is volledig gecontroleerd, wordt niet ingelezen (de export is alleen de waarheid voor de dagen binnen zijn periode)
+    // en staat met dag en soort in de samenvatting. Meer dan BUITEN_MAX zulke regels = de selectie klopt niet: dan toch weigeren.
+    if (dag < begin || dag > eind) {
+      if (++buiten > BUITEN_MAX) throw new LeesFout('meer dan ' + BUITEN_MAX + ' regels met een boekingsdatum buiten de periode van de export (bijvoorbeeld ' + wat + ': ' + bd + '); is de export op boekingsdatum geselecteerd?');
+      const bk = dag + '|' + (type === 'I' ? 'inschrijfgeld' : type === 'O' ? 'niet gedeclareerd' : 'verrichting');
+      buitenPer.set(bk, (buitenPer.get(bk) || 0) + 1);
+      return;
+    }
     if (!actief) { nietActief++; return; }   // wv4486: niet actief = vervallen; volledig gecontroleerd, telt verder nergens mee
     if (vergoed === 0) nietVergoed++;
     const patient = metPatient ? pseudo(pr.code, pnr) : ZONDER;
@@ -316,7 +326,8 @@ function leesExport(zipBuf, pseudo) {
   } });
   if (metPatient === null) throw new LeesFout('het verrichtingenbestand heeft niet de bekende kolommen');
   const uit = { praktijk: pr.code, praktijk_naam: pr.naam, agb, exportdatum, begin, eind, gegevensset: set, inschrijf, regels, voorlopig, gelijk, met_patient: metPatient };
-  if (metVa) Object.assign(uit, { met_vergoed_actief: true, niet_actief: nietActief, niet_vergoed: nietVergoed });   // wv4486: alleen bij de nieuwe vorm (oude samenvatting blijft gelijk)
+  if (metVa) Object.assign(uit, { met_vergoed_actief: true, niet_actief: nietActief, niet_vergoed: nietVergoed });
+  if (buiten) uit.buiten_periode = { n: buiten, dagen: [...buitenPer.entries()].sort().map(([k, n]) => { const [dag, soort] = k.split('|'); return { dag, soort, n }; }) };   // wv4515: alleen als er zulke regels zijn   // wv4486: alleen bij de nieuwe vorm (oude samenvatting blijft gelijk)
   return uit;
 }
 
@@ -708,7 +719,8 @@ function maak(o) {
     const samenvatting = {
       praktijk: ex.praktijk, praktijk_naam: ex.praktijk_naam, exportdatum: ex.exportdatum, begin: ex.begin, eind: ex.eind, met_patientnummer: ex.met_patient,
       regels: { inschrijf: ex.inschrijf.length, verrichting: ex.regels.filter((r) => r.type === 'V').length, overig: ex.regels.filter((r) => r.type === 'O').length,
-        voorlopig: ex.voorlopig, gelijke_regels: ex.gelijk, ...(ex.met_vergoed_actief ? { niet_actief: ex.niet_actief, niet_vergoed: ex.niet_vergoed } : {}) },
+        voorlopig: ex.voorlopig, gelijke_regels: ex.gelijk, ...(ex.met_vergoed_actief ? { niet_actief: ex.niet_actief, niet_vergoed: ex.niet_vergoed } : {}),
+        ...(ex.buiten_periode ? { buiten_periode: ex.buiten_periode } : {}) },
       dagen: d, regelverschil: rg, kwartalen,
       nog_in_te_delen: [...onbekend.entries()].sort().map(([code, n]) => ({ code, n })),
     };
@@ -799,7 +811,8 @@ function maak(o) {
     const s = u.body.samenvatting || {};
     return { soort: 'pma', al: false, praktijk: s.praktijk_naam || s.praktijk || '', begin: s.begin || null, eind: s.eind || null, exportdatum: s.exportdatum || null,
       verrichtingen: (s.regels && s.regels.verrichting) || 0, dagen: s.dagen ? { nieuw: s.dagen.nieuw || 0, gelijk: s.dagen.gelijk || 0, wijzigt: s.dagen.wijzigt || 0, ouder: s.dagen.ouder || 0 } : null,
-      eerder_ingetrokken: !!u.body.eerder_ingetrokken, nog_in_te_delen: Array.isArray(s.nog_in_te_delen) ? s.nog_in_te_delen.length : 0 };
+      eerder_ingetrokken: !!u.body.eerder_ingetrokken, nog_in_te_delen: Array.isArray(s.nog_in_te_delen) ? s.nog_in_te_delen.length : 0,
+      buiten_periode: s.regels && s.regels.buiten_periode ? s.regels.buiten_periode : null };   // wv4515
   }
   // wv4212: wat via het gesprek gecontroleerd is en nog op Davids tik wacht (hooguit 5, nieuwste eerst; ouder dan WACHT_MS telt niet)
   function wachtLijst() {

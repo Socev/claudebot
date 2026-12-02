@@ -41,3 +41,14 @@ test('een gooiende controle of geen PMA in de pod: lege regel, log zonder inhoud
   assert.deepStrictEqual(logs, ['pma-chat controle faalde']);
   assert.strictEqual(maakIn(null).pmaChatIn(upload([{ naam: 'x.zip', data: Buffer.from('PK') }])), '');
 });
+// wv4515: één boeking buiten de periode → de regel zegt het (dag + soort), de export blijft inleesbaar
+test('regel buiten de periode staat in de hoofdkanaal-regel (wv4515)', () => {
+  const map = fs.mkdtempSync(path.join(os.tmpdir(), 'pma-srv-'));
+  const m = P.maak({ map: path.join(map, 'pma'), finPatienten: () => ({}) });
+  const e = M.exportA();
+  e.regels.push({ pnr: '900009', code: '12011', oms: 'Consult regulier vanaf 5 minuten tot 20 minuten', type: 'V', reg: 'A. Proefsen', tarief: '14.00', dag: '2024-01-01', factuur: '2026-01-31' });
+  const r = maakIn(m).pmaChatIn(upload([{ naam: 'GH 2025.zip', data: M.maakExport(e) }]));
+  assert.ok(r.includes('1 regel valt met de boekingsdatum buiten de gekozen periode (1-1-2024, verrichting) en wordt niet ingelezen'), r);
+  assert.ok(r.includes('[Inlezen in PMA](/pma#inlezen)') && !r.includes('weigerde'), r);
+  assert.ok(!/900009|Proefsen/.test(r));
+});

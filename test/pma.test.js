@@ -160,7 +160,7 @@ test('weigeringen (strikt, met de reden; niets geschreven)', () => {
   weiger(met((e) => { e.kop = M.KOP.replace('Tarief', 'Bedrag'); }), /bekende kolommen/, 'kolommen');
   weiger(met((e) => { e.regels[400].soort = 'CORRECTIE'; }), /onbekende soort/, 'soort');
   weiger(met((e) => { e.regels[400].type = 'X'; }), /onbekend type/, 'type');
-  weiger(met((e) => { e.regels[400].dag = '2026-02-03'; }), /buiten de periode/, 'datum buiten periode');
+  weiger(met((e) => { for (let i = 400; i < 426; i++) e.regels[i].dag = '2026-02-03'; }), /meer dan 25 regels .*buiten de periode/, 'datum buiten periode (26 regels, wv4515)');
   weiger(met((e) => { e.regels[0].dag = '2026-01-02'; }), /eerste dag van een kwartaal/, 'inschrijfgeld');
   weiger(met((e) => { e.agb = '012345'; }), /onbekende praktijk .*AGB 012345/, 'AGB');
   weiger(met((e) => { e.set = 'ANDERS'; }), /gegevensset/, 'gegevensset');
@@ -463,4 +463,35 @@ test('wv4148 review ZOU 1+2: twee maanden terug vanaf een maandultimo (30-4 → 
   assert.strictEqual(ps.length, 3);   // mét nummer ingelezen: er zijn pseudoniemen
   const j = JSON.stringify(p.valt_op) + JSON.stringify([p.data_van, p.data_tot, p.laatste_export]);
   for (const x of ['900301', '900302', '900303'].concat(ps)) assert.ok(!j.includes(x), 'lek: ' + x);
+});
+
+// wv4515 (David 2-12-2026): GH 2025 had één boeking van 1-1-2024; de export moet gewoon ingelezen worden en die regel alleen gemeld
+test('een enkele boeking buiten de periode: overgeslagen, gemeld, rest ingelezen (wv4515)', () => {
+  const { m, map } = nieuw();
+  const e = M.exportA();
+  e.regels.push({ pnr: '900009', code: '12011', oms: 'Consult regulier vanaf 5 minuten tot 20 minuten', type: 'V', reg: 'A. Proefsen', tarief: '14.00', dag: '2025-01-01', factuur: '2026-01-31' });
+  e.regels.push({ pnr: '900010', code: '13034', oms: 'Verzonnen module', type: 'I', reg: 'A. Proefsen', tarief: '3.00', dag: '2025-01-01' });
+  const schoon = M.exportA();
+  const c = lees(m, e);
+  assert.deepStrictEqual(c.body.samenvatting.regels.buiten_periode, { n: 2, dagen: [{ dag: '2025-01-01', soort: 'inschrijfgeld', n: 1 }, { dag: '2025-01-01', soort: 'verrichting', n: 1 }] });
+  assert.doesNotMatch(JSON.stringify(c.body), /90000[0-9]|900010/, 'geen patiëntnummer in de samenvatting');
+  const i = post(m, 'inlees', { sha: c.body.sha });
+  assert.strictEqual(i.status, 200, JSON.stringify(i.body));
+  assert.strictEqual(tel(map, 'regel', "dag < '2026-01-01'"), 0, 'de regel buiten de periode staat niet in de databank');
+  assert.strictEqual(tel(map, 'inschrijf', "peildatum < '2026-01-01'"), 0);
+  // de rest is precies wat een export zonder die regels geeft
+  const { m: m2, map: map2 } = nieuw();
+  inlees(m2, schoon);
+  const inh = (mp, t) => db(mp, 'SELECT * FROM ' + t).map((r) => { const o = { ...r }; for (const k of ['sleutel', 'patient', 'export_id', 'id']) delete o[k]; return JSON.stringify(o); }).sort();   // sleutel/patiënt hangen van de geheime sleutel per map af
+  assert.deepStrictEqual(inh(map, 'regel'), inh(map2, 'regel'));
+  assert.deepStrictEqual(inh(map, 'inschrijf'), inh(map2, 'inschrijf'));
+  assert.ok(inh(map, 'regel').length > 100);
+  // zonder zulke regels: geen veld (oude samenvattingen blijven gelijk)
+  assert.strictEqual('buiten_periode' in lees(m2, M.exportB()).body.samenvatting.regels, false);
+  // 25 mag nog, inschrijfgeld buiten de periode op een andere dag dan een kwartaalstart blijft geweigerd
+  const e25 = M.exportA(); for (let k = 400; k < 425; k++) e25.regels[k].dag = '2026-02-03';
+  assert.strictEqual(lees(nieuw().m, e25).body.samenvatting.regels.buiten_periode.n, 25);
+  const eI = M.exportA(); eI.regels.push({ pnr: '900011', code: '13034', oms: 'Verzonnen module', type: 'I', reg: 'A. Proefsen', tarief: '3.00', dag: '2025-01-02' });
+  const cI = post(nieuw().m, 'controleer', { naam: 'x.zip', zip: zip64(eI) });
+  assert.strictEqual(cI.status, 400); assert.match(cI.body.fout, /eerste dag van een kwartaal/);
 });

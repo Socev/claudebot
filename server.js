@@ -32363,6 +32363,8 @@ function pmaChatIn(upload) {
       Number(u.verrichtingen || 0).toLocaleString('nl-NL') + ' verrichtingen' + (dl.length ? '; ' + dl.join(', ') : '') + '.' +
       (u.eerder_ingetrokken ? ' Deze export was eerder ingetrokken; Inlezen zet hem terug.' : '') +
       (u.nog_in_te_delen ? ' ' + u.nog_in_te_delen + ' nieuwe code(s) moeten daarna nog ingedeeld worden.' : '') +
+      (u.buiten_periode && u.buiten_periode.n ? ' ' + u.buiten_periode.n + (u.buiten_periode.n === 1 ? ' regel valt' : ' regels vallen') + ' met de boekingsdatum buiten de gekozen periode (' +
+        (u.buiten_periode.dagen || []).slice(0, 3).map(function (b) { return pmaDatumNl(b.dag) + ', ' + b.soort; }).join('; ') + ((u.buiten_periode.dagen || []).length > 3 ? '; …' : '') + ') en ' + (u.buiten_periode.n === 1 ? 'wordt' : 'worden') + ' niet ingelezen; de rest gaat gewoon mee.' : '') +   // wv4515
       ' Nog niets ingelezen: [Inlezen in PMA](' + PMA_CHAT_LINK + ') (tik daar op Inlezen, binnen een dag).');
   });
   if (!regels.length) return '';
