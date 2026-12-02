@@ -50,7 +50,7 @@ function maak(io) {
     return {
       ok: true, laatste_ophaalronde: await versheid(),
       gesprekken: rijen.map(function (r) {
-        return { naam: r.naam || '(geen naam)', soort: r.soort, gevolgd: !!r.gevolgd, laatste: r.laatste_ts ? tijd(r.laatste_ts) : null,
+        return { naam: r.naam || '(geen naam)', id: r.gesprek_id, soort: r.soort, gevolgd: !!r.gevolgd, laatste: r.laatste_ts ? tijd(r.laatste_ts) : null,
           berichten: Number(r.n) || 0, laatste_24u: Number(r.n_24u) || 0 };
       })
     };
@@ -65,7 +65,7 @@ function maak(io) {
     let hit = alle.filter(function (g) { return g.gesprek_id === w || String(g.naam || '').toLowerCase() === l; });
     if (!hit.length) hit = alle.filter(function (g) { return String(g.naam || '').toLowerCase().indexOf(l) >= 0; });
     if (!hit.length) return { fout: 'geen Signal-gesprek gevonden voor "' + w.slice(0, 60) + '"', namen: alle.map(function (g) { return g.naam; }).filter(Boolean) };
-    if (hit.length > 1) return { fout: 'meer dan één gesprek past; kies er één', namen: hit.map(function (g) { return g.naam || g.gesprek_id; }) };
+    if (hit.length > 1) return { fout: 'meer dan één gesprek past; kies er één', namen: hit.map(function (g) { return (g.naam || '(geen naam)') + ' [' + g.gesprek_id + ']'; }) };
     if (!ID_RE.test(hit[0].gesprek_id)) return { fout: 'gesprek-id heeft een onverwachte vorm' };
     return { g: hit[0] };
   }
@@ -77,10 +77,13 @@ function maak(io) {
     const max = geheel(d.max, 1, MAX_BERICHTEN, MAX_BERICHTEN);
     const van = nuMs() - dagen * 86400000;
     // de nieuwste max berichten, oud → nieuw getoond
-    const rijen = await io.sql('select envelop_ts, afzender_naam, eigen, tekst, bijlagen from (select * from ' + T.bericht +
-      ' where gesprek_id = ' + sqlTekst(k.g.gesprek_id) + ' and envelop_ts >= ' + van + ' order by envelop_ts desc limit ' + max + ') x order by envelop_ts');
+    // max + 1 ophalen: alleen dan is 'afgekapt' echt (Codex wv4535 ZOU 2)
+    let rijen = await io.sql('select envelop_ts, afzender_naam, eigen, tekst, bijlagen from (select * from ' + T.bericht +
+      ' where gesprek_id = ' + sqlTekst(k.g.gesprek_id) + ' and envelop_ts >= ' + van + ' order by envelop_ts desc limit ' + (max + 1) + ') x order by envelop_ts');
+    const afgekapt = rijen.length > max;
+    if (afgekapt) rijen = rijen.slice(rijen.length - max);
     return { ok: true, gesprek: k.g.naam || '(geen naam)', soort: k.g.soort, gevolgd: !!k.g.gevolgd, dagen: dagen, aantal: rijen.length,
-      afgekapt: rijen.length >= max, laatste_ophaalronde: await versheid(), berichten: rijen.map(regel).join('\n') };
+      afgekapt: afgekapt, laatste_ophaalronde: await versheid(), berichten: rijen.map(regel).join('\n') };
   }
 
   async function zoek(d) {

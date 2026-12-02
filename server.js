@@ -37540,10 +37540,10 @@ async function smalActie(actie, d, wie) {
   // wv4125 (besluit nr 419 / 3C119): Pakjes lezen voor de Actie-Bewaker ("is X al besteld of bezorgd?" vóór hij "nog niet gedaan" meldt).
   // Alleen de lijst, ingekort door pakjes.kaal (geen adres, volgcode, volglink of bestelnummer); verversen, verbergen en "Is geleverd" blijven de app.
   if (actie === 'signal') {
-    // wv4535: Signal lezen vanuit het gesprek (alleen lezen; logica en grenzen in signal-lezen.js). Leeslog: opdracht, gesprek, dagen, aantal; geen inhoud.
+    // wv4535: Signal lezen vanuit het gesprek (alleen lezen; logica en grenzen in signal-lezen.js). Leeslog: opdracht, soort, dagen, aantal; geen inhoud en geen gespreknaam (Codex wv4535 MOET 1).
     if (!signalLezen) return { status: 404, j: { ok: false, fout: 'signal-lezen.js zit niet in deze release' } };
     const u = await signalLezen.actie(d);
-    schrijfLog(nu() + ' signal-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), gesprek: u.gesprek || undefined, dagen: u.dagen, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
+    schrijfLog(nu() + ' signal-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), soort: u.soort || undefined, dagen: u.dagen, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.ok ? 200 : 400, j: u };
   }
   if (actie === 'rooster') {
