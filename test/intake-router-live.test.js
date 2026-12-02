@@ -1370,3 +1370,49 @@ test('wv4367: een nieuwsbrief met _AI_ wordt niet stil "Niet bewaren" maar krijg
   const ov = await E.r.appOverzicht(50); assert.equal(ov.nakijken.find((x) => x.stuk_id === a).zin, 'Jij gaf dit het label AI; Intake koos zelf deze plek.');
   E.r.sluit();
 });
+
+// ── wv4533: factuur uit Outlook negeren (David stuurt hem zelf door naar Gmail) ──
+test('wv4533: outlookFactuur — soort factuur of onderwerp; niet bij RE:, niet buiten Outlook, niet bij facturen-meervoud of beleidsnota', () => {
+  const ol = { bron: 'outlook:tolgaarde' }, gm = { bron: 'gmail:david' };
+  const cor = { soort: 'correspondentie' }, fac = { soort: 'bewijsstuk', sub: 'factuur' }, afs = { soort: 'bewijsstuk', sub: 'afschrift' };
+  assert.equal(K.outlookFactuur(ol, cor, 'Factuur V0001 van Voorbeeld BV'), 'onderwerp');
+  assert.equal(K.outlookFactuur(ol, cor, 'FW: Factuur V0001 van Voorbeeld BV'), 'onderwerp');
+  assert.equal(K.outlookFactuur(ol, cor, 'Bijlage: Cursusfactuur CUR-1.pdf'), 'onderwerp');
+  assert.equal(K.outlookFactuur(ol, cor, 'nieuw bericht - Premienota-123'), 'onderwerp');
+  assert.equal(K.outlookFactuur(ol, fac, 'Bijlage: order_bevestiging.pdf'), 'soort');
+  assert.equal(K.outlookFactuur(ol, cor, 'RE: Factuur V0001 klopt niet'), null);
+  assert.equal(K.outlookFactuur(ol, fac, 'Antw: vraag'), null);
+  assert.equal(K.outlookFactuur(ol, afs, 'Contract'), null);
+  assert.equal(K.outlookFactuur(ol, cor, 'Facturen'), null);
+  assert.equal(K.outlookFactuur(ol, cor, 'Beleidsnota 2027'), null);
+  assert.equal(K.outlookFactuur(gm, fac, 'Factuur V0001'), null);
+});
+
+test('wv4533: schakelaar aan — Outlook-factuur → lens geen (niet in de vault), contract uit Outlook en factuur uit Gmail gaan gewoon; schakelaar uit = oud gedrag', async () => {
+  const FACT = 'Factuur V0001 (verzonden) van Voorbeeld BV. Bedrag € 121,00 incl. btw, te betalen binnen 14 dagen (verzonnen).';
+  for (const aan of [true, false]) {
+    const E = omgeving({ lenzenLive: () => ['kennis', 'geen', 'facturen', 'keten', 'deadlines'], live: () => ({ 'gmail:david': true, 'outlook:tolgaarde': true }),
+      indelingLeren: () => ({ aan: false, auto: null, outlook_facturen: aan }) });
+    const z = (bron, ond, tekst) => E.zet({ bron, meta: { van: 'debiteuren@voorbeeld-energie.example', onderwerp: ond, aan: ['david@voorbeeld.example'] },
+      delen: [{ rol: 'origineel', mime: 'message/rfc822', bytes: mail('debiteuren@voorbeeld-energie.example', ond, tekst) }] });
+    const a = z('outlook:tolgaarde', 'Factuur V0001 van Voorbeeld BV', FACT);
+    const b = z('outlook:tolgaarde', 'Contract samenwerking', GEWOON);
+    const c = z('gmail:david', 'Factuur V0001 van Voorbeeld BV', FACT);
+    await E.r.ronde();
+    const lenzen = (id) => E.db.prepare('SELECT lens FROM bestemming WHERE stuk_id = ? ORDER BY lens').all(id).map((x) => x.lens).join(',');
+    if (aan) {
+      assert.equal(lenzen(a), 'geen');
+      assert.equal(E.db.prepare("SELECT status FROM bestemming WHERE stuk_id = ?").get(a).status, 'bevestigd');
+      const bw = JSON.parse(E.db.prepare("SELECT bewijs FROM besluit WHERE stuk_id = ? AND stap = 'outlook_factuur'").get(a).bewijs);
+      assert.equal(bw.waarom, 'onderwerp');
+    } else {
+      assert.notEqual(lenzen(a), 'geen');
+      assert.equal(E.db.prepare("SELECT count(*) n FROM besluit WHERE stap = 'outlook_factuur'").get().n, 0);
+    }
+    assert.match(lenzen(b), /kennis/);
+    assert.notEqual(lenzen(c), 'geen');
+    if (aan) assert.equal(E.db.prepare('SELECT count(*) n FROM uitvoering WHERE stuk_id = ? AND pad IS NOT NULL').get(a).n, 0);   // niets in de vault
+    assert.ok(E.db.prepare("SELECT count(*) n FROM uitvoering WHERE stuk_id = ? AND lens = 'kennis' AND pad IS NOT NULL").get(b).n >= 1);   // contract wel
+    E.r.sluit();
+  }
+});

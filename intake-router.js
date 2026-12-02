@@ -933,6 +933,22 @@ function webLenzen(s, bs, schaduw) {
   const blijft = bs.filter(function (b) { return WEB_LENZEN.indexOf(b.lens) >= 0; });
   return blijft.length ? blijft : [{ lens: 'kennis', doel: weg[0].doel || null, zou_auto: false, reden: reden }];
 }
+/*
+ * wv4533 (David 2-12-2026 18:10, Ja op vraag-id 028d9119): "uit Outlook alleen stukken voor de Brain, facturen negeren; die forward ik zelf naar
+ * d.schaap+ai@gmail.com". Een factuur uit een Outlook-postvak (bron outlook:*) gaat dus niet naar de Brain, de Facturen-app of deadlines: lens geen
+ * (90 dagen in Intake, niet in de vault); de doorgestuurde kopie komt via Gmail binnen. Factuur = de router zag een factuur (soort bewijsstuk:factuur,
+ * ook een pdf-bijlage als eigen stuk) of het onderwerp noemt er een (FW: en "Bijlage:" eraf). Een antwoord in een draad (RE:/Antw:) is een gesprek
+ * en blijft. Davids eigen regel, de marker en Jev gaan voor. Schakelaar router.json outlook_facturen_overslaan (uit = het oude gedrag).
+ */
+const OUTLOOK_FACTUUR_ONDERWERP = /factuur|invoice|creditnota|premienota|betaalnota/i;
+function outlookFactuur(s, so, onderwerp) {
+  if (!s || String(s.bron || '').indexOf('outlook:') !== 0) return null;
+  const o = String(onderwerp || '');
+  if (/^\s*(re|antw|aw|sv)\s*:/i.test(o)) return null;
+  if (so && so.soort === 'bewijsstuk' && so.sub === 'factuur') return 'soort';
+  const kern = o.replace(/^\s*(?:(?:fwd?|fw|doorst(?:uurd)?|tr)\s*:\s*)+/i, '').replace(/^\s*bijlage\s*:\s*/i, '');
+  return OUTLOOK_FACTUUR_ONDERWERP.test(kern) ? 'onderwerp' : null;
+}
 function zonderPlus(a) { const at = a.lastIndexOf('@'), p = a.indexOf('+'); return p > 0 && p < at ? a.slice(0, p) + a.slice(at) : a; }
 function eigenVerzonden(meta, eigenAdr) {
   const lab = meta && Array.isArray(meta.labels) ? meta.labels : [];
@@ -1209,7 +1225,7 @@ function deadlineInvoegen(tekst, regel, stukId) {
   return r.join('\n');
 }
 
-const K = { REGELVERSIE, eigenVerzonden, KOP_MAX, orgDomein, adresVan, dkimUitslag, mailLees, bboxRegels, velden, letterlijk, ibanGeldig, geldIn, soortBepaal, register, afzenderBepaal, entiteitBepaal, bestemmingen, normAlias, LABEL_KNOOP,
+const K = { REGELVERSIE, eigenVerzonden, outlookFactuur, KOP_MAX, orgDomein, adresVan, dkimUitslag, mailLees, bboxRegels, velden, letterlijk, ibanGeldig, geldIn, soortBepaal, register, afzenderBepaal, entiteitBepaal, bestemmingen, normAlias, LABEL_KNOOP,
   kopNummer, regelVoorwaarden, regelPast, regelZoek, regelBestemmingen, herbereken, REGEL_LENZEN,
   bestemmingenLive, jevOordeel, kennisNaam, bijlageNaam, kennisInhoud, slug, KENNIS_MAP, KENNIS_ENTITEIT, INDELING, JEV_DREMPEL,
   systeemOordeelRegels, systeemOordeelModel, systeemNaam, systeemBoxRegel, systeemDavidRegel, stilUur, SYSTEEM_MAP, SYSTEEM_VOORSTEL, SYSTEEM_SOORTEN,
@@ -1307,7 +1323,7 @@ function maak(o) {
     const auto = j && Array.isArray(j.auto) ? j.auto.filter(function (z) { return ZEKERHEDEN.indexOf(z) >= 0; }) : ['hoog'];
     // wv4094 (3C19 / 3C101): praktijkpost-terugval en "eerst plaatsen, daarna nakijken" (router.json postvak_terugval, nakijken; standaard uit)
     // wv4367 (wv4326 stap 3, David 27-11 "bouw door"): een stuk met Davids label _AI_ (of uit een draad met zo'n stuk) plaatst Intake zelf (router.json ai_label_zelf)
-    return { aan: aan, auto: auto, postvak: !!(j && j.postvak === true), nakijken: !!(j && j.nakijken === true), aiZelf: !!(j && j.ai_zelf === true) }; }
+    return { aan: aan, auto: auto, postvak: !!(j && j.postvak === true), nakijken: !!(j && j.nakijken === true), aiZelf: !!(j && j.ai_zelf === true), outlookFacturen: !!(j && j.outlook_facturen === true) }; }
   // wv4367: draagt dit stuk of een ander stuk uit dezelfde Gmail-draad (zelfde bron, thread_id) Davids label _AI_? En waar landde het vorige stuk
   // uit die draad (Davids keuze, anders de kennisplek die Intake zelf koos)? → { ai: 'eigen' | 'draad' | null, plek: knoop | null }
   function aiDraad(s, meta) {
@@ -1728,6 +1744,13 @@ function maak(o) {
               }
             }
             bs = webLenzen(s, bs, schaduwLenzen);
+            // wv4533: een factuur uit Outlook negeren (David stuurt hem zelf door naar Gmail); Davids regel en Jev gaan voor
+            const olf = !rg && !jevStop && stand.outlookFacturen && lenzenLive().indexOf('geen') >= 0 ? outlookFactuur(s, so, onderwerp) : null;
+            if (olf) {
+              schaduwLenzen = schaduwLenzen.concat(bs.filter(function (b) { return b.lens !== 'geen'; }).map(function (b) { return Object.assign({}, b, { zou_auto: false, reden: 'outlook_factuur' }); }));
+              bs = [{ lens: 'geen', doel: null, zou_auto: true, reden: 'outlook_factuur' }];
+              B('outlook_factuur', 'overslaan', null, { waarom: olf, soort: so.soort + (so.sub ? ':' + so.sub : '') });
+            }
             // de kennislens heeft een eigen entiteit met een raw_input-map nodig (Fable wv1408 #6)
             bs = bs.map(function (b) { return b.lens === 'kennis' && b.zou_auto && !KENNIS_MAP[b.doel] ? Object.assign({}, b, { zou_auto: false, reden: 'entiteit_zonder_map' }) : b; });
             if (jevStop) bs = bs.map(function (b) { return Object.assign({}, b, { zou_auto: false, reden: jv.gemeten ? 'jev' : 'jev_geen_uitslag' }); });
