@@ -6,7 +6,8 @@
 # praktijknummer, "?"-vulbericht na een getoond eindje, nieuwe vraag na een getoond eindje, getoond nooit terug, 6e eindje schuift door,
 # Teams alleen op werkdagen (weekend telt maandag mee), Teams-kanaal en grote groep eruit, Signal-groep eruit, hercheck (David antwoordde)
 # = afgerond, kaartlengtes (titel ≤ 90, waarom ≤ 400, stap ≤ 400, ≤ 12 stappen), kaart van gisteren dicht, storing één keer per storing,
-# geen haal = één box-rij, kaart pas getoond na zetten (zet faalt = niets getoond), wissen na 30 dagen, cache (één Telegram-lezing).
+# geen haal = één box-rij, kaart pas getoond na zetten (zet faalt = niets getoond), wissen na 30 dagen, cache (één Telegram-lezing),
+# wv4526: emoji-reactie van David op/na het laatste bericht = antwoord (haal en hercheck), een oudere reactie niet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -x /app/sb-sql ] || { echo "OVERGESLAGEN: geen /app/sb-sql (alleen op de pod)"; exit 0; }
@@ -33,10 +34,16 @@ create table ${S}.teams_berichten (like secondbrain.teams_berichten including de
     toets('vulsel: ?, hallo?, en??, emoji = vulbericht; echte vraag niet', ['?', 'hallo?', 'En??', '👀🙏', 'Hallo David?'].every(M.vulsel) && !M.vulsel('kun je morgen?') && !M.vulsel('ok'));
     const NU = Date.parse('2026-11-26T05:50:00Z') / 1000;   // do 06:50 NL
     toets('venster: 23 u nee, 25 u ja, 6,9 d ja, 7,1 d nee', !M.inVenster(NU - 23 * 3600, NU) && M.inVenster(NU - 25 * 3600, NU) && M.inVenster(NU - 6.9 * 86400, NU) && !M.inVenster(NU - 7.1 * 86400, NU));
+    // wv4526: reactie van David
+    toets('davidReactie: hoogste reactie op een bericht van de ander; eigen berichten en rommel tellen niet', M.davidReactie([{ wie: 'ander', reactie_david_ts: 5 }, { wie: 'ander', reactie_david_ts: 9 }, { wie: 'David', reactie_david_ts: 99 }, { wie: 'ander', reactie_david_ts: 'x' }, { wie: 'ander' }]) === 9 && M.davidReactie([]) === 0 && M.davidReactie(null) === 0);
+    const kr = M.kies([{ kanaal: 'whatsapp-nl', chat: 'a', laatste_ts: NU - 30 * 3600, reactie_ts: NU - 30 * 3600, staart: [{ ts: NU - 30 * 3600, tekst: 'kom je?' }] },
+      { kanaal: 'whatsapp-nl', chat: 'b', laatste_ts: NU - 30 * 3600, reactie_ts: NU - 31 * 3600, staart: [{ ts: NU - 32 * 3600, tekst: 'x' }, { ts: NU - 30 * 3600, tekst: 'en kom je?' }] },
+      { kanaal: 'whatsapp-nl', chat: 'c', laatste_ts: NU - 30 * 3600, reactie_ts: 0, staart: [{ ts: NU - 30 * 3600, tekst: 'kom je?' }] }], [], NU);
+    toets('kies: reactie op het laatste bericht = geen kandidaat; reactie vóór het laatste bericht of geen reactie = wel', kr.telling.reactie === 1 && kr.kandidaten.map((k) => k.chat).join() === 'b,c', kr.telling);
     toets('werkdagenSinds: vr-avond → ma 1, di 2', M.werkdagenSinds(Date.parse('2026-11-20T18:00:00Z') / 1000, Date.parse('2026-11-23T06:00:00Z') / 1000) === 1 && M.werkdagenSinds(Date.parse('2026-11-20T18:00:00Z') / 1000, Date.parse('2026-11-24T06:00:00Z') / 1000) === 2);
     // ── een nepwereld ──
     let nu = NU, datum = '2026-11-26';
-    const W = { nl: [], gambia: [] }, STAART = {}, CONTACT = { '+31600000001': 'Proef Een', '+31600000002': 'Proef Twee', '+31600000004': 'Proef Vier', '+31600000005': 'Proef Vijf', '+31600000006': 'Proef Zes', '+31600000007': 'Proef Zeven', '+31334941210': 'Praktijk' };
+    const W = { nl: [], gambia: [] }, STAART = {}, CONTACT = { '+31600000001': 'Proef Een', '+31600000002': 'Proef Twee', '+31600000004': 'Proef Vier', '+31600000005': 'Proef Vijf', '+31600000006': 'Proef Zes', '+31600000007': 'Proef Zeven', '+31600000010': 'Proef Duim', '+31600000095': 'Proef Duimlater', '+31334941210': 'Praktijk' };
     let TG = { gesprekken: [], staarten: {}, ankers: {} }, tgAanroepen = 0, tgFout = null, waFout = null, tgAnkerVoor = null, faalGetoond = false;
     const box = [], leeslog = [], kaarten = [], status = []; let staat = {}; let zetFout = false;
     let lijst = [];
@@ -59,8 +66,11 @@ create table ${S}.teams_berichten (like secondbrain.teams_berichten including de
     const wa = (nr, ts, vanDavid) => ({ id: nr + '@c.us', naam: 'x', ts: ts, van_david: vanDavid });
     // NL: 1 = kandidaat (30 u oud), 2 = David laatst, 3 = onbekend nummer, 4 = 20 u (te vers), 5 = 8 dagen (te oud), 6/7 = kandidaten, praktijk = nooit
     W.nl = [wa('31600000001', NU - 30 * H, false), wa('31600000002', NU - 30 * H, true), wa('31600000003', NU - 30 * H, false), wa('31600000004', NU - 20 * H, false),
-      wa('31600000005', NU - 8 * 86400, false), wa('31600000006', NU - 50 * H, false), wa('31600000007', NU - 70 * H, false), wa('31334941210', NU - 30 * H, false)];
-    STAART['31600000001@c.us'] = { anker_ts: NU - 40 * H, berichten: [{ ts: NU - 31 * H, wie: 'ander', tekst: 'kun je donderdag invallen?' }, { ts: NU - 30 * H, wie: 'ander', tekst: 'graag snel' }] };
+      wa('31600000005', NU - 8 * 86400, false), wa('31600000006', NU - 50 * H, false), wa('31600000007', NU - 70 * H, false), wa('31334941210', NU - 30 * H, false),
+      wa('31600000010', NU - 30 * H, false)];
+    // wv4526: Proef Duim kreeg een duim op zijn laatste bericht (geen kandidaat); bij Proef Een kwam de duim vóór het laatste bericht (blijft kandidaat)
+    STAART['31600000010@c.us'] = { anker_ts: NU - 40 * H, berichten: [{ ts: NU - 30 * H, wie: 'ander', tekst: 'kom je morgen?', reactie_david_ts: NU - 29 * H }] };
+    STAART['31600000001@c.us'] = { anker_ts: NU - 40 * H, berichten: [{ ts: NU - 31 * H, wie: 'ander', tekst: 'kun je donderdag invallen?', reactie_david_ts: NU - 30.5 * H }, { ts: NU - 30 * H, wie: 'ander', tekst: 'graag snel' }] };
     STAART['31600000006@c.us'] = { anker_ts: NU - 60 * H, berichten: [{ ts: NU - 50 * H, wie: 'ander', tekst: 'dank je!' }] };
     STAART['31600000007@c.us'] = { anker_ts: 0, berichten: [{ ts: NU - 70 * H, wie: 'ander', tekst: 'wil je het contract tekenen?' }] };
     TG = { gesprekken: [{ id: '7001', naam: 'Tg Proef', gebruikersnaam: 'tgproef', ts: NU - 26 * H, van_david: false }, { id: '7002', naam: 'Tg Laat', gebruikersnaam: null, ts: NU - 26 * H, van_david: true }],
@@ -85,6 +95,7 @@ create table ${S}.teams_berichten (like secondbrain.teams_berichten including de
     const h = await o.haal();
     const namen = h.kandidaten.map((k) => k.naam).sort();
     toets('haal: kandidaten = 1, 6, 7, Telegram, Signal, Teams 1-op-1 (geen Teams-groep)', JSON.stringify(namen) === JSON.stringify(['Collega Proef', 'Proef Een', 'Proef Zes', 'Proef Zeven', 'Sig Proef', 'Tg Proef'].sort()), namen);
+    toets('haal: duim op het laatste bericht = geen kandidaat (Proef Duim), duim daarvoor wel (Proef Een)', h.telling.reactie === 1 && namen.indexOf('Proef Duim') < 0 && namen.indexOf('Proef Een') >= 0, h.telling);
     toets('haal: geen onbekend nummer, geen praktijknummer, geen groep/kanaal, geen Teams-groepschat', !namen.some((n) => /Praktijk|Groepslid|Kanaal|Groot|Midden|Klein/.test(n)) && h.kanalen['whatsapp-nl'].onbekend === 1);
     toets('haal: run ziet geen chat-id of link, wel staart met tijd', h.kandidaten.every((k) => !k.chat && !k.link && Array.isArray(k.staart) && k.staart[0].tijd) && !JSON.stringify(h).includes('31600000001'));
     toets('haal: één Telegram-regel in het leeslog, met de gelezen chat', leeslog.length === 1 && /Tg Proef \(7001\)/.test(leeslog[0]) && !/Tg Laat/.test(leeslog[0]), leeslog);
@@ -113,10 +124,15 @@ create table ${S}.teams_berichten (like secondbrain.teams_berichten including de
     // twee extra eindjes (jongste vragen): 7 - 2 hercheck = 5 + … → 5 op de kaart, 1 schuift door
     sql(`insert into ${S}.open_eindjes (kanaal, chat, anker_ts, vraag_ts, laatste_ts, naam, link, oordeel, zin) values ('whatsapp-nl', '31600000098@c.us', 0, ${NU - 25 * H}, ${NU - 25 * H}, 'Proef Acht', 'https://wa.me/31600000098', 'eindje', 'of je de sleutel terugbrengt'),
       ('whatsapp-nl', '31600000097@c.us', 0, ${NU - 24.5 * H}, ${NU - 24.5 * H}, 'Proef Negen', null, 'eindje', 'of je de map meeneemt'),
-      ('signal', '+31600000096', 0, ${NU - 27 * H}, ${NU - 27 * H}, 'Sig Twee', null, 'eindje', 'of je de dienst overneemt')`);
+      ('signal', '+31600000096', 0, ${NU - 27 * H}, ${NU - 27 * H}, 'Sig Twee', null, 'eindje', 'of je de dienst overneemt'),
+      ('whatsapp-nl', '31600000095@c.us', 0, ${NU - 26 * H}, ${NU - 26 * H}, 'Proef Duimlater', null, 'eindje', 'of je het formulier tekent')`);
+    // wv4526: na het oordeel gaf David een duim (geen nieuw bericht in de chat: laatste ts gelijk) → hercheck rondt af
+    W.nl.push(wa('31600000095', NU - 26 * H, false));
+    STAART['31600000095@c.us'] = { anker_ts: NU - 60 * H, berichten: [{ ts: NU - 26 * H, wie: 'ander', tekst: 'teken je het formulier?', reactie_david_ts: NU - 3 * H }] };
     const k1 = await o.kaartStap();
     const kt = kaarten[0];
-    toets('kaart: hercheck ziet Davids antwoord ook als de ander daarna nog schreef (Telegram + WhatsApp afgerond)', k1.afgerond === 2 && Number(sql(`select count(*) n from ${S}.open_eindjes where afgerond_reden like 'David antwoordde%' and naam in ('Tg Proef', 'Proef Zeven')`)[0].n) === 2, k1);
+    toets('kaart: hercheck ziet een duim zonder nieuw bericht (Proef Duimlater afgerond); duim vóór het laatste bericht niet (Proef Een blijft)', Number(sql(`select count(*) n from ${S}.open_eindjes where afgerond_reden like 'David antwoordde%' and naam = 'Proef Duimlater'`)[0].n) === 1 && Number(sql(`select count(*) n from ${S}.open_eindjes where afgerond_op is null and naam = 'Proef Een'`)[0].n) === 1, k1);
+    toets('kaart: hercheck ziet Davids antwoord ook als de ander daarna nog schreef (Telegram + WhatsApp afgerond)', k1.afgerond === 3 && Number(sql(`select count(*) n from ${S}.open_eindjes where afgerond_reden like 'David antwoordde%' and naam in ('Tg Proef', 'Proef Zeven')`)[0].n) === 2, k1);
     toets('kaart: Telegram-hercheck vraagt alleen het anker van de wachtende chat', Array.isArray(tgAnkerVoor) && tgAnkerVoor.length === 1 && tgAnkerVoor[0] === '7001', tgAnkerVoor);
     toets('kaart: eindje-id\'s op de kaart (herstelpad)', Array.isArray(kaarten[0].herkomst.eindjes) && kaarten[0].herkomst.eindjes.length === 5);
     toets('kaart: 5 eindjes, oudste vraag eerst (Signal 80 u)', kt && kt.stappen.length === 5 && /^Sig Proef \(Signal/.test(kt.stappen[0]), kt && kt.stappen);

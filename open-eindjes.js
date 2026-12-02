@@ -25,8 +25,13 @@
  *
  * Puur waar het kan (kies, kaart, vulsel, venster): alle netwerk, databank, vault en klok komen via io (zie maak), zodat
  * test/open-eindjes.sh het met nepdata draait. Alles blijft lezen: niets wordt verstuurd, beantwoord of als gelezen gemarkeerd.
- * DEKT NIET: een emoji-reactie van David (👍) is onzichtbaar (WAHA leverde in 15 gemeten vensters geen reactionMessage); het oordeel
- * vangt het op ("kan met een duim af = geen"). Een antwoord via een ander kanaal (bellen, mail) ziet de pod niet.
+ * REACTIE = ANTWOORD (wv4526, David 2-12-2026 "Ik had al een duimpje omhoog gedaan"): op WhatsApp (NL en Gambia) telt een emoji-reactie
+ * van David (👍 e.d.) op een bericht van de ander als antwoord, als hij op of na het laatste bericht van de ander kwam: geen kandidaat
+ * (telling.reactie) en in de hercheck van 06:50 afgerond. WAHA (NOWEB) zet de reactie niet als los bericht maar op het doelbericht
+ * (_data.reactions[].key.fromMe, senderTimestampMs; gemeten 2-12: 102 reacties van David in 32 NL-gesprekken); de Chat Reader (modus
+ * staart) geeft per bericht van de ander reactie_david_ts. De oude meting ("geen reactionMessage") zocht op de verkeerde plek.
+ * DEKT NIET: een reactie op Telegram, Signal of Teams (Signal en Teams bewaren geen reacties; Telegram niet gemeten); het oordeel vangt
+ * een duim-vraag op ("kan met een duim af = geen"). Een antwoord via een ander kanaal (bellen, mail) ziet de pod niet.
  */
 const crypto = require('crypto');
 
@@ -54,6 +59,12 @@ const WEEKDAG = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 function kandidaatId(kanaal, chat, laatste) {
   return crypto.createHash('sha256').update('wv4007|' + kanaal + '|' + chat + '|' + laatste).digest('hex').slice(0, 16);
 }
+// laatste emoji-reactie van David (unix s) op een bericht van de ander in de staart; 0 = geen (wv4526)
+function davidReactie(berichten) {
+  let t = 0;
+  (berichten || []).forEach(function (b) { const r = b && b.wie !== 'David' ? Number(b.reactie_david_ts) : 0; if (Number.isFinite(r) && r > t) t = r; });
+  return Math.floor(t);
+}
 function inVenster(ts, nu) { const l = nu - Number(ts); return Number.isFinite(l) && l >= MIN_LEEFTIJD && l <= MAX_LEEFTIJD; }
 // "?", "hallo?", "en??", "👀", "..." — een herinnering, geen nieuwe vraag (bouwplan: maakt het geen nieuw eindje)
 function vulsel(t) {
@@ -80,16 +91,19 @@ function schoon(t, max) {
 }
 /*
  * kies(items, rijen, nu) → { kandidaten, telling }
- *   items: [{ kanaal, chat, naam, link, laatste_ts, van_david, anker_ts, staart: [{ ts, tekst }] }] (staart = alleen de ander, oud → nieuw)
+ *   items: [{ kanaal, chat, naam, link, laatste_ts, van_david, anker_ts, reactie_ts?, staart: [{ ts, tekst }] }] (staart = alleen de ander, oud → nieuw;
+ *          reactie_ts = Davids laatste emoji-reactie op een bericht van de ander, alleen WhatsApp)
  *   rijen: bestaande rijen van open_eindjes (laatste 30 dagen) { kanaal, chat, anker_ts, vraag_ts, laatste_ts, oordeel, zin, getoond_op }
  */
 function kies(items, rijen, nu) {
-  const telling = { bekeken: 0, van_david: 0, buiten_venster: 0, leeg: 0, al_beoordeeld: 0, vulsel: 0, kandidaat: 0 };
+  const telling = { bekeken: 0, van_david: 0, buiten_venster: 0, reactie: 0, leeg: 0, al_beoordeeld: 0, vulsel: 0, kandidaat: 0 };
   const kandidaten = [];
   (items || []).forEach(function (it) {
     telling.bekeken++;
     if (it.van_david) { telling.van_david++; return; }
     if (!inVenster(it.laatste_ts, nu)) { telling.buiten_venster++; return; }
+    // David reageerde met een emoji op of na het laatste bericht van de ander: dat is zijn antwoord (wv4526)
+    if (Number(it.reactie_ts) > 0 && Number(it.reactie_ts) >= Number(it.laatste_ts)) { telling.reactie++; return; }
     const staart = (it.staart || []).filter(function (b) { return b && Number(b.ts) > 0; }).slice(-STAART_MAX);
     if (!staart.length) { telling.leeg++; return; }
     const anker = Math.max(0, Number(it.anker_ts) || 0);
@@ -147,7 +161,7 @@ function e164(id) { const m = /^(\d{6,15})@c\.us$/.exec(String(id || '')); retur
  * maak(io): io = {
  *   nu() → unix s;  datum() → 'JJJJ-MM-DD' (Amsterdam)
  *   wa(sessie 'nl'|'gambia') → { chats: [{ id, naam, ts, van_david }] }               zoek-webhook modus overzicht
- *   waStaart(sessie, chatId, maxSpraak) → { anker_ts, spraak, berichten: [{ ts, wie, tekst }] }   Chat Reader modus staart
+ *   waStaart(sessie, chatId, maxSpraak) → { anker_ts, spraak, berichten: [{ ts, wie, tekst, reactie_david_ts? }] }   Chat Reader modus staart
  *   contacten(e164[]) → { '+31…': 'weergavenaam' }                                       Google Contacts-spiegel
  *   tg({ staart: true|false, van, tot, niet: [nrs] }) → { gesprekken, staarten, ankers }  telegram-reader.js eindjes
  *   sql(q) → rijen (eigen databank)                                                    rpc(naam, args) → antwoord
@@ -219,7 +233,7 @@ function maak(io) {
           gelezen++;
           const staartAnder = st.berichten.filter(function (b) { return b && b.wie !== 'David'; });
           items.push({ kanaal: kanaal, chat: c.id, naam: namen[nr], link: 'https://wa.me/' + nr.slice(1), laatste_ts: Number(c.ts), van_david: st.berichten.length === 0,
-            anker_ts: Number(st.anker_ts) || 0, staart: staartAnder });
+            anker_ts: Number(st.anker_ts) || 0, reactie_ts: davidReactie(st.berichten), staart: staartAnder });
         }
         kanalen[kanaal] = { ok: true, chats: lijst.length, in_venster: kand.length, onbekend: onbekend, staarten: gelezen };
         goed(kanaal);
@@ -355,12 +369,13 @@ function maak(io) {
           const op = {}; lijst.forEach(function (c) { op[c.id] = c; });
           for (const r of per[kanaal]) {
             const c = op[r.chat];
-            if (!c || Number(c.ts) <= Number(r.laatste_ts)) { uit[r.id] = false; continue; }
-            if (c.van_david === true) { uit[r.id] = true; continue; }
-            // na de vraag kwam er meer, maar niet als laatste van David: antwoordde hij tussendoor? (anker = zijn laatste bericht; Codex r1 ZOU 1)
+            if (!c) { uit[r.id] = false; continue; }
+            if (Number(c.ts) > Number(r.laatste_ts) && c.van_david === true) { uit[r.id] = true; continue; }
+            // antwoordde hij tussendoor (anker = zijn laatste bericht; Codex r1 ZOU 1) of met een emoji-reactie (wv4526)? Een reactie
+            // verandert het laatste bericht van de chat niet, dus ook zonder nieuw bericht de staart lezen (zonder spraak).
             const st = await io.waStaart(kanaal === 'whatsapp-nl' ? 'nl' : 'gambia', r.chat, 0);
             if (!st || !Array.isArray(st.berichten)) throw new Error('staart zonder berichten');
-            uit[r.id] = Number(st.anker_ts) > Number(r.laatste_ts);
+            uit[r.id] = Number(st.anker_ts) > Number(r.laatste_ts) || davidReactie(st.berichten) >= Number(r.laatste_ts);
           }
         } else if (kanaal === 'telegram') {
           const j = await io.tg({ staart: false, ankerVoor: per[kanaal].map(function (r) { return r.chat; }) });
@@ -459,5 +474,5 @@ function werkdagenSinds(t, nu) {
   return n;
 }
 
-module.exports = { maak: maak, kies: kies, kaart: kaart, vulsel: vulsel, inVenster: inVenster, dagTijd: dagTijd, voorRun: voorRun, werkdag: werkdag,
+module.exports = { maak: maak, kies: kies, davidReactie: davidReactie, kaart: kaart, vulsel: vulsel, inVenster: inVenster, dagTijd: dagTijd, voorRun: voorRun, werkdag: werkdag,
   werkdagenSinds: werkdagenSinds, kandidaatId: kandidaatId, sqlTekst: sqlTekst, LINK_RE: LINK_RE, KANALEN: KANALEN, PRAKTIJK_NUMMERS: PRAKTIJK_NUMMERS };
