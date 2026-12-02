@@ -21,10 +21,19 @@
  * destructief, met alleen veldnamen uit zijn invoerschema en platte waarden. Daarnaast weigert de pod elk token met een andere scope dan
  * articles:read. Redirects uit. Toetsbasis alleen 127.0.0.1.
  *
- * OPSLAG. AIREPORT_DIR (700, bestanden 600): client.json (client-id, geen geheim), states.json (sha256(state) → verifier, 72 uur,
- * eenmalig), refresh.nood (alleen tussen verversen en kluis), dood.json (sha van een dood token), ronde.lock, tools.json (naam,
+ * OPSLAG. AIREPORT_DIR (700, bestanden 600): client.json (client-id, geen geheim), states.json (sha256(state) → verifier, 72 uur;
+ * na gebruik met sha256 van de aangeboden codes, zie HERGEBRUIKTE LINK; de rij zelf 30 dagen), refresh.nood (alleen tussen verversen en kluis), dood.json (sha van een dood token), ronde.lock, tools.json (naam,
  * omschrijving, hints, invoervelden; geen tokens, geen artikelen), leeslijst.json, gekoppeld.json, ronde.json. Access tokens nooit op
  * schijf: alleen in het geheugen van server.js.
+ *
+ * HERGEBRUIKTE LINK (wv4524, 2-12-2026). AI Report draait Cloudflare workers-oauth-provider: elke nieuwe toestemming trekt de bestaande
+ * grant voor dezelfde gebruiker+client in (revokeExistingGrants). Opent David een oude, al gebruikte inlogknop en geeft hij opnieuw
+ * toestemming, dan is de koppeling bij AI Report weg; vroeger gaf de pod dan kaal 404 en gooide de nieuwe code weg (2-12 12:18 → 12:37
+ * "Grant not found"). Nu: (A) een gebruikte state houdt zijn verifier tot STATE_MS; een terugkeer met een NIEUWE code wisselt die alsnog
+ * in (log herhaald=1); dezelfde code nog eens (pagina herladen) = "al verwerkt", geen tweede wissel. (B) een bekende state ouder dan
+ * STATE_MS met een code: geen wissel; de pod ververst één keer om te meten of de koppeling nog leeft, toont dat op de pagina en zet bij
+ * invalid_grant een box-rij 'herlink'. Een state die we nooit uitgaven blijft kaal 404. Restrisico (A): login-CSRF met een gelekte
+ * state; de state staat alleen in Davids link, net als bij een open state.
  */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
@@ -36,6 +45,7 @@ const REDIRECT = 'https://bank.socev.dev/aireport/terug';
 const SCOPE = 'articles:read';
 const UA = 'Socev/1.0';
 const STATE_MS = 72 * 3600 * 1000;
+const STATE_HOUD_MS = 30 * 24 * 3600 * 1000;   // wv4524: een rij (zonder verifier) blijft zo lang herkenbaar, voor melding B
 const SLOT_OUD_MS = 15 * 60 * 1000;
 const PAUZE_MS = process.env.AIREPORT_PAUZE_MS != null ? Number(process.env.AIREPORT_PAUZE_MS) : 400;
 function basis(v, echt) {
@@ -175,13 +185,22 @@ function doodWis(dir) { try { fs.unlinkSync(doodPad(dir)); } catch (e) { if (e.c
 function statesPad(dir) { return path.join(dir, 'states.json'); }
 function statesLees(dir) { const j = leesJson(statesPad(dir)); return j && typeof j === 'object' ? j : {}; }
 function statesSchrijf(dir, s) { schrijfAtomair(statesPad(dir), s); }
+function stateJong(w, nu) { return !!w && nu - Date.parse(w.sinds) <= STATE_MS; }
+// Rijen ouder dan STATE_HOUD_MS weg; na STATE_MS geen verifier meer op schijf (wv4524).
+function statesOpruim(s, nu) {
+  for (const k of Object.keys(s)) {
+    const w = s[k];
+    if (!w || typeof w !== 'object' || !(nu - Date.parse(w.sinds) <= STATE_HOUD_MS)) { delete s[k]; continue; }
+    if (!stateJong(w, nu) && 'verifier' in w) delete w.verifier;
+  }
+  return s;
+}
 function linkMaak(dir, clientId) {
   if (typeof clientId !== 'string' || !CLIENT_VORM.test(clientId)) throw new AiFout('sleutel', 'client-id ontbreekt of heeft een vreemde vorm');
   mapKlaar(dir);
   const state = crypto.randomBytes(32).toString('hex');
   const verifier = b64url(crypto.randomBytes(32));
-  const s = statesLees(dir), nu = Date.now();
-  for (const k of Object.keys(s)) if (!s[k] || !(nu - Date.parse(s[k].sinds) <= STATE_MS * 2)) delete s[k];
+  const nu = Date.now(), s = statesOpruim(statesLees(dir), nu);
   s[sha(state)] = { sinds: new Date(nu).toISOString(), verifier: verifier };
   statesSchrijf(dir, s);
   const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, scope: SCOPE, state: state,
@@ -192,13 +211,26 @@ function stateOpen(dir, state) {
   const w = statesLees(dir)[sha(state)];
   return !!(w && !w.verbruikt && Date.now() - Date.parse(w.sinds) <= STATE_MS);
 }
-// Neemt de state in (eenmalig) en geeft de verifier terug, of null.
-function stateNeem(dir, state) {
-  const s = statesLees(dir), k = sha(state), w = s[k];
-  if (!w || w.verbruikt || !(Date.now() - Date.parse(w.sinds) <= STATE_MS) || typeof w.verifier !== 'string') return null;
-  s[k] = { sinds: w.sinds, verbruikt: new Date().toISOString() };
-  statesSchrijf(dir, s);
-  return w.verifier;
+// wv4524: 'open' (nog niet gebruikt, jonger dan STATE_MS), 'herbruik' (gebruikt, jonger dan STATE_MS, verifier aanwezig),
+// 'verlopen' (wel door ons uitgegeven, maar te oud of zonder verifier) of null (nooit uitgegeven of al opgeruimd).
+function stateSoort(dir, state) {
+  const w = statesLees(dir)[sha(state)];
+  if (!w || typeof w !== 'object' || typeof w.sinds !== 'string') return null;
+  if (!stateJong(w, Date.now()) || typeof w.verifier !== 'string') return 'verlopen';
+  return w.verbruikt ? 'herbruik' : 'open';
+}
+// Neemt de state in en geeft { verifier, herhaald } terug; { al: true } als precies deze code al verwerkt is; anders null.
+// De verifier blijft tot STATE_MS bewaard, zodat een opnieuw geopende oude link alsnog werkt (wv4524).
+function stateNeem(dir, state, code) {
+  const nu = Date.now(), s = statesLees(dir), k = sha(state), w = s[k];
+  if (!w || !stateJong(w, nu) || typeof w.verifier !== 'string') return null;
+  const codeSha = code ? sha(code) : null;
+  const codes = Array.isArray(w.codes) ? w.codes.filter(function (x) { return typeof x === 'string'; }) : [];
+  if (w.verbruikt && codeSha && codes.indexOf(codeSha) >= 0) return { al: true };   // review ZOU 1: elke eerder aangeboden code
+  if (codeSha) codes.push(codeSha);
+  s[k] = { sinds: w.sinds, verifier: w.verifier, verbruikt: new Date(nu).toISOString(), codes: codes.slice(-20), keer: (Number(w.keer) || 0) + 1 };
+  statesSchrijf(dir, statesOpruim(s, nu));
+  return { verifier: w.verifier, herhaald: !!w.verbruikt };
 }
 
 // ── slot ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -267,26 +299,30 @@ async function ververs(deps) {
     return Object.assign(uit, { reden: e.reden || 'fout', fout: String(e && e.message || e).slice(0, 200), nood: e.reden === 'kluis' ? true : undefined });
   } finally { slotLos(dir); }
 }
-// Terugkeer na Davids inlog. → { status, soort: 'gekoppeld'|'dicht'|'mislukt'|'bezig', reden, nood, _access, verloopt_s }
+// Terugkeer na Davids inlog. → { status, soort: 'gekoppeld'|'dicht'|'verlopen'|'al'|'mislukt'|'bezig', reden, herhaald, nood, _access, verloopt_s }
 async function terug(deps, state, code, iss, fout) {
   const dir = deps.dir;
-  if (!stateOpen(dir, state)) return { status: 404, soort: 'dicht' };
+  const soort = stateSoort(dir, state);
+  if (!soort) return { status: 404, soort: 'dicht' };
+  if (soort === 'verlopen') return { status: 410, soort: 'verlopen' };   // wv4524 B: geen wissel; de route meet en meldt
   if (!slotNeem(dir)) return { status: 503, soort: 'bezig' };
   try {
-    const verifier = stateNeem(dir, state);
-    if (!verifier) return { status: 404, soort: 'dicht' };
-    if (fout) return { status: 200, soort: 'mislukt', reden: 'geweigerd' };
-    if (iss && iss !== ISSUER) return { status: 200, soort: 'mislukt', reden: 'iss' };
+    const n = stateNeem(dir, state, fout ? '' : code);
+    if (!n) return { status: 404, soort: 'dicht' };
+    if (n.al) return { status: 200, soort: 'al' };
+    const herhaald = n.herhaald || undefined, verifier = n.verifier;
+    if (fout) return { status: 200, soort: 'mislukt', reden: 'geweigerd', herhaald: herhaald };
+    if (iss && iss !== ISSUER) return { status: 200, soort: 'mislukt', reden: 'iss', herhaald: herhaald };
     const c = clientLees(dir);
-    if (!c) return { status: 502, soort: 'mislukt', reden: 'sleutel' };
+    if (!c) return { status: 502, soort: 'mislukt', reden: 'sleutel', herhaald: herhaald };
     const w = await deps.kind('wissel', { client_id: c.client_id, code: code, verifier: verifier });
-    if (!w.j || w.j.ok !== true) return { status: 200, soort: 'mislukt', reden: (w.j && w.j.reden) || 'kind', fout: w.j && typeof w.j.fout === 'string' ? w.j.fout.replace(/[^\w :.-]/g, '').slice(0, 80) : undefined };
-    if (!w.j._refresh) return { status: 200, soort: 'mislukt', reden: 'geen refresh token' };
+    if (!w.j || w.j.ok !== true) return { status: 200, soort: 'mislukt', reden: (w.j && w.j.reden) || 'kind', herhaald: herhaald, fout: w.j && typeof w.j.fout === 'string' ? w.j.fout.replace(/[^\w :.-]/g, '').slice(0, 80) : undefined };
+    if (!w.j._refresh) return { status: 200, soort: 'mislukt', reden: 'geen refresh token', herhaald: herhaald };
     try { await kluisBewaar(deps, w.j._refresh); }
-    catch (e) { doodWis(dir); return { status: 200, soort: 'gekoppeld', reden: 'kluis', nood: true, _access: w.j._access, verloopt_s: w.j.verloopt_s }; }
+    catch (e) { doodWis(dir); return { status: 200, soort: 'gekoppeld', reden: 'kluis', nood: true, herhaald: herhaald, _access: w.j._access, verloopt_s: w.j.verloopt_s }; }
     noodWis(dir);
     doodWis(dir);
-    return { status: 200, soort: 'gekoppeld', _access: w.j._access, verloopt_s: w.j.verloopt_s };
+    return { status: 200, soort: 'gekoppeld', herhaald: herhaald, _access: w.j._access, verloopt_s: w.j.verloopt_s };
   } finally { slotLos(dir); }
 }
 
@@ -484,7 +520,8 @@ function pod(S, mod) {
       const eerste = /\n## \[[a-z]{2,10}\] \d{4}-\d{2}-\d{2}/.exec(t);
       if (!eerste) return;
       const tijd = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16);
-      const voorstel = reden === 'grant' ? 'koppeling verlopen of ingetrokken. Nieuwe inloglink: `POST /smal/aireport {opdracht: link}` (API_SECRET) en die als Voor jou-kaart (knoplink) aan David geven.'
+      const voorstel = reden === 'herlink' ? 'David opende een oude AI Report-inloglink en gaf opnieuw toestemming; AI Report trok daarmee de koppeling in (verversen: invalid_grant). Nieuwe inloglink: `POST /smal/aireport {opdracht: link}` (API_SECRET) en die als Voor jou-kaart (knoplink) aan David geven; oude kaarten met een inlogknop opruimen.'
+        : reden === 'grant' ? 'koppeling verlopen of ingetrokken. Nieuwe inloglink: `POST /smal/aireport {opdracht: link}` (API_SECRET) en die als Voor jou-kaart (knoplink) aan David geven.'
         : reden === 'kluis' ? 'het nieuwe refresh token staat als noodkopie in `/opt/data/aireport/refresh.nood` (600); de volgende ronde zet hem eerst in de kluis. Kluis nagaan.'
         : reden === 'scope' ? 'AI Report gaf een bredere scope dan articles:read; er is niets bewaard. Metadata nameten en ontwerp herzien vóór een nieuwe link.'
         : 'api.log `aireport` en `POST /smal/aireport {opdracht: stand}` nalopen.';
@@ -499,13 +536,14 @@ function pod(S, mod) {
     toegang = s > 0 && typeof access === 'string' ? { access: access, tot: Date.now() + s * 1000 } : null;
   }
   // Een geldig access token: uit het geheugen, of één verversronde tegelijk.
-  function toegangHaal() {
+  // stilGrant (wv4524): bij invalid_grant geen 'grant'-rij; de aanroeper (controle) schrijft zijn eigen rij met de oorzaak.
+  function toegangHaal(stilGrant) {
     if (toegang && Date.now() < toegang.tot) return Promise.resolve({ ok: true, access: toegang.access });
     if (verversBezig) return verversBezig;
     verversBezig = am.ververs(deps()).then(function (v) {
       S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'ververs', ok: v.ok === true, reden: v.reden || undefined, fout: v.ok !== true && typeof v.fout === 'string' ? v.fout.replace(/[^\w ().,'-]/g, '').slice(0, 120) : undefined, geroteerd: v.geroteerd || undefined, verloopt_s: v.verloopt_s || undefined, nood: v.nood || undefined }));
       if (v.ok !== true) {
-        if (['grant', 'kluis', 'scope', 'client'].indexOf(v.reden) >= 0 || v.nood) boxRij(v.nood ? 'kluis' : v.reden, v.fout);
+        if ((['grant', 'kluis', 'scope', 'client'].indexOf(v.reden) >= 0 || v.nood) && !(stilGrant && v.reden === 'grant' && !v.nood)) boxRij(v.nood ? 'kluis' : v.reden, v.fout);
         return { ok: false, reden: v.reden, fout: v.fout };
       }
       toegangZet(v._access, v.verloopt_s);
@@ -576,7 +614,17 @@ function pod(S, mod) {
     }
     return { status: 400, j: { ok: false, fout: 'opdracht: zoek, tools (Socev); registreer, link, meet, toelaat, stand (machinekamer)' } };
   }
-  // Terugkeer na Davids inlog: GET met code, state en iss (response_mode query). Alles anders: kaal 404.
+  // wv4524: na een terugkeer met code die NIET tot een nieuwe koppeling leidde (oude link, mislukte wissel) kan AI Report de bestaande
+  // grant al hebben ingetrokken. Eén verversronde meet dat; bij invalid_grant een box-rij 'herlink' (hooguit 1× per dag).
+  async function controle(aanleiding) {
+    while (verversBezig) { try { await verversBezig; } catch (e) {} }   // review MOET 1: een lopende ronde kan van vóór de intrekking zijn
+    toegang = null;
+    const v = await toegangHaal(true);
+    S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'controle', aanleiding: aanleiding, ok: v.ok === true, reden: v.reden || undefined }));
+    if (v.ok !== true && v.reden === 'grant') boxRij('herlink', 'oude inloglink gebruikt; koppeling bij AI Report ingetrokken');
+    return v;
+  }
+  // Terugkeer na Davids inlog: GET met code, state en iss (response_mode query). Een state die we nooit uitgaven: kaal 404.
   function terugRoute(req, res) {
     const kaal404 = function () { if (!res.headersSent) { res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); res.end('niet gevonden'); } };
     req.resume();
@@ -586,18 +634,27 @@ function pod(S, mod) {
     if (!/^[0-9a-f]{64}$/.test(state) || code.length > 2000 || /[^\x21-\x7e]/.test(code) || iss.length > 200 || fout.length > 100 || (!code && !fout)) return kaal404();
     res._log = { aireport_terug: 1 };
     if (!S.rolPrimair()) return S.bankPagina(res, 503, 'Even niet beschikbaar', 'Er is niets gekoppeld. Probeer het later opnieuw met een nieuwe link van Socev.');
-    if (!am.stateOpen(S.AIREPORT_DIR, state)) return kaal404();
+    if (!am.stateSoort(S.AIREPORT_DIR, state)) return kaal404();
     const t = Date.now();
     while (terugTijden.length && t - terugTijden[0] > 3600000) terugTijden.shift();
     if (terugTijden.length >= TERUG_PER_UUR) { res.writeHead(429, { 'Content-Type': 'text/plain' }); return res.end('te vaak'); }
     terugTijden.push(t);
-    am.terug(deps(), state, code, iss, fout ? 'ja' : '').then(function (u) {
+    am.terug(deps(), state, code, iss, fout ? 'ja' : '').then(async function (u) {
       res._log.aireport = u.soort;
-      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, fout: u.fout || undefined, verloopt_s: u.verloopt_s || undefined, nood: u.nood || undefined }));
+      S.schrijfLog(S.nu() + ' aireport ' + S.velden({ opdracht: 'terug', soort: u.soort, reden: u.reden, herhaald: u.herhaald ? 1 : undefined, fout: u.fout || undefined, verloopt_s: u.verloopt_s || undefined, nood: u.nood || undefined }));
       if (u.soort === 'dicht') return kaal404();
       if (u.soort === 'bezig') return S.bankPagina(res, 503, 'Nog even geduld', 'Socev was net bezig met AI Report. Laad deze pagina over een minuut opnieuw; de link is nog geldig.');
+      if (u.soort === 'al') return S.bankPagina(res, 200, 'Al verwerkt', 'Deze inlog is al verwerkt. Je kunt dit venster sluiten.');
+      if (u.soort === 'verlopen') {
+        if (fout || !code) return S.bankPagina(res, 410, 'Link verlopen', 'Deze link was al gebruikt of is verlopen. Er is niets veranderd.');
+        const v = await controle('verlopen');
+        return S.bankPagina(res, 410, 'Link verlopen', v.ok === true ? 'Deze link was al gebruikt of is verlopen. De koppeling met AI Report werkt nog; je hoeft niets te doen.'
+          : v.reden === 'grant' || v.reden === 'dood' ? 'Deze link was al gebruikt of is verlopen, en AI Report heeft daardoor de bestaande koppeling ingetrokken. Vraag Socev om een nieuwe link.'
+            : 'Deze link was al gebruikt of is verlopen. Er is niets gekoppeld; vraag om een nieuwe link als Socev niet in AI Report kan zoeken.');
+      }
       if (u.soort !== 'gekoppeld') {
         if (u.reden === 'scope') boxRij('scope', 'inlog geweigerd: bredere scope dan articles:read');
+        if (code && !fout && u.reden !== 'iss') await controle(u.herhaald ? 'herhaald' : 'mislukt');   // AI Report kan de oude grant al hebben ingetrokken
         return S.bankPagina(res, 200, 'Niet gekoppeld', 'De koppeling werd afgebroken of lukte niet. Er is niets bewaard. Wil je het opnieuw proberen, vraag dan om een nieuwe link.');
       }
       try { mapKlaar(S.AIREPORT_DIR); schrijfAtomair(pd('gekoppeld.json'), { tijd: new Date().toISOString() }); } catch (e) {}
@@ -627,5 +684,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { pod, kind, REDIRECT, METHODEN, RESOURCE, ISSUER, SCOPE, leesToets, verzoekToets, toegelatenLees, leeslijstZet, linkMaak, stateOpen, stateNeem,
+module.exports = { pod, kind, REDIRECT, METHODEN, RESOURCE, ISSUER, SCOPE, STATE_MS, leesToets, verzoekToets, toegelatenLees, leeslijstZet, linkMaak, stateOpen, stateSoort, stateNeem,
   ververs, terug, slotNeem, slotLos, noodLees, doodLees, clientLees, scopeOk, rpcUit, sha, AiFout };

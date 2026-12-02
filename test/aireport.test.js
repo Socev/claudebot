@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), http = req
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aireport-toets-'));
 const SCRIPT = path.join(__dirname, '..', 'aireport.js');
-const nep = { scope: 'articles:read', challenge: null, refresh: null, access: null, n: 0, calls: [], regs: 0 };
+const nep = { scope: 'articles:read', challenge: null, refresh: null, access: null, n: 0, calls: [], regs: 0, wissels: 0 };
 function b64url(b) { return Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 // tokens in de vorm van AI Report: <gebruiker>:<grant>:<geheim> (wv4469)
 function tokens() { nep.n++; nep.access = 'auth0|proefgebruiker:grant' + nep.n + ':accxxxxxxxxxxxx'; nep.refresh = 'auth0|proefgebruiker:grant' + nep.n + ':refxxxxxxxxxxxx'; return { access_token: nep.access, refresh_token: nep.refresh, token_type: 'Bearer', expires_in: 3600, scope: nep.scope }; }
@@ -23,7 +23,8 @@ const server = http.createServer(function (req, res) {
       const f = new URLSearchParams(body);
       if (f.get('client_id') !== 'proefclient-1' || f.get('resource') !== 'https://mcp.aireport.nl/mcp' || req.headers.authorization) return stuur(400, { error: 'invalid_client' });
       if (f.get('grant_type') === 'authorization_code') {
-        if (f.get('code') !== 'goedecode' || b64url(crypto.createHash('sha256').update(f.get('code_verifier') || '').digest()) !== nep.challenge) return stuur(400, { error: 'invalid_grant' });
+        nep.wissels++;
+        if (!/^goedecode\d*$/.test(f.get('code') || '') || b64url(crypto.createHash('sha256').update(f.get('code_verifier') || '').digest()) !== nep.challenge) return stuur(400, { error: 'invalid_grant' });
         return stuur(200, tokens());
       }
       if (f.get('grant_type') === 'refresh_token') { if (f.get('refresh_token') !== nep.refresh) return stuur(400, { error: 'invalid_grant', error_description: 'Grant not found: auth0|x:g:geheim' }); return stuur(200, tokens()); }
@@ -140,7 +141,9 @@ test('terugkeer gelukt: refresh in de kluis, gekoppeld, toollijst gemeten; state
   assert.deepStrictEqual(t.lijst.map(function (x) { return x.naam + ':' + x.alleen_lezen; }), ['search_articles:true', 'publish_article:false', 'vaag:null']);
   assert.strictEqual(t.alleen_lezen, 1);
   assert.ok(!fs.readFileSync(path.join(DIR, 'tools.json'), 'utf8').includes('acc-proef'), 'geen token in tools.json');
-  assert.strictEqual((await terugRoep(url)).status, 404, 'tweede keer dezelfde state');
+  const w = nep.wissels, r2 = await terugRoep(url);
+  assert.strictEqual(r2.status, 200); assert.match(r2.body, /^Al verwerkt/, 'zelfde code nog eens (herladen) = al verwerkt (wv4524)');
+  assert.strictEqual(nep.wissels, w, 'geen tweede wissel van dezelfde code');
 });
 
 test('leeslijst: alleen gemeten alleen-lezen tools; zoeken alleen toegelaten tool en velden', async function () {
@@ -202,4 +205,74 @@ test('verversen: rotatie in de kluis; invalid_grant met nieuwer token in de klui
   assert.ok(!/[:|]/.test(v3.fout.slice(v3.fout.indexOf('('))), 'geen tokenvorm in de omschrijving');
   const v4 = await am.ververs(deps);
   assert.strictEqual(v4.reden, 'dood');
+});
+
+// ── wv4524: hergebruikte inloglink ────────────────────────────────────────────────────────────────────────────────────
+// Nep-AI Report gedraagt zich als workers-oauth-provider: een nieuwe toestemming trekt de vorige grant in (oude refresh = invalid_grant).
+function intrekken() { nep.n++; nep.refresh = 'auth0|proefgebruiker:grant' + nep.n + ':refxxxxxxxxxxxx'; nep.access = 'auth0|proefgebruiker:grant' + nep.n + ':accxxxxxxxxxxxx'; }
+function statesZet(f) { const p = path.join(DIR, 'states.json'); const s = JSON.parse(fs.readFileSync(p, 'utf8')); f(s); fs.writeFileSync(p, JSON.stringify(s)); }
+function sha(t) { return crypto.createHash('sha256').update(t).digest('hex'); }
+
+test('hergebruikte link (A): gebruikte state + nieuwe code = alsnog ingewisseld, kluis bijgewerkt, herhaald=1', async function () {
+  const l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  nep.challenge = new URL(l).searchParams.get('code_challenge');
+  const st = stateUit(l);
+  assert.match((await terugRoep('/aireport/terug?code=goedecode&iss=https%3A%2F%2Fmcp.aireport.nl&state=' + st)).body, /^Gekoppeld/);
+  const eerste = kluis;
+  assert.strictEqual(am.doodLees(DIR), null);
+  // een dag later opent David dezelfde oude knop en geeft opnieuw toestemming: AI Report trekt de grant in en geeft een nieuwe code
+  statesZet(function (s) { s[sha(st)].sinds = new Date(Date.now() - 24 * 3600 * 1000).toISOString(); });
+  intrekken();
+  const w = nep.wissels, n = logs.length;
+  const r = await terugRoep('/aireport/terug?code=goedecode2&iss=https%3A%2F%2Fmcp.aireport.nl&state=' + st);
+  assert.strictEqual(r.status, 200); assert.match(r.body, /^Gekoppeld/);
+  assert.strictEqual(nep.wissels, w + 1, 'de nieuwe code is ingewisseld');
+  assert.notStrictEqual(kluis, eerste); assert.strictEqual(kluis, nep.refresh, 'kluis heeft het nieuwe token');
+  assert.ok(logs.slice(n).some(function (x) { return /"opdracht":"terug"/.test(x) && /"soort":"gekoppeld"/.test(x) && /"herhaald":1/.test(x); }), 'log herhaald=1');
+  assert.ok(!logs.join('\n').includes('goedecode2'), 'geen code in het log');
+  const w2 = nep.wissels;
+  assert.match((await terugRoep('/aireport/terug?code=goedecode&iss=https%3A%2F%2Fmcp.aireport.nl&state=' + st)).body, /^Al verwerkt/, 'oude code A na B herladen (review ZOU 1)');
+  assert.strictEqual(nep.wissels, w2);
+  const v = await am.ververs(P.deps());
+  assert.strictEqual(v.ok, true, 'koppeling leeft: ' + JSON.stringify(v));
+});
+
+test('verlopen link (B): bekende state > 72 u met code = geen wissel, meten, ingetrokken → 410 + box-rij herlink en dood', async function () {
+  const l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  const st = stateUit(l);
+  statesZet(function (s) { s[sha(st)].sinds = new Date(Date.now() - am.STATE_MS - 3600 * 1000).toISOString(); });
+  // koppeling leeft nog (David brak af na de toestemming? nee: code zonder intrekking) → 'werkt nog', geen box-rij
+  const w = nep.wissels, boxVoor = box;
+  let r = await terugRoep('/aireport/terug?code=goedecode&state=' + st);
+  assert.strictEqual(r.status, 410); assert.match(r.body, /^Link verlopen/);
+  assert.strictEqual(nep.wissels, w, 'geen wissel op een verlopen state');
+  assert.strictEqual(box, boxVoor, 'koppeling leeft: geen box-rij');
+  assert.strictEqual(am.doodLees(DIR), null);
+  // nu wél ingetrokken door de nieuwe toestemming
+  intrekken();
+  const n = logs.length;
+  r = await terugRoep('/aireport/terug?code=goedecode3&state=' + st);
+  assert.strictEqual(r.status, 410);
+  assert.strictEqual(nep.wissels, w, 'nog steeds geen wissel');
+  assert.match(box, /aireport-herlink-/, 'box-rij herlink');
+  assert.ok(!/aireport-grant-/.test(box), 'geen dubbele grant-rij');
+  assert.ok(am.doodLees(DIR), 'dood.json gezet door de meting');
+  assert.ok(logs.slice(n).some(function (x) { return /"opdracht":"controle"/.test(x) && /"aanleiding":"verlopen"/.test(x) && /"reden":"grant"/.test(x); }));
+  // de verifier staat na 72 u niet meer op schijf (opruimen bij de volgende schrijfactie)
+  await P.smal({ opdracht: 'link' }, { mk: true });
+  const s = JSON.parse(fs.readFileSync(path.join(DIR, 'states.json'), 'utf8'))[sha(st)];
+  assert.ok(s && !('verifier' in s), 'verifier weg na STATE_MS, rij nog herkenbaar');
+});
+
+test('onbekende of opgeruimde state: kaal 404, geen meting, geen dood', async function () {
+  const l = (await P.smal({ opdracht: 'link' }, { mk: true })).j.url;
+  const st = stateUit(l);
+  statesZet(function (s) { s[sha(st)].sinds = new Date(Date.now() - 31 * 24 * 3600 * 1000).toISOString(); });
+  await P.smal({ opdracht: 'link' }, { mk: true });   // ruimt rijen > 30 dagen op
+  try { fs.unlinkSync(path.join(DIR, 'dood.json')); } catch (e) {}
+  const n = logs.length;
+  assert.strictEqual((await terugRoep('/aireport/terug?code=goedecode&state=' + st)).status, 404);
+  assert.strictEqual((await terugRoep('/aireport/terug?code=goedecode&state=' + 'b'.repeat(64))).status, 404);
+  assert.ok(!logs.slice(n).some(function (x) { return /aireport/.test(x); }), 'geen terug- of controle-log');
+  assert.strictEqual(am.doodLees(DIR), null);
 });
