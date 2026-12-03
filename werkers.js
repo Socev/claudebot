@@ -403,7 +403,7 @@ function markdown(st, datum) {
 }
 
 // ── CLI voor de Data Manager-ronde (en de machinekamer): node werkers.js ronde [--md <pad>] [--json <pad>] ──
-// Leest n8n (N8N_API_URL of N8N_MCP_URL + N8N_API_KEY) en de hartslag (SUPABASE_MCP_TOKEN, Management API, alleen een SELECT).
+// Leest n8n (N8N_API_URL of N8N_MCP_URL + N8N_API_KEY) en de hartslag (eigen databank via /app/sb-sql, SB_SQL_LOKAAL=1, alleen een SELECT).
 // Uitvoer: de check als JSON op stdout. Exit 0 = alles in het register, 1 = bevinding, 2 = meetfout.
 async function haalN8n() {
   const u = String(process.env.N8N_API_URL || process.env.N8N_MCP_URL || ''), i = u.indexOf('/mcp');
@@ -423,13 +423,11 @@ async function haalN8n() {
   }
   throw new Error('n8n: meer dan 40 pagina\'s');
 }
-const SB_PROJECT = 'tiwfbqwttnknnblhqpoo';
 
-// wv3180: beheer-SQL — zonder SB_SQL_LOKAAL=1 de Supabase-Management-API (oude gedrag), met SB_SQL_LOKAAL=1 /app/sb-sql (eigen Postgres
+// wv3180/wv3896: beheer-SQL alleen nog met SB_SQL_LOKAAL=1 via /app/sb-sql (eigen Postgres
 // over de socket, zelfde uitvoervorm). Geeft een Response; null = geen toegang. Kindproces met minimale omgeving, query via stdin.
 function sbBeheerKan() {
-  if (process.env.SB_SQL_LOKAAL === '1') return true;
-  return !!(SB_PROJECT && process.env.SUPABASE_MCP_TOKEN);
+  return process.env.SB_SQL_LOKAAL === '1';   // wv3896: de Management-API-terugval naar het oude Supabase-project is weg
 }
 function sbBeheerQuery(sql, opties) {
   const o = opties || {};
@@ -453,14 +451,10 @@ function sbBeheerQuery(sql, opties) {
       k.stdin.end(sql);
     });
   }
-  const ref = SB_PROJECT;
-  if (!ref || !process.env.SUPABASE_MCP_TOKEN) return Promise.resolve(null);
-  return fetch('https://api.supabase.com/v1/projects/' + ref + '/database/query', { method: 'POST', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + process.env.SUPABASE_MCP_TOKEN, 'Content-Type': 'application/json', 'User-Agent': o.ua || 'socev-pod/1' },
-    body: JSON.stringify({ query: sql }), signal: AbortSignal.timeout(ms) });
+  return Promise.resolve(null);   // wv3896: zonder SB_SQL_LOKAAL geen toegang (geen terugval naar Supabase meer)
 }
 async function haalHartslag() {
-  if (!sbBeheerKan()) throw new Error('SUPABASE_MCP_TOKEN ontbreekt');
+  if (!sbBeheerKan()) throw new Error('geen eigen databank (SB_SQL_LOKAAL)');
   const r = await sbBeheerQuery('select component, drempel_min, laatste_ronde, minuten_sinds, oordeel from public.mk_hartslag_stand()', { ua: 'socev-werkers/1.0', ms: 30000 });
   if (!r.ok) throw new Error('supabase http ' + r.status);
   const j = await r.json();
@@ -469,7 +463,7 @@ async function haalHartslag() {
 }
 // wv1733: schakelaarstand (dezelfde RPC als de pod); fout = null, dan telt een uitgezette werker als 'uit of weg' en staat er een fout bij
 async function haalSchakelaars() {
-  if (!sbBeheerKan()) throw new Error('SUPABASE_MCP_TOKEN ontbreekt');
+  if (!sbBeheerKan()) throw new Error('geen eigen databank (SB_SQL_LOKAAL)');
   const r = await sbBeheerQuery('select public.mk_schakelaar_stand() as s', { ua: 'socev-werkers/1.0', ms: 30000 });
   if (!r.ok) throw new Error('supabase schakelaar http ' + r.status);
   const j = await r.json();

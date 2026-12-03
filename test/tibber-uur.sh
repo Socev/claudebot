@@ -173,9 +173,9 @@ srv.listen(0, '127.0.0.1', async function () {
     const BOX = path.join(W, '00_Systeem', 'Meldingen', 'machinekamer.md');
     fs.writeFileSync(BOX, '# box\n\n## [direct] 2026-11-01 10:00 — oude rij\n- status: open\n');
     const penv = { PATH: process.env.PATH, HOME: W, TZ: 'Europe/Amsterdam', TIBBER_DIR: DIR3, TIBBER_SCRIPT: path.join(W, 'bestaat-niet.js'), TIBBER_GQL_BASIS: BASIS, TIBBER_PAUZE_MS: '0',
-      TIBBER_UUR_SCRIPT: SCRIPT, SUPABASE_URL: 'https://abcdef.supabase.co', SUPABASE_MCP_TOKEN: 'pat-geheim', ANDERE_SLEUTEL: 'mag-niet-mee' };
+      TIBBER_UUR_SCRIPT: SCRIPT, SB_SQL_LOKAAL: '1', ANDERE_SLEUTEL: 'mag-niet-mee' };
     let primair = true;
-    const g = { require, fs, path, crypto, Buffer, console, URL, URLSearchParams, setTimeout, clearTimeout, AbortSignal, Promise, JSON, Date, spawn, VAULT: W, __dirname: process.cwd(),
+    const g = { require, fs, path, crypto, Buffer, console, URL, URLSearchParams, setTimeout, clearTimeout, Response, AbortSignal, Promise, JSON, Date, spawn, VAULT: W, __dirname: process.cwd(),
       process: { env: penv, execPath: process.execPath, pid: process.pid },
       reqPath: (req) => req.url, SERVER_ECHT: false, appStaat: { tellers: {} },   // appStaat: het knipsel zet sinds wv3586 appStaat.tellers.energie
        schrijfLog: (x) => logs.push(x), nu: () => '2026-11-08 08:00:00', velden: (o) => Object.keys(o).filter((k) => o[k] != null && o[k] !== '').map((k) => k + '=' + o[k]).join(' '),
@@ -189,6 +189,8 @@ srv.listen(0, '127.0.0.1', async function () {
         return { ok: false, status: 400, json: async () => ({}), text: async () => 'fout met ' + q };
       } };
     vm.createContext(g);
+    const nepSb = await require(path.resolve('test/nep-sb-sql.js')).maak(W, (q) => g.fetch('https://api.supabase.com/v1/projects/abcdef/database/query', { method: 'POST', body: JSON.stringify({ query: q }), headers: { Authorization: 'Bearer pat-geheim' } }));   // wv3896: beheer-SQL alleen via sb-sql
+    g.process.env.SB_SQL_BIN = nepSb.bin;
     vm.runInContext((function () { const a = ssrc.indexOf('/* sbBeheer:begin'), b = ssrc.indexOf('/* sbBeheer:einde */'); if (a < 0 || b < a) throw new Error('sbBeheer-blok niet gevonden'); return ssrc.slice(a, b); })() + '\n' + ssrc.slice(k1, k2) + '\n' + ssrc.slice(b1, b2) + '\n;globalThis.__t = { tibberSmal, tibberInfo, tibberUurDraai, tibberUurNaBankRonde, tibberUurLees };', g);
     const S = g.__t;
     M.eind = Math.floor(Date.now() / 3600000) * 3600000; M.leeg = 8; M.log = [];

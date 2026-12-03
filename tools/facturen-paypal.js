@@ -11,7 +11,7 @@
  *   node tools/facturen-paypal.js aansluiting [--maand JJJJ-MM] [--entiteit …]   per "PayPal Europe"-post op de bank
  *   node tools/facturen-paypal.js betalingen [--tekst …] [--sinds JJJJ-MM-DD]
  *
- * De sleutel komt op het moment van gebruik uit de kluis (Management-API, SUPABASE_URL + SUPABASE_MCP_TOKEN) en gaat alleen naar
+ * De sleutel komt op het moment van gebruik uit de kluis (eigen databank via /app/sb-sql, SB_SQL_LOKAAL=1) en gaat alleen naar
  * paypal-zakelijk-lezer.js; nooit in een uitvoer of log. Weigert te schrijven als de database een ander schema heeft dan deze code.
  */
 'use strict';
@@ -20,11 +20,10 @@ const D = require(path.join(__dirname, '..', 'facturen-db.js'));
 const P = require(path.join(__dirname, '..', 'facturen-paypal.js'));
 const L = require(path.join(__dirname, '..', 'paypal-zakelijk-lezer.js'));
 
-// wv3180: beheer-SQL — zonder SB_SQL_LOKAAL=1 de Supabase-Management-API (oude gedrag), met SB_SQL_LOKAAL=1 /app/sb-sql (eigen Postgres
+// wv3180/wv3896: beheer-SQL alleen nog met SB_SQL_LOKAAL=1 via /app/sb-sql (eigen Postgres
 // over de socket, zelfde uitvoervorm). Geeft een Response; null = geen toegang. Kindproces met minimale omgeving, query via stdin.
 function sbBeheerKan() {
-  if (process.env.SB_SQL_LOKAAL === '1') return true;
-  return !!(((/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || '')) || [])[1] || '') && process.env.SUPABASE_MCP_TOKEN);
+  return process.env.SB_SQL_LOKAAL === '1';   // wv3896: de Management-API-terugval naar het oude Supabase-project is weg
 }
 function sbBeheerQuery(sql, opties) {
   const o = opties || {};
@@ -48,11 +47,7 @@ function sbBeheerQuery(sql, opties) {
       k.stdin.end(sql);
     });
   }
-  const ref = ((/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || '')) || [])[1] || '');
-  if (!ref || !process.env.SUPABASE_MCP_TOKEN) return Promise.resolve(null);
-  return fetch('https://api.supabase.com/v1/projects/' + ref + '/database/query', { method: 'POST', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + process.env.SUPABASE_MCP_TOKEN, 'Content-Type': 'application/json', 'User-Agent': o.ua || 'socev-pod/1' },
-    body: JSON.stringify({ query: sql }), signal: AbortSignal.timeout(ms) });
+  return Promise.resolve(null);   // wv3896: zonder SB_SQL_LOKAAL geen toegang (geen terugval naar Supabase meer)
 }
 
 const DIR = process.env.FACTUREN_DIR || '/opt/data/facturen';
@@ -70,7 +65,7 @@ function openGoed(schrijven) {
   return D.open(DIR);
 }
 async function sleutels() {
-  if (!sbBeheerKan()) throw new Error('kluistoegang ontbreekt (SUPABASE_URL of SUPABASE_MCP_TOKEN)');
+  if (!sbBeheerKan()) throw new Error('kluistoegang ontbreekt (SB_SQL_LOKAAL)');
   const r = await sbBeheerQuery("select name, decrypted_secret as w from vault.decrypted_secrets where name in ('paypal_zakelijk_client_id', 'paypal_zakelijk_secret')", { ua: 'socev-facturen-paypal/1', ms: 20000 });
   if (!r.ok) throw new Error('kluis gaf HTTP ' + r.status);
   const w = { id: '', geheim: '' };

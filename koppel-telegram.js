@@ -18,8 +18,8 @@
  *     leesbaar voor elk proces van dezelfde gebruiker.
  *   - Het script verstuurt geen berichten en markeert niets als gelezen.
  *
- * ENV: TELEGRAM_API_ID, TELEGRAM_API_HASH. De Supabase-adressering zit ingebouwd
- * (zie hieronder) en is met SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY te overschrijven.
+ * ENV: TELEGRAM_API_ID, TELEGRAM_API_HASH, SUPABASE_URL (in de pod altijd gezet: de eigen databank,
+ * http://127.0.0.1:8091). De publieke sleutel zit ingebouwd (zie hieronder), te overschrijven met SUPABASE_PUBLISHABLE_KEY.
  */
 const readline = require('readline');
 
@@ -36,7 +36,8 @@ const readline = require('readline');
 // terwijl het hem nodig heeft om de sessie via sb_secret_toevoegen weg te
 // schrijven. Twee goede regels die elkaar bijten; deze terugval lost dat op
 // zonder het wissen te verzwakken. De omgeving blijft leidend.
-const SUPABASE_URL_STANDAARD = 'https://tiwfbqwttnknnblhqpoo.supabase.co';
+// wv3896 (3-12-2026): geen ingebouwd adres meer; de terugval naar het oude Supabase-project is weg. De
+// sleutel blijft: de luik van de eigen databank (db-luik.js) herkent deze publieke sleutel (gemeten 3-12).
 const SUPABASE_PUBLISHABLE_STANDAARD = 'sb_publishable_aW96y8tmzTVc0_VKqSOLRg_LgBckhLO';
 
 // Eenmalige invoercode voor de Vault-RPC. Bewust in de code: hij is één keer
@@ -57,9 +58,9 @@ function vraag(rl, tekst) {
 async function naarVault(sessie) {
   // Env wint; ontbreekt hij, dan de ingebouwde publieke waarde. Dat laatste is de
   // normale situatie in de pod, want de wrapper heeft de key dan net gewist.
-  const url = process.env.SUPABASE_URL || SUPABASE_URL_STANDAARD;
+  const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_PUBLISHABLE_STANDAARD;
-  if (!url || !key) throw new Error('Geen Supabase-adres of publishable key beschikbaar.');
+  if (!url || !key) throw new Error('Geen databankadres (SUPABASE_URL) of publishable key beschikbaar.');
 
   const res = await fetch(url + '/rest/v1/rpc/sb_secret_toevoegen', {
     method: 'POST',

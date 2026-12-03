@@ -519,9 +519,9 @@ srv.listen(0, '127.0.0.1', async function () {
     fs.mkdirSync(path.join(W, '10_Zakelijk', 'Tolgaarde', 'Medewerkers'), { recursive: true });
     fs.writeFileSync(path.join(W, '10_Zakelijk', 'Tolgaarde', 'Medewerkers', 'Anna Proef.md'), '---\ntype: medewerker\nentiteit_id: TG\nstatus: actief\naliases: ["Anna Proef", "A. Proef"]\n---\n# Anna\n');
     fs.writeFileSync(path.join(W, '10_Zakelijk', 'Tolgaarde', 'Medewerkers', 'Overzicht.md'), '---\ntype: index\n---\n');
-    const g = { require, fs, path, crypto, Buffer, console, URL, URLSearchParams, setTimeout, clearTimeout, AbortSignal, Promise, JSON, Date, spawn, VAULT: W, __dirname: process.cwd(),
+    const g = { require, fs, path, crypto, Buffer, console, URL, URLSearchParams, setTimeout, clearTimeout, Response, AbortSignal, Promise, JSON, Date, spawn, VAULT: W, __dirname: process.cwd(),
       process: { env: { PATH: process.env.PATH, HOME: W, TZ: 'Europe/Amsterdam', NMBRS_DIR: DIR2, NMBRS_SCRIPT: SCRIPT, NMBRS_AUTH_BASIS: BASIS, NMBRS_API_BASIS: BASIS, NMBRS_PAUZE_MS: '0',
-        SUPABASE_URL: 'https://abcdef.supabase.co', SUPABASE_MCP_TOKEN: 'pat-geheim', ANDERE_SLEUTEL: 'mag-niet-mee' }, execPath: process.execPath, pid: process.pid },
+        SB_SQL_LOKAAL: '1', ANDERE_SLEUTEL: 'mag-niet-mee' }, execPath: process.execPath, pid: process.pid },
       reqPath: (req) => { const i = req.url.indexOf('?'); return i < 0 ? req.url : req.url.slice(0, i); },
       schrijfLog: (x) => logs.push(x), nu: () => '2026-11-08 12:00:00', velden: (o) => Object.keys(o).filter((k) => o[k] != null && o[k] !== '').map((k) => k + '=' + o[k]).join(' '),
       logError: (w, e) => logs.push('fout ' + w + ' ' + (e && e.message)), rolPrimair: () => true,
@@ -541,6 +541,8 @@ srv.listen(0, '127.0.0.1', async function () {
         return { ok: false, status: 400, json: async () => ({}), text: async () => 'fout met ' + q };
       } };
     vm.createContext(g);
+    const nepSb = await require(path.resolve('test/nep-sb-sql.js')).maak(W, (q) => g.fetch('https://api.supabase.com/v1/projects/abcdef/database/query', { method: 'POST', body: JSON.stringify({ query: q }), headers: { Authorization: 'Bearer pat-geheim' } }));   // wv3896: beheer-SQL alleen via sb-sql
+    g.process.env.SB_SQL_BIN = nepSb.bin;
     vm.runInContext((function () { const a = ssrc.indexOf('/* sbBeheer:begin'), b = ssrc.indexOf('/* sbBeheer:einde */'); if (a < 0 || b < a) throw new Error('sbBeheer-blok niet gevonden'); return ssrc.slice(a, b); })() + '\n' + ssrc.slice(k1, k2) + '\n' + ssrc.slice(b1, b2) + '\n;globalThis.__t = { nmbrsTerug, nmbrsSmal, nmbrsInfo, nmbrsRondeDraai, nmbrsVaultMedewerkers };', g);
     const S = g.__t;
     async function vraag(url, methode) { let res; const p = new Promise((k) => { res = { statusCode: 0, headersSent: false, _log: {}, writeHead(st) { this.statusCode = st; this.headersSent = true; }, end(t) { k({ status: this.statusCode, tekst: String(t || '') }); } }; }); S.nmbrsTerug({ url: url, method: methode || 'GET', resume() {} }, res); return p; }

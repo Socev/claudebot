@@ -18,11 +18,10 @@ const path = require('path');
 const D = require(path.join(__dirname, '..', 'facturen-db.js'));
 const F = require(path.join(__dirname, '..', 'facturen.js'));
 
-// wv3180: beheer-SQL — zonder SB_SQL_LOKAAL=1 de Supabase-Management-API (oude gedrag), met SB_SQL_LOKAAL=1 /app/sb-sql (eigen Postgres
+// wv3180/wv3896: beheer-SQL alleen nog met SB_SQL_LOKAAL=1 via /app/sb-sql (eigen Postgres
 // over de socket, zelfde uitvoervorm). Geeft een Response; null = geen toegang. Kindproces met minimale omgeving, query via stdin.
 function sbBeheerKan() {
-  if (process.env.SB_SQL_LOKAAL === '1') return true;
-  return !!(((/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || '')) || [])[1] || '') && process.env.SUPABASE_MCP_TOKEN);
+  return process.env.SB_SQL_LOKAAL === '1';   // wv3896: de Management-API-terugval naar het oude Supabase-project is weg
 }
 function sbBeheerQuery(sql, opties) {
   const o = opties || {};
@@ -46,11 +45,7 @@ function sbBeheerQuery(sql, opties) {
       k.stdin.end(sql);
     });
   }
-  const ref = ((/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || '')) || [])[1] || '');
-  if (!ref || !process.env.SUPABASE_MCP_TOKEN) return Promise.resolve(null);
-  return fetch('https://api.supabase.com/v1/projects/' + ref + '/database/query', { method: 'POST', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + process.env.SUPABASE_MCP_TOKEN, 'Content-Type': 'application/json', 'User-Agent': o.ua || 'socev-pod/1' },
-    body: JSON.stringify({ query: sql }), signal: AbortSignal.timeout(ms) });
+  return Promise.resolve(null);   // wv3896: zonder SB_SQL_LOKAAL geen toegang (geen terugval naar Supabase meer)
 }
 
 const DIR = process.env.FACTUREN_DIR || '/opt/data/facturen';
@@ -58,9 +53,9 @@ const DIR = process.env.FACTUREN_DIR || '/opt/data/facturen';
 const KAART = { TOLGAARDE: 'tolgaarde', GROENHOUTEN: 'groenhouten', PNN: 'holding', PHBV: 'praktijkhouders_bv', POHGGZ: 'kostenmaatschap', SLOEL: 'sloel', SWW: 'pot', SEL: 'sel' };
 
 // Supabase Management-API (SQL, alleen SELECT): het schema facturen staat niet in PostgREST (alleen public). Sleutel uit de omgeving
-// (SUPABASE_MCP_TOKEN), nooit als argument. Vaste query's zonder invoer van buiten.
+// (SB_SQL_LOKAAL=1, /app/sb-sql), nooit als argument. Vaste query's zonder invoer van buiten.
 async function haal(tabel, select, filter) {
-  if (!sbBeheerKan()) throw new Error('SUPABASE_URL of SUPABASE_MCP_TOKEN ontbreekt in de omgeving');
+  if (!sbBeheerKan()) throw new Error('geen eigen databank (SB_SQL_LOKAAL) in de omgeving');
   if (!/^[a-z_]+$/.test(tabel) || !/^[a-z_,]+$/.test(select)) throw new Error('vaste query');
   const q = 'select ' + select + ' from facturen.' + tabel + ' where ' + filter + ' order by id';
   const r = await sbBeheerQuery(q, { ms: 120000 });   // voorheen zonder tijdgrens; grote tabellen

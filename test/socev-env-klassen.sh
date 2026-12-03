@@ -105,7 +105,13 @@ const env = Object.assign({}, process.env, geheim, mag, {
   PORT: String(poort), PATH: path.join(W, 'bin') + ':' + process.env.PATH });
 delete env.SOCEV_AGENT_RUN;
 env.AGENT_WEBHOOK_URL = 'http://127.0.0.1:' + rpc.address().port + '/agentrapport';   // wv424b #9: payload vangen
-env.SMAL_CF_BASIS = 'http://127.0.0.1:' + rpc.address().port; env.SMAL_SB_MGMT = 'http://127.0.0.1:' + rpc.address().port; env.SMAL_TG_SCRIPT = path.join(W, 'tg.js');
+env.SMAL_CF_BASIS = 'http://127.0.0.1:' + rpc.address().port; env.SMAL_TG_SCRIPT = path.join(W, 'tg.js');
+// wv3896: beheer-SQL alleen nog via sb-sql; deze nep stuurt de query naar de nep-databank van deze toets (zelfde pad als vroeger de Management-API)
+fs.writeFileSync(path.join(W, 'nep-sb-sql'), '#!' + process.execPath + '\n' + "const http = require('http'); let q = ''; process.stdin.on('data', (d) => { q += d; }); process.stdin.on('end', () => {" +
+  " const r = http.request({ host: '127.0.0.1', port: " + rpc.address().port + ", method: 'POST', path: '/v1/projects/proef/database/query' }, (res) => { let t = ''; res.on('data', (d) => { t += d; });" +
+  " res.on('end', () => { if (res.statusCode === 200) { process.stdout.write(t); process.exit(0); } let m = t; try { m = JSON.parse(t).message || t; } catch (e) {} process.stderr.write(JSON.stringify({ message: m }) + '\\n'); process.exit(1); }); });" +
+  " r.end(JSON.stringify({ query: q })); });", { mode: 0o755 });
+env.SB_SQL_LOKAAL = '1'; env.SB_SQL_BIN = path.join(W, 'nep-sb-sql');
 env.VAULTZOEK_SOCKET = path.join(W, 'geen-pg');   // wv3295: nooit de echte databank
 return spawn(process.execPath, [path.join(d, 'server.js')], { env, detached: true, stdio: ['ignore', fs.openSync(path.join(d, 'stdout.log'), 'a'), fs.openSync(path.join(d, 'stdout.log'), 'a')] });
 };
@@ -158,9 +164,9 @@ rpc.listen(0, '127.0.0.1', async function () {
     toets('C personeels-wachter: geen enkele beheersleutel (ook geen SUPABASE_MCP_TOKEN) en geen pas in de omgeving', sd && lekVan(sd).length === 0 && !sd.env.some((k) => /PAS/.test(k)), sd ? lekVan(sd).join(',') : 'geen spawn');
     let pw = null; for (let i = 0; i < 50 && !pw; i++) { try { pw = JSON.parse(fs.readFileSync(path.join(W, 'pasproef-hd.json'), 'utf8')); } catch (e) { await slaap(200); } }
     const nZet = mgmt.find((x) => /personeel_state_zet/.test(x.sql)) || {};
-    toets('H personeels-wachter: beurtpas in de jobmap; state personeel lees 200 + zet 200 (dollar-quote, PAT van de pod)',
+    toets('H personeels-wachter: beurtpas in de jobmap; state personeel lees 200 + zet 200 (dollar-quote, via sb-sql zonder PAT: wv3896)',
       pw && pw.pas && pw.state_lees.s === 200 && pw.state_lees.j.rijen[0].item_id === 'a' && pw.state_zet.s === 200 && pw.state_zet.j.ok === true
-      && /^select secondbrain\.personeel_state_zet\(\$w[0-9a-f]{12}\$\[\{"item_id":"a","toelichting":"met 'apostrof' en \$w\$"\}\]\$w[0-9a-f]{12}\$::jsonb\) as uit$/.test(nZet.sql) && nZet.auth === 'Bearer x',
+      && /^select secondbrain\.personeel_state_zet\(\$w[0-9a-f]{12}\$\[\{"item_id":"a","toelichting":"met 'apostrof' en \$w\$"\}\]\$w[0-9a-f]{12}\$::jsonb\) as uit$/.test(nZet.sql) && nZet.auth === undefined,
       pw ? JSON.stringify({ l: pw.state_lees, z: pw.state_zet, sql: nZet.sql }).slice(0, 300) : 'geen pasproef');
     toets('H personeels-wachter: andere tabel, sync, zorgdata, les en fin-sql 403; pas met een andere beurt 401',
       pw && pw.state_ander.s === 403 && pw.sync.s === 403 && pw.zd_lees.s === 403 && pw.les.s === 403 && pw.fin.s === 403 && pw.ander_beurt.s === 401,
@@ -191,7 +197,7 @@ rpc.listen(0, '127.0.0.1', async function () {
     await run('he', 'telegram-debug');
     const se = await wachtOp('he');
     toets('D machinekamer telegram-debug: wel N8N_API_KEY, N8N_MCP_TOKEN, API_SECRET, SUPABASE_SERVICE_ROLE', se && ['N8N_API_KEY', 'N8N_MCP_TOKEN', 'API_SECRET', 'SUPABASE_SERVICE_ROLE'].every((k) => se.env.includes(k)), se ? lekVan(se).join(',') : 'geen spawn');
-    toets('D telegram-debug: houdt SUPABASE_MCP_TOKEN (MK_ENV_WEG geldt alleen per genoemde sessie)', se && se.env.includes('SUPABASE_MCP_TOKEN'), se ? '' : 'geen spawn');
+    toets('D telegram-debug: geen SUPABASE_MCP_TOKEN meer (wv3896: server.js wist het oude beheertoken bij de start)', se && !se.env.includes('SUPABASE_MCP_TOKEN'), se ? '' : 'geen spawn');
     // wv640: n8n-git-backup = volle omgeving min MK_ENV_WEG (geen beheer-PAT), de rest van wat het script nodig heeft blijft.
     await run('hgb', 'n8n-git-backup');
     const sgb = await wachtOp('hgb');
@@ -199,10 +205,10 @@ rpc.listen(0, '127.0.0.1', async function () {
     toets('D n8n-git-backup: geen SUPABASE_MCP_TOKEN, wel N8N_API_KEY/N8N_MCP_TOKEN/API_SECRET/SERVICE_ROLE/SUPABASE_URL en de andere geheimen (poortdekking)',
       sgb && !sgb.env.includes('SUPABASE_MCP_TOKEN') && gbNodig.every((k) => sgb.env.includes(k)), sgb ? gbNodig.filter((k) => !sgb.env.includes(k)).concat(sgb.env.includes('SUPABASE_MCP_TOKEN') ? ['PAT!'] : []).join(',') : 'geen spawn');
     const verschil = se && sgb ? se.env.filter((k) => !sgb.env.includes(k)).concat(sgb.env.filter((k) => !se.env.includes(k)).map((k) => '+' + k)) : ['geen spawn'];
-    toets('D n8n-git-backup = omgeving van telegram-debug min precies SUPABASE_MCP_TOKEN (review wv640 #4)', verschil.length === 1 && verschil[0] === 'SUPABASE_MCP_TOKEN', verschil.join(','));
+    toets('D n8n-git-backup = omgeving van telegram-debug (review wv640 #4; sinds wv3896 is SUPABASE_MCP_TOKEN overal weg)', verschil.length === 0, verschil.join(','));
     await run('hdm', 'data-manager');   // wv844: weekronde Data Manager draait als machinekamer
     const sdm = await wachtOp('hdm');
-    toets('D data-manager: wel SUPABASE_MCP_TOKEN, N8N_API_KEY, CLOUDFLARE_API_TOKEN', sdm && ['SUPABASE_MCP_TOKEN', 'N8N_API_KEY', 'CLOUDFLARE_API_TOKEN'].every((k) => sdm.env.includes(k)), sdm ? lekVan(sdm).join(',') : 'geen spawn');
+    toets('D data-manager: wel N8N_API_KEY, CLOUDFLARE_API_TOKEN, geen SUPABASE_MCP_TOKEN (wv3896)', sdm && ['N8N_API_KEY', 'CLOUDFLARE_API_TOKEN'].every((k) => sdm.env.includes(k)) && !sdm.env.includes('SUPABASE_MCP_TOKEN'), sdm ? lekVan(sdm).join(',') : 'geen spawn');
     // wv2885: de werkruimte ghawa is weg; een niet-bestaande werkruimte start niets (400 aan de routegrens).
     const rf = await run('hf', 'telegram-debug', { workspace: 'ghawa' });
     toets('D telegram-debug in een niet-bestaande werkruimte (ghawa): 400, geen spawn', rf._status === 400 && rf.error === 'onbekende-workspace' && !spawns().some((x) => x.sleutel === 'hf'), JSON.stringify(rf).slice(0, 160));

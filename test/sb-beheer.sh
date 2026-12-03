@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test/sb-beheer.sh (wv3180) — sbBeheerQuery/sbBeheerKan in server.js, werkers.js en de twee tools: zonder SB_SQL_LOKAAL de
-# Management-API (nep-fetch), met SB_SQL_LOKAAL=1 het lokale /app/sb-sql (nep-script): query via stdin, minimale omgeving,
+# test/sb-beheer.sh (wv3180, wv3896) — sbBeheerQuery/sbBeheerKan in server.js, werkers.js en de twee tools: zonder SB_SQL_LOKAAL
+# geen toegang (null, geen fetch, ook niet met een oud Supabase-adres en token: wv3896), met SB_SQL_LOKAAL=1 het lokale /app/sb-sql (nep-script): query via stdin, minimale omgeving,
 # foutvorm "Failed to run sql query: …", status 201/400. Echte proef (optioneel): SB_BEHEER_ECHT_BIN = een sb-sql tegen een proefdatabank.
 set -u
 cd "$(dirname "$0")/.."
@@ -30,9 +30,9 @@ function helper(bestand, a, b) {
 }
 const bronnen = [
   ['server.js', helper('server.js', '/* sbBeheer:begin', '/* sbBeheer:einde */'), 'https://api.supabase.com/v1/projects/abcdef/database/query'],
-  ['werkers.js', "const SB_PROJECT = 'tiwfbqwttnknnblhqpoo';\n" + helper('werkers.js', '// wv3180: beheer-SQL', 'async function haalHartslag'), 'https://api.supabase.com/v1/projects/tiwfbqwttnknnblhqpoo/database/query'],
-  ['tools/facturen-paypal.js', helper('tools/facturen-paypal.js', '// wv3180: beheer-SQL', '\nasync function') , 'https://api.supabase.com/v1/projects/abcdef/database/query'],
-  ['tools/facturen-fv2-archief.js', helper('tools/facturen-fv2-archief.js', '// wv3180: beheer-SQL', '\nasync function'), 'https://api.supabase.com/v1/projects/abcdef/database/query'],
+  ['werkers.js', helper('werkers.js', '// wv3180/wv3896: beheer-SQL', 'async function haalHartslag'), 'https://api.supabase.com/v1/projects/tiwfbqwttnknnblhqpoo/database/query'],
+  ['tools/facturen-paypal.js', helper('tools/facturen-paypal.js', '// wv3180/wv3896: beheer-SQL', '\nasync function') , 'https://api.supabase.com/v1/projects/abcdef/database/query'],
+  ['tools/facturen-fv2-archief.js', helper('tools/facturen-fv2-archief.js', '// wv3180/wv3896: beheer-SQL', '\nasync function'), 'https://api.supabase.com/v1/projects/abcdef/database/query'],
 ];
 (async function () {
   for (const [naam, code, url] of bronnen) {
@@ -44,16 +44,14 @@ const bronnen = [
     vm.createContext(g);
     vm.runInContext(code + '\n;globalThis.__h = { sbBeheerKan, sbBeheerQuery };', g);
     const H = g.__h;
-    ok(H.sbBeheerKan() === true, 'met token: kan');
-    let r = await H.sbBeheerQuery('select 1', { ua: 'socev-toets/1', ms: 5000 });
-    ok(r && r.status === 201 && (await r.json())[0].w === 'beheer' && geroepen.length === 1 && geroepen[0].u === url, 'zonder SB_SQL_LOKAAL: Management-API (' + (geroepen[0] && geroepen[0].u) + ')');
-    ok(geroepen[0] && geroepen[0].o.headers.Authorization === 'Bearer pat-geheim' && JSON.parse(geroepen[0].o.body).query === 'select 1' && geroepen[0].o.redirect === 'error', 'zelfde kop, body en redirect error');
-    delete env.SUPABASE_MCP_TOKEN;
-    ok(H.sbBeheerKan() === false && (await H.sbBeheerQuery('select 1')) === null, 'zonder token: geen toegang (null)');
+    ok(H.sbBeheerKan() === false, 'oud Supabase-adres + token, zonder SB_SQL_LOKAAL: kan niet (wv3896)');
+    let r = await H.sbBeheerQuery('select 1', { ua: 'socev-toets/1', ms: 5000, basis: 'https://api.supabase.com', ref: 'abcdef' });
+    ok(r === null && geroepen.length === 0, 'zonder SB_SQL_LOKAAL: null en geen fetch naar ' + url + ' (wv3896)');
+    ok(!/api\.supabase\.com|SUPABASE_MCP_TOKEN/.test(code), 'helper noemt de Management-API en het beheertoken niet meer');
     env.SB_SQL_LOKAAL = '1'; env.SB_SQL_BIN = W + '/nep-sb-sql'; delete env.SUPABASE_URL;
     ok(H.sbBeheerKan() === true, 'SB_SQL_LOKAAL=1: kan, ook zonder Supabase-adres en token');
     r = await H.sbBeheerQuery("select 'geheim-in-de-query'", { ms: 5000 });
-    ok(r && r.ok && r.status === 201 && (await r.json())[0].w === 'lokaal' && geroepen.length === 1, 'lokaal: rijen van sb-sql, geen fetch');
+    ok(r && r.ok && r.status === 201 && (await r.json())[0].w === 'lokaal' && geroepen.length === 0, 'lokaal: rijen van sb-sql, geen fetch');
     ok(fs.readFileSync(W + '/q.txt', 'utf8') === "select 'geheim-in-de-query'", 'query via stdin');
     const e = fs.readFileSync(W + '/env.txt', 'utf8');
     ok(e.indexOf('ANDERE_SLEUTEL') < 0 && e.indexOf('SUPABASE') < 0 && /SB_SQL_TIMEOUT_MS/.test(e), 'kind krijgt geen pod-omgeving, wel de tijdgrens');

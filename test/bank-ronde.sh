@@ -240,9 +240,9 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
     const BOX = path.join(VAULT, '00_Systeem', 'Meldingen', 'machinekamer.md');
     fs.writeFileSync(BOX, '# box\n\n## [direct] 2026-10-20 10:00 — oude rij\n- status: open\n');
     const env = { PATH: process.env.PATH, HOME: W, TZ: 'Europe/Amsterdam', BANK_DIR: BD, BANK_API_BASIS: 'http://127.0.0.1:' + ebApi.address().port,
-      BUNQ_API_BASIS: 'http://127.0.0.1:' + bunqApi.address().port, BUNQ_PAUZE_MS: '0', SUPABASE_URL: 'https://abcdef.supabase.co', SUPABASE_MCP_TOKEN: 'pat' };
+      BUNQ_API_BASIS: 'http://127.0.0.1:' + bunqApi.address().port, BUNQ_PAUZE_MS: '0', SB_SQL_LOKAAL: '1' };
     let kluisFout = false;
-    const g = { VV: () => require(require('path').resolve('vault-veilig.js')), require, fs, path, crypto, Buffer, console, URL, setTimeout, clearTimeout, AbortSignal, Promise, JSON, Date, VAULT: VAULT, SECRET: 'x'.repeat(40),
+    const g = { VV: () => require(require('path').resolve('vault-veilig.js')), require, fs, path, crypto, Buffer, console, URL, setTimeout, clearTimeout, Response, AbortSignal, Promise, JSON, Date, VAULT: VAULT, SECRET: 'x'.repeat(40),
       __dirname: process.cwd(), process: { env: env, execPath: process.execPath, pid: process.pid },
       fetch: async function () { if (kluisFout) throw new Error('weg'); return { ok: true, json: async () => [{ name: 'enablebanking_app_key', w: PEM }, { name: 'enablebanking_app_id', w: APP }, { name: 'bunq_api_key', w: BSLEUTEL }] }; },
       appSbRpc: async function (fn, body) {
@@ -263,6 +263,8 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
       reqPath: (req) => (req.url || '').split('?')[0], rolPoort: (res, verder) => verder(), rol: { eerste: true }, rolPrimair: () => true, rolEerste: Promise.resolve(), ROL_START_WACHT_MS: 50 };
     g.spawn = klokSpawn;
     const ctx = vm.createContext(g);
+    const nepSb = await require(path.resolve('test/nep-sb-sql.js')).maak(W, (q) => g.fetch('https://api.supabase.com/v1/projects/abcdef/database/query', { method: 'POST', body: JSON.stringify({ query: q }), headers: { Authorization: 'Bearer pat-geheim' } }));   // wv3896: beheer-SQL alleen via sb-sql
+    g.process.env.SB_SQL_BIN = nepSb.bin;
     vm.runInContext((function () { const a = src.indexOf('/* sbBeheer:begin'), b = src.indexOf('/* sbBeheer:einde */'); if (a < 0 || b < a) throw new Error('sbBeheer-blok niet gevonden'); return src.slice(a, b); })() + '\n' + src.slice(k1, k2) + '\n' + src.slice(a, b) + '\n;globalThis.__h = { bankRonde, bankKaarten, bankRondeStart, bankRondeUitkomst };', ctx, { filename: 'server.js#bank' });
     const h = ctx.__h;
     // wv776: de maandronde vaste lasten heeft een eigen toets (test/vaste-lasten-ronde.sh); hier niet laten meedraaien op de 3e–10e

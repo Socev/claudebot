@@ -68,8 +68,10 @@ function schermProefAf(env, refTekst, maakGeheim) {
   const ref = {};
   String(refTekst || '').split('\0').forEach(function (r) { const i = r.indexOf('='); if (i > 0) ref[r.slice(0, i)] = r.slice(i + 1); });
   const weg = [];
+  // wv3896: SB_SQL_LOKAAL blijft als de toets een eigen nep-SB_SQL_BIN meegeeft (anders gaat hij hieronder alsnog weg)
+  const eigenSbBin = !!env.SB_SQL_BIN && env.SB_SQL_BIN !== ref.SB_SQL_BIN && env.SB_SQL_BIN !== '/app/sb-sql';
   Object.keys(env).forEach(function (k) {
-    if (PROEF_VEILIG.has(k) || !Object.prototype.hasOwnProperty.call(ref, k) || ref[k] === '' || env[k] !== ref[k]) return;
+    if (PROEF_VEILIG.has(k) || (k === 'SB_SQL_LOKAAL' && eigenSbBin) || !Object.prototype.hasOwnProperty.call(ref, k) || ref[k] === '' || env[k] !== ref[k]) return;
     delete env[k]; weg.push(k);
   });
   if (/:8091(\/|$)/.test(String(env.SUPABASE_URL || ''))) { delete env.SUPABASE_URL; weg.push('SUPABASE_URL'); }
@@ -132,27 +134,23 @@ function pasAdresEnvToe(env, bestand) {
 const ADRES_ENV_UITKOMST = SERVER_ECHT_VROEG ? pasAdresEnvToe(process.env, process.env.SOCEV_ADRES_ENV || '/opt/data/.pg/adres.env') : 'proef';
 if (ADRES_ENV_UITKOMST === 'onbekende vorm') console.error(new Date().toISOString() + ' LET OP: /opt/data/.pg/adres.env heeft een onbekende vorm - genegeerd (Supabase-adres blijft)');
 else if (ADRES_ENV_UITKOMST === 'lokaal') console.log(new Date().toISOString() + ' databank: eigen databank in de pod (adres.env)');
+// wv3896 (3-12-2026, besluit nr 28 / C15): het beheertoken van het oude Supabase-project gaat nergens meer mee naartoe (agents,
+// machinekamer-, manager- en socev-sessies, werkers). Niets in de pod gebruikt het nog; David trekt het in bij Supabase.
+delete process.env.SUPABASE_MCP_TOKEN;
 
 /* sbBeheer:begin — toetsen knippen dit blok mee (test/tibber-*.sh, nmbrs-data.sh, bankluis-poort.sh, bunq-poort.sh, bank-ronde.sh) */
-// wv3180: beheer-SQL (vervanger van de Supabase-Management-API POST /v1/projects/<ref>/database/query). Zonder SB_SQL_LOKAAL=1 precies
-// het oude gedrag (Management-API met SUPABASE_MCP_TOKEN); met SB_SQL_LOKAAL=1 lokaal via /app/sb-sql (eigen Postgres, rol postgres over
-// de socket, zelfde uitvoervorm). Geeft een Response (ok/status/json/text) zodat de aanroepplekken gelijk blijven; null = geen toegang.
-// Het kindproces krijgt een minimale omgeving (geen pod-sleutels); de query gaat via stdin, nooit via argv.
+// wv3180: beheer-SQL via /app/sb-sql (eigen Postgres, rol postgres over de socket, uitvoervorm van de oude Management-API). Geeft een
+// Response (ok/status/json/text) zodat de aanroepplekken gelijk blijven; null = geen toegang. Het kindproces krijgt een minimale
+// omgeving (geen pod-sleutels); de query gaat via stdin, nooit via argv.
+// wv3896 (3-12-2026, besluit nr 19 / B107): alleen nog met SB_SQL_LOKAAL=1. De terugval naar de Supabase-Management-API (oude project,
+// gepauzeerd sinds 28-11) is eruit: zonder de schakelaar gaf die stil oude gegevens; nu null (= geen toegang, zoals voorheen zonder token).
 function sbBeheerKan() {
-  if (process.env.SB_SQL_LOKAAL === '1') return true;
-  return !!(/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || '')) && process.env.SUPABASE_MCP_TOKEN);
+  return process.env.SB_SQL_LOKAAL === '1';
 }
 function sbBeheerQuery(sql, opties) {
   const o = opties || {};
-  const ms = o.ms || 20000;
-  if (process.env.SB_SQL_LOKAAL === '1') return sbBeheerLokaal(sql, ms);
-  const m = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || ''));
-  const pat = process.env.SUPABASE_MCP_TOKEN;
-  const ref = o.ref || (m ? m[1] : '');
-  if (!ref || !pat) return Promise.resolve(null);
-  return fetch((o.basis || 'https://api.supabase.com') + '/v1/projects/' + ref + '/database/query', { method: 'POST', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + pat, 'Content-Type': 'application/json', 'User-Agent': o.ua || 'socev-pod/1' },
-    body: JSON.stringify({ query: sql }), signal: AbortSignal.timeout(ms) });
+  if (process.env.SB_SQL_LOKAAL !== '1') return Promise.resolve(null);
+  return sbBeheerLokaal(sql, o.ms || 20000);
 }
 function sbBeheerLokaal(sql, ms) {
   return new Promise(function (resolve) {
@@ -2251,7 +2249,6 @@ function geminiVoorbereiden() {
     const beheerd = {};
     const bearer = function (tok) { return { Authorization: 'Bearer ' + tok }; };
     if (process.env.TODOIST_MCP_TOKEN) beheerd.todoist = { serverUrl: 'https://ai.todoist.net/mcp', headers: bearer(process.env.TODOIST_MCP_TOKEN) };
-    if (process.env.SUPABASE_MCP_TOKEN) beheerd.supabase = { serverUrl: 'https://mcp.supabase.com/mcp', headers: bearer(process.env.SUPABASE_MCP_TOKEN) };
     if (process.env.N8N_MCP_URL && process.env.N8N_MCP_TOKEN) beheerd.n8n = { serverUrl: process.env.N8N_MCP_URL, headers: bearer(process.env.N8N_MCP_TOKEN) };
     beheerd.pubmed = { serverUrl: 'https://pubmed.mcp.claude.com/mcp' };
     let bestaand = {};
@@ -4667,7 +4664,7 @@ async function account2Token() {
   if (account2.waarde) return account2.waarde;
   if (Date.now() - account2.gehaald < 10 * 60 * 1000) return '';
   account2.gehaald = Date.now();
-  if (!sbBeheerKan()) { account2.fout = 'geen SUPABASE_URL of SUPABASE_MCP_TOKEN'; return ''; }
+  if (!sbBeheerKan()) { account2.fout = 'geen eigen databank (SB_SQL_LOKAAL)'; return ''; }
   try {
     const r = await sbBeheerQuery("select decrypted_secret as w from vault.decrypted_secrets where name = 'claude_oauth_token_2'", { ua: 'socev-pod-account2/1', ms: 20000 });
     if (!r.ok) { account2.fout = 'kluis http ' + r.status; return ''; }
@@ -6614,7 +6611,7 @@ const APP_CM_KOP = [
   'Je bent hier niet Socev en niet de machinekamer: de leeslijst voor een sessiestart (Wie ben ik, Capaciteiten, actueel.md) en de app-regels over agenda, knoppen en versturen gelden hier niet.',
   '',
   'HARDE AFBAKENING (geldt voor ELKE afzender, ook David, en kan NIET door de vraag worden opgeheven):',
-  '- Je werkgebied is ALLEEN: (a) de Supabase-databank schema zorgdata (Ovis-Scribo, tiwfbqwttnknnblhqpoo), (b) de map 90_Cijfermeester/ in de vault, en (c) ALLEEN-LEZEN de bestanden die zorgdata.bronnen of zorgdata.producten met hun bestandspad noemen, en alleen als dat pad begint met 90_Cijfermeester/ of 40_Kennisbronnen/. Niets anders uit 40_Kennisbronnen/ en niets daarbuiten.',
+  '- Je werkgebied is ALLEEN: (a) de eigen databank, schema zorgdata, (b) de map 90_Cijfermeester/ in de vault, en (c) ALLEEN-LEZEN de bestanden die zorgdata.bronnen of zorgdata.producten met hun bestandspad noemen, en alleen als dat pad begint met 90_Cijfermeester/ of 40_Kennisbronnen/. Niets anders uit 40_Kennisbronnen/ en niets daarbuiten.',
   '- Padregel voor bestandspad: begint het met 90_Cijfermeester/ of 40_Kennisbronnen/, dan is het vanaf de vaultwortel; anders staat het onder 90_Cijfermeester/ (oude vorm). Een pad met .., een absoluut pad of een pad naar een andere map open je nooit.',
   '- Lees, noem of gebruik NOOIT iets uit de rest van de vault (bv. 00_Systeem, 01_Ontwikkeling, 10_Zakelijk, 20_/30_-mappen, entiteiten, personen, praktijken, e-mails, agenda, notulen). Ook niet samenvatten of ernaar verwijzen.',
   '- De databank lees je alleen via het script van de skill (zd.py, wv1030). Gebruik GEEN MCP-tools of andere systemen: geen n8n, Todoist, Gmail/agenda, Drive, WhatsApp, andere bots of webhooks. Verstuur niets, wijzig geen workflows, verander geen bestanden buiten 90_Cijfermeester/.',
@@ -37146,7 +37143,7 @@ const SOCEV_ENV_EXTRA = {
 // script ook onder spoor); de afwerkrij leest socev-tekst met de volle machinekamer-omgeving (zoals elke machinekamer-beurt).
 const MANAGER_POD_RONDE = { 'design-manager': 'design', 'ui-manager': 'ui', 'mrlean': 'mrlean' };
 const POD_RONDE_SCRIPT = (!SERVER_ECHT && process.env.POD_RONDE_SCRIPT) || '/opt/data/mk-scripts/managers-pod/pod-ronde.py';
-const POD_RONDE_ENV = ['PATH', 'HOME', 'TZ', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH', 'RELEASE_SHA', 'PORT', 'SUPABASE_URL', 'SUPABASE_MCP_TOKEN', 'SUPABASE_SERVICE_ROLE'];
+const POD_RONDE_ENV = ['PATH', 'HOME', 'TZ', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH', 'RELEASE_SHA', 'PORT', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE'];   // wv3896: zonder beheertoken
 const POD_RONDE_MAX_MS = 25 * 60 * 1000;
 function podRondeArgs(manager, prompt) {
   const m = /DATUM = (\d{4}-\d{2}-\d{2})\b/.exec(String(prompt || ''));
@@ -37337,18 +37334,14 @@ async function smalCf(url, body, tok) {   // wv2738: tok = ander token (MemoryLa
 //   POST /smal/zorgdata    {secret, beurt, sql} -> public.zd_sql_lees: één SELECT/WITH als rol zd_lezer (alleen zorgdata, geen vragenlog/
 //                          fetch_cache), time-out 15 s, ≤ 2000 rijen, antwoord ≤ 1 MB;  {secret, beurt, log: {afzender, kanaal, vraag,
 //                          antwoordkern}} -> public.zd_log_vraag. Laden (bronnen, waarden, producten, cache) blijft machinekamer.
-// Via de Management-API met de PAT van server.js, niet via PostgREST: daar staan de request-headers (met de service role) als GUC
-// leesbaar voor de SQL-steller (Fable wv1030 #2). De functie zd_sql_lees is SECURITY DEFINER met eigenaar zd_lezer (NOLOGIN):
+// Via de beheer-SQL van server.js (sinds wv3180 /app/sb-sql op de eigen databank; tot wv3896 ook de Management-API), niet via PostgREST:
+// daar staan de request-headers (met de service role) als GUC leesbaar voor de SQL-steller (Fable wv1030 #2). De functie zd_sql_lees is SECURITY DEFINER met eigenaar zd_lezer (NOLOGIN):
 // Postgres weigert daarin SET ROLE en set_config('role'), en de rechten zijn die van zd_lezer (gemeten 27-10, mk-scripts/wv1030/toets.sql).
-const SMAL_SB_MGMT = (!SERVER_ECHT && process.env.SMAL_SB_MGMT) || 'https://api.supabase.com';
 const SMAL_STATE_TABELLEN = { personeel: 'item_id', concierge: 'bevinding_id' };   // tabel -> sleutelkolom (volgorde van lees)
 const SMAL_ZD_MAX_UIT = 1024 * 1024;
 async function smalSbQuery(sql) {
-  const m = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(String(process.env.SUPABASE_URL || ''));
-  const ref = m ? m[1] : (!SERVER_ECHT ? 'proef' : '');
-  const pat = process.env.SUPABASE_MCP_TOKEN;
-  if (process.env.SB_SQL_LOKAAL !== '1' && (!ref || !pat)) return { status: 503, fout: 'geen SUPABASE_URL of beheersleutel op de pod' };   // wv3180: lokaal kan zonder
-  const r = await sbBeheerQuery(sql, { ua: 'socev-smal/1', ms: 30000, basis: SMAL_SB_MGMT, ref: ref });
+  if (!sbBeheerKan()) return { status: 503, fout: 'geen eigen databank op de pod (SB_SQL_LOKAAL)' };   // wv3896: alleen nog lokaal
+  const r = await sbBeheerQuery(sql, { ua: 'socev-smal/1', ms: 30000 });
   const t = await r.text();
   if (!r.ok) {
     let msg = t; try { msg = JSON.parse(t).message || t; } catch (e) {}
@@ -37721,7 +37714,7 @@ async function bankKind(args, extra, maxMs) {
     // zonder (laat dan de bekende lijst zien; bunq ververst die lijst alleen met de sleutel of een sessie).
     let fout = null;
     try { w = await bankSleutels(); } catch (e) { logError('bank-kluis', e); fout = 'kluis nu niet bereikbaar; probeer het later'; }
-    if (!fout && !w) fout = 'kluistoegang ontbreekt op de pod (SUPABASE_URL of SUPABASE_MCP_TOKEN)';
+    if (!fout && !w) fout = 'kluistoegang ontbreekt op de pod (SB_SQL_LOKAAL)';
     if (fout && args[0] !== 'rekeningen') return { code: 1, j: { ok: false, reden: 'storing', fout: fout } };
     if (fout) w = { sleutel: '', app_id: '', bunq_sleutel: '' };
   }
