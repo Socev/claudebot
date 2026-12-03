@@ -443,6 +443,12 @@ test('wv4506: actiesVoorWachter — Vandaag + Later, niet Ter info/Socev zelf/Ga
   assert.strictEqual(a[1].bron, '10_Werk/Portaal');
   assert.strictEqual(a[2].in_lijst, false);
   assert.strictEqual(a[2].bron, null);
+  assert.strictEqual(a[1].datum, '2026-12-11', 'datum vooraan (vaste code)');
+  assert.strictEqual(a[1].volgende_check, '2026-12-11', 'hooguit 7 dagen na de nachtrun (4-12 + 7)');
+  assert.strictEqual(a[0].datum, null);
+  assert.strictEqual(a[0].volgende_check, '2026-12-11');
+  const kort = P.actiesVoorWachter(P.punten('**Later**\n• za 5-12: neppakket ophalen bij de proefwinkel\n• di 1-12: nepformulier invullen voor de proefclub', '2026-12-03', {}), '2026-12-03', null, null);
+  assert.deepStrictEqual(kort.map(function (x) { return [x.datum, x.volgende_check]; }), [['2026-12-05', '2026-12-06'], ['2026-12-01', '2026-12-05']], 'dag na de datum; verstreken = de nacht erna');
   assert.strictEqual(P.actiesVoorWachter(m, '2026-12-03', null, null).length, 4, 'zonder tikken en lijst: alle vier, niets in_lijst');
   assert.ok(P.actiesVoorWachter(m, '2026-12-03', null, null).every(function (x) { return x.in_lijst === false; }));
   // twee woorden gelijk maar minder dan de helft van het kortste: geen treffer

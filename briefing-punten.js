@@ -480,8 +480,12 @@ function actiesVoorWachter(model, dag, standen, lijst) {
     const t = plat(p.tekst).replace(/\s+/g, ' ').trim().slice(0, 400);
     if (!t) return;
     const w = actieWoorden(t);
+    // Codex MOET 1: de datum (vooraan in het punt, zoals de tak Later hem zet: "vr 4-12: …") en de eerste controle komen uit vaste code,
+    // niet van het taalmodel. Geen datum vooraan = null. volgende_check: de dag na de datum, hooguit 7 dagen na de nachtrun, nooit vóór morgen.
+    const n = dagenTot(t, dag), datum = n === null ? null : dagPlus(dag, n);
+    const nacht = dagPlus(dag, 1), check = datum && datum < dagPlus(nacht, 7) ? (datum < nacht ? dagPlus(nacht, 1) : dagPlus(datum, 1)) : dagPlus(nacht, 7);
     uit.push({ dag: dag, id: p.id, rubriek: String(p.rubriek || '').slice(0, 40), tekst: t, bron: p.bron && p.bron.soort === 'pagina' ? p.bron.pad : null,
-      stand: st[p.id] || null, in_lijst: rijen.some(function (r) { return actieLijkt(w, r); }) });
+      datum: datum, volgende_check: check, stand: st[p.id] || null, in_lijst: rijen.some(function (r) { return actieLijkt(w, r); }) });
   });
   return uit.slice(0, ACTIES_MAX);
 }
