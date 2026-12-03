@@ -35,25 +35,31 @@ function regel(r) {
 }
 
 function maak(io) {
-  const T = Object.assign({ gesprek: 'secondbrain.signal_gesprek', bericht: 'secondbrain.signal_bericht' }, io.tabellen || {});
+  const T = Object.assign({ gesprek: 'secondbrain.signal_gesprek', bericht: 'secondbrain.signal_bericht', hartslag: 'machinekamer.hartslag' }, io.tabellen || {});
   const nuMs = io.nuMs || function () { return Date.now(); };
 
+  // wv4540: laatste_ophaalronde = de laatste geslaagde kwartierrun (signal_registreer stempelt hartslagcomponent 'signal' bij elke
+  // ronde, ook zonder berichten). Vroeger was het max(ontvangen_op): na een stille nacht 10 u oud = valse storing.
+  // Geen stempel bekend = null (niet vast te stellen), niet terugvallen op het laatste bericht.
   async function versheid() {
-    const r = await io.sql('select max(ontvangen_op) as laatst from ' + T.bericht);
-    return r[0] && r[0].laatst ? String(r[0].laatst) : null;
+    const r = await io.sql("select (select laatste_ronde from " + T.hartslag + " where component = 'signal') as ronde, " +
+      '(select max(ontvangen_op) from ' + T.bericht + ') as bericht');
+    const ronde = r[0] && r[0].ronde ? String(r[0].ronde) : null;
+    const ms = ronde ? Date.parse(ronde.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) : NaN;
+    return { laatste_ophaalronde: ronde, minuten_sinds_ophaalronde: Number.isFinite(ms) ? Math.max(0, Math.floor((nuMs() - ms) / 60000)) : null,
+      laatste_bericht: r[0] && r[0].bericht ? String(r[0].bericht) : null };
   }
 
   async function gesprekken() {
     const rijen = await io.sql('select g.gesprek_id, g.soort, g.naam, g.gevolgd, max(b.envelop_ts) as laatste_ts, count(b.id) as n, ' +
       'count(b.id) filter (where b.envelop_ts >= ' + (nuMs() - 86400000) + ') as n_24u from ' + T.gesprek + ' g left join ' + T.bericht +
       ' b using (gesprek_id) group by g.gesprek_id, g.soort, g.naam, g.gevolgd order by max(b.envelop_ts) desc nulls last');
-    return {
-      ok: true, laatste_ophaalronde: await versheid(),
+    return Object.assign({ ok: true }, await versheid(), {
       gesprekken: rijen.map(function (r) {
         return { naam: r.naam || '(geen naam)', id: r.gesprek_id, soort: r.soort, gevolgd: !!r.gevolgd, laatste: r.laatste_ts ? tijd(r.laatste_ts) : null,
           berichten: Number(r.n) || 0, laatste_24u: Number(r.n_24u) || 0 };
       })
-    };
+    });
   }
 
   // Kies één gesprek op naam (exact, anders deel van de naam) of op id. Meer dan één treffer = keuzelijst, geen gok.
@@ -82,8 +88,8 @@ function maak(io) {
       ' where gesprek_id = ' + sqlTekst(k.g.gesprek_id) + ' and envelop_ts >= ' + van + ' order by envelop_ts desc limit ' + (max + 1) + ') x order by envelop_ts');
     const afgekapt = rijen.length > max;
     if (afgekapt) rijen = rijen.slice(rijen.length - max);
-    return { ok: true, gesprek: k.g.naam || '(geen naam)', soort: k.g.soort, gevolgd: !!k.g.gevolgd, dagen: dagen, aantal: rijen.length,
-      afgekapt: afgekapt, laatste_ophaalronde: await versheid(), berichten: rijen.map(regel).join('\n') };
+    return Object.assign({ ok: true, gesprek: k.g.naam || '(geen naam)', soort: k.g.soort, gevolgd: !!k.g.gevolgd, dagen: dagen, aantal: rijen.length,
+      afgekapt: afgekapt }, await versheid(), { berichten: rijen.map(regel).join('\n') });
   }
 
   async function zoek(d) {
@@ -96,8 +102,8 @@ function maak(io) {
       ' g using (gesprek_id) where b.envelop_ts >= ' + (nuMs() - dagen * 86400000) + ' and (b.tekst ilike ' + sqlTekst(patroon) +
       ' or coalesce(g.naam, \'\') ilike ' + sqlTekst(patroon) + ' or coalesce(b.afzender_naam, \'\') ilike ' + sqlTekst(patroon) +
       ') order by b.envelop_ts desc limit ' + max);
-    return { ok: true, zoek: z, dagen: dagen, aantal: rijen.length, laatste_ophaalronde: await versheid(),
-      berichten: rijen.map(function (r) { return '(' + (r.naam || '?') + ') ' + regel(r); }).join('\n') };
+    return Object.assign({ ok: true, zoek: z, dagen: dagen, aantal: rijen.length }, await versheid(),
+      { berichten: rijen.map(function (r) { return '(' + (r.naam || '?') + ') ' + regel(r); }).join('\n') });
   }
 
   return {

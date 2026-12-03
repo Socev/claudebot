@@ -20,7 +20,8 @@ function sql(q) { const u = execFileSync('/app/sb-sql', [], { input: q, encoding
 const NU = Date.parse('2026-06-10T18:00:00Z'), U = 3600000;
 (async function () {
   sql(`create schema ${S}; create table ${S}.signal_gesprek (like secondbrain.signal_gesprek including defaults);
-       create table ${S}.signal_bericht (like secondbrain.signal_bericht including defaults);`);
+       create table ${S}.signal_bericht (like secondbrain.signal_bericht including defaults);
+       create table ${S}.hartslag (like machinekamer.hartslag including defaults);`);
   try {
     sql(`insert into ${S}.signal_gesprek (gesprek_id, soort, naam, gevolgd) values
       ('+31600000001','contact','Piet Proef',true), ('+31600000002','contact','Piet Proefmans',false),
@@ -33,11 +34,20 @@ const NU = Date.parse('2026-06-10T18:00:00Z'), U = 3600000;
       ('+31600000001', ${NU - 3 * U}, 'a', 'Piet Proef', false, '', '[{"contentType":"image/jpeg","filename":""}]'::jsonb, now()),
       ('Z3JvZXBwcm9lZg==', ${NU - 5 * U}, 'b', 'Jan Test', false, 'Zie '' 100% bijlage', null, now()),
       ('+31600000002', ${NU - 50 * U}, 'c', 'Piet Proefmans', false, 'andere Piet', null, now());`);
-    const L = M.maak({ sql: async function (q) { return sql(q); }, tabellen: { gesprek: S + '.signal_gesprek', bericht: S + '.signal_bericht' }, nuMs: function () { return NU; } });
+    const L = M.maak({ sql: async function (q) { return sql(q); }, tabellen: { gesprek: S + '.signal_gesprek', bericht: S + '.signal_bericht', hartslag: S + '.hartslag' }, nuMs: function () { return NU; } });
     let r = await L.actie({ opdracht: 'gesprekken' });
     toets('gesprekken: 4, nieuwste eerst', r.ok && r.gesprekken.length === 4 && r.gesprekken[0].naam === 'Piet Proef', r);
     toets('gesprekken: 24u-teller en gevolgd', r.gesprekken[0].laatste_24u === 3 && r.gesprekken[0].gevolgd === true && r.gesprekken.find(g => g.naam === 'Piet Proefmans').gevolgd === false, r);
-    toets('gesprekken: laatste ophaalronde', !!r.laatste_ophaalronde, r);
+    // wv4540: zonder hartslagstempel geen ophaalronde (niet terugvallen op het laatste bericht), wel laatste_bericht
+    toets('zonder stempel: ophaalronde null, laatste_bericht wel', r.laatste_ophaalronde === null && r.minuten_sinds_ophaalronde === null && !!r.laatste_bericht, r);
+    // stille nacht: laatste bericht 10 u oud, ronde 7 min geleden → ophaalronde vers
+    sql(`update ${S}.signal_bericht set ontvangen_op = to_timestamp(${(NU - 10 * U) / 1000});
+         insert into ${S}.hartslag (component, omschrijving, interval_min, drempel_min, ronde_nr, laatste_ronde, bevindingen_totaal, actief)
+         values ('signal', 'proef', 15, 360, 1, to_timestamp(${(NU - 7 * 60000 - 123) / 1000}), 0, true), ('ander', 'proef', 15, 360, 1, to_timestamp(${NU / 1000}), 0, true);`);
+    r = await L.actie({ opdracht: 'gesprekken' });
+    toets('stille nacht: ronde 7 min, bericht 10 u', r.minuten_sinds_ophaalronde === 7 && Date.parse(String(r.laatste_bericht).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) === NU - 10 * U, r);
+    r = await L.actie({ opdracht: 'lees', gesprek: 'Kees Nep' });
+    toets('lees en zoek dragen dezelfde versheid', r.minuten_sinds_ophaalronde === 7 && 'laatste_bericht' in r && (await L.actie({ opdracht: 'zoek', zoek: 'hoor' })).minuten_sinds_ophaalronde === 7, r);
     r = await L.actie({ opdracht: 'lees', gesprek: 'piet proef' });
     toets('lees exact (hoofdletterongevoelig) wint van deel', r.ok && r.gesprek === 'Piet Proef' && r.dagen === 1, r);
     toets('lees 1 dag: 3 berichten oud → nieuw', r.aantal === 3 && /\[foto\][\s\S]*vanavond[\s\S]*David: Ja hoor$/.test(r.berichten), r);
