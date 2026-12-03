@@ -452,5 +452,39 @@ function correctiesVoorWachter(m, vandaag, dagen) {
   return uit.slice(0, 60);
 }
 
+// wv4506 (David 2-12-2026 "Ja, en bouw door": alles wat David moet doen komt in zijn lijstje, nooit ongezien in een hoek). De actiepunten
+// van een ochtendbericht (kernkoppen Vandaag/De drie/Ook vandaag/Nieuw sinds vanochtend/Van gisteren en de tak Later van wv4514) gaan
+// 's nachts naar de Actie-Bewaker (route /smal/briefing-acties, beurtpas); die zet wat nog nergens staat als actiepunt in actie_state,
+// zodat Kies portie het de volgende ochtend oppakt en Gedaan het sluit. Hier alleen de selectie (vaste code); dedup tegen actie_state doet
+// de bewaker. in_lijst = lijkt op een regel van het lijstje (daglijst of stapel) van die dag: dan staat het er al.
+const LATER_KOP = /^[^\p{L}]*later\s*$/iu;
+const ACTIE_STOP = new Set(['voor', 'met', 'van', 'een', 'het', 'de', 'en', 'of', 'naar', 'bij', 'dat', 'die', 'nog', 'ook', 'als', 'aan', 'over', 'zijn',
+  'wordt', 'worden', 'maken', 'regelen', 'david', 'davids', 'deadline', 'uiterlijk', 'verstreken', 'gemeld', 'vandaag', 'moet', 'moeten', 'jouw',
+  'heeft', 'hebt', 'staat', 'staan', 'gezien', 'todoist', 'mail', 'open', 'vóór', 'voor', 'tolgaarde', 'groenhouten', 'hagro', 'privé', 'prive', 'holding']);
+function actieWoorden(s) {
+  return new Set(plat(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+    .filter(function (w) { return w.length >= 4 && !ACTIE_STOP.has(w) && !/^\d+$/.test(w); }));
+}
+function actieLijkt(a, b) {
+  let g = 0; a.forEach(function (w) { if (b.has(w)) g++; });
+  const k = Math.min(a.size, b.size);
+  return g >= 2 && k > 0 && g / k >= 0.5;
+}
+const ACTIES_MAX = 30;
+function actiesVoorWachter(model, dag, standen, lijst) {
+  const st = standen || {}, rijen = (Array.isArray(lijst) ? lijst : []).map(function (r) { return actieWoorden(r ? String(r.titel || '') + ' ' + String(r.regel || '') : ''); });
+  const uit = [];
+  ((model && model.punten) || []).forEach(function (p) {
+    if (!p || p.niet_door || p.gambia || !(p.kern || LATER_KOP.test(String(p.rubriek || '')))) return;
+    if (st[p.id] === 'gedaan' || st[p.id] === 'klopt_niet') return;
+    const t = plat(p.tekst).replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (!t) return;
+    const w = actieWoorden(t);
+    uit.push({ dag: dag, id: p.id, rubriek: String(p.rubriek || '').slice(0, 40), tekst: t, bron: p.bron && p.bron.soort === 'pagina' ? p.bron.pad : null,
+      stand: st[p.id] || null, in_lijst: rijen.some(function (r) { return actieLijkt(w, r); }) });
+  });
+  return uit.slice(0, ACTIES_MAX);
+}
+
 module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag };
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt };

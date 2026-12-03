@@ -413,3 +413,52 @@ test('wv4514: server.js voorvertoning + delen herkennen Vandaag, aanvulling staa
   assert.strictEqual(ctx.D([vroeg, aanv]).length, 2, 'aanvulling met kop Vandaag blijft bij de vroege versie');
   assert.strictEqual(ctx.D([vroeg, vol]).length, 1, 'volledig bericht met eigen Vandaag staat alleen');
 });
+
+// wv4506: actiepunten van het ochtendbericht voor de Actie-Bewaker (route /smal/briefing-acties). Toetsdata verzonnen.
+test('wv4506: actiesVoorWachter — Vandaag + Later, niet Ter info/Socev zelf/Gambia; tikken; in_lijst', function () {
+  const T = [
+    '**Goedemorgen David, donderdag 3 december**', '',
+    '**Vandaag**',
+    '• Breng de nepschoenendoos vandaag naar de proefschool (gezien do 3-12 06:18 in Todoist)',
+    '• Bel de nepbakker over de taartbestelling ([[20_Prive/Bakker]])', '',
+    '**Later**',
+    '• vr 11-12: declareer de nepuren van 2026 via het proefportaal ([[10_Werk/Portaal]])',
+    '• Neplid vroeg naar jullie plannen voor de proefavond. Je hebt nog niet geantwoord.', '',
+    '**Ter info**', '_Werk_',
+    '• De nepvereniging heeft een nieuwe voorzitter.', '',
+    '**Socev zelf**',
+    '• Drie nepmails kwamen niet in je inbox.', '',
+    '**🇬🇲 Gambia-weekreview**',
+    '• **Nepcontact**: appte over de proefschool.',
+  ].join('\n');
+  const m = P.punten(T, '2026-12-03', {});
+  const ids = {}; m.punten.forEach(function (p) { ids[p.tekst.slice(0, 12)] = p.id; });
+  const lijst = [{ titel: 'Nepuren 2026 declareren in het proefportaal', regel: '12. Nepuren 2026 declareren in het proefportaal (deadline Werk, uiterlijk 11-12)' }];
+  const st = {}; st[ids['Bel de nepba']] = 'gedaan';
+  const a = P.actiesVoorWachter(m, '2026-12-03', st, lijst);
+  assert.deepStrictEqual(a.map(function (x) { return x.rubriek; }), ['Vandaag', 'Later', 'Later'], 'Vandaag + Later, zonder Ter info, Socev zelf, Gambia en het Gedaan-punt');
+  assert.strictEqual(a[0].tekst, 'Breng de nepschoenendoos vandaag naar de proefschool', 'peilzin weg');
+  assert.strictEqual(a[0].in_lijst, false);
+  assert.strictEqual(a[1].in_lijst, true, 'lijkt op een regel van het lijstje');
+  assert.strictEqual(a[1].bron, '10_Werk/Portaal');
+  assert.strictEqual(a[2].in_lijst, false);
+  assert.strictEqual(a[2].bron, null);
+  assert.strictEqual(P.actiesVoorWachter(m, '2026-12-03', null, null).length, 4, 'zonder tikken en lijst: alle vier, niets in_lijst');
+  assert.ok(P.actiesVoorWachter(m, '2026-12-03', null, null).every(function (x) { return x.in_lijst === false; }));
+  // twee woorden gelijk maar minder dan de helft van het kortste: geen treffer
+  assert.strictEqual(P.actieLijkt(P.actieWoorden('proefportaal nepuren aaaa bbbb cccc dddd'), P.actieWoorden('proefportaal nepuren eeee ffff gggg hhhh')), false);
+});
+
+test('wv4506: server.js — route briefing-acties alleen met de beurtpas van de Actie-Bewaker; opruimfilter', function () {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(src, /'actie-bewaker': \[[^\]]*'briefing-acties'/);
+  assert.match(src, /SMAL_ALLEEN_PAS = new Set\(\[[^\]]*'briefing-acties'/);
+  assert.match(src, /'briefing-acties': \d+/);
+  const knip = function (naam) { const a = src.indexOf('function ' + naam + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && --d === 0) break; } return src.slice(a, i + 1); };
+  const vm = require('vm'), ctx = { APP_PORTIE_OPRUIM_DAGEN: 14 };
+  vm.createContext(ctx);
+  vm.runInContext([knip('appYmdPlus'), knip('appPortieOpruimFilter')].join('\n') + '\nthis.F = appPortieOpruimFilter;', ctx);
+  const f = JSON.parse(JSON.stringify(ctx.F('2026-12-17')));
+  assert.deepStrictEqual(f, { type: 'and', filters: [{ columnName: 'week', condition: 'eq', value: true }, { columnName: 'keuze', condition: 'eq', value: null },
+    { columnName: 'status', condition: 'eq', value: 'verlopen' }, { columnName: 'datum', condition: 'lt', value: '2026-12-03' }] });
+});

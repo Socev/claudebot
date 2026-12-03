@@ -10424,6 +10424,32 @@ async function appBriefingLaad() {
   appStaat.briefing = { mtime: st.mtimeMs, size: st.size, b: b };
   return b;
 }
+// wv4506: het ochtendbericht van één dag (vroege versie + aanvulling samen, zoals appBriefingLaad), of null als er die dag geen was
+async function appBriefingVanDag(dag) {
+  const l = (await appLogLees('hoofd')).filter(function (x) { const t = Date.parse(x && x.t); return isFinite(t) && appYmd(t) <= dag; });
+  const delen = appBriefingDelen(l);
+  if (!delen.length || appYmd(Date.parse(delen[0].t)) !== dag) return null;
+  const tekst = delen.length === 1 ? appMoetBericht(delen[0].antwoord) : appMoetBericht(delen.map(function (x) { return String(x.antwoord).trim(); }).join('\n\n'));
+  return { dag: dag, tekst: tekst, p: appBriefingPuntenVan(tekst, dag) };
+}
+// wv4506: /smal/briefing-acties (Actie-Bewaker, beurtpas). dag = JJJJ-MM-DD (standaard gisteren, Amsterdam; hooguit 7 dagen terug).
+// lijst = de rijen van het actielijstje van die dag plus de weekstapel van die week (APP_PORTIE_LEES nieuwste); niet te lezen = in_lijst
+// overal false en blind gevuld (de bewaker ontdubbelt dan alleen tegen actie_state en Deadlines.md).
+async function appBriefingActies(dagIn) {
+  const vandaag = appYmd(Date.now());
+  const dag = /^\d{4}-\d{2}-\d{2}$/.test(String(dagIn || '')) && dagIn <= vandaag && dagIn >= appYmdPlus(vandaag, -7) ? dagIn : appYmdPlus(vandaag, -1);
+  const b = await appBriefingVanDag(dag);
+  if (!b || !b.p) return { ok: true, dag: dag, acties: [], blind: [], geen_bericht: !b };
+  const blind = [];
+  let lijst = [];
+  try {
+    const wd = new Date(dag + 'T12:00:00Z').getUTCDay(), maandag = appYmdPlus(dag, -((wd + 6) % 7));
+    lijst = (await appN8nRijen(APP_PORTIE_TABEL, null, APP_PORTIE_LEES)).filter(function (r) { return r && (r.datum === dag || (r.week === true && r.datum >= maandag && r.datum <= dag)); });
+  } catch (e) { logError('briefing-acties', e); blind.push('lijstje niet te lezen'); }
+  let standen = {};
+  try { standen = BP.standenVan(appBriefingPuntenLees(), BP.editieSleutel('briefing', dag)); } catch (e) { logError('briefing-acties', e); blind.push('tikken niet te lezen'); }
+  return { ok: true, dag: dag, acties: BP.actiesVoorWachter(b.p, dag, standen, lijst), blind: blind };
+}
 async function appBriefingRoute(req, res, a) {
   res._app.stil = true;
   let b = null;
@@ -10500,6 +10526,21 @@ async function appBriefingCorrectieDoor(dag) {
     if (m.edities[sl]) { m.edities[sl].buffer = { ok: ok, t: new Date().toISOString() }; appSchrijfJson(APP_BRIEFING_PUNTEN, m); }
   } catch (e) { logError('briefing-punten', e); }
   return ok;
+}
+// wv4506 (stap 3, vervolg wv4503): sinds 2-12-2026 zet Kies portie elke werkdag de hele stapel (± 35 week-rijen) in voorwerk_portie. Een
+// kaartje zonder keuze telt nergens mee (Kies portie: verstuurd sluit week zonder keuze uit; de app toont alleen de stapel van de jongste dag;
+// tikken staan in keuze), en 'Oude rijen' (07:05) zet ze de week erna op verlopen. Wat dan na 14 dagen nog zo staat, gaat weg; rijen met een
+// keuze en alle daglijstrijen blijven (portielog: nooit getoond, teller, Nog van gisteren). Alleen deze ene filter, nooit iets anders.
+const APP_PORTIE_OPRUIM_DAGEN = 14;
+function appPortieOpruimFilter(vandaag) {
+  return { type: 'and', filters: [{ columnName: 'week', condition: 'eq', value: true }, { columnName: 'keuze', condition: 'eq', value: null },
+    { columnName: 'status', condition: 'eq', value: 'verlopen' }, { columnName: 'datum', condition: 'lt', value: appYmdPlus(vandaag, -APP_PORTIE_OPRUIM_DAGEN) }] };
+}
+async function appPortieOpruimStap(ctx) {
+  const vandaag = ctx && /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.datum || '')) ? ctx.datum : appYmd(Date.now());
+  const f = appPortieOpruimFilter(vandaag);
+  const r = await appN8nZend('DELETE', '/data-tables/' + APP_PORTIE_TABEL + '/rows/delete?returnData=true&filter=' + encodeURIComponent(JSON.stringify(f)));
+  return { ok: true, detail: { tot: f.filters[3].value, weg: Array.isArray(r) ? r.length : null } };
 }
 // wv3940: nachtketenstap briefing-rust (06:45). ctx.datum = de dag van vandaag (Amsterdam); de rij voor vandaag hoort bij de editie van gisteren.
 async function appBriefingRustStap(ctx) {
@@ -28901,6 +28942,8 @@ const nachtketen = (function () {
       // wv3940 (3C46): Laat rusten bij een Gambia-contact geldt 6 dagen; de correctierij van een tik geldt maar één ochtend, dus schrijft
       // deze stap de rij van vandaag opnieuw (uit de bewaarde standen van gisteren + lopende Laat rusten) zolang er één loopt. Niets lopend =
       // niets doen (de rij van de tik blijft zoals hij is). Een fout meldt de keten (box-rij); de briefing kent het contact dan één dag niet.
+      // wv4506 (stap 3): oude kaartjes van de weekstapel (week, zonder keuze, al verlopen, ouder dan 14 dagen) uit voorwerk_portie; een fout meldt de keten
+      { naam: 'portie-opruim', start_na: [5, 10], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return appPortieOpruimStap(ctx); } },
       { naam: 'briefing-rust', start_na: [6, 45], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return appBriefingRustStap(ctx); } },
       // wv3955 (L02): GHAWA vergelijkt met de vorige ochtend; bij een verandering één regel in het loket vóór apps-editie, anders niets
       { naam: 'ghawa-ochtend', start_na: [6, 30], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return ghawaOchtendStap(ctx); } },
@@ -37130,7 +37173,7 @@ async function podRondeDraai(manager, prompt) {
 const SESSIE_ROUTES = {
   'personeels-wachter': ['state:personeel', 'wachter-kaart', 'wachter-correcties'],   // wv4153 (3C47): Davids correcties uit het ochtendbericht lezen
   'correspondentie-wachter': ['eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties'],   // wv4007: Open Eindjes-wachter (kandidaten halen, oordeel terug)
-  'actie-bewaker': ['wachter-kaart', 'wachter-correcties'],                 // wv4124 (3C70): knoppen per melding (wachter-kaarten.js)
+  'actie-bewaker': ['wachter-kaart', 'wachter-correcties', 'briefing-acties'],   // wv4124 (3C70): knoppen per melding (wachter-kaarten.js); wv4506: actiepunten van het ochtendbericht
   'agenda-wachter': ['wachter-kaart', 'wachter-correcties'],
   'vault-concierge': ['state:concierge', 'sync-fouten'],
   'cijfer-meester': ['zorgdata'],                     // app-kanaal
@@ -37214,9 +37257,9 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, rooster: 60, signal: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
-const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties']);   // wv4153: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
+const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
 const SMAL_CF_ACCOUNT = '23df9b0607bb70f6d7f15a63ec843d6d';
 const SMAL_CF_BASIS = process.env.SMAL_CF_BASIS || 'https://api.cloudflare.com';   // alleen de toets wijst elders heen
@@ -37512,6 +37555,13 @@ async function smalActie(actie, d, wie) {
   if (actie === 'wachter-correcties') {
     if (!BP || typeof BP.correctiesVoorWachter !== 'function') return { status: 404, j: { ok: false, fout: 'briefing-punten.js zonder correcties in deze release' } };
     return { status: 200, j: { ok: true, correcties: BP.correctiesVoorWachter(appBriefingPuntenLees(), appYmd(Date.now()), d.dagen) } };
+  }
+  // wv4506 (David 2-12-2026 "Ja, en bouw door": alles wat hij moet doen komt in zijn lijstje): de actiepunten van het ochtendbericht van
+  // gisteren (Vandaag/De drie/Ook vandaag/Nieuw sinds vanochtend/Van gisteren en Later), zonder wat David al Gedaan/Klopt niet tikte, met
+  // in_lijst als het al op een regel van zijn lijstje van die dag lijkt. Alleen lezen; de Actie-Bewaker zet de rest in actie_state.
+  if (actie === 'briefing-acties') {
+    if (!BP || typeof BP.actiesVoorWachter !== 'function') return { status: 404, j: { ok: false, fout: 'briefing-punten.js zonder acties in deze release' } };
+    return { status: 200, j: await appBriefingActies(d.dag) };
   }
   if (actie === 'wachter-kaart') {   // wv4124 (3C70): de wachter volgt uit de beurtpas; alleen de machinekamer (API_SECRET) mag hem noemen
     if (!wachterKaarten) return { status: 404, j: { ok: false, fout: 'wachter-kaarten.js zit niet in deze release' } };
