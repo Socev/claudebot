@@ -470,7 +470,7 @@ function actieLijkt(a, b) {
   const k = Math.min(a.size, b.size);
   return g >= 2 && k > 0 && g / k >= 0.5;
 }
-const ACTIES_MAX = 30;
+const ACTIES_MAX = 60;   // Codex MOET 2 (ronde 2): ruim boven de gemeten 14-29 punten per bericht; de bewaker verwerkt ze allemaal
 function actiesVoorWachter(model, dag, standen, lijst) {
   const st = standen || {}, rijen = (Array.isArray(lijst) ? lijst : []).map(function (r) { return actieWoorden(r ? String(r.titel || '') + ' ' + String(r.regel || '') : ''); });
   const uit = [];
