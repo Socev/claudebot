@@ -167,7 +167,9 @@ srv.listen(0, '127.0.0.1', async function () {
     toets('lees: ongeldige invoer = status 400 (nr, datum, zoek te kort, onbekende opdracht)', [fout1, fout2, fout3, fout4].every(function (e) { return e && e.status === 400; }));
     const lm = A.lees(dir, { opdracht: 'maand', maand: ln.bonnen[0].datum.slice(0, 7) });
     const somSoort = lm.soorten.reduce(function (t, s) { return t + s.som; }, 0);
-    toets('lees maand: soorten tellen op tot de regels van die maand', lm.ok && lm.van.endsWith('-01') && lm.soorten.length > 0 && somSoort > 0, lm);
+    const verwacht = (function () { const db = A._dbOpen(dir); try { const m = lm.maand; return db.prepare('SELECT r.bedrag, b.tijd FROM regel r JOIN bon b ON b.id = r.bon_id').all()
+      .filter(function (r) { return new Date(r.tijd).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 7) === m; }).reduce(function (t, r) { return t + r.bedrag; }, 0); } finally { db.close(); } })();
+    toets('lees maand: soorten tellen op tot de regels van die maand (los nagerekend)', lm.ok && lm.van.endsWith('-01') && lm.soorten.length > 0 && verwacht > 0 && Math.abs(somSoort - verwacht) < 0.01, { somSoort: somSoort, verwacht: verwacht });
     const alleRegels = lb.bon.regels.map(function (r) { return r.naam; });
     const zoekNaam = alleRegels[0].split(' ')[0].toLowerCase();
     const lp = A.lees(dir, { opdracht: 'producten', van: '2020-01-01', zoek: zoekNaam });
