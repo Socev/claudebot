@@ -401,6 +401,92 @@ function laatsteZet(dir, u) {
   staatZet(dir, s);
 }
 
+// ── wv4554: Socev leest de bonnen (alleen lezen; POST /smal/ah met de Socev-sleutel) ──
+// David 3-12-2026: "Jij kan bij de boodschappen van AH. Hoeveel zouden we besparen …?" — Socev kon er niet bij (map 700, /smal/ah alleen
+// API_SECRET). Hier vier leesopdrachten op de lokale databank; geen netwerk, geen bonnummer van AH (nr = 'b' + 8 tekens sha256 van het id:
+// stabiel, ook als een ronde dezelfde bon opnieuw opslaat; rowid niet, want INSERT OR REPLACE geeft een nieuwe rowid),
+// geen bonuskaartnummer (staat er niet in). Datum en tijd in Nederlandse tijd.
+const LEES_LET_OP = 'Alleen bonnen van Davids eigen AH-bonuskaart: boodschappen op de gezamenlijke rekening, van de kinderen en online bestellingen hebben (meestal) geen bon. ' +
+  'De productnaam is door AH op de bon afgekort tot 12 tekens; soort = vaste woordregels op die naam. Korting staat apart per bon (bonus, Mijn AH Miles).';
+const AMS = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+function amsVan(iso) { const t = new Date(iso); if (isNaN(t)) return { datum: String(iso).slice(0, 10), tijd: null }; const s = AMS.format(t); return { datum: s.slice(0, 10), tijd: s.slice(11, 16) }; }
+function leesDatum(v, naam) { if (v == null || v === '') return null; const s = String(v); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw Object.assign(new Error(naam + ' moet JJJJ-MM-DD zijn'), { status: 400 }); return s; }
+function leesMax(v, std, grens) { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? Math.min(n, grens) : std; }
+function zoekWoorden(v) {
+  if (v == null || v === '') return null;
+  const s = String(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 &'\-]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s.length < 2 || s.length > 40) throw Object.assign(new Error('zoek: 2 tot 40 tekens'), { status: 400 });
+  return s.split(' ');
+}
+function bonNr(id) { return 'b' + sha(id).slice(0, 8); }
+function zonderId(b) { const c = Object.assign({}, b); delete c._id; return c; }
+function naamPast(naam, woorden) { const n = String(naam).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); return woorden.every(function (w) { return n.indexOf(w) >= 0; }); }
+function lees(dir, o) {
+  o = o || {};
+  const opdracht = String(o.opdracht || '');
+  const db = dbOpen(dir, true);
+  if (!db) return { ok: true, opdracht: opdracht, bonnen: 0, let_op: 'nog geen bonnen (AH niet gekoppeld of nog geen ronde gedraaid)' };
+  try {
+    const alle = db.prepare('SELECT id, tijd, totaal, korting, regels FROM bon ORDER BY tijd').all().map(function (b) {
+      const a = amsVan(b.tijd); return { nr: bonNr(b.id), _id: b.id, datum: a.datum, tijd: a.tijd, totaal: b.totaal == null ? null : r2(b.totaal), korting: r2(b.korting || 0), regels: b.regels }; });
+    const bereik = { oudste: alle.length ? alle[0].datum : null, nieuwste: alle.length ? alle[alle.length - 1].datum : null };
+    if (opdracht === 'bon') {
+      const nr = String(o.nr || '').trim().toLowerCase();
+      if (!/^b[0-9a-f]{8}$/.test(nr)) throw Object.assign(new Error('nr ontbreekt (b + 8 tekens, uit de opdracht bonnen)'), { status: 400 });
+      const b = alle.find(function (x) { return x.nr === nr; });
+      if (!b) return { ok: false, status: 404, fout: 'geen bon met nr ' + nr };
+      const id = b._id;
+      const regels = db.prepare('SELECT naam, aantal, prijs, bedrag FROM regel WHERE bon_id = ? ORDER BY nr').all(id)
+        .map(function (r) { return { naam: r.naam, aantal: r.aantal, prijs: r.prijs ? r2(r.prijs) : null, bedrag: r2(r.bedrag), soort: soortVan(r.naam) }; });
+      const kortingen = db.prepare('SELECT naam, soort, bedrag FROM korting WHERE bon_id = ? ORDER BY nr').all(id).map(function (k) { return { naam: k.naam, soort: k.soort, bedrag: r2(k.bedrag) }; });
+      const betalingen = db.prepare('SELECT wijze, bedrag FROM betaling WHERE bon_id = ? ORDER BY nr').all(id).map(function (p) { return { wijze: p.wijze, bedrag: r2(p.bedrag) }; });
+      const somRegels = r2(regels.reduce(function (t, r) { return t + r.bedrag; }, 0));
+      return { ok: true, opdracht: 'bon', bon: Object.assign(zonderId(b), { som_regels: somRegels, regels: regels, kortingen: kortingen, betalingen: betalingen }), let_op: LEES_LET_OP };
+    }
+    let van = leesDatum(o.van, 'van'), tot = leesDatum(o.tot, 'tot');
+    if (opdracht === 'maand') {
+      const m = String(o.maand || '');
+      if (!/^\d{4}-\d{2}$/.test(m)) throw Object.assign(new Error('maand moet JJJJ-MM zijn'), { status: 400 });
+      van = m + '-01'; tot = m + '-31';
+    }
+    if (!van && !tot) { const d = new Date(Date.now() - 92 * 86400000); van = amsVan(d.toISOString()).datum; }   // standaard: de laatste 3 maanden
+    const sel = alle.filter(function (b) { return (!van || b.datum >= van) && (!tot || b.datum <= tot); });
+    const kop = { ok: true, opdracht: opdracht, van: van, tot: tot, bonnen_in_periode: sel.length, som: r2(sel.reduce(function (t, b) { return t + (b.totaal || 0); }, 0)),
+      korting: r2(sel.reduce(function (t, b) { return t + (b.korting || 0); }, 0)), archief: Object.assign({ bonnen: alle.length }, bereik), let_op: LEES_LET_OP };
+    if (opdracht === 'bonnen') {
+      const max = leesMax(o.max, 60, 400);
+      return Object.assign(kop, { getoond: Math.min(max, sel.length), bonnen: sel.slice(-max).reverse().map(zonderId) });
+    }
+    const perId = new Map(sel.map(function (b) { return [b._id, b]; }));
+    const regels = db.prepare('SELECT bon_id, naam, aantal, bedrag FROM regel').all().filter(function (r) { return perId.has(r.bon_id); })
+      .map(function (r) { const b = perId.get(r.bon_id); return { nr: b.nr, datum: b.datum, naam: r.naam, aantal: r.aantal, bedrag: r2(r.bedrag), soort: soortVan(r.naam) }; })
+      .sort(function (p, q) { return p.datum < q.datum ? -1 : p.datum > q.datum ? 1 : 0; });
+    if (opdracht === 'maand') {
+      const soort = new Map();
+      regels.forEach(function (r) { const s = soort.get(r.soort) || { soort: r.soort, som: 0, regels: 0 }; s.som += r.bedrag; s.regels++; soort.set(r.soort, s); });
+      return Object.assign(kop, { maand: String(o.maand), soorten: Array.from(soort.values()).map(function (s) { return { soort: s.soort, som: r2(s.som), regels: s.regels }; }).sort(function (p, q) { return q.som - p.som; }) });
+    }
+    if (opdracht === 'producten') {
+      const woorden = zoekWoorden(o.zoek), soortFilter = o.soort ? String(o.soort).toLowerCase().slice(0, 40) : null;
+      const gekozen = regels.filter(function (r) { return (!woorden || naamPast(r.naam, woorden)) && (!soortFilter || r.soort === soortFilter); });
+      const prod = new Map();
+      gekozen.forEach(function (r) {
+        const k = r.naam.toLowerCase();
+        const p = prod.get(k) || { naam: r.naam, soort: r.soort, som: 0, bonnen: new Set(), stuks: 0, laatst: null };
+        p.som += r.bedrag; p.bonnen.add(r.nr); p.stuks += Number.isFinite(r.aantal) && r.aantal > 0 && r.aantal < 100 ? r.aantal : 1; if (!p.laatst || r.datum > p.laatst) p.laatst = r.datum;
+        prod.set(k, p);
+      });
+      const max = leesMax(o.max, 80, 400);
+      const lijst = Array.from(prod.values()).map(function (p) { return { naam: p.naam, soort: p.soort, som: r2(p.som), keer: p.bonnen.size, stuks: p.stuks, gem_prijs: p.stuks ? r2(p.som / p.stuks) : null, laatst: p.laatst }; })
+        .sort(function (p, q) { return q.som - p.som; });
+      return Object.assign(kop, { zoek: o.zoek || null, soort: soortFilter, regels_gevonden: gekozen.length, som_gevonden: r2(gekozen.reduce(function (t, r) { return t + r.bedrag; }, 0)),
+        producten_getoond: Math.min(max, lijst.length), producten: lijst.slice(0, max),
+        regels: woorden ? gekozen.slice(-max).reverse().map(function (r) { return { nr: r.nr, datum: r.datum, naam: r.naam, aantal: r.aantal, bedrag: r.bedrag }; }) : undefined });
+    }
+    throw Object.assign(new Error('opdracht: bonnen, bon, producten, maand'), { status: 400 });
+  } finally { try { db.close(); } catch (e) {} }
+}
+
 module.exports = { INLOGLINK: INLOGLINK, codeUit: codeUit, soortVan: soortVan, koppel: koppel, ontkoppel: ontkoppel, ronde: ronde, overzicht: overzicht,
-  koppelBank: koppelBank, laatsteZet: laatsteZet, staatLees: staatLees, gekoppeldLokaal: gekoppeldLokaal, sha: sha, TOKEN_VORM: TOKEN_VORM, _Q: { LIJST: Q_LIJST, BON: Q_BON },
+  koppelBank: koppelBank, lees: lees, laatsteZet: laatsteZet, staatLees: staatLees, gekoppeldLokaal: gekoppeldLokaal, sha: sha, TOKEN_VORM: TOKEN_VORM, _Q: { LIJST: Q_LIJST, BON: Q_BON },
   _dbOpen: dbOpen, _bonOpslaan: bonOpslaan, _staatZet: staatZet };   // _…: alleen voor toetsen (verzonnen bonnen zaaien)

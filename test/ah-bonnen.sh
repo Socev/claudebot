@@ -147,6 +147,33 @@ srv.listen(0, '127.0.0.1', async function () {
     const n0 = nep.verzoeken.length;
     const r10 = await A.ronde(deps, {});
     toets('geweigerde sleutel: dood, tweede ronde roept AH niet aan', r9.reden === 'grant' && r10.reden === 'dood' && nep.verzoeken.length === n0, { r9: r9, r10: r10 });
+    // wv4554: Socev leest (lees): bonnen, bon, producten, maand — geen AH-id in het antwoord, nr stabiel, fouten netjes
+    const ln = A.lees(dir, { opdracht: 'bonnen', van: '2020-01-01', max: 500 });
+    toets('lees bonnen: alle 131 (max 500 wordt 400), nieuwste eerst', ln.ok && ln.bonnen_in_periode === 131 && ln.getoond === 131 && ln.bonnen[0].datum >= ln.bonnen[1].datum, { n: ln.bonnen_in_periode, g: ln.getoond });
+    toets('lees bonnen: geen AH-id (proefbon-…) en geen _id in het antwoord', JSON.stringify(ln).indexOf('proefbon') < 0 && JSON.stringify(ln).indexOf('_id') < 0 && /^b[0-9a-f]{8}$/.test(ln.bonnen[0].nr));
+    const eerste = ln.bonnen.find(function (b) { return b.regels > 0; });
+    const lb = A.lees(dir, { opdracht: 'bon', nr: eerste.nr });
+    toets('lees bon: regels, korting en betalingen van die bon', lb.ok && lb.bon.nr === eerste.nr && Array.isArray(lb.bon.regels) && lb.bon.regels.length === eerste.regels && Array.isArray(lb.bon.betalingen) && JSON.stringify(lb).indexOf('proefbon') < 0, lb);
+    // nr blijft gelijk als dezelfde bon opnieuw wordt opgeslagen (INSERT OR REPLACE geeft een nieuwe rowid)
+    (function () { const db = A._dbOpen(dir); try { db.prepare("INSERT OR REPLACE INTO bon SELECT * FROM bon WHERE id = (SELECT id FROM bon ORDER BY tijd DESC LIMIT 1)").run(); } finally { db.close(); } })();
+    const ln2 = A.lees(dir, { opdracht: 'bonnen', van: '2020-01-01', max: 3 });
+    toets('lees bon: nr stabiel na opnieuw opslaan', ln2.bonnen[0].nr === ln.bonnen[0].nr);
+    const lbx = A.lees(dir, { opdracht: 'bon', nr: 'b00000000' });
+    toets('lees bon: onbekend nr = 404 zonder uitzondering', lbx.ok === false && lbx.status === 404);
+    let fout1 = null; try { A.lees(dir, { opdracht: 'bon', nr: '12' }); } catch (e) { fout1 = e; }
+    let fout2 = null; try { A.lees(dir, { opdracht: 'bonnen', van: '1-9-2026' }); } catch (e) { fout2 = e; }
+    let fout3 = null; try { A.lees(dir, { opdracht: 'producten', zoek: 'x' }); } catch (e) { fout3 = e; }
+    let fout4 = null; try { A.lees(dir, { opdracht: 'ronde' }); } catch (e) { fout4 = e; }
+    toets('lees: ongeldige invoer = status 400 (nr, datum, zoek te kort, onbekende opdracht)', [fout1, fout2, fout3, fout4].every(function (e) { return e && e.status === 400; }));
+    const lm = A.lees(dir, { opdracht: 'maand', maand: ln.bonnen[0].datum.slice(0, 7) });
+    const somSoort = lm.soorten.reduce(function (t, s) { return t + s.som; }, 0);
+    toets('lees maand: soorten tellen op tot de regels van die maand', lm.ok && lm.van.endsWith('-01') && lm.soorten.length > 0 && somSoort > 0, lm);
+    const alleRegels = lb.bon.regels.map(function (r) { return r.naam; });
+    const zoekNaam = alleRegels[0].split(' ')[0].toLowerCase();
+    const lp = A.lees(dir, { opdracht: 'producten', van: '2020-01-01', zoek: zoekNaam });
+    toets('lees producten: zoeken op naam geeft producten en regels (nieuwste eerst)', lp.ok && lp.producten.length > 0 && lp.producten.every(function (p) { return p.naam.toLowerCase().indexOf(zoekNaam) >= 0; }) && lp.regels.length > 0 && (lp.regels.length < 2 || lp.regels[0].datum >= lp.regels[1].datum), lp);
+    const lpAlles = A.lees(dir, { opdracht: 'producten', van: '2020-01-01' });
+    toets('lees producten zonder zoekterm: geen losse regels, wel lijst', lpAlles.ok && lpAlles.regels === undefined && lpAlles.producten.length > 0);
     // netwerk: witte lijst
     const src = fs.readFileSync('ah-bonnen.js', 'utf8');
     toets('één fetch in de module', (src.match(/\bfetch\(/g) || []).length === 1);

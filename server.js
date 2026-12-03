@@ -37254,7 +37254,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 20, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -37497,7 +37497,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'homey') return HOMEY_POD ? HOMEY_POD.homeySmal(d, wie) : (!wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'homey alleen vanuit de machinekamer (API_SECRET)' } } : { status: 404, j: { ok: false, fout: 'homey.js zit niet in deze release' } });   // wv3460: Homey (Athom MCP), alleen API_SECRET (zie homeySmal in homey.js; wv3886)
   if (actie === 'tibber') return tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
   if (actie === 'nmbrs') return nmbrsSmal(d, wie);   // wv2797: Nmbrs (salarisadministratie), alleen API_SECRET (zie nmbrsSmal)
-  if (actie === 'ah') return typeof ahSmal === 'function' ? ahSmal(d, wie) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv2703: AH-kassabonnen (stand, ronde), alleen API_SECRET
+  if (actie === 'ah') return typeof ahSmal === 'function' ? ahSmal(d, wie) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv2703: AH-kassabonnen (stand, ronde), alleen API_SECRET; wv4554: bonnen/bon/producten/maand ook met de Socev-sleutel (alleen lezen)
   if (actie === 'health-opgaven') return healthOpgaven();   // wv887: de body doet niet mee, het commando ligt vast
   // wv743: voorstel van Socev in het bandjesregister (skill bandjes); de pod schrijft, de skill nooit zelf (Fable #5)
   // wv820: kaart van de Verkenner (research-scout) in de Harvester; de pod controleert en schrijft (Fable wv820 #8)
@@ -40257,15 +40257,21 @@ async function appFinAh(req, res, a, d, route) {
   return appWeiger(res, 404, 'onbekend', 'ah route');
 }
 async function ahSmal(d, wie) {
-  if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'ah alleen vanuit de machinekamer (API_SECRET)' } };
   const A = ahM();
   if (!A) return { status: 404, j: { ok: false, fout: 'ah-bonnen.js zit niet in deze release' } };
   const opdracht = String(d.opdracht || '');
-  if (opdracht === 'ronde') { if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'reservekant' } }; const u = await ahRondeDraai('machinekamer'); return { status: u.reden === 'bezig' ? 409 : 200, j: u }; }
+  // wv4554: Socev (agent-sleutel) leest de bonnen; alleen lezen op de lokale databank, geen AH-verzoek. Stand en ronde blijven machinekamer.
+  if (['bonnen', 'bon', 'producten', 'maand'].indexOf(opdracht) >= 0) {
+    if (!wie || wie.pas) return { status: 403, j: { ok: false, fout: 'ah: alleen met de Socev-sleutel of API_SECRET' } };
+    try { const r = A.lees(AH_DIR, { opdracht: opdracht, van: d.van, tot: d.tot, maand: d.maand, nr: d.nr, zoek: d.zoek, soort: d.soort, max: d.max }); return { status: r.status || 200, j: Object.assign(r, { status: undefined }) }; }
+    catch (e) { if (e && e.status) return { status: e.status, j: { ok: false, fout: e.message } }; logError('ah-lees', e); return { status: 503, j: { ok: false, fout: 'lezen lukte nu niet' } }; }
+  }
+  if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'ah stand/ronde alleen vanuit de machinekamer (API_SECRET)' } };
+  if (opdracht === 'ronde') { if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'reservekant' } }; if (!appTeller('ah-ronde-smal', 20, 3600000)) return { status: 429, j: { ok: false, fout: 'te vaak dit uur (ronde max 20)' } }; const u = await ahRondeDraai('machinekamer'); return { status: u.reden === 'bezig' ? 409 : 200, j: u }; }   // wv4554: ronde eigen teller 20/uur; de route-grens ging naar 60 voor het lezen
   if (opdracht === 'stand') { const s = A.staatLees(AH_DIR); const o = A.overzicht(AH_DIR, [], { twaalf: ahTwaalf() });
     return { status: 200, j: { ok: true, gekoppeld: o.gekoppeld, dood: o.dood, achterstand: o.achterstand, laatste: s.laatste || null, bonnen: o.bonnen, oudste: o.oudste || null, nieuwste: o.nieuwste || null,
       nood: fs.existsSync(path.join(AH_DIR, 'refresh.nood')), bezig: ahRondeBezig } }; }
-  return { status: 400, j: { ok: false, fout: 'opdracht: stand, ronde' } };
+  return { status: 400, j: { ok: false, fout: 'opdracht: bonnen, bon, producten, maand (Socev en machinekamer); stand, ronde (machinekamer)' } };
 }
 function ahInfo() { const A = ahM(); if (!A) return { module: false }; const s = A.staatLees(AH_DIR); return { module: true, gekoppeld: A.gekoppeldLokaal(AH_DIR), dood: !!s.dood, laatste: s.laatste ? { tijd: s.laatste.tijd, ok: s.laatste.ok, bonnen: s.laatste.bonnen } : null }; }
 // ── einde AH-kassabonnen ──
