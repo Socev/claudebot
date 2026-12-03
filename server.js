@@ -37143,7 +37143,7 @@ const SOCEV_ENV_EXTRA = {
 // script ook onder spoor); de afwerkrij leest socev-tekst met de volle machinekamer-omgeving (zoals elke machinekamer-beurt).
 const MANAGER_POD_RONDE = { 'design-manager': 'design', 'ui-manager': 'ui', 'mrlean': 'mrlean' };
 const POD_RONDE_SCRIPT = (!SERVER_ECHT && process.env.POD_RONDE_SCRIPT) || '/opt/data/mk-scripts/managers-pod/pod-ronde.py';
-const POD_RONDE_ENV = ['PATH', 'HOME', 'TZ', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH', 'RELEASE_SHA', 'PORT', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE'];   // wv3896: zonder beheertoken
+const POD_RONDE_ENV = ['PATH', 'HOME', 'TZ', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH', 'RELEASE_SHA', 'PORT', 'SUPABASE_URL', 'SB_SQL_LOKAAL', 'SUPABASE_SERVICE_ROLE'];   // wv3896: zonder beheertoken, wel de schakelaar (Codex MOET 1)
 const POD_RONDE_MAX_MS = 25 * 60 * 1000;
 function podRondeArgs(manager, prompt) {
   const m = /DATUM = (\d{4}-\d{2}-\d{2})\b/.exec(String(prompt || ''));

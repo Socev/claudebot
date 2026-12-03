@@ -33,7 +33,7 @@ vm.runInContext(code + '\nthis.args = podRondeArgs; this.draai = podRondeDraai; 
   toets('drie sessies op de pod-ronde', JSON.stringify(ctx.M) === '{"design-manager":"design","ui-manager":"ui","mrlean":"mrlean"}');
   const r = await ctx.draai('ui', 'DATUM = 2026-11-07');
   const env = JSON.parse((/ENV (.*)/.exec(r.output) || [, '[]'])[1]);
-  toets('kind krijgt geen API_SECRET/N8N_API_KEY en geen beheertoken (wv3896; alleen POD_RONDE_ENV)', env.indexOf('API_SECRET') < 0 && env.indexOf('N8N_API_KEY') < 0 && env.indexOf('SUPABASE_MCP_TOKEN') < 0 && env.every((k) => ['PATH','HOME','TZ','LANG','PLAYWRIGHT_BROWSERS_PATH','RELEASE_SHA','PORT','SUPABASE_URL','SUPABASE_MCP_TOKEN','SUPABASE_SERVICE_ROLE','LC_CTYPE'].indexOf(k) >= 0), env.join(','));
+  toets('kind krijgt geen API_SECRET/N8N_API_KEY en geen beheertoken (wv3896; alleen POD_RONDE_ENV)', env.indexOf('API_SECRET') < 0 && env.indexOf('N8N_API_KEY') < 0 && env.indexOf('SUPABASE_MCP_TOKEN') < 0 && env.every((k) => ['PATH','HOME','TZ','LANG','PLAYWRIGHT_BROWSERS_PATH','RELEASE_SHA','PORT','SUPABASE_URL','SB_SQL_LOKAAL','SUPABASE_MCP_TOKEN','SUPABASE_SERVICE_ROLE','LC_CTYPE'].indexOf(k) >= 0), env.join(','));
   toets('ok true, slotregel is de laatste regel van output', r.ok === true && r.output.trim().split('\n').pop().startsWith('UI-MANAGER 2026-11-07: 10 checks'), JSON.stringify(r).slice(0, 300));
   fs.writeFileSync(path.join(T, 'faal'), '');   // alleen het nepscript kijkt hiernaar (de omgeving gaat gefilterd door)
   const f = await ctx.draai('ui', 'DATUM = 2026-11-07');
