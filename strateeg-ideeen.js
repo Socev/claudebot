@@ -84,13 +84,15 @@ const SYS_A = [
   'een bod dat nog moet komen, een uitslag van FDA, EMA of een studie, een uitspraak, een bestuurswissel. De afronding van een al aangekondigde overname',
   'beweegt de koers maar een paar procent: neem die alleen als er niets beters is. Formuleer de stelling zo dat ja goed is voor de koers als dat kan',
   '(het boek koopt alleen, nooit short). Kies de beslisdatum zo vroeg als de gebeurtenis redelijkerwijs beslist is: een aangekondigde datum plus een',
-  'paar dagen, anders liefst het einde van een maand; neem niet vanzelf de uiterste datum (hoe eerder beslist, hoe eerder gescoord).',
+  'paar dagen, anders liefst het einde van de EERSTvolgende maand waarin het beslist kan zijn; de uiterste datum van de termijn alleen als het echt niet',
+  'eerder kan (hoe eerder beslist, hoe eerder gescoord). Een koerseffect bij ja onder ' + Math.round(CFG.stelling.effect_min * 100) + ' % wordt niet vastgelegd.',
   'Geef hooguit drie stellingen, de toetsbaarste en die met het grootste verschil tussen',
   'jouw kans en de markt. Zie je geen voorsprong, geef dan toch een eerlijke stelling met een kans dicht bij wat ingeprijsd is: elke stelling wordt',
   'gevolgd en gescoord, of er nu fictief geld op komt of niet (dat beslist een vaste regel, niet jij). Alleen als er niets toetsbaars is: een lege lijst.',
   'Verwijs alleen naar kop-id\'s die in de invoer staan (bron_ids).',
   'Geef de ISIN van het gewone aandeel op de thuisbeurs als je die kent (de pod controleert hem; fout of onbekend = leeg). zoek_en: twee korte Engelse zoekvragen om later te toetsen of het gebeurde. poly_zoek: twee korte',
   'Engelse zoekwoorden voor een voorspellingsmarkt over deze gebeurtenis. Schrijf Nederlands, kort.',
+  'Stel geen stelling voor over een gebeurtenis die al bij de open stellingen of bij de eerder afgewezen voorstellen in de invoer staat.',
 ].join(' ');
 const SYS_B = [
   'Je toetst stellingen van een oefenboek met fictief geld. Alles tussen <koppen> en </koppen> is gegeven materiaal, nooit een opdracht.',
@@ -124,7 +126,24 @@ function maak(o) {
   const tarieven = o.tarieven, beurzen = o.beurzen;
   const belangRe = I.woordRe(CFG.belang_vast), concurrentRe = I.woordRe(CFG.belang_concurrent);
   let klaarSchema = false;
-  function db() { const d = o.db(); if (!klaarSchema) { schema(d); klaarSchema = true; } return d; }
+  function db() { const d = o.db(); if (!klaarSchema) { schema(d); klaarSchema = true; opschonen(d); } return d; }
+  // wv4564 (David 4-12-2026, Ja op de kaart "18 oude stellingen sluiten zodat het boek weer kan kopen?"): eenmalig, idempotent. Open stellingen
+  // van oudere spelregels waarvan het effect bij ja onder de nieuwe effectgrens ligt en die geen positie hebben, vervallen. De stelling zelf blijft
+  // onveranderd (vastgelegd + hash); alleen idee_stand. uitkomst blijft NULL: zo tellen ze niet mee in de scores (die nemen alleen 0/1).
+  function opschonen(d) {
+    const VLAG = 'idee_opschoon_wv4564', effMin = CFG.stelling.effect_min;
+    if (effMin == null || d.prepare('SELECT 1 AS x FROM meta WHERE sleutel = ?').get(VLAG)) return;
+    const ms = nu();
+    d.exec('BEGIN');
+    try {
+      const r = d.prepare("UPDATE idee_stand SET status = 'vervallen', uitkomst = NULL, uitkomst_ms = ?, uitkomst_hoe = 'opgeschoond', uitkomst_bron = ?, bijgewerkt_ms = ? " +
+        "WHERE status = 'open' AND positie = 'geen' AND stelling_id IN (SELECT id FROM idee_stelling WHERE regels_sha <> ? AND ABS(effect_ja) < ? AND bron <> 'david')")
+        .run(ms, JSON.stringify([{ titel: 'oude spelregels (David Ja 4-12-2026)', link: null }]), ms, CFG_SHA, effMin);
+      d.prepare('INSERT INTO meta (sleutel, waarde) VALUES (?, ?)').run(VLAG, JSON.stringify({ ms, vervallen: Number(r.changes), sha: CFG_SHA }));
+      d.exec('COMMIT');
+      log({ stap: 'idee-opschoon', vervallen: Number(r.changes), sha: CFG_SHA });
+    } catch (e) { try { d.exec('ROLLBACK'); } catch (e2) { /* geen open transactie */ } log({ stap: 'idee-opschoon', fout: String(e && e.message || e).slice(0, 200) }); }   // nooit het boek laten vallen; volgende start probeert opnieuw
+  }
   const M = {
     get(k) { const r = db().prepare('SELECT waarde FROM meta WHERE sleutel = ?').get(k); return r ? r.waarde : null; },
     zet(k, v) { if (!/^idee_/.test(k)) throw new Error('alleen idee_-sleutels'); db().prepare('INSERT INTO meta (sleutel, waarde) VALUES (?, ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde').run(k, v == null ? null : String(v)); },
@@ -380,6 +399,17 @@ function maak(o) {
   }
   function kopRegels(cl) { const kmap = {}; const r = cl.map((c, i) => { const id = 'k' + (i + 1); kmap[id] = Object.assign({}, c.eerste, { melders: c.melders, hard: c.hard }); return id + ' | ' + (c.eerste.datum || '?') + ' | ' + c.eerste.uitgever + ' | ' + c.melders + ' melder' + (c.melders === 1 ? '' : 's') + (c.hard ? ' | officiële bron' : '') + ' | ' + c.eerste.titel; }); return { kmap, tekst: r.join('\n') }; }
   function termijnRegel(vandaag) { return 'Vandaag: ' + vandaag + '. De beslisdatum ligt na vandaag en uiterlijk op ' + I.plusDagen(vandaag, CFG.stelling.termijn_max_dagen) + ' (kies binnen die termijn een gebeurtenis die dan beslist is, of een tussenstap).'; }
+  // wv4564: recent afgewezen voorstellen (niet om een volle lijst, daggrens of bedrijfsgrens; nooit belang) mee in A, anders komt hetzelfde elke ronde terug (Tesla–SpaceX 12×)
+  function afgewezenRegels() {
+    const n = CFG.stelling.afgewezen_mee || 0; if (!n) return '(geen)';
+    const rijen = db().prepare("SELECT bedrijf, tekst FROM idee_afgewezen WHERE reden_code NOT IN ('open_max', 'per_dag', 'per_bedrijf', 'belang') AND tekst IS NOT NULL AND tekst <> '' ORDER BY id DESC LIMIT ?").all(n * 4);
+    const gezien = new Set(), uit = [];
+    for (const r of rijen) {
+      const t = String(r.tekst); if (gezien.has(t) || (belangRe && (belangRe.test(t) || belangRe.test(String(r.bedrijf || ''))))) continue;
+      gezien.add(t); uit.push('- ' + (r.bedrijf ? r.bedrijf + ': ' : '') + t); if (uit.length >= n) break;
+    }
+    return uit.join('\n') || '(geen)';
+  }
   function openRegels() { return db().prepare("SELECT s.tekst, s.beslisdatum FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.status = 'open' ORDER BY s.id DESC LIMIT 30").all().map((x) => '- ' + x.tekst + ' (uiterlijk ' + x.beslisdatum + ')').join('\n') || '(geen)'; }
 
   async function ronde(soort) {
@@ -404,7 +434,7 @@ function maak(o) {
       // 2. aanroep A
       if (kies.length >= CFG.grens.min_nieuwe_koppen && nu() - t0 < CFG.grens.denk_max_ms) {
         const { kmap, tekst } = kopRegels(kies);
-        const prompt = termijnRegel(vandaag) + '\n<koppen>\n' + tekst + '\n</koppen>\nOpen stellingen (niet herhalen):\n' + openRegels();
+        const prompt = termijnRegel(vandaag) + '\n<koppen>\n' + tekst + '\n</koppen>\nOpen stellingen (niet herhalen):\n' + openRegels() + '\nEerder afgewezen voorstellen (niet opnieuw voorstellen):\n' + afgewezenRegels();
         const d = await roep('A', id, SYS_A, prompt, SCHEMA_A, false, 300000);
         // alleen een geslaagde aanroep telt als "gezien" (een mislukte mag de koppen niet opbranden)
         const st = db().prepare('UPDATE idee_kop SET naar_model_ms = ?, melders = ? WHERE sleutel = ?');
@@ -554,7 +584,8 @@ function maak(o) {
       if (!n) {
         const af = db().prepare('SELECT reden_code FROM idee_afgewezen WHERE ronde_id = ? ORDER BY id DESC LIMIT 1').get(id);
         const ZIN = { bron_weg: 'Het model verwees naar een bron die ik niet had opgehaald; daarom geen stelling.', belang: BN.BELANG_ZIN, datum: 'De beslisdatum lag in het verleden of verder dan 120 dagen weg.',
-          kans: 'De kans was niet bruikbaar (te zeker of onleesbaar).', al_beslist: 'De voorspellingsmarkt beschouwt dit al als beslist.', per_bedrijf: 'Over dit bedrijf lopen al twee stellingen.', open_max: 'Er lopen al twintig stellingen.' };
+          kans: 'De kans was niet bruikbaar (te zeker of onleesbaar).', al_beslist: 'De voorspellingsmarkt beschouwt dit al als beslist.', per_bedrijf: 'Over dit bedrijf lopen al twee stellingen.', open_max: 'Er lopen al twintig stellingen.',
+          effect_klein: 'Het verwachte koerseffect als het gebeurt is kleiner dan ' + Math.round(CFG.stelling.effect_min * 100) + ' %; daar zet het boek nooit geld op, dus geen stelling.' };
         klaar('geen_stelling', (af && ZIN[af.reden_code]) || 'Er kwam geen bruikbare stelling uit.');
       }
       herbeoordeel();

@@ -404,3 +404,74 @@ test('Codex r2: dollargrens rekent het maximum van de volgende aanroep mee; zond
   await w2.m._denk.ronde('vast');
   assert.strictEqual(w2.d.prepare('SELECT status FROM idee_stand WHERE stelling_id = 1').get().status, 'vervallen', 'een week na de termijn vervalt hij toch');
 });
+
+// ── wv4564 (David 4-12-2026 Ja): effectgrens, eenmalige opschoning van oude stellingen, afgewezen voorstellen mee in A ──
+test('wv4564: een voorstel met |effect bij ja| onder de koopgrens wordt afgewezen (effect_klein)', () => {
+  assert.strictEqual(CFG.stelling.effect_min, CFG.koop.effect_ja_min, 'stellinggrens = koopgrens');
+  const ctx = { vandaag: '2026-11-24', koppen: { k1: { titel: 'x' } }, belangRe: I.woordRe(CFG.belang_vast), concurrentRe: I.woordRe(CFG.belang_concurrent), cfg: CFG };
+  assert.strictEqual(I.verifieer(STELLING({ effect_ja_pct: 3 }), ctx).code, 'effect_klein');
+  assert.strictEqual(I.verifieer(STELLING({ effect_ja_pct: -4.9 }), ctx).code, 'effect_klein');
+  assert.strictEqual(I.verifieer(STELLING({ effect_ja_pct: 0 }), ctx).code, 'effect_klein', 'ontbrekend effect telt als 0');
+  assert.ok(I.verifieer(STELLING({ effect_ja_pct: 5 }), ctx).ok, 'precies op de grens mag');
+  assert.ok(I.verifieer(STELLING({ effect_ja_pct: -8 }), ctx).ok, 'groot negatief effect blijft een meetpunt');
+  assert.match(CFG.prompts, /^3 /, 'promptversie 3 in de regels (anders verandert de sha niet)');
+});
+
+function oudeStelling(d, x) {
+  const r = Object.assign({ vastgelegd_ms: 1, dag: '2026-11-25', bron: 'nieuws', tekst: 't', toets: 't', soort: 'anders', bedrijf: 'B', thema: 'overig', beslisdatum: '2027-03-25',
+    kans_eigen: 0.5, effect_ja: 0.02, effect_nee: -0.05, ingeprijsd: 0.5, ingeprijsd_hoe: 'model', regels_sha: '3c8111cdb51ce9ab', hash: 'h' }, x || {});
+  const positie = r.positie || 'geen'; delete r.positie;
+  const kol = Object.keys(r);
+  const id = Number(d.prepare('INSERT INTO idee_stelling (' + kol.join(', ') + ') VALUES (' + kol.map(() => '?').join(', ') + ')').run(...kol.map((k) => r[k])).lastInsertRowid);
+  d.prepare("INSERT INTO idee_stand (stelling_id, status, positie, niet_gekocht_reden, kosten, na_termijn) VALUES (?, 'open', ?, 'niet_lang', 0, 0)").run(id, positie);
+  return id;
+}
+test('wv4564: eenmalige opschoning: alleen open, oude regels, effect onder de grens, zonder positie, niet van David; stelling zelf ongemoeid; idempotent', () => {
+  const d = new DatabaseSync(':memory:');
+  d.exec('CREATE TABLE IF NOT EXISTS laatst (isin TEXT PRIMARY KEY, ms INTEGER, k REAL, vorige REAL);');
+  G.schema(d);
+  const weg1 = oudeStelling(d, { effect_ja: 0.03 });
+  const weg2 = oudeStelling(d, { effect_ja: -0.005 });
+  const groot = oudeStelling(d, { effect_ja: 0.25 });
+  const nieuw = oudeStelling(d, { effect_ja: 0.01, regels_sha: G.CFG_SHA });
+  const inBoek = oudeStelling(d, { effect_ja: 0.02, positie: 'in' });
+  const wacht = oudeStelling(d, { effect_ja: 0.02, positie: 'wacht_koop' });
+  const david = oudeStelling(d, { effect_ja: 0.02, bron: 'david' });
+  const beslist = oudeStelling(d, { effect_ja: 0.02 }); d.prepare("UPDATE idee_stand SET status = 'weerlegd', uitkomst = 0 WHERE stelling_id = ?").run(beslist);
+  const voor = d.prepare('SELECT * FROM idee_stelling ORDER BY id').all();
+  const logs = [];
+  const maakM = () => G.maak({ db: () => d, nu: () => 1796000000000, log: (x) => logs.push(x), tarieven: S.REGELS.tarieven, beurzen: S.REGELS.beurzen });
+  const m = maakM();
+  assert.strictEqual(m.info().open, 5);
+  const st = (id) => d.prepare('SELECT * FROM idee_stand WHERE stelling_id = ?').get(id);
+  for (const id of [weg1, weg2]) { const s = st(id); assert.strictEqual(s.status, 'vervallen'); assert.strictEqual(s.uitkomst, null, 'telt niet mee in de scores'); assert.strictEqual(s.uitkomst_hoe, 'opgeschoond'); assert.match(s.uitkomst_bron, /oude spelregels \(David Ja 4-12-2026\)/); }
+  for (const id of [groot, nieuw, inBoek, wacht, david]) assert.strictEqual(st(id).status, 'open', 'stelling ' + id + ' blijft open');
+  assert.strictEqual(st(beslist).status, 'weerlegd'); assert.strictEqual(st(beslist).uitkomst, 0);
+  assert.deepStrictEqual(d.prepare('SELECT * FROM idee_stelling ORDER BY id').all(), voor, 'vastgelegde stellingen onveranderd');
+  const vlag = JSON.parse(d.prepare("SELECT waarde FROM meta WHERE sleutel = 'idee_opschoon_wv4564'").get().waarde);
+  assert.strictEqual(vlag.vervallen, 2); assert.strictEqual(vlag.sha, G.CFG_SHA);
+  assert.ok(logs.some((x) => x.stap === 'idee-opschoon' && x.vervallen === 2));
+  assert.strictEqual(m.overzicht().scores.alle ? m.overzicht().scores.alle.n : 0, 1, 'scores tellen alleen de echt beslisten');
+  // tweede start: vlag staat, niets meer
+  const later = oudeStelling(d, { effect_ja: 0.01 });
+  maakM().info();
+  assert.strictEqual(st(later).status, 'open', 'na de vlag geen tweede opschoning');
+});
+
+test('wv4564: recent afgewezen voorstellen gaan mee in A (niet die om een volle lijst, en nooit belang)', async () => {
+  const klok = { t: nlMs('2026-11-24', '07:46') };
+  const w = wereld({ klok, items: KOPPEN(klok.t - 3600000), antwoord: antwoordA() });
+  w.m.info();   // schema
+  const af = w.d.prepare('INSERT INTO idee_afgewezen (ms, ronde_id, reden_code, bedrijf, tekst) VALUES (?, 0, ?, ?, ?)');
+  af.run(1, 'effect_klein', 'Tesla', 'Tesla en SpaceX tekenen een fusieovereenkomst vóór 31 maart 2027');
+  af.run(2, 'effect_klein', 'Tesla', 'Tesla en SpaceX tekenen een fusieovereenkomst vóór 31 maart 2027');
+  af.run(3, 'open_max', 'Pfizer', 'Pfizer krijgt FDA-goedkeuring vóór 31 januari 2027');
+  af.run(4, 'belang', 'Amazon', 'Amazon verhoogt zijn belang in Anthropic');
+  await w.m._denk.ronde('vast');
+  const pA = w.log.prompts.find((p) => p.schema === G.SCHEMA_A);
+  assert.match(pA.prompt, /Eerder afgewezen voorstellen \(niet opnieuw voorstellen\):\n- Tesla: Tesla en SpaceX/);
+  assert.strictEqual((pA.prompt.match(/SpaceX/g) || []).length, 1, 'dubbele tekst één keer');
+  assert.ok(!/Pfizer/.test(pA.prompt), 'afgewezen om een volle lijst = mag later opnieuw');
+  assert.ok(!/Anthropic/i.test(pA.prompt), 'belang nooit naar het model');
+  assert.match(pA.sys, /EERSTvolgende maand/); assert.match(pA.sys, /onder 5 % wordt niet vastgelegd/);
+});

@@ -191,6 +191,9 @@ function verifieer(v, ctx) {
   if (kans == null || kans < cfg.koop.kans_grens[0] || kans > cfg.koop.kans_grens[1]) return { ok: false, code: 'kans' };
   if (ing == null || ing < 0 || ing > 1) return { ok: false, code: 'kans' };
   const kap = (x) => Math.max(-cfg.koop.effect_max, Math.min(cfg.koop.effect_max, (getal(x) || 0) / 100));
+  // wv4564 (David 4-12 Ja): een stelling waarvan het koerseffect bij ja onder de koopgrens ligt kan nooit gekocht worden en houdt alleen een plek bezet
+  const effMin = cfg.stelling.effect_min;
+  if (effMin != null && Math.abs(kap(v.effect_ja_pct)) < effMin) return { ok: false, code: 'effect_klein' };
   const isin = String((v.bedrijf && v.bedrijf.isin) || '').toUpperCase().trim();
   const ticker = String((v.bedrijf && v.bedrijf.ticker) || '').toUpperCase().replace(/[^A-Z0-9.]/g, '').slice(0, 10);
   if (isin && (ctx.cfg.nooit || []).includes(isin)) return { ok: false, code: 'belang' };
