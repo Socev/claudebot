@@ -56,4 +56,12 @@ test('wv4566: appVjSamen hangt de weekvragen onder de bundel en laat samenVoeg d
   const los = [{ id: 11, status: 'open', groep: 'onderhoud', titel: 'CISO — x?', week: true }, { id: 12, status: 'open', groep: 'onderhoud', titel: 'Data — y?', week: true }];
   ctx.appVjSamen(los);
   assert.strictEqual(los[0].samen_in, undefined);
+  // Codex ZOU 1: twee weekvragen die samenVoeg anders samen zou nemen (zelfde naam + onderwerp, datum, andere bron), zonder bundel: los
+  const tw = [{ id: 21, status: 'open', groep: 'onderhoud', titel: 'Aanzegging Pietersen — brieven nakijken', groep_bron: 'manager:ciso', deadline: '2026-12-10', week: true },
+    { id: 22, status: 'open', groep: 'onderhoud', titel: 'Aanzegging Pietersen — brieven versturen', groep_bron: 'manager:data', deadline: '2026-12-11', week: true }];
+  const zonderWeek = tw.map(function (x) { return Object.assign({}, x, { week: undefined }); });
+  ctx.appVjSamen(zonderWeek);
+  assert.ok(zonderWeek[1].samen_in === 21 || zonderWeek[0].samen_in === 22, 'kruisproef: zonder week-merk voegt samenVoeg ze wel samen');
+  ctx.appVjSamen(tw);
+  assert.strictEqual(tw[0].samen_in, undefined); assert.strictEqual(tw[1].samen_in, undefined);
 });

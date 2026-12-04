@@ -13821,7 +13821,7 @@ function appVjSamen(lijst) {
   try { wk = typeof vjGroep.weekSamen === 'function' ? vjGroep.weekSamen(lijst) : {}; } catch (e) { logError('vj-week', e); wk = {}; }
   const inWeek = new Set(Object.keys(wk).map(Number).concat(Object.keys(wk).map(function (k) { return wk[k]; })));
   try {
-    const open = lijst.filter(function (x) { return x.groep && (x.status === 'open' || x.status === 'later') && !x.beantwoord && !inWeek.has(x.id); });
+    const open = lijst.filter(function (x) { return x.groep && (x.status === 'open' || x.status === 'later') && !x.beantwoord && !inWeek.has(x.id) && !x.week && !x.weekbundel; });   // Codex ZOU 1: ook zonder bundel nooit 'dezelfde zaak'
     m = vjGroep.samenVoeg(open.map(function (x) { return { id: x.id, titel: x.titel, groep: x.groep, bron: x.groep_bron, deadline: x.deadline }; }));
   } catch (e) { logError('vj-groep', e); m = {}; }
   Object.assign(m, wk);
