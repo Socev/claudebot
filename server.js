@@ -26024,6 +26024,7 @@ function mailmanIntakeAfzender(postvak, adres) {
   const van = new Date(Date.now() - MAILMAN_POORT_DAGEN * 86400000).toISOString();
   return !!idb.prepare("SELECT 1 FROM stuk s WHERE lower(json_extract(s.meta, '$.van')) = ? AND s.aangemaakt >= ? AND EXISTS (SELECT 1 FROM uitvoering u WHERE u.stuk_id = s.stuk_id AND u.lens IN ('kennis', 'facturen', 'systeem')) LIMIT 1").get(a, van);
 }
+/* mailmanContact:begin — test/mailman-contact-start.test.js knipt dit blok */
 // wv4326 (Intake-poort, verband V3): mailadressen uit Davids contacten (secondbrain.contacten.emails_plat), elk uur ververst op de
 // achtergrond; tot de eerste lezing null (MailMan telt dat als verband). Alleen adressen, in het geheugen, nooit op schijf of in een log.
 const MAILMAN_CONTACT_MS = 60 * 60 * 1000;
@@ -26045,6 +26046,16 @@ function mailmanContactVers() {
 }
 // review Codex MOET 1: na een mislukte verversing null (= verband, oude gedrag) tot een volgende lukt (elke 5 min een poging)
 function mailmanContactAdressen() { mailmanContactVers(); return mailmanContact.fout ? null : mailmanContact.set; }
+// wv4565: de verversing begon pas bij de eerste poortaanroep, die dan nog null kreeg → na elke herstart één besluit 'fout' (fail-open;
+// weekmeting wv4379: 22 van 22). Nu meteen bij het opstarten lezen en elke 5 min nakijken of het tijd is (elk uur vers, na een fout elke
+// 5 min opnieuw; de drempels staan in mailmanContactVers). Mislukt het, dan blijft het null = het oude gedrag.
+function mailmanContactStart() {
+  mailmanContactVers();
+  const t = setInterval(mailmanContactVers, 5 * 60 * 1000);
+  if (t && typeof t.unref === 'function') t.unref();
+  return t;
+}
+/* mailmanContact:end */
 // wv2033 (MailMan B8): welke van deze Gmail-id's staan in Intake (stuk.bron_id = Gmail-id)? = het bewijs dat een route verwerkt is.
 // Alleen lezen; zonder intake.sqlite een lege Set (dan blijft een route open).
 function mailmanIntakeBerichten(postvak, ids) {
@@ -26151,6 +26162,7 @@ const mailman = (function () {
       proces: intakeProces, verkoopTmp: '/dev/shm' });
   } catch (e) { logError('mailman', e); return null; }
 })();
+if (mailman) mailmanContactStart();   // wv4565: contactencache vullen vóór de eerste MailMan-ronde
 // wv4133 (3C137): eenmalig per start Davids eerdere Intake-keuzes naar MailMan naspelen (herhaalveilig: UNIQUE per mail en richting)
 setTimeout(function () {
   try {

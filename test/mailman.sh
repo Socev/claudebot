@@ -35,5 +35,6 @@ grep -q "^COPY mailman.js /app/release-bootstrap/mailman.js" Dockerfile || { ech
 [ $f = 0 ] && echo "GROEN koppeling server.js, uitrol.sh en Dockerfile"
 node --no-warnings --test --test-reporter=spec test/mailman.test.js || f=1
 node --no-warnings --test --test-reporter=spec test/mailman-poort.test.js || f=1   # wv4326 Intake-poort
+node --no-warnings --test --test-reporter=spec test/mailman-contact-start.test.js || f=1   # wv4565 contactencache bij start
 node --no-warnings --test --test-reporter=spec test/mail-intake-stuk.test.js || f=1   # wv2344: Intake-stuk per mailzaak
 exit $f
