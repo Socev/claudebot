@@ -211,7 +211,10 @@ const LINK = [
 // stand uit een tekst (onderwerp eerst; de lijf-tekst alleen bij afzenders waar dat veilig is)
 function standUit(t) {
   const s = String(t || '').toLowerCase();
-  if (/(^|\s|:)(bezorgd|afgeleverd|geleverd|delivered|zugestellt|opgehaald)(\b|:)/.test(s) && !/\bwordt\b[^.!?]{0,30}\bbezorgd/.test(s)) return 'bezorgd';
+  // wv4567 (David 4-12: "hij is niet bezorgd"): DPD mailt "Uw bestelling wordt vandaag tussen 13:34 en 14:34 bezorgd." — de uitzondering keek maar
+  // 30 tekens ver en stopte bij een punt (13.34); een aankondiging ("wordt/worden … bezorgd", "will be delivered", "wird … zugestellt") is nooit bezorgd
+  const AANKONDIGING = /\b(wordt|worden|will be|wird|werden)\b(?:[^.!?\n]|\d\.\d){0,80}\b(bezorgd|afgeleverd|geleverd|delivered|zugestellt)\b/;
+  if (/(^|\s|:)(bezorgd|afgeleverd|geleverd|delivered|zugestellt|opgehaald)(\b|:)/.test(s) && !AANKONDIGING.test(s)) return 'bezorgd';
   if (/(ligt (voor je )?klaar|afhaalpunt|servicepoint|service point|postnl-punt|pakketpunt|pakketautomaat|parcelshop|abholbereit|ready for pick ?up)/.test(s)) return 'afhaalpunt';
   if (/(vandaag|vanavond|onderweg voor bezorging|out for delivery|in zustellung|wird heute|binnen (een|het komende) uur)/.test(s)) return 'vandaag';
   if (/(onderweg|verzonden|verstuurd|shipped|on (its|the) way|unterwegs|versandt|ontvangen door|hebben je pakket ontvangen|gesorteerd|in transit)/.test(s)) return 'onderweg';
@@ -621,7 +624,7 @@ CREATE TABLE IF NOT EXISTS meta (sleutel TEXT PRIMARY KEY, waarde TEXT NOT NULL)
 `;
 // wv3011: verandert de herkenning, verhoog dan dit getal. Bij de eerste opening daarna vergeet de module welke mails "geen pakje" waren,
 // zodat de ronden ze (binnen de 21 dagen van de kandidaten, 20 per ronde) één keer opnieuw lezen; herkende mails blijven staan.
-const HERKEN_VERSIE = '4';   // wv3062: adres en tussenstand uit de mail; wv3535: DHL Paket (dhl.de), Intrapost ORD-nummer, Dragonfly INTRA en code uit het token
+const HERKEN_VERSIE = '5';   // wv3062: adres en tussenstand uit de mail; wv3535: DHL Paket (dhl.de), Intrapost ORD-nummer, Dragonfly INTRA en code uit het token; wv4567: DPD "wordt vandaag tussen … bezorgd" ≠ bezorgd
 // wv3062: kolommen die er later bij kwamen (bestaande banken krijgen ze bij open() via ALTER TABLE). adres = straat + plaats uit de mail (alleen
 // voor het scherm), stand_detail = tussenstand uit de jongste mail, geleverd_hand = David tikte "Is geleverd" (tijd; NULL = teruggedraaid),
 // aanvul = versie waarmee de open pakjes van vóór deze kolommen één keer hun jongste mails opnieuw lieten lezen.

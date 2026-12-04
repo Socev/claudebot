@@ -28,6 +28,14 @@ const mail = (van, onderwerp, tekst, datum) => ({ van, onderwerp, tekst, datum: 
   toets('1 DHL: "Zaterdag komen we" = aangemeld, verwacht de eerstvolgende zaterdag (7 nov)', h && h.stand === 'aangemeld' && h.verwacht_dag === '2026-11-07' && h.code === '3SPRFD0001112223', h);
   h = P.herken(mail('DHL eCommerce <noreply@dhlecommerce.nl>', 'Je pakket is bezorgd in de brievenbus (JJD000011112222333344445)', 'Bezorgd.'));
   toets('1 DHL: bezorgd in de brievenbus = bezorgd', h && h.stand === 'bezorgd', h);
+  // wv4567: DPD-aankondiging met tijdvak is geen bezorging (onderwerp zoals gemeten 4-12, verzonnen code)
+  h = P.herken(mail('"DPD Pakketservice" <notificaties@dpd.nl>', 'Uw bestelling wordt vandaag tussen 13:34 en 14:34 bezorgd.', 'We bezorgen vandaag je pakket van PROEFWINKEL SAS.\nBezorgtijd\n13:34 - 14:34\nPakketnummer: 01234567890123', '2026-12-04T08:24:01Z'));
+  toets('1 DPD: "wordt vandaag tussen 13:34 en 14:34 bezorgd" = vandaag, niet bezorgd', h && h.vervoerder === 'dpd' && h.code === '01234567890123' && h.stand === 'vandaag' && h.verwacht_dag === '2026-12-04', h);
+  h = P.herken(mail('"DPD Pakketservice" <notificaties@dpd.nl>', 'Je pakket wordt vandaag tussen 17.27 en 18.27 bezorgd.', 'Pakketnummer: 01234567890123', '2026-12-04T08:24:01Z'));
+  toets('1 DPD: tijdvak met punten (17.27) = vandaag', h && h.stand === 'vandaag', h);
+  h = P.herken(mail('"DPD Pakketservice" <notificaties@dpd.nl>', 'Je pakket is bezorgd.', 'Pakketnummer: 01234567890123', '2026-12-04T13:50:00Z'));
+  toets('1 DPD: "Je pakket is bezorgd." blijft bezorgd', h && h.stand === 'bezorgd', h);
+  toets('1 standUit: "will be delivered today" en "wird heute zugestellt" zijn geen bezorging', P.herken(mail('UPS <pkginfo@ups.com>', 'Your package will be delivered today between 12:00 and 15:00', '1Z999AA10123456784')).stand !== 'bezorgd');
   const amz = (ond, lijf, d) => P.herken(mail('"Amazon.nl" <update-bestelling@amazon.nl>', ond, lijf, d));
   h = amz('Besteld: ‘Proefkoptelefoon XL...‘', 'Bestelnummer\n111-2223334-4445556\nOnderweg voor bezorging\nBezorgd\nWordt morgen bezorgd', '2026-11-04T09:00:00Z');
   toets('1 Amazon Besteld: bestelnummer, omschrijving uit het onderwerp, besteld, verwacht morgen (voortgangsbalk "Bezorgd" telt niet)', h && h.vervoerder === 'amazon' && h.bestelnr === '111-2223334-4445556'
