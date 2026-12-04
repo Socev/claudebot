@@ -13700,6 +13700,33 @@ async function appVjMomentTik(nu) {
   return r;
 }
 if (APP_ECHT) { const t = setInterval(function () { appVjMomentTik(Date.now()).catch(function (e) { logError('voor-jou-moment', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }
+// wv4566 (wv4326 fase 2, regel 1): het weekmoment (zaterdag 10:00). De databank beslist welke kaart wacht (toon_vanaf + herkomst.weekmoment);
+// mk_voor_jou_week maakt de bundelkaart zodra er ≥ 2 zichtbaar zijn en sluit hem als alles beantwoord is. Elke 5 minuten, alleen de actieve
+// kant; idempotent.
+async function appVjWeekTik() {
+  if (!(await appRolOk())) return null;
+  const r = await appSbRpc('mk_voor_jou_week', {});
+  if (r && (r.nieuw || (Array.isArray(r.dicht) && r.dicht.length))) {
+    appStaat.vjCache = null;
+    console.log('[voor-jou-week] ' + JSON.stringify({ nieuw: r.nieuw || null, dicht: r.dicht || [], zichtbaar: r.zichtbaar }));
+  }
+  return r;
+}
+if (APP_ECHT) { const t = setInterval(function () { appVjWeekTik().catch(function (e) { logError('voor-jou-week', e); }); }, 5 * 60 * 1000); if (t && t.unref) t.unref(); }
+// wv4566 (regel 3): "Socev besloot zelf" — wat Socev zonder vraag aan David besliste (machinekamer.socev_besloot, socev-besloot.py), de
+// laatste 7 dagen, onder Onderhoud OVIS zonder knoppen. Een minuut bewaard; een fout = geen veld (de app toont dan niets).
+async function appVjBesloot() {
+  const c = appStaat.vjBesloot;
+  if (c && Date.now() - c.op < 60 * 1000) return c.l;
+  let l = null;
+  try {
+    const r = await appSbRpc('mk_socev_besloot_lijst', { p_dagen: 7 });
+    l = (Array.isArray(r) ? r : []).filter(function (x) { return x && typeof x.tekst === 'string' && typeof x.op === 'string'; })
+      .slice(0, 30).map(function (x) { return { id: Number(x.id), tekst: appKort(appVjGewoon(x.tekst), 300), op: x.op }; });
+  } catch (e) { logError('vj-besloot', e); l = null; }
+  appStaat.vjBesloot = { op: Date.now(), l: l };
+  return l;
+}
 function appVjKort(p, vandaag) {
   return { id: p.id, soort: ['doen', 'besluit', 'proef'].indexOf(p.soort) >= 0 ? p.soort : 'doen', titel: appKort(appVjGewoon(p.titel), 120), regel2: appVjRegel2(p, vandaag),
     deadline: appVjDeadline(p) ? p.deadline : null, deadline_reden: (appVjDeadline(p) || {}).reden || null, dichtbij: appVjDichtbij(p, vandaag),   // wv4193: alleen een echte datum
@@ -13760,7 +13787,10 @@ function appVjGroepVelden(p, verplaatst, vandaag) {
   const dl = appVjDeadline(p);
   return { groep: g.groep, sub: g.sub || undefined, groep_bron: g.bron || undefined, simpel: vjGroep.simpelVan(p) || undefined, bij: appVjBij(p) || undefined,
     sinds: /^\d{4}-\d{2}-\d{2}/.test(String(p.aangemaakt || '')) ? appYmd(Date.parse(p.aangemaakt)) : undefined,
-    verlopen: dl && dl.datum < vandaag && !appVjVoorbij(p, vandaag) ? true : undefined, voorbij: appVjVoorbij(p, vandaag) || undefined };
+    verlopen: dl && dl.datum < vandaag && !appVjVoorbij(p, vandaag) ? true : undefined, voorbij: appVjVoorbij(p, vandaag) || undefined,
+    // wv4566: het weekmoment (vraag van deze week) en de bundelkaart erboven
+    week: p.herkomst && typeof p.herkomst === 'object' && typeof p.herkomst.weekmoment === 'string' ? true : undefined,
+    weekbundel: p.herkomst && typeof p.herkomst === 'object' && typeof p.herkomst.weekbundel === 'string' ? true : undefined };
 }
 // Kalender (review MOET 4): alleen een herinnering die uitdrukkelijk een afspraak is (herkomst.herinnering.afspraak, gezet door wie de
 // herinnering maakt: POST /herinnering/kaart met afspraak: true) gaat na de datum naar "Afgehandeld en voorbij". Al het andere (een termijn,
@@ -13786,11 +13816,15 @@ function appVjHeropenKan(p, nu) {
 // Dezelfde zaak: de regel krijgt samen = [ids erin], een kaart die erin staat samen_in = id van de regel (de app toont hem binnen de regel)
 function appVjSamen(lijst) {
   if (!vjGroep) return;
-  let m = {};
+  let m = {}, wk = {};
+  // wv4566: de vragen van het weekmoment onder hun bundelkaart; die doen niet mee aan "dezelfde zaak"
+  try { wk = typeof vjGroep.weekSamen === 'function' ? vjGroep.weekSamen(lijst) : {}; } catch (e) { logError('vj-week', e); wk = {}; }
+  const inWeek = new Set(Object.keys(wk).map(Number).concat(Object.keys(wk).map(function (k) { return wk[k]; })));
   try {
-    const open = lijst.filter(function (x) { return x.groep && (x.status === 'open' || x.status === 'later') && !x.beantwoord; });
+    const open = lijst.filter(function (x) { return x.groep && (x.status === 'open' || x.status === 'later') && !x.beantwoord && !inWeek.has(x.id); });
     m = vjGroep.samenVoeg(open.map(function (x) { return { id: x.id, titel: x.titel, groep: x.groep, bron: x.groep_bron, deadline: x.deadline }; }));
-  } catch (e) { logError('vj-groep', e); return; }
+  } catch (e) { logError('vj-groep', e); m = {}; }
+  Object.assign(m, wk);
   Object.keys(m).forEach(function (k) {
     const kind = lijst.find(function (x) { return x.id === Number(k); }), ouder = lijst.find(function (x) { return x.id === m[k]; });
     if (!kind || !ouder) return;
@@ -14049,8 +14083,10 @@ async function appVoorJouRoute(req, res, a, kanaal) {
   // wv3967: wat nog op een vast moment wacht (kaarten; in het kanaal ook de uitgestelde machinekamer-vragen), met het eerstvolgende moment
   const wachtend = eigen.filter(function (p) { return appVjWacht(p, nu) && !(split && appVjIsSocev(p)) && !appVjHerinneringLater(p, nu); });   // wv4366 (Codex MOET 1): Socev zelf telt niet; wv4518: een herinnering voor later ook niet
   const wacht = { n: wachtend.length, moment: null, tekst: null };
+  const besloot = await appVjBesloot();   // wv4566: Socev besloot zelf (null = niet te lezen: geen veld)
   const basisAntwoord = { ok: true, punten: lijst, later: later, afgehandeld: afgehandeld, zichtbaar: 5, meer: Math.max(0, zichtbaar.length - 5),
-    bijgewerkt: new Date(appStaat.vjCache && appStaat.vjCache.op || nu).toISOString(), fout: null, wacht: wacht, splitsing: split };
+    bijgewerkt: new Date(appStaat.vjCache && appStaat.vjCache.op || nu).toISOString(), fout: null, wacht: wacht, splitsing: split,
+    besloot: besloot || undefined };
   const wachtMoment = function () {
     const eerst = wachtend.reduce(function (m, p) { const t = Date.parse(p.toon_vanaf); return t < m ? t : m; }, Infinity);
     const m = wacht.n ? (Number.isFinite(eerst) && wachtend.length === wacht.n ? eerst : vjMoment ? vjMoment.volgendMoment(nu) : eerst) : null;

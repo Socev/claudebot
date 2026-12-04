@@ -61,7 +61,8 @@ function momentTekst(ms, nu) {
 // een managerronde of een grondwetkaart); (2) herkomst.module staat niet in DAG_MODULES; (3) herkomst.werk is niet true (de kaartmaker
 // zet "werk": true als de kaart over Davids werk of leven gaat en niet over hoe Socev werkt). Alles anders is Davids werk.
 // De databank houdt dezelfde regel aan (machinekamer.voor_jou_is_mk); wijzig ze samen.
-const SOCEV_BRONNEN = ['wv', 'register', 'manager', 'grondwet'];
+// wv4566: ook de bundelkaart van het weekmoment (weekbundel)
+const SOCEV_BRONNEN = ['wv', 'register', 'manager', 'grondwet', 'weekbundel'];
 function isSocev(herkomst) {
   const h = herkomst && typeof herkomst === 'object' && !Array.isArray(herkomst) ? herkomst : null;
   if (!h || h.werk === true) return false;

@@ -80,12 +80,15 @@ test('isSocev op de herkomstvormen uit de databank', function () {
   assert.strictEqual(M.isSocev([]), false);
   assert.strictEqual(M.isSocev('wv'), false);
   assert.strictEqual(M.isMk, M.isSocev);
-  assert.deepStrictEqual(M.SOCEV_BRONNEN, ['wv', 'register', 'manager', 'grondwet']);
+  assert.deepStrictEqual(M.SOCEV_BRONNEN, ['wv', 'register', 'manager', 'grondwet', 'weekbundel']);   // wv4566: de bundelkaart van het weekmoment
 });
 
 test('databank en pod: dezelfde Socev-regel (wv4366)', { skip: !fs.existsSync('/opt/data/mk-scripts/wv4366/nieuw.sql') }, function () {
   const sql = fs.readFileSync('/opt/data/mk-scripts/wv4366/nieuw.sql', 'utf8');
-  M.SOCEV_BRONNEN.forEach(function (b) { assert.ok(sql.includes("'" + b + "'"), b); });
+  // wv4566: de regel staat nu in wv4566/fase2.sql (weekbundel erbij); de rest van wv4366 blijft gelden
+  const sql2 = fs.existsSync('/opt/data/mk-scripts/wv4566/fase2.sql') ? fs.readFileSync('/opt/data/mk-scripts/wv4566/fase2.sql', 'utf8') : sql;
+  M.SOCEV_BRONNEN.forEach(function (b) { assert.ok(sql2.includes("'" + b + "'"), b); });
+  assert.match(sql2, /h \?\| array\['wv', 'register', 'manager', 'grondwet', 'weekbundel'\]/);
   assert.match(sql, /\(h->'werk'\) = 'true'::jsonb/);
   assert.match(sql, /n_mk \+ mk_erbij < 5/);
 });
@@ -123,11 +126,11 @@ test('zichtbaarheidsfilter: toon_vanaf in de toekomst = wacht, null of verleden 
 });
 
 test('server.js: route geeft wacht en bundel, momentstap via mk_voor_jou_moment, vj-moment in de release', function () {
-  assert.match(src, /wacht: wacht(, splitsing: split)? \}/);
+  assert.match(src, /wacht: wacht(, splitsing: split)?,?\s*(besloot: besloot \|\| undefined )?\}/);   // wv4566: besloot
   assert.match(src, /bundel: vjMoment && vjMoment\.isMk\(p\.herkomst\) \? 'machinekamer' : undefined/);
   // wv4366: Socev-werk apart met de schakelaar; tellingen zonder Socev-werk
   assert.match(src, /socev: split && appVjIsSocev\(p\) \? true : undefined/);
-  assert.match(src, /wacht: wacht, splitsing: split \}/);
+  assert.match(src, /wacht: wacht, splitsing: split,\s*besloot: besloot \|\| undefined \}/);   // wv4566
   assert.match(src, /appVjZichtbaar\(p, vandaag\) && !\(split && appVjIsSocev\(p\)\)/);
   assert.match(src, /appVjWacht\(p, nu\) && !\(split && appVjIsSocev\(p\)\)/);   // Codex MOET 1
   assert.match(src, /appSbRpc\('mk_voor_jou_moment', \{ p_moment: new Date\(m\)\.toISOString\(\) \}\)/);

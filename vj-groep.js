@@ -180,5 +180,19 @@ function bundelZin(groepen) {
 // Wat de service worker van de pod mag tonen (vaste woorden, cijfers en leestekens; ≤ 160 tekens)
 const ZIN_RE = /^[0-9A-Za-z :·,-]{1,160}$/;
 
-module.exports = { GROEPEN: GROEPEN, IDS: IDS, SUBS: SUBS, geldigeGroep: geldigeGroep, bronVan: bronVan, groepVan: groepVan, simpelVan: simpelVan,
+// wv4566 (wv4326 fase 2, David Ja 4-12-2026 op regel 1): het weekmoment. Kaarten van de managerrondes en het toestemmingenregister die
+// niets tegenhouden wachten tot zaterdag 10:00 (databank: toon_vanaf + herkomst.weekmoment) en staan dan onder één bundelkaart
+// (herkomst.weekbundel, gezet door mk_voor_jou_week). Alleen weergave: elke vraag houdt zijn eigen knoppen, vingerafdruk en antwoordpad.
+// In: [{ id, status, week (herkomst.weekmoment), weekbundel, beantwoord }]. Uit: { <id van de vraag>: <id van de bundel> }; de nieuwste open
+// bundel telt; zonder bundel = {} (dan staan de vragen gewoon los).
+function weekSamen(punten) {
+  const l = (punten || []).filter(function (p) { return p && Number.isInteger(p.id) && (p.status === 'open' || p.status === 'later'); });
+  const bundel = l.filter(function (p) { return p.weekbundel; }).sort(function (a, b) { return b.id - a.id; })[0];
+  const uit = {};
+  if (!bundel) return uit;
+  l.forEach(function (p) { if (p.week && !p.weekbundel && !p.beantwoord && p.id !== bundel.id) uit[p.id] = bundel.id; });
+  return uit;
+}
+
+module.exports = { weekSamen: weekSamen, GROEPEN: GROEPEN, IDS: IDS, SUBS: SUBS, geldigeGroep: geldigeGroep, bronVan: bronVan, groepVan: groepVan, simpelVan: simpelVan,
   samenVoeg: samenVoeg, bundelZin: bundelZin, ZIN_RE: ZIN_RE };
