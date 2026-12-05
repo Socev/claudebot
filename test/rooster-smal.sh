@@ -11,7 +11,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
 const src = fs.readFileSync('server.js', 'utf8');
 const a = src.indexOf("  if (actie === 'rooster') {"), b = src.indexOf("  if (actie === 'pakjes') {", a);
 if (a < 0 || b < a) { console.log('ROOD  blok niet gevonden'); process.exit(1); }
-toets('grens in SMAL_GRENS', /'wachter-correcties': 20, rooster: 60 \};/.test(src));
+toets('grens in SMAL_GRENS', /[{,] rooster: 60[,}]/.test(src));
 toets('niet alleen met beurtpas', !/SMAL_ALLEEN_PAS = new Set\([^)]*'rooster'/.test(src));
 let aanroep = null, antwoord = null;
 const ctx = { appSbRpc: async function (fn, body, ms) { aanroep = { fn, body, ms }; if (antwoord instanceof Error) throw antwoord; return antwoord; }, Date, String, Array };
