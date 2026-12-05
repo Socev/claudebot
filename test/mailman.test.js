@@ -3162,7 +3162,7 @@ test('wv2968 zouWeg aangescherpt na proefweek 2: verificatie, storing, budget/pr
 });
 test('wv3318 zouWeg aangescherpt na proefweek 3: storing/hersteld, mislukt, wijziging met datum, export, tegoed, kosten, kenteken, berichten van mensen; geldoverboeking, school-app', () => {
   const b = { laag: 'weg', reden: 'nieuwsbrief', onderwerp: 'Nieuws van november', afzender: 'nieuws@vereniging.invalid' };
-  assert.equal(K.VANZELF_VERSIE, 4);
+  assert.ok(K.VANZELF_VERSIE >= 4);
   ['The app is up and running', 'Service update from Dienst', 'Alles is weer bereikbaar', 'Storing opgelost', 'David, je content is niet gepost', 'Je bericht is afgewezen',
     'Changes to Workers version history starting December 8, 2026', 'Belangrijke updates in Apps', 'Wijziging in onze voorwaarden', 'Nieuwe tarieven per 1 januari',
     'Je gegevens zijn geëxporteerd', 'Klaar om te downloaden', 'Je giftcard € 20 voor je volgende aankoop', 'Je hebt 1500 punten behaald', 'Hogere afvalkosten op komst',
@@ -3175,6 +3175,21 @@ test('wv3318 zouWeg aangescherpt na proefweek 3: storing/hersteld, mislukt, wijz
     ['Black Friday: tot 50% korting', 'nieuwsbrief@winkel.invalid'], ['I want to connect', 'invitations@linkedin.com'], ['Network backup voltooid', 'sns@nasmelding.invalid'],
     ['Bestelling bevestigd', 'no-reply@eten.invalid'], ['Bericht van de school', 'info@thing.invalid'], ['Changelog oktober', 'support.api@dienst.invalid'],
     ['Weekly activity report', 'familysafety@dienst.invalid']]
+    .forEach(function (x) { assert.equal(K.zouWeg(Object.assign({}, b, { onderwerp: x[0], afzender: x[1] })), 'nieuwsbrief', x[0]); });
+});
+test('wv4324 zouWeg aangescherpt na proefweek 4: tariefkaart/ingangsdatum, review, agenda-antwoord, overgeslagen taak; school-apps en bedrijfsprofiel', () => {
+  const b = { laag: 'weg', reden: 'nieuwsbrief', onderwerp: 'Nieuws van november', afzender: 'nieuws@vereniging.invalid' };
+  assert.equal(K.VANZELF_VERSIE, 5);
+  ['Rate card updates effective January 1, 2027', 'New pricing for your plan', 'Effective from 1 March', 'Nieuwe ingangsdatum', 'Piet heeft een review toegevoegd voor Praktijk Voorbeeld',
+    'Someone left a review', 'Geaccepteerd: Overleg dinsdag', 'Accepted: Weekly sync', 'Uitnodiging: Borrel', 'Updated invitation: Overleg',
+    '[NAS] Een geplande taak is overgeslagen omdat deze al wordt uitgevoerd', 'Backup skipped', 'Taak niet uitgevoerd', 'Sync aborted']
+    .forEach(function (o) { assert.equal(K.zouWeg(Object.assign({}, b, { onderwerp: o })), null, o); });
+  ['no-reply@somtoday.nl', 'noreply@magister.net', 'info@zermelo.nl', 'noreply@socialschools.eu', 'businessprofile-noreply@google.com']
+    .forEach(function (a) { assert.equal(K.zouWeg(Object.assign({}, b, { afzender: a })), null, a); });
+  // reclame, bezorgmeldingen, review-verzoeken en geslaagde back-ups blijven kandidaat
+  [['Help jij andere klanten met een review?', 'klantenservice@winkel.invalid'], ['Network backup voltooid', 'sns@nasmelding.invalid'],
+    ['Je pakket is bezorgd.', 'notificaties@bezorger.invalid'], ['Black Friday – laatste kans: 5% korting', 'nieuwsbrief@winkel.invalid'],
+    ['Start 1 januari met digitale triage', 'info@zorgdienst.invalid'], ['I want to connect', 'invitations@linkedin.com'], ['Je bent nu bijna Local Guide niveau 8.', 'google-maps-noreply@google.com']]
     .forEach(function (x) { assert.equal(K.zouWeg(Object.assign({}, b, { onderwerp: x[0], afzender: x[1] })), 'nieuwsbrief', x[0]); });
 });
 test('wv2455 zaakregister: zou_weg in de schaduw, Nooit per afzender, gemist en zelf, jij_open, voorwerkBron zonder tekst; Gmail onveranderd', () => {
