@@ -35642,7 +35642,7 @@ function doorgeefKnop(sleutel, jobId, hash, zin, tDruk, app, doorbouw) {
 const DOORGEEF_ZELF_UIT = process.env.DOORGEEF_ZELF_UIT || '/opt/data/doorgeef-zelf-uit';
 const DOORGEEF_TERUG = process.env.DOORGEEF_TERUG || '/opt/data/doorgeefluik-terug.json';
 const DOORGEEF_ZELF_WACHT_MS = Number(process.env.DOORGEEF_ZELF_WACHT_MS) || DOORGEEF_WACHT_MS;
-const DOORGEEF_TERUG_MAX = 10, DOORGEEF_TERUG_BEWAAR_MS = 14 * 86400000;
+const DOORGEEF_TERUG_MAX = 10;   // per beurt; de rest gaat met de volgende mee
 function doorgeefZelfKan(rij) {
   try { if (fs.existsSync(DOORGEEF_ZELF_UIT)) return false; } catch (e) { return false; }
   return !!(rij && rij.kanaal === 'hoofd' && rij.gevoelig === false && rij.soort === undefined) && doorgeefAan();
@@ -35659,10 +35659,11 @@ function doorgeefTerugLees() {
   const x = appLeesStreng(DOORGEEF_TERUG, { rijen: [] });
   return x && Array.isArray(x.rijen) ? x : { rijen: [] };
 }
-// r = {sleutel, hash, wv, t, zin (≤ 120), app?, doorbouw?}; werpt bij een schrijffout (de aanroeper gaat dan de gewone route)
+// r = {sleutel, hash, wv, t, zin (≤ 120), app?, doorbouw?}; werpt bij een schrijffout (de aanroeper gaat dan de gewone route).
+// Geen leeftijdsgrens: een regel gaat pas weg als een geslaagde beurt hem meekreeg (Codex-diffreview MOET 1); hooguit 10 Ja's per dag.
 function doorgeefTerugZet(r) {
-  const st = doorgeefTerugLees(), nu = Date.now();
-  st.rijen = st.rijen.filter(function (x) { return x && x.sleutel !== r.sleutel && nu - Date.parse(x.t) < DOORGEEF_TERUG_BEWAAR_MS; });
+  const st = doorgeefTerugLees();
+  st.rijen = st.rijen.filter(function (x) { return x && x.sleutel !== r.sleutel; });
   st.rijen.push(r);
   appSchrijfJson(DOORGEEF_TERUG, st);
 }

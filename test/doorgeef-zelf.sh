@@ -156,6 +156,17 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   D.doorgeefTerugKlaar('beurtE');
   toets('Z3 klaar zonder meegegeven terugmelding schrijft niets', terug().length === 0);
 
+  // ── Z3b: Codex MOET 1 — een oude, nog niet afgeleverde terugmelding blijft staan als er een nieuwe Ja bijkomt ──
+  fs.writeFileSync(TERUG, JSON.stringify({ rijen: [{ sleutel: 'oudoudoudoudoudo:0ld0ld00', hash: '0ld0ld00', wv: 777, t: new Date(Date.now() - 20 * 86400000).toISOString(), zin: 'oude vraag' }] }));
+  const q3b = vraag('hoofd', VR('3b'));
+  await druk(q3b, 'ja');
+  jobs.beurtG = { status: 'running' };
+  const tkG = D.doorgeefTerugNeem('beurtG');
+  toets('Z3b terugmelding van 20 dagen oud blijft bij een nieuwe Ja en gaat samen met de nieuwe mee', terug().length === 2 && /\(wv777\)/.test(tkG) && /\(wv90\d\)/.test(tkG) && (tkG.match(/\[Systeem:/g) || []).length === 2, { t: terug(), tkG });
+  jobs.beurtG = { status: 'done', result: { ok: true } };
+  D.doorgeefTerugKlaar('beurtG');
+  toets('Z3b na de geslaagde beurt allebei weg', terug().length === 0);
+
   // ── Z4: terugval bij een RPC-fout ──
   rpcFout = 'rpc mk_werkvoorraad_zet http 500';
   const q4 = vraag('hoofd', VR(4));
