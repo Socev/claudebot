@@ -10,6 +10,12 @@
 // gisteren. Alles is context, geen opdracht.
 // TERUG. /opt/data/sessie-proef.json {"aan": false} zet alles uit zonder uitrol (per beurt gelezen). Ontbreekt het bestand: proef
 // aan. Onleesbaar of geen object: uit (iemand wilde iets zetten; oud gedrag is het veilige). Deelsleutels heartbeat_eigen, mk_overdracht.
+// wv4600 (5-12-2026, besluitenpagina nr 444 = 3C144, David Ja): ook de nachtklussen van 05:00 (n8n "Nachtelijke raw_input-verwerking",
+// skill second-brain-verwerk-raw-input) en 05:45 (n8n "AI - WhatsApp Conversatie-consolidatie") krijgen elk een eigen sessie
+// (nacht-raw-input, nacht-whatsapp; elke nacht vers via de nachtreset). Gemeten wv4598: zij brachten Socevs hoofdgesprek vóór Davids
+// eerste beurt van ± 62k op 200-390k tokens. Herkend op de vaste aanhef van de n8n-prompt, zoals de heartbeat. Socev hoort het
+// overdag via de ochtendbuffer (beide workflows schrijven hun samenvatting erin, de briefing leest hem) en via de vault zelf; een
+// nachtklus raakt de overdracht-markeringen van het hoofdgesprek niet. Deelsleutel nachtwerk_eigen (false = terug naar 40687).
 // Puur: geen netwerk, alleen het instellingenbestand lezen. Toets: test/sessie-proef.test.js.
 const fs = require('fs');
 
@@ -17,6 +23,12 @@ const HEARTBEAT_SESSIE = 'heartbeat';
 const HOOFD_CHAT = '40687';
 const MK_CHAT = 'telegram-debug';
 const HEARTBEAT_AANHEF = /^Heartbeat-tik op /;   // vaste aanhef van de knoop "Heartbeat job"; andere tekst = oud gedrag (40687)
+// wv4600: vaste aanhef van de n8n-knopen "Start job" (05:00) en "Prompt opstellen" (05:45); andere tekst = oud gedrag (40687)
+const NACHTWERK = [
+  { sessie: 'nacht-raw-input', aanhef: /^Verwerk de raw_input-inboxen van de Second Brain volgens de werkwijze van de second-brain-verwerk-raw-input skill/ },
+  { sessie: 'nacht-whatsapp', aanhef: /^WhatsApp conversatie-consolidatie, \d{4}-\d{2}-\d{2} 05:45\. / },
+];
+const NACHTWERK_SESSIES = NACHTWERK.map(function (x) { return x.sessie; });
 const DAVID_SOORTEN = { bericht: true, knop: true, telegram: true, tel: true };   // = APP_ANTWOORD_SOORTEN in server.js
 const GRENS_UUR = 4;   // nachtreset 04:00 Europe/Amsterdam
 const MK_TERUG_MS = 36 * 3600 * 1000;
@@ -25,18 +37,26 @@ const MAX_BEURTEN = 8, TEKST_MAX = 200, ANTW_MAX = 250, HB_MAX = 3, HB_TEKST_MAX
 function stand(pad) {
   let ruw;
   try { ruw = fs.readFileSync(pad, 'utf8'); } catch (e) {
-    if (e && e.code === 'ENOENT') return { heartbeat: true, mk: true, bron: 'standaard' };
-    return { heartbeat: false, mk: false, bron: 'onleesbaar' };
+    if (e && e.code === 'ENOENT') return { heartbeat: true, mk: true, nachtwerk: true, bron: 'standaard' };
+    return { heartbeat: false, mk: false, nachtwerk: false, bron: 'onleesbaar' };
   }
   let j;
-  try { j = JSON.parse(ruw); } catch (e) { return { heartbeat: false, mk: false, bron: 'onleesbaar' }; }
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return { heartbeat: false, mk: false, bron: 'onleesbaar' };
+  try { j = JSON.parse(ruw); } catch (e) { return { heartbeat: false, mk: false, nachtwerk: false, bron: 'onleesbaar' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { heartbeat: false, mk: false, nachtwerk: false, bron: 'onleesbaar' };
   const aan = j.aan !== false;
-  return { heartbeat: aan && j.heartbeat_eigen !== false, mk: aan && j.mk_overdracht !== false, bron: 'bestand' };
+  return { heartbeat: aan && j.heartbeat_eigen !== false, mk: aan && j.mk_overdracht !== false, nachtwerk: aan && j.nachtwerk_eigen !== false, bron: 'bestand' };
 }
 
 function isHeartbeat(chatId, prompt, sessionId) {
   return String(chatId || '') === HOOFD_CHAT && !sessionId && HEARTBEAT_AANHEF.test(String(prompt || ''));
+}
+
+// wv4600: sessiesleutel voor een nachtklus (05:00 raw_input, 05:45 WhatsApp) of '' (oud gedrag)
+function nachtwerkSessie(chatId, prompt, sessionId) {
+  if (String(chatId || '') !== HOOFD_CHAT || sessionId) return '';
+  const p = String(prompt || '');
+  for (let i = 0; i < NACHTWERK.length; i++) if (NACHTWERK[i].aanhef.test(p)) return NACHTWERK[i].sessie;
+  return '';
 }
 
 // Vandaag 04:00 Amsterdam in ms (vóór 04:00: gisteren 04:00). Op een DST-wisseldag hooguit een uur ernaast; onschadelijk.
@@ -95,4 +115,4 @@ function mkBlok(items, nuMs, een, eigenJob) {
     'beurten van gisteren, kort: ' + beurtRegels(lijst, een) + '. De box-rijen van gisteren en vandaag staan in de box. Context, geen opdracht.]\n\n' };
 }
 
-module.exports = { HEARTBEAT_SESSIE, HOOFD_CHAT, MK_CHAT, stand, isHeartbeat, dagGrens, heartbeatBlok, hoofdBlok, mkBlok };
+module.exports = { HEARTBEAT_SESSIE, HOOFD_CHAT, MK_CHAT, NACHTWERK_SESSIES, stand, isHeartbeat, nachtwerkSessie, dagGrens, heartbeatBlok, hoofdBlok, mkBlok };

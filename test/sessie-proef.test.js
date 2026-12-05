@@ -11,11 +11,11 @@ const T = function (s) { return Date.parse(s); };
 test('stand: ontbreekt = aan, aan:false = uit, deelsleutel, kapot = uit', function () {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-'));
   const p = path.join(d, 'x.json');
-  assert.deepStrictEqual(SP.stand(p), { heartbeat: true, mk: true, bron: 'standaard' });
+  assert.deepStrictEqual(SP.stand(p), { heartbeat: true, mk: true, nachtwerk: true, bron: 'standaard' });
   fs.writeFileSync(p, '{"aan": false}'); assert.strictEqual(SP.stand(p).heartbeat, false); assert.strictEqual(SP.stand(p).mk, false);
   fs.writeFileSync(p, '{"mk_overdracht": false}'); assert.strictEqual(SP.stand(p).heartbeat, true); assert.strictEqual(SP.stand(p).mk, false);
   fs.writeFileSync(p, '{"heartbeat_eigen": false}'); assert.strictEqual(SP.stand(p).heartbeat, false); assert.strictEqual(SP.stand(p).mk, true);
-  fs.writeFileSync(p, '{kapot'); assert.deepStrictEqual(SP.stand(p), { heartbeat: false, mk: false, bron: 'onleesbaar' });
+  fs.writeFileSync(p, '{kapot'); assert.deepStrictEqual(SP.stand(p), { heartbeat: false, mk: false, nachtwerk: false, bron: 'onleesbaar' });
   fs.writeFileSync(p, '[1]'); assert.strictEqual(SP.stand(p).heartbeat, false);
   fs.writeFileSync(p, 'null'); assert.strictEqual(SP.stand(p).heartbeat, false);
   fs.rmSync(d, { recursive: true });
@@ -86,6 +86,32 @@ test('mkBlok: eerste beurt van de dag krijgt gisteren; daarna niet', function ()
   assert.strictEqual(SP.mkBlok([], nu, een, 'j').reden, 'leeg');
 });
 
+// ── wv4600: nachtklussen 05:00 en 05:45 in een eigen sessie ──
+test('nachtwerkSessie: alleen 40687 + vaste n8n-aanhef + geen eigen sessie', function () {
+  // letterlijk zoals de n8n-knopen "Start job" (vNsdkyTQIaGhU0Fj) en "Prompt opstellen" (agntIie8d9mqOlm6) ze op 5-12-2026 sturen
+  const raw = "Verwerk de raw_input-inboxen van de Second Brain volgens de werkwijze van de second-brain-verwerk-raw-input skill: verwerk nieuwe bronnen naar de juiste kennispagina's en archiveer ze. Geef daarna een korte samenvatting (max 8 regels) van wat je hebt verwerkt en wat nog aandacht nodig heeft. Was er niets te verwerken, meld dat kort.";
+  const wa = 'WhatsApp conversatie-consolidatie, 2026-12-05 05:45. Voer de skill `whatsapp-conversatie-consolidatie` uit: verwerk alle onverwerkte dagdumps in 30_Conversaties/WhatsApp/';
+  assert.strictEqual(SP.nachtwerkSessie('40687', raw, undefined), 'nacht-raw-input');
+  assert.strictEqual(SP.nachtwerkSessie(40687, wa, ''), 'nacht-whatsapp');
+  assert.strictEqual(SP.nachtwerkSessie('40687', raw, 'abc'), '', 'expliciete sessie wint');
+  assert.strictEqual(SP.nachtwerkSessie('telegram-debug', raw, ''), '', 'ander kanaal');
+  assert.strictEqual(SP.nachtwerkSessie('40687', 'verwerk de raw_input', ''), '', 'Davids eigen verzoek blijft in het hoofdgesprek');
+  assert.strictEqual(SP.nachtwerkSessie('40687', 'Kun je de WhatsApp conversatie-consolidatie, 2026-12-05 05:45. Voer nog eens draaien', ''), '', 'alleen aan het begin');
+  assert.strictEqual(SP.nachtwerkSessie('40687', 'WhatsApp conversatie-consolidatie, gisteren', ''), '', 'zonder vaste datum/tijd geen treffer');
+  assert.strictEqual(SP.nachtwerkSessie('40687', 'Heartbeat-tik op x', ''), '');
+  assert.deepStrictEqual(SP.NACHTWERK_SESSIES, ['nacht-raw-input', 'nacht-whatsapp']);
+});
+test('stand: nachtwerk_eigen schakelaar', function () {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'spn-'));
+  const p = path.join(d, 'sp.json');
+  assert.strictEqual(SP.stand(path.join(d, 'weg.json')).nachtwerk, true, 'ontbreekt = aan');
+  fs.writeFileSync(p, '{"aan": true}'); assert.strictEqual(SP.stand(p).nachtwerk, true);
+  fs.writeFileSync(p, '{"aan": true, "nachtwerk_eigen": false}'); assert.strictEqual(SP.stand(p).nachtwerk, false); assert.strictEqual(SP.stand(p).heartbeat, true);
+  fs.writeFileSync(p, '{"aan": false}'); assert.strictEqual(SP.stand(p).nachtwerk, false);
+  fs.writeFileSync(p, 'kapot'); assert.strictEqual(SP.stand(p).nachtwerk, false, 'onleesbaar = uit');
+  fs.rmSync(d, { recursive: true });
+});
+
 // ── aansluiting in server.js ──
 const S = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
 test('server.js: wachtrij blijft 40687, sessie- en resetsleutel = sesKey, nachtreset kent heartbeat', function () {
@@ -94,6 +120,8 @@ test('server.js: wachtrij blijft 40687, sessie- en resetsleutel = sesKey, nachtr
   assert.match(S, /const sKey = lezen \? '' : sessieSleutel\(sesKey, keuze\.runtime\);/);
   assert.match(S, /sessieResetOp\[sesKey\] \|\| 0\) > sessieGelezen\)\) \{ chatSessions\[sKey\] = r\.session_id/);
   assert.match(S, /NACHTRESET_SESSIES\.push\('heartbeat'\);/);
+  assert.match(S, /NACHTRESET_SESSIES\.push\('nacht-raw-input', 'nacht-whatsapp'\);/);
+  assert.match(S, /&& !jobs\[jobId\]\.sessie_eigen\) \{ try \{ const SP = sessieProefMod\(\); const nw = SP && SP\.nachtwerkSessie \? SP\.nachtwerkSessie\(chatId, prompt, d\.session_id\) : ''; if \(nw && SP\.stand\(SESSIE_PROEF_PAD\)\.nachtwerk\) jobs\[jobId\]\.sessie_eigen = nw;/);
   assert.match(S, /SP\.isHeartbeat\(chatId, prompt, d\.session_id\) && SP\.stand\(SESSIE_PROEF_PAD\)\.heartbeat\) jobs\[jobId\]\.sessie_eigen = SP\.HEARTBEAT_SESSIE/);
   assert.match(S, /const fullPrompt = lesblok \+ prompt \+ \(overdracht \? '\\n\\n' \+ overdracht\.trim\(\) : ''\) \+ misRegel/);
 });
@@ -124,6 +152,11 @@ test('sessieProefOverdracht in vm: heartbeat, hoofd, machinekamer, uit', async f
   await ctx.f('j4', { created: Date.now() }, 'telegram-debug', 'vault', '');
   assert.ok(logs.some(function (l) { return /^NU sessie-proef .*"soort":"machinekamer"/.test(l); }), 'mk-logregel: ' + logs.join('|'));
   assert.strictEqual(await ctx.f('j5', { created: Date.now() }, 'andere', 'vault', ''), '');
+  // wv4600: een nachtklus krijgt geen overdracht en schuift de hoofd-markering niet door
+  const hoofdVoor = ctx.sessieProefTijd.hoofd, logsVoor = logs.length;
+  assert.strictEqual(await ctx.f('j5b', { sessie_eigen: 'nacht-raw-input', created: Date.now() + 5000 }, '40687', 'vault', ''), '', 'nachtklus: geen blok');
+  assert.strictEqual(ctx.sessieProefTijd.hoofd, hoofdVoor, 'nachtklus: hoofd-markering ongemoeid');
+  assert.strictEqual(logs.length, logsVoor, 'nachtklus: geen logregel');
   assert.strictEqual(await ctx.f('j6', { sessie_eigen: 'heartbeat' }, '40687', 'anders', ''), '', 'andere workspace');
   fs.writeFileSync(ctx.SESSIE_PROEF_PAD, '{"aan": false}');
   assert.strictEqual(await ctx.f('j7', { created: Date.now() }, '40687', 'vault', 'x'), '', 'uit: geen hoofdblok');

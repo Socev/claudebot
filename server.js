@@ -2900,6 +2900,7 @@ const NACHTRESET_AAN = process.env.NACHTRESET !== '0';
 const NACHTRESET_SESSIES = ['cijfer-meester', 'ovis-nza', 'cijfermeester', 'telegram-debug', 'mcp-check'];   // telegram-debug (machinekamer, ook app-kanaal machinekamer): 12-10-2026, David — de sessie stond op ± 880.000 tokens per stap; mcp-check: wv424, de MCP-gezondheidscheck kreeg een eigen sessie (machinekamer-klasse)
 (typeof CODE_IDS === 'undefined' ? [] : CODE_IDS).forEach(function (id) { NACHTRESET_SESSIES.push(CODE_APPS.SESSIE_VOOR + id); });   // wv3227: elk OVIS Code-gesprek begint elke nacht vers (STAND blijft)
 NACHTRESET_SESSIES.push('heartbeat');   // wv4101: eigen heartbeat-sessie (sessie-proef.js), elke nacht vers; eerste tik 07:05
+NACHTRESET_SESSIES.push('nacht-raw-input', 'nacht-whatsapp');   // wv4600: eigen sessie voor de nachtklussen van 05:00 en 05:45 (sessie-proef.js), elke nacht vers
 const NACHTRESET_UUR = 4;
 const nachtresetGedaan = {};   // sessiesleutel -> JJJJ-MM-DD (Amsterdam)
 function nachtresetTik(tijd) {
@@ -2946,6 +2947,8 @@ async function sessieProefOverdracht(jobId, j, chatId, ws, sessionId) {
     if (g.fout) throw g.fout;   // Codex wv4101 MOET 1: markering pas na een gelukte lezing (anders sloeg de volgende tik deze berichten over)
     u = SP.heartbeatBlok(g.items, van, tNu, appEenRegel);
     sessieProefTijd.heartbeat = j.created || tNu;
+  } else if (j.sessie_eigen) {
+    return '';   // wv4600: nachtklus in eigen sessie — geen overdracht en de hoofd-markering blijft voor Davids eerstvolgende hoofdbeurt
   } else if (chatId === SP.HOOFD_CHAT) {
     const van = Math.max(sessieProefTijd.hoofd || 0, SP.dagGrens(tNu));
     if (!SP.stand(SESSIE_PROEF_PAD).heartbeat) { sessieProefTijd.hoofd = j.created || tNu; return ''; }
@@ -5023,6 +5026,8 @@ function handleRequest(req, res) {
       jobs[jobId] = { status: 'pending', created: Date.now(), workspace: ws, chat_id: chatId, runtime: keuze.runtime, gereedschap: gereedschap || undefined, bron: spiegel ? 'telegram' : undefined };
       // wv4101: een heartbeat-tik (vaste aanhef) krijgt een eigen sessie; wachtrij, rechten en kanaal blijven die van 40687
       if (!gereedschap && ws === DEFAULT_WS) { try { const SP = sessieProefMod(); if (SP && SP.isHeartbeat(chatId, prompt, d.session_id) && SP.stand(SESSIE_PROEF_PAD).heartbeat) jobs[jobId].sessie_eigen = SP.HEARTBEAT_SESSIE; } catch (e) { logError('sessie-proef', e); } }
+      // wv4600: de nachtklussen van 05:00 (raw_input) en 05:45 (WhatsApp) in een eigen sessie; wachtrij, rechten en kanaal blijven 40687
+      if (!gereedschap && ws === DEFAULT_WS && !jobs[jobId].sessie_eigen) { try { const SP = sessieProefMod(); const nw = SP && SP.nachtwerkSessie ? SP.nachtwerkSessie(chatId, prompt, d.session_id) : ''; if (nw && SP.stand(SESSIE_PROEF_PAD).nachtwerk) jobs[jobId].sessie_eigen = nw; } catch (e) { logError('sessie-proef', e); } }
       // wv275: Socevs afweging van een agentrapport (AI - Agent-rapport geeft agent_job mee). Kwam de opdracht uit een
       // [AUTO]-beurt en zit David nog in de auto, dan een regel vooraf en na afloop een aankondiging op de telefoon.
       let telHint = '';
