@@ -5,6 +5,10 @@
 // klok nu zou starten en schrijft dat in klokken/pod-klok-schaduw.jsonl. Hij start NIETS. De vergelijking met de echte n8n-starts
 // (node pod-klok.js vergelijk) beslist of de n8n-klokken na Davids Ja uit mogen; de live-stand is een eigen bouwstap met eigen review.
 // Ontwerp: mk-scripts/wv4126/ontwerp.md. Puur op io na: de wandklok-rekening en cron-vormen zijn zonder pod-afhankelijkheden.
+// ── wv4601 (David Ja 5-12-2026 12:46 "Ja, en bouw door"): LIVE-STAND per klok. Schakelaar klokken/pod-klok-modus.json {klok: live|schaduw}
+// (CLI: node pod-klok.js zet <klok> live|schaduw). De pod start een klok alleen als de schakelaar live staat EN de n8n-workflow aantoonbaar
+// inactief is (dep.n8nActief(k) === false; onbekend = niet starten). Wat een start doet staat in server.js (podKlokStart). Volgorde per
+// tik: log → staat → pas dan de starts (hooguit één keer, ook bij een crash). Ontwerp: mk-scripts/wv4601/ontwerp.md.
 const fs = require('fs');
 const path = require('path');
 
@@ -15,7 +19,7 @@ const BEWAAR_MS = 14 * DAG;
 const MARGE_MS = 60 * 1000;        // vergelijking: |Δt| ≤ 60 s telt als dezelfde start
 
 // Vaste tabel (gemeten 27-11-2026 in de live workflows). bron = waar de vergelijking de n8n-starts leest.
-// modus: alleen 'schaduw' bestaat in deze bouwstap.
+// modus = standaard 'schaduw'; live alleen via de schakelaar (wv4601).
 const KLOKKEN = [
   { klok: 'quotumalarm', id: '8cvqdjorQoOYFcrF', naam: 'AI - Quotumalarm (weeklimiet Claude)', cron: '*/30 * * * *', n8nRegel: { field: 'minutes', minutesInterval: 30 }, bron: 'executies' },
   { klok: 'health-rapporten', id: 'MU9HdXpIpESnM7tB', naam: 'AI - Health-rapporten', cron: '23 * * * *', bron: 'executies' },
@@ -26,6 +30,7 @@ const KLOKKEN = [
   { klok: 'werkvoorraad-tikker', id: 'CH35hNIhH4aKJA4H', naam: 'AI - Werkvoorraad-tikker', cron: '1-59/2 * * * *', bron: 'luik', pad: '/rest/v1/rpc/mk_werkvoorraad_tik' },
   { klok: 'ciso-bezorger', id: 'I33oOyrHzUdK1hSM', naam: 'AI - CISO-bezorger', cron: '*/15 * * * *', bron: 'luik', pad: '/rest/v1/rpc/mk_ciso_bezorg_claim' },
 ].map(function (k) { return Object.assign({ modus: 'schaduw' }, k); });
+const MODI = { schaduw: true, live: true };
 const LUIK_N8N_SLEUTEL = 'supabase-n8n_ovis';   // sleutelnaam van n8n in db-luik.log (geen geheim: alleen de naam uit de sleutellijst)
 
 // ── wandklok Amsterdam ──
@@ -84,14 +89,47 @@ function n8nRegelGelijk(k, rule) {
   return x.field === 'cronExpression' && String(x.expression || '').trim() === k.cron;
 }
 
-// ── de tik (schaduw) ──
-// dep: { staatPad, logPad, nu(), log(regel), uit() }
+// schakelaarbestand lezen: {klok: 'live'|'schaduw'}; ontbreekt = {}; onleesbaar = fout (dan alles schaduw)
+function leesModus(pad) {
+  if (!pad) return {};
+  let o;
+  try { o = JSON.parse(fs.readFileSync(pad, 'utf8')); } catch (e) { if (e && e.code === 'ENOENT') return {}; throw new Error('modusbestand onleesbaar'); }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('modusbestand onleesbaar');
+  const uit = {};
+  KLOKKEN.forEach(function (k) { if (o[k.klok] === 'live') uit[k.klok] = 'live'; });
+  return uit;
+}
+function zetModus(pad, klok, modus) {
+  if (!KLOKKEN.some(function (k) { return k.klok === klok; })) throw new Error('onbekende klok: ' + klok);
+  if (!MODI[modus]) throw new Error('modus is live of schaduw');
+  let o = {};
+  try { o = JSON.parse(fs.readFileSync(pad, 'utf8')) || {}; } catch (e) { if (!(e && e.code === 'ENOENT')) throw e; }
+  if (modus === 'live') o[klok] = 'live'; else delete o[klok];
+  fs.mkdirSync(path.dirname(pad), { recursive: true });
+  const t = pad + '.tmp'; fs.writeFileSync(t, JSON.stringify(o), { mode: 0o600 }); fs.renameSync(t, pad);
+  return o;
+}
+
+// ── de tik (schaduw + live) ──
+// dep: { staatPad, logPad, modusPad?, nu(), log(regel), uit(), n8nActief(k) -> true|false|null, start(klok, tickMs) }
 function maak(dep) {
   const nu = dep.nu || Date.now;
   const regels = KLOKKEN.map(function (k) { return { k: k, c: parseCron(k.cron) }; });
   if (regels.some(function (r) { return !r.c; })) throw new Error('pod-klok: cron in de tabel niet te lezen');
   let staat = null;
-  const info = { aan: false, modus: 'schaduw', laatste_minuut: null, fout: null, gestart: null };
+  const info = { aan: false, modus: 'schaduw', laatste_minuut: null, fout: null, gestart: null, modus_fout: null };
+  // effectieve modus per klok: live alleen met schakelaar live EN n8n aantoonbaar inactief
+  function modusVan(k, gewenst) {
+    if (gewenst[k.klok] !== 'live') return { modus: 'schaduw' };
+    let a = null;
+    try { a = typeof dep.n8nActief === 'function' ? dep.n8nActief(k) : null; } catch (e) { a = null; }
+    if (a === false && typeof dep.start === 'function') return { modus: 'live' };
+    return { modus: 'schaduw', wacht: a === true ? 'n8n-actief' : 'n8n-onbekend' };
+  }
+  function gewenstVeilig() {
+    try { const g = leesModus(dep.modusPad); info.modus_fout = null; return g; }
+    catch (e) { info.modus_fout = String(e && e.message || e).slice(0, 80); return {}; }
+  }
   function leesStaat() {
     if (staat) return staat;
     try { staat = JSON.parse(fs.readFileSync(dep.staatPad, 'utf8')); }
@@ -126,17 +164,30 @@ function maak(dep) {
     }
     const minuten = [];
     for (let t = van; t <= huidig; t += MIN) minuten.push(t);
+    const gewenst = gewenstVeilig(), per = {};
+    regels.forEach(function (r) { per[r.k.klok] = modusVan(r.k, gewenst); });
+    const live = {};   // klok -> laatste vallende minuut (hooguit één start per klok per tik)
+    regels.forEach(function (r) { if (per[r.k.klok].modus === 'live') { for (const t of minuten) if (due(r.c, t)) live[r.k.klok] = t; } });
+    uit.gestart = [];
     // Codex MOET 1: eerst het log, dan de staat. Valt de pod ertussen, dan verwerkt de volgende tik dezelfde minuut nog eens en staat
     // de regel dubbel in het log; lezers (health, vergelijk) ontdubbelen op klok + tick. Zo gaat er nooit een zou-start verloren.
     if (uit.gat) schrijfLog(Object.assign({ t: new Date(nu()).toISOString(), soort: 'gat' }, uit.gat));
     for (const t of minuten) for (const r of regels) {
       if (!due(r.c, t)) continue;
-      if (r.k.modus !== 'schaduw') continue;   // (live-stand bestaat in deze bouwstap niet)
-      const regel = { t: new Date(nu()).toISOString(), soort: 'zou_starten', klok: r.k.klok, tick: new Date(t).toISOString() };
-      schrijfLog(regel); uit.zou.push(regel);
+      const m = per[r.k.klok];
+      let regel;
+      if (m.modus === 'live') regel = { t: new Date(nu()).toISOString(), soort: live[r.k.klok] === t ? 'gestart' : 'overgeslagen', klok: r.k.klok, tick: new Date(t).toISOString() };
+      else regel = Object.assign({ t: new Date(nu()).toISOString(), soort: 'zou_starten', klok: r.k.klok, tick: new Date(t).toISOString() }, m.wacht ? { wacht: m.wacht } : {});
+      schrijfLog(regel); (regel.soort === 'gestart' ? uit.gestart : uit.zou).push(regel);
     }
     s.laatste_minuut = huidig; schrijfStaat();
     info.laatste_minuut = new Date(huidig).toISOString(); info.fout = null;
+    info.modi = {}; regels.forEach(function (r) { const m = per[r.k.klok]; info.modi[r.k.klok] = m.modus === 'live' ? 'live' : (m.wacht ? 'wacht:' + m.wacht : 'schaduw'); });
+    // pas NA de staat starten: een crash ertussen verliest hooguit een start, nooit een tweede (wv4601)
+    uit.gestart.forEach(function (g) {
+      try { Promise.resolve(dep.start(g.klok, Date.parse(g.tick))).catch(function (e) { if (dep.log) dep.log('pod-klok start ' + g.klok + ' fout ' + String(e && e.message || e).slice(0, 120)); }); }
+      catch (e) { if (dep.log) dep.log('pod-klok start ' + g.klok + ' fout ' + String(e && e.message || e).slice(0, 120)); }
+    });
     return uit;
   }
   function veilig() {
@@ -150,32 +201,58 @@ function maak(dep) {
       const t = dep.logPad + '.tmp'; fs.writeFileSync(t, houd.join('\n') + (houd.length ? '\n' : ''), { mode: 0o600 }); fs.renameSync(t, dep.logPad);
     } catch (e) {}
   }
+  // uitkomst van een live start (server.js): {ok, start_ok, fout?, wat?}; start_ok = de ronde is aantoonbaar begonnen (bewijs voor weekinhaal)
+  function uitkomst(klok, tickMs, u) {
+    try {
+      schrijfLog(Object.assign({ t: new Date(nu()).toISOString(), soort: 'uitkomst', klok: klok, tick: new Date(tickMs).toISOString() },
+        { ok: !!(u && u.ok), start_ok: !!(u && u.start_ok), fout: u && u.fout ? String(u.fout).slice(0, 200) : undefined, wat: u && u.wat ? String(u.wat).slice(0, 120) : undefined }));
+    } catch (e) { if (dep.log) dep.log('pod-klok uitkomst niet gelogd: ' + String(e && e.message || e).slice(0, 80)); }
+  }
+  // Codex MOET 2 (r1): startbewijs direct na een bevestigde rondestart, los van de latere uitkomst
+  function startBewijs(klok, tickMs) {
+    schrijfLog({ t: new Date(nu()).toISOString(), soort: 'start_ok', klok: klok, tick: new Date(tickMs).toISOString() });
+  }
+  // ticks (ms) van live starts van deze klok waarvan de ronde aantoonbaar begon, vanaf vanMs (weekinhaal)
+  function podStarts(klok, vanMs) {
+    const uit = [];
+    try {
+      fs.readFileSync(dep.logPad, 'utf8').split('\n').forEach(function (r) {
+        if (!r || (r.indexOf('"uitkomst"') < 0 && r.indexOf('"start_ok"') < 0) || r.indexOf(klok) < 0) return; let o; try { o = JSON.parse(r); } catch (e) { return; }
+        const t = Date.parse(o.tick);
+        const bewijs = o.soort === 'start_ok' || (o.soort === 'uitkomst' && o.start_ok === true);
+        if (bewijs && o.klok === klok && t >= (vanMs || 0) && uit.indexOf(t) < 0) uit.push(t);
+      });
+    } catch (e) {}
+    return uit.sort(function (a, b) { return a - b; });
+  }
   function health() {
     const vandaag = {}, dag = nlDag(nu()), gezien = new Set(); let gaten = 0;
+    const live = {};
     try {
       const grens = nu() - DAG;
       fs.readFileSync(dep.logPad, 'utf8').split('\n').slice(-6000).forEach(function (r) {
         if (!r) return; let o; try { o = JSON.parse(r); } catch (e) { return; }
-        if (o.soort === 'zou_starten' && nlDag(Date.parse(o.tick)) === dag && !gezien.has(o.klok + '|' + o.tick)) { gezien.add(o.klok + '|' + o.tick); vandaag[o.klok] = (vandaag[o.klok] || 0) + 1; }
+        if ((o.soort === 'zou_starten' || o.soort === 'gestart') && nlDag(Date.parse(o.tick)) === dag && !gezien.has(o.klok + '|' + o.tick)) { gezien.add(o.klok + '|' + o.tick); vandaag[o.klok] = (vandaag[o.klok] || 0) + 1; }
+        if (o.soort === 'uitkomst') live[o.klok] = { tick: o.tick, ok: o.ok, fout: o.fout || null };
         if (o.soort === 'gat' && Date.parse(o.t) >= grens) gaten++;
       });
     } catch (e) {}
-    return Object.assign({}, info, { klokken: KLOKKEN.length, vandaag: vandaag, gaten_24u: gaten });
+    return Object.assign({}, info, { klokken: KLOKKEN.length, vandaag: vandaag, gaten_24u: gaten, laatste_uitkomst: live });
   }
-  return { tik: veilig, opruimen: opruimen, health: health };
+  return { tik: veilig, opruimen: opruimen, health: health, uitkomst: uitkomst, startBewijs: startBewijs, podStarts: podStarts, modus: function () { return gewenstVeilig(); } };
 }
 
 // ── vergelijking schaduw ↔ n8n (alleen lezen) ──
 // Eén-op-één koppelen: elke n8n-start aan de dichtstbijzijnde nog vrije pod-tick binnen 60 s.
 function koppel(pod, n8n) {
-  const vrij = pod.slice().sort(function (a, b) { return a - b; }), uitN = [];
+  const vrij = pod.slice().sort(function (a, b) { return a - b; }), uitN = [], paren = [];
   let gekoppeld = 0;
   n8n.slice().sort(function (a, b) { return a - b; }).forEach(function (t) {
     let best = -1, bestD = Infinity;
     for (let i = 0; i < vrij.length; i++) { const d = Math.abs(vrij[i] - t); if (d <= MARGE_MS && d < bestD) { best = i; bestD = d; } }
-    if (best >= 0) { vrij.splice(best, 1); gekoppeld++; } else uitN.push(t);
+    if (best >= 0) { paren.push([vrij[best], t]); vrij.splice(best, 1); gekoppeld++; } else uitN.push(t);
   });
-  return { gekoppeld: gekoppeld, alleen_pod: vrij, alleen_n8n: uitN };
+  return { gekoppeld: gekoppeld, alleen_pod: vrij, alleen_n8n: uitN, paren: paren };
 }
 // luik-tijden + foutruns: een foutrun binnen 60 s van een luikregel is dezelfde start (fout ná de RPC)
 function samenvoegen(luik, fout) {
@@ -189,33 +266,47 @@ function vergelijk(schaduw, n8nStarts, dagen) {
   const pod = {}, gaten = [], gezien = new Set();
   let aanVanaf = null;
   schaduw.forEach(function (o) {
-    if (o.soort === 'zou_starten') { if (gezien.has(o.klok + '|' + o.tick)) return; gezien.add(o.klok + '|' + o.tick); (pod[o.klok] = pod[o.klok] || []).push(Date.parse(o.tick)); }
+    if (o.soort === 'zou_starten' || o.soort === 'gestart') { if (gezien.has(o.klok + '|' + o.tick)) return; gezien.add(o.klok + '|' + o.tick); (pod[o.klok] = pod[o.klok] || []).push(Date.parse(o.tick)); }
     else if (o.soort === 'gat') gaten.push([Date.parse(o.van), Date.parse(o.tot)]);
     else if (o.soort === 'aan') { const v = Date.parse(o.vanaf); if (aanVanaf === null || v < aanVanaf) aanVanaf = v; }
   });
+  // wv4601 (bonus): koppelen over de hele periode, dan tellen per dag van de pod-tick (ongekoppelde n8n-starts op hun eigen dag).
+  // Zo is quotumalarm 00:00 (pod) ↔ 23:59:44 (n8n, vorige dag) één gekoppelde start en geen dagelijks artefact meer.
+  const naAan = function (t) { return aanVanaf === null || t >= aanVanaf - MARGE_MS; };
+  const perKlok = {};
+  KLOKKEN.forEach(function (k) { perKlok[k.klok] = koppel((pod[k.klok] || []).filter(naAan), (n8nStarts[k.klok] || []).filter(naAan)); });
   const uit = {};
   dagen.forEach(function (dag) {
     const rij = {};
     KLOKKEN.forEach(function (k) {
-      const inDag = function (t) { return nlDag(t) === dag && (aanVanaf === null || t >= aanVanaf - MARGE_MS); };
-      const p = (pod[k.klok] || []).filter(inDag), n = (n8nStarts[k.klok] || []).filter(inDag);
-      const r = koppel(p, n);
-      rij[k.klok] = { pod: p.length, n8n: n.length, gekoppeld: r.gekoppeld,
-        alleen_pod: r.alleen_pod.map(nlTijd), alleen_n8n: r.alleen_n8n.map(nlTijd),
-        alleen_n8n_in_gat: r.alleen_n8n.filter(function (t) { return binnenGat(t, gaten); }).length };
+      const r = perKlok[k.klok], inDag = function (t) { return nlDag(t) === dag; };
+      const paren = r.paren.filter(function (x) { return inDag(x[0]); }), ap = r.alleen_pod.filter(inDag), an = r.alleen_n8n.filter(inDag);
+      rij[k.klok] = { pod: paren.length + ap.length, n8n: paren.length + an.length, gekoppeld: paren.length,
+        alleen_pod: ap.map(nlTijd), alleen_n8n: an.map(nlTijd),
+        alleen_n8n_in_gat: an.filter(function (t) { return binnenGat(t, gaten); }).length };
     });
     uit[dag] = rij;
   });
   return { dagen: uit, gaten: gaten.map(function (g) { return [nlTijd(g[0]), nlTijd(g[1])]; }), schaduw_vanaf: aanVanaf ? nlTijd(aanVanaf) : null };
 }
 
-module.exports = { maak: maak, KLOKKEN: KLOKKEN, parseCron: parseCron, due: due, starts: starts, vergelijk: vergelijk, koppel: koppel, samenvoegen: samenvoegen,
+module.exports = { maak: maak, KLOKKEN: KLOKKEN, leesModus: leesModus, zetModus: zetModus, parseCron: parseCron, due: due, starts: starts, vergelijk: vergelijk, koppel: koppel, samenvoegen: samenvoegen,
   n8nRegelGelijk: n8nRegelGelijk, nlDag: nlDag, nlTijd: nlTijd, LUIK_N8N_SLEUTEL: LUIK_N8N_SLEUTEL, GRENZEN: { INHAAL_MAX_MIN: INHAAL_MAX_MIN, MARGE_MS: MARGE_MS } };
 
 // ── CLI: node pod-klok.js vergelijk [--van JJJJ-MM-DD] [--tot JJJJ-MM-DD] [--json] ──
 if (require.main === module) {
   const argv = process.argv.slice(2);
-  if (argv[0] !== 'vergelijk') { console.error('gebruik: node pod-klok.js vergelijk [--van JJJJ-MM-DD] [--tot JJJJ-MM-DD] [--json]'); process.exit(2); }
+  const klokDir0 = process.env.KLOKKEN_DIR || '/opt/data/scripts-staat/klokken';
+  if (argv[0] === 'zet' || argv[0] === 'modus') {   // wv4601: schakelaar per klok
+    const pad = process.env.POD_KLOK_MODUS || path.join(klokDir0, 'pod-klok-modus.json');
+    try {
+      if (argv[0] === 'zet') { const o = zetModus(pad, argv[1], argv[2]); console.log(JSON.stringify({ ok: true, modus: o })); }
+      else console.log(JSON.stringify({ ok: true, modus: leesModus(pad) }));
+      if (argv[0] === 'zet' && argv[2] === 'live') console.log('Let op: de pod start pas als de n8n-workflow inactief is (gemeten elke 2 min). Terug: eerst zet ' + argv[1] + ' schaduw, dan n8n heractiveren.');
+    } catch (e) { console.error(String(e && e.message || e)); process.exit(2); }
+    process.exit(0);
+  }
+  if (argv[0] !== 'vergelijk') { console.error('gebruik: node pod-klok.js vergelijk [--van JJJJ-MM-DD] [--tot JJJJ-MM-DD] [--json]\n       node pod-klok.js zet <klok> live|schaduw\n       node pod-klok.js modus'); process.exit(2); }
   const opt = function (n) { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const klokDir = process.env.KLOKKEN_DIR || '/opt/data/scripts-staat/klokken';
   const logPad = process.env.POD_KLOK_LOG || path.join(klokDir, 'pod-klok-schaduw.jsonl');

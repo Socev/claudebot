@@ -96,8 +96,8 @@ function laatsteTick(spec, nuMs) {
   }
   return best;
 }
-function workflowSpec(w) {
-  if (!w || w.active !== true) return { fout: 'niet actief' };
+function workflowSpec(w, podLive) {   // wv4601: podLive = de klok draait in de pod, een inactieve n8n-workflow is dan de bedoeling
+  if (!w || (w.active !== true && podLive !== true)) return { fout: 'niet actief' };
   const tz = w.settings && w.settings.timezone;
   if (tz && tz !== TZ) return { fout: 'tijdzone ' + String(tz).slice(0, 40) };
   const trig = (w.nodes || []).filter(function (n) { return n && n.type === 'n8n-nodes-base.scheduleTrigger' && !n.disabled; });
@@ -321,8 +321,10 @@ function maak(dep) {
     let w;
     try { const r = await dep.n8n('GET', '/workflows/' + encodeURIComponent(item.id)); if (!r || r.status !== 200 || !r.json) return { besluit: 'workflow niet te lezen (http ' + (r && r.status) + ')' }; w = r.json; }
     catch (e) { return { besluit: 'workflow niet te lezen' }; }
-    if (w.active !== true) return { besluit: 'niet actief' };
-    const sp = workflowSpec(w);
+    // wv4601: staat de klok live in de pod (pod-klok.js), dan is een inactieve n8n-workflow de bedoeling en beoordelen we hem toch
+    const podLive = typeof dep.podLive === 'function' && dep.podLive(item.id) === true;
+    if (w.active !== true && !podLive) return { besluit: 'niet actief' };
+    const sp = workflowSpec(w, podLive);
     if (sp.fout) { regelBox(item, sp.fout, nu); return { besluit: 'overslaan: ' + sp.fout }; }
     const T = laatsteTick(sp.spec, nu);
     if (T === null) return { besluit: 'geen tick gevonden' };
@@ -330,6 +332,9 @@ function maak(dep) {
     const bestaand = opslag.lees().rondes[sleutel];
     if (bestaand) return { besluit: 'staat: ' + bestaand.status, T: Tiso };
     if (nu - T < WACHT_MS) return { besluit: 'wacht (tick < 60 min geleden)', T: Tiso };
+    // wv4601: een pod-klok-start die aantoonbaar begon (pod-klok-log 'uitkomst' met start_ok) is net zo goed bewijs als een n8n-executie
+    const pods = typeof dep.podStarts === 'function' ? (dep.podStarts(item.id, T - MARGE_MS) || []) : [];
+    if (pods.length) return { besluit: 'gelopen: pod-klok-start ' + isoNl(pods[0]), T: Tiso };
     let ex;
     try { ex = await executies(item.id); } catch (e) { return { besluit: 'executies niet te lezen', T: Tiso }; }
     let na = ex.filter(function (e) { const t = startMs(e); return t === null || t >= T - MARGE_MS; });
@@ -427,7 +432,7 @@ function maak(dep) {
     if (!item) return { ok: false, fout: 'onbekende workflow: ' + q.slice(0, 60) + ' (bekend: ' + lijst.map(function (x) { return x.comp; }).join(', ') + ')' };
     const r = await dep.n8n('GET', '/workflows/' + encodeURIComponent(item.id));
     if (!r || r.status !== 200 || !r.json) return { ok: false, fout: 'workflow niet te lezen (http ' + (r && r.status) + ')' };
-    const sp = workflowSpec(r.json);
+    const sp = workflowSpec(r.json, true);   // wv4601: markeren mag ook als de klok in de pod draait (n8n uit)
     if (sp.fout) return { ok: false, fout: sp.fout };
     const T = new Date(laatsteTick(sp.spec, nu)).toISOString(), sleutel = item.id + '|' + T;
     // Codex-bouwreview MOET 1: een lopende inhaal van deze stroom is een reservering; een handmatige ronde wacht tot die klaar is

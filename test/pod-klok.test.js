@@ -148,3 +148,87 @@ test('samenvoegen (Codex MOET 2): foutrun binnen 60 s van een luikregel = dezelf
   const fout = [T('2026-11-25T08:45:00.02Z'), T('2026-11-25T09:00:00.049Z')];   // 08:45 faalde ná de RPC, 09:00 bereikte het luik niet (403)
   assert.deepStrictEqual(K.samenvoegen(luik, fout).map(function (x) { return new Date(x).toISOString().slice(11, 19); }), ['08:45:00', '09:00:00', '09:15:00']);
 });
+
+// ── wv4601: live-stand ──
+function liveProef(startIso, n8n) {
+  const p = proef(startIso);
+  p.dep.modusPad = path.join(p.map, 'modus.json');
+  p.starts = []; p.staatBijStart = [];
+  p.n8n = n8n;   // klok -> true|false|null
+  p.dep.n8nActief = function (k) { return Object.prototype.hasOwnProperty.call(p.n8n, k.klok) ? p.n8n[k.klok] : null; };
+  p.dep.start = function (klok, tick) { p.starts.push([klok, new Date(tick).toISOString()]); try { p.staatBijStart.push(JSON.parse(fs.readFileSync(p.dep.staatPad, 'utf8')).laatste_minuut); } catch (e) { p.staatBijStart.push(null); } };
+  return p;
+}
+test('live: alleen met schakelaar live EN n8n aantoonbaar inactief; anders schaduw met wacht-reden', function () {
+  const p = liveProef('2026-12-07T08:00:05Z', { 'health-rapporten': true });   // 09:00 NL; health-rapporten valt op :23
+  const k = p.maak(); k.tik();
+  K.zetModus(p.dep.modusPad, 'health-rapporten', 'live');
+  K.zetModus(p.dep.modusPad, 'facturen-ronde', 'live');   // n8n onbekend (nooit gemeten)
+  p.klok.t = Date.parse('2026-12-07T08:05:05Z'); k.tik();   // facturen :05
+  p.klok.t = Date.parse('2026-12-07T08:23:05Z'); k.tik();   // health :23, maar ook een gat (> 3 min): alleen de huidige minuut
+  assert.deepStrictEqual(p.starts, [], 'n8n actief of onbekend = nooit starten');
+  const r = p.lees().filter(function (o) { return o.soort === 'zou_starten' && (o.klok === 'health-rapporten' || o.klok === 'facturen-ronde'); });
+  assert.deepStrictEqual(r.map(function (o) { return o.klok + ':' + o.wacht; }), ['facturen-ronde:n8n-onbekend', 'health-rapporten:n8n-actief']);
+  // n8n gaat uit → volgende uur live
+  p.n8n['health-rapporten'] = false;
+  for (let m = 24; m <= 83; m++) { p.klok.t = Date.parse('2026-12-07T08:00:05Z') + m * MIN; k.tik(); }
+  assert.deepStrictEqual(p.starts, [['health-rapporten', '2026-12-07T09:23:00.000Z']]);
+  assert.strictEqual(p.staatBijStart[0], Date.parse('2026-12-07T09:23:00Z'), 'start pas nadat de staat op schijf staat');
+  assert.ok(p.lees().some(function (o) { return o.soort === 'gestart' && o.klok === 'health-rapporten' && o.tick === '2026-12-07T09:23:00.000Z'; }));
+  assert.strictEqual(k.health().modi['health-rapporten'], 'live');
+  assert.strictEqual(k.health().modi['facturen-ronde'], 'wacht:n8n-onbekend');
+  // schakelaar terug: weer schaduw, ook al is n8n uit
+  K.zetModus(p.dep.modusPad, 'health-rapporten', 'schaduw');
+  for (let m = 84; m <= 143; m++) { p.klok.t = Date.parse('2026-12-07T08:00:05Z') + m * MIN; k.tik(); }
+  assert.strictEqual(p.starts.length, 1);
+  assert.deepStrictEqual(K.leesModus(p.dep.modusPad), { 'facturen-ronde': 'live' });
+});
+test('live: hooguit één start per klok per tik (inhaal 2 min), herstart in dezelfde minuut start niet nog eens', function () {
+  const p = liveProef('2026-12-07T08:00:05Z', { 'werkvoorraad-tikker': false });
+  K.zetModus(p.dep.modusPad, 'werkvoorraad-tikker', 'live');
+  let k = p.maak(); k.tik();   // eerste keer: alleen de huidige minuut (:00, geen tikminuut)
+  p.klok.t = Date.parse('2026-12-07T08:03:10Z'); k.tik();   // :01, :02, :03 verwerkt; :01 en :03 vallen
+  assert.deepStrictEqual(p.starts, [['werkvoorraad-tikker', '2026-12-07T08:03:00.000Z']]);
+  assert.ok(p.lees().some(function (o) { return o.soort === 'overgeslagen' && o.tick === '2026-12-07T08:01:00.000Z'; }));
+  k = p.maak(); k.tik();   // herstart binnen dezelfde minuut
+  assert.strictEqual(p.starts.length, 1);
+});
+test('live: crash vóór de staat = geen start (hooguit één keer); onleesbaar modusbestand = alles schaduw', function () {
+  const p = liveProef('2026-12-07T08:00:05Z', { 'werkvoorraad-tikker': false });
+  K.zetModus(p.dep.modusPad, 'werkvoorraad-tikker', 'live');
+  const k = p.maak(); k.tik();
+  fs.mkdirSync(p.dep.staatPad + '.tmp');   // staat schrijven faalt
+  p.klok.t = Date.parse('2026-12-07T08:01:10Z');
+  const u = k.tik();
+  assert.ok(u.fout, 'tik meldt de fout');
+  assert.deepStrictEqual(p.starts, [], 'geen start zonder staat op schijf');
+  fs.rmdirSync(p.dep.staatPad + '.tmp');
+  fs.writeFileSync(p.dep.modusPad, '{kapot');
+  p.klok.t = Date.parse('2026-12-07T08:03:10Z'); k.tik();
+  assert.deepStrictEqual(p.starts, []);
+  assert.strictEqual(k.health().modus_fout, 'modusbestand onleesbaar');
+  assert.throws(function () { K.zetModus(path.join(p.map, 'x.json'), 'bestaat-niet', 'live'); }, /onbekende klok/);
+  assert.throws(function () { K.zetModus(path.join(p.map, 'x.json'), 'quotumalarm', 'aan'); }, /live of schaduw/);
+});
+test('uitkomst en podStarts: alleen aantoonbaar begonnen starts, vanaf de grens', function () {
+  const p = liveProef('2026-12-06T08:00:05Z', {});
+  const k = p.maak();
+  k.uitkomst('harvester-ronde', Date.parse('2026-12-06T08:00:00Z'), { ok: true, start_ok: true, wat: 'x' });
+  k.uitkomst('harvester-ronde', Date.parse('2026-11-29T08:00:00Z'), { ok: true, start_ok: true });
+  k.uitkomst('nieuwsbrief-ronde', Date.parse('2026-12-05T08:15:00Z'), { ok: false, start_ok: false, fout: 'HTTP 500' });
+  assert.deepStrictEqual(k.podStarts('harvester-ronde', Date.parse('2026-12-06T07:58:00Z')), [Date.parse('2026-12-06T08:00:00Z')]);
+  assert.deepStrictEqual(k.podStarts('nieuwsbrief-ronde', 0), []);
+  k.startBewijs('nieuwsbrief-ronde', Date.parse('2026-12-05T08:15:00Z'));   // Codex MOET 2: bewijs los van de uitkomst
+  assert.deepStrictEqual(k.podStarts('nieuwsbrief-ronde', 0), [Date.parse('2026-12-05T08:15:00Z')]);
+  assert.strictEqual(k.health().laatste_uitkomst['nieuwsbrief-ronde'].fout, 'HTTP 500');
+});
+test('vergelijk (bonus wv4601): quotumalarm 00:00 pod ↔ 23:59:44 n8n de dag ervoor is één gekoppelde start', function () {
+  const sch = [{ soort: 'aan', vanaf: '2026-12-01T00:00:00Z' },
+    { soort: 'zou_starten', klok: 'quotumalarm', tick: '2026-12-02T23:00:00.000Z' },   // 3-12 00:00 NL
+    { soort: 'gestart', klok: 'quotumalarm', tick: '2026-12-02T22:30:00.000Z' }];      // 2-12 23:30 NL (live-regel telt ook)
+  const n8n = { quotumalarm: [Date.parse('2026-12-02T22:59:44Z'), Date.parse('2026-12-02T22:29:44Z')] };
+  const v = K.vergelijk(sch, n8n, ['2026-12-02', '2026-12-03']);
+  assert.deepStrictEqual([v.dagen['2026-12-02'].quotumalarm.gekoppeld, v.dagen['2026-12-02'].quotumalarm.alleen_n8n.length], [1, 0]);
+  assert.deepStrictEqual([v.dagen['2026-12-03'].quotumalarm.pod, v.dagen['2026-12-03'].quotumalarm.n8n, v.dagen['2026-12-03'].quotumalarm.gekoppeld], [1, 1, 1]);
+  assert.strictEqual(v.dagen['2026-12-03'].quotumalarm.alleen_pod.length, 0);
+});

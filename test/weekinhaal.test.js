@@ -459,3 +459,20 @@ test('wv4253: details van een afgeronde run maar één keer gelezen (cache); Har
   assert.equal(n, 1); assert.equal(o.st.mcp.length, 0);
   for (const x of W.LIJST) assert.equal(x.start || 'Start run', /Harvester|Nieuwsbrief/.test(x.naam) ? 'Start ronde' : 'Start run', x.naam);
 });
+
+// ── wv4601: pod-klok live ──
+test('wv4601: pod-klok-start na de tick telt als gelopen (geen MCP); ervoor niet', async () => {
+  const a = opstelling(); a.dep.podStarts = (wid, van) => (wid === 'wfA' && T_ZO >= van ? [T_ZO] : []);
+  const m = W.maak(a.dep); const r = await m.tik();
+  assert.equal(a.st.mcp.length, 0); assert.match(r.per[0].besluit, /^gelopen: pod-klok-start/);
+  const b = opstelling(); b.dep.podStarts = (wid, van) => [T_ZO - 3 * MIN].filter((t) => t >= van);
+  await W.maak(b.dep).tik(); assert.equal(b.st.mcp.length, 1);
+});
+test('wv4601: n8n-workflow uit maar pod-klok live -> toch beoordeeld (inhaal); uit zonder pod-klok -> niet actief', async () => {
+  const a = opstelling(); a.st.wfs.wfA.active = false; a.dep.podLive = (wid) => wid === 'wfA';
+  const r = await W.maak(a.dep).tik();
+  assert.equal(a.st.mcp.length, 1, r.per[0].besluit);
+  const b = opstelling(); b.st.wfs.wfA.active = false; b.dep.podLive = () => false;
+  const r2 = await W.maak(b.dep).tik();
+  assert.equal(b.st.mcp.length, 0); assert.match(r2.per[0].besluit, /niet actief/);
+});

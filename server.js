@@ -29107,6 +29107,17 @@ const weekinhaal = (function () {
       uit: function () { return process.env.WEEKINHAAL === '0'; },
       box: function (t) { return ovisBoxRij(t); },
       log: function (r) { schrijfLog(nu() + ' ' + r); },
+      // wv4601: een live pod-klok voor deze workflow (schakelaar live, n8n inactief) en zijn aantoonbaar begonnen starts
+      podLive: function (wid) {
+        if (typeof podKlok === 'undefined' || !podKlok) return false;
+        const k = require(path.join(__dirname, 'pod-klok.js')).KLOKKEN.find(function (q) { return q.id === wid; });
+        return !!k && podKlok.modus()[k.klok] === 'live';
+      },
+      podStarts: function (wid, vanMs) {
+        if (typeof podKlok === 'undefined' || !podKlok) return [];
+        const k = require(path.join(__dirname, 'pod-klok.js')).KLOKKEN.find(function (q) { return q.id === wid; });
+        return k ? podKlok.podStarts(k.klok, vanMs) : [];
+      },
     });
   } catch (e) { logError('weekinhaal', e); return null; }
 })();
@@ -29130,16 +29141,296 @@ const podKlok = (function () {
   try {
     const K = require(path.join(__dirname, 'pod-klok.js'));
     return K.maak({ staatPad: path.join(KLOKKEN_DIR, 'pod-klok.json'), logPad: path.join(KLOKKEN_DIR, 'pod-klok-schaduw.jsonl'),
+      modusPad: path.join(KLOKKEN_DIR, 'pod-klok-modus.json'),   // wv4601: schakelaar per klok
+      n8nActief: function (k) { return podKlokN8nActief(k.id); },
+      start: function (klok, tickMs) { return podKlokStart(klok, tickMs); },
       uit: function () { if (process.env.POD_KLOK === '0') return true; try { return !rolPrimair(); } catch (e) { return true; } },
       log: function (r) { schrijfLog(nu() + ' ' + r); } });
   } catch (e) { logError('pod-klok', e); return null; }
 })();
-function podKlokInfo() { if (!podKlok) return { aan: false, module: false }; try { return podKlok.health(); } catch (e) { return { fout: true }; } }
+function podKlokInfo() {
+  if (!podKlok) return { aan: false, module: false };
+  try {
+    const n8n = {}; Object.keys(PODKLOK_N8N).forEach(function (id) { n8n[id] = { actief: PODKLOK_N8N[id].actief, gemeten: new Date(PODKLOK_N8N[id].op).toISOString() }; });
+    return Object.assign(podKlok.health(), { n8n_actief: n8n, bezig: Object.assign({}, PODKLOK_BEZIG) });   // wv4601
+  } catch (e) { return { fout: true }; }
+}
 if (podKlok && SERVER_ECHT === true) {
   setTimeout(function () { podKlok.tik(); }, 30000).unref();
   setInterval(function () { podKlok.tik(); }, 20000).unref();
   setInterval(function () { podKlok.opruimen(); }, 6 * 3600000).unref();
+  setTimeout(function () { podKlokMeetN8n(); }, 5000).unref();
+  setInterval(function () { podKlokMeetN8n(); }, 2 * 60000).unref();
 }
+// ── wv4601 (C71 stap a live, David Ja 5-12-2026 12:46): wat een LIVE start van een pod-klok doet. Precies de n8n-workflow van die klok:
+// de pod roept zijn eigen route aan op 127.0.0.1 met het body-secret (zelfde pad, body en afhandeling als n8n, zonder Olares-voordeur),
+// RPC's via appSbRpc, berichten via berichtIntern (zelfde weg als POST /bericht; bericht_route staat voor alle vijf bronnen op app).
+// Fouten meldt de pod zelf: na N op rij één box-rij [pod-klok] per storing (klokken/pod-klok-fouten.json), stil tot het weer goed gaat.
+// Live alleen met schakelaar live (klokken/pod-klok-modus.json) EN de n8n-workflow aantoonbaar inactief (podKlokMeetN8n, elke 2 min).
+// Ontwerp: mk-scripts/wv4601/ontwerp.md.
+const PODKLOK_N8N = {};          // n8n-workflow-id -> { actief, op }
+const PODKLOK_BEZIG = {};        // klok -> tick-ISO van de lopende start
+const PODKLOK_DREMPEL = { 'werkvoorraad-tikker': 3, 'ciso-bezorger': 2, quotumalarm: 2 };
+let podKlokMeetBezig = false;
+function podKlokMod() { return require(path.join(__dirname, 'pod-klok.js')); }
+async function podKlokMeetN8n() {
+  if (!podKlok || podKlokMeetBezig) return;
+  let te = [];
+  try { const g = podKlok.modus(); te = podKlokMod().KLOKKEN.filter(function (k) { return g[k.klok] === 'live'; }); } catch (e) { return; }
+  if (!te.length) return;
+  podKlokMeetBezig = true;
+  try {
+    const W = require(path.join(__dirname, 'weekinhaal.js'));
+    for (const k of te) {
+      try {
+        const r = await W.n8nApi('GET', '/workflows/' + encodeURIComponent(k.id));
+        if (r && r.status === 200 && r.json && typeof r.json.active === 'boolean') PODKLOK_N8N[k.id] = { actief: r.json.active, op: Date.now() };
+      } catch (e) {}   // niet te meten: de laatst gemeten waarde blijft; nooit gemeten = onbekend = niet starten
+    }
+  } finally { podKlokMeetBezig = false; }
+}
+// Codex MOET 1 (r1): een meting telt alleen als ze NA de laatste wijziging van het modusbestand is gedaan (elke zet live/schaduw maakt
+// alle oude metingen ongeldig) en hooguit 30 min oud is; anders onbekend = niet starten.
+const PODKLOK_N8N_MAX_MS = 30 * 60000;
+function podKlokN8nActief(id) {
+  const m = PODKLOK_N8N[id];
+  if (!m) return null;
+  let sinds = 0;
+  try { sinds = fs.statSync(path.join(KLOKKEN_DIR, 'pod-klok-modus.json')).mtimeMs; } catch (e) { sinds = 0; }
+  if (m.op <= sinds || Date.now() - m.op > PODKLOK_N8N_MAX_MS) return null;
+  return m.actief;
+}
+async function podKlokRoute(methode, pad, body, ms) {
+  const opt = { method: methode, headers: { 'content-type': 'application/json', accept: 'application/json' }, signal: AbortSignal.timeout(ms) };
+  if (methode !== 'GET') opt.body = JSON.stringify(Object.assign({}, body || {}, { secret: SECRET }));
+  const r = await fetch('http://127.0.0.1:' + PORT + pad, opt);
+  const tekst = await r.text();
+  let j = null; try { j = JSON.parse(tekst); } catch (e) {}
+  return { status: r.status, j: j, tekst: tekst };
+}
+function podKlok2xx(r) { return !!r && r.status >= 200 && r.status < 300; }
+function podKlokSlaap(ms) { return new Promise(function (k) { setTimeout(k, ms); }); }
+// bericht zoals de sub "AI - Bericht aan David" bij route app (knoppen = true); mislukt → bij noodBox de tekst in de box
+async function podKlokBericht(d, noodBox) {
+  let r = null;
+  try { r = await berichtIntern(Object.assign({ knoppen: true }, d)); } catch (e) { r = null; }
+  if (r && r.status === 200 && r.j && r.j.ok === true) return true;
+  schrijfLog(nu() + ' pod-klok bericht mislukt ' + velden({ bron: d.bron, status: r ? r.status : 0 }));
+  if (noodBox) {
+    const K = podKlokMod();
+    ovisBoxRij('\n## [pod-klok] ' + K.nlTijd(Date.now()) + ' — bericht van ' + d.bron + ' niet in de app gekomen (wv4601)\n- status: open\n- van: pod (pod-klok)\n' +
+      '- wat ik zag: berichtIntern gaf ' + (r ? r.status : 'geen antwoord') + '; kanaal ' + d.kanaal + '. Tekst:\n\n' + String(d.tekst).slice(0, 1500).replace(/^#/gm, '\\#') + '\n\n' +
+      '- voorstel: tekst zo nodig zelf aan David geven (bericht.py); /bericht van de pod nakijken\n');
+  }
+  return false;
+}
+function podKlokFoutPad() { return path.join(KLOKKEN_DIR, 'pod-klok-fouten.json'); }
+function podKlokAfloop(klok, tickMs, u) {
+  u = u || { ok: false, fout: 'geen uitkomst' };
+  try { podKlok.uitkomst(klok, tickMs, u); } catch (e) {}
+  let st = {};
+  try { st = JSON.parse(fs.readFileSync(podKlokFoutPad(), 'utf8')) || {}; } catch (e) { st = {}; }
+  const x = st[klok] || null;
+  if (u.ok) {
+    if (!x) return;
+    schrijfLog(nu() + ' pod-klok ' + klok + ' weer goed na ' + x.op_rij + ' fout(en)' + (x.gemeld ? ' (box-rij was gemeld)' : ''));
+    delete st[klok];
+  } else {
+    const K = podKlokMod(), k = K.KLOKKEN.find(function (q) { return q.klok === klok; }) || { naam: klok, id: '?' };
+    const y = x || { op_rij: 0, gemeld: false, sinds: new Date().toISOString() };
+    y.op_rij++; y.laatste = String(u.fout || '?').slice(0, 200);
+    schrijfLog(nu() + ' pod-klok ' + klok + ' fout ' + velden({ op_rij: y.op_rij, fout: y.laatste.slice(0, 120) }));
+    if (!y.gemeld && y.op_rij >= (PODKLOK_DREMPEL[klok] || 1)) {
+      y.gemeld = ovisBoxRij('\n## [pod-klok] ' + K.nlTijd(Date.now()) + ' — ' + k.naam + ' faalt in de pod (live-stand, wv4601)\n- status: open\n- van: pod (pod-klok)\n' +
+        '- wat ik zag: ' + y.op_rij + ' keer op rij sinds ' + K.nlTijd(Date.parse(y.sinds)) + '; laatste fout: ' + y.laatste.replace(/\n/g, ' ') + '\n' +
+        '- gevolg als er niets gebeurt: deze klok doet zijn werk niet (de n8n-workflow ' + k.id + ' staat uit); deze rij komt niet nog eens tot hij weer goed ging\n' +
+        '- voorstel: /health pod_klok.laatste_uitkomst en het podlog (pod-klok) bekijken; terugzetten = node pod-klok.js zet ' + klok + ' schaduw, daarna de n8n-workflow heractiveren\n') === true;
+    }
+    st[klok] = y;
+  }
+  try {
+    fs.mkdirSync(KLOKKEN_DIR, { recursive: true });
+    const t = podKlokFoutPad() + '.tmp'; fs.writeFileSync(t, JSON.stringify(st), { mode: 0o600 }); fs.renameSync(t, podKlokFoutPad());
+  } catch (e) { logError('pod-klok-fouten', e); }
+}
+async function podKlokStart(klok, tickMs) {
+  const tick = new Date(tickMs).toISOString();
+  if (PODKLOK_BEZIG[klok]) { schrijfLog(nu() + ' pod-klok ' + klok + ' overgeslagen: vorige start (' + PODKLOK_BEZIG[klok] + ') loopt nog'); return; }
+  const doe = PODKLOK_DOE[klok];
+  if (!doe) { podKlokAfloop(klok, tickMs, { ok: false, fout: 'geen live-actie voor deze klok' }); return; }
+  PODKLOK_BEZIG[klok] = tick;
+  let u;
+  try { u = await doe(tick); } catch (e) { u = { ok: false, fout: String(e && e.message || e).slice(0, 200) }; }
+  finally { delete PODKLOK_BEZIG[klok]; }
+  podKlokAfloop(klok, tickMs, u);
+}
+// ── per klok: precies de n8n-keten (gelezen 5-12-2026 in de live workflows) ──
+async function podKlokQuotum(tick) {
+  // AI - Quotumalarm: Tank lezen (fout = leeg, continueRegularOutput) → Alarm? (letterlijk) → Naar machinekamer (dringend)
+  let t = {};
+  try { const r = await podKlokRoute('GET', '/tank', null, 30000); t = (r.j && typeof r.j === 'object') ? r.j : {}; } catch (e) { t = {}; }
+  const pad = path.join(KLOKKEN_DIR, 'pod-klok-quotum.json');
+  let st = null;
+  try { st = JSON.parse(fs.readFileSync(pad, 'utf8')); } catch (e) { st = null; }
+  const eerste = !st || typeof st !== 'object';   // eerste live-run: het niveau van nu geldt als al gemeld (n8n meldde het al)
+  if (eerste) st = {};
+  let tekst = null;
+  if (!t.ok || !t.zeven_dagen) {
+    st.mislukt = (st.mislukt || 0) + 1;
+    if (st.mislukt === 3) tekst = 'Quotumalarm: de gebruiksmeting van de pod faalt al drie keer op rij; ik zie dus niet of de weeklimiet in zicht is.';
+  } else {
+    st.mislukt = 0;
+    const w = t.zeven_dagen, venster = String(w.reset || '');
+    if (st.venster !== venster) { st.venster = venster; st.gemeld = []; }
+    const pct = Math.round((w.benut || 0) * 100);
+    const vol = w.status && w.status !== 'allowed' && w.status !== 'allowed_warning';
+    const niveau = vol || pct >= 100 ? 'vol' : pct >= 90 ? '90' : null;
+    if (niveau && !(st.gemeld || []).includes(niveau)) {
+      st.gemeld = (st.gemeld || []).concat([niveau]);
+      if (!eerste) {
+        const resetNl = venster ? new Date(venster).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'onbekend';
+        tekst = niveau === 'vol' ? 'De weeklimiet van Claude is bereikt (' + pct + '%). Tot dan valt Socev terug op het reservebrein. Gewone reset: ' + resetNl + '.'
+          : 'Het weekquotum van Claude staat op ' + pct + '%. Gewone reset: ' + resetNl + '.';
+      }
+    }
+  }
+  fs.mkdirSync(KLOKKEN_DIR, { recursive: true });
+  const tmp = pad + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(st), { mode: 0o600 }); fs.renameSync(tmp, pad);
+  if (!tekst) return { ok: true, start_ok: true, wat: t.ok ? 'gemeten' : 'meting mislukt (' + (st.mislukt || 0) + ')' };
+  const ok = await podKlokBericht({ kanaal: 'machinekamer', bron: 'quotumalarm', klasse: 'dringend', tekst: tekst.slice(0, 60000), sleutel: 'pod-klok:quotumalarm:' + tick }, true);
+  return ok ? { ok: true, start_ok: true, wat: 'bericht' } : { ok: false, start_ok: true, fout: 'bericht niet bezorgd' };
+}
+async function podKlokHealthRapporten() {
+  const r = await podKlokRoute('POST', '/health-rapporten', {}, 300000);
+  if (r.status === 409) return { ok: true, start_ok: true, wat: 'OVERGESLAGEN (409: ' + String((r.j && r.j.fout) || 'al bezig of passieve kant').slice(0, 80) + ')' };
+  const b = (r.j && typeof r.j === 'object') ? r.j : {};
+  const m = r.status === 200 && b.ok === true ? /^(GESTART|LOOPT NOG)[^\n]*/.exec(String(b.regel || '')) : null;
+  if (!m) return { ok: false, fout: 'Health-rapporten: start niet bevestigd (HTTP ' + r.status + '): ' + String(b.fout || (r.j ? '' : r.tekst)).slice(0, 160) };
+  return { ok: true, start_ok: true, wat: m[0].slice(0, 120) };
+}
+async function podKlokFacturen() {
+  const r = await podKlokRoute('POST', '/facturen-ronde', {}, 360000);
+  if (r.status === 200 || r.status === 409) return { ok: true, start_ok: true, wat: 'HTTP ' + r.status };
+  const b = r.j || {};
+  return { ok: false, fout: 'Facturen-ronde: pod antwoordde ' + r.status + ' ' + JSON.stringify(b.fouten || b.fout || '').slice(0, 160) };
+}
+async function podKlokBank(tick) {
+  const r = await podKlokRoute('POST', '/bank-ronde', {}, 30000);
+  if (!podKlok2xx(r)) return { ok: false, fout: 'Bank-ronde: start HTTP ' + r.status };
+  await podKlokSlaap(4 * 60000);
+  const u = await podKlokRoute('POST', '/bank-ronde/uitkomst', {}, 30000);
+  if (!podKlok2xx(u)) return { ok: false, start_ok: true, fout: 'Bank-ronde: uitkomst HTTP ' + u.status };
+  const regel = String((u.j && u.j.hoofd_regel) || '').slice(0, 1000);
+  if (!regel) return { ok: true, start_ok: true, wat: 'geen hoofdregel' };
+  const ok = await podKlokBericht({ kanaal: 'hoofd', bron: 'bank-ronde', klasse: 'normaal', tekst: regel, sleutel: 'bank-ronde:pod:' + tick }, true);
+  return ok ? { ok: true, start_ok: true, wat: 'hoofdregel bezorgd' } : { ok: false, start_ok: true, fout: 'hoofdregel niet bezorgd' };
+}
+// Harvester (3 min, 8×) en Nieuwsbrief (2 min, 14×, daarna zelf 'hangt'): start (elke HTTP-status gaat door) → pollen → regel → machinekamer
+async function podKlokRonde(o, tick) {
+  const r = await podKlokRoute('POST', o.pad, {}, 30000);
+  const startOk = r.status === 200 || r.status === 202 || r.status === 409;
+  // Codex MOET 2 (r1): het startbewijs (weekinhaal) meteen vastleggen, niet pas bij de uitkomst: een pollfout of herstart verliest het anders
+  if (startOk) { try { podKlok.startBewijs(o.klok, Date.parse(tick)); } catch (e) {} }
+  let n = 0, u = {};
+  for (;;) {
+    await podKlokSlaap(o.wachtMs);
+    n++;
+    let x;
+    try { x = await podKlokRoute('POST', o.pad + '/uitkomst', {}, 30000); }
+    catch (e) { return { ok: false, start_ok: startOk, fout: o.naam + ': uitkomst ' + String(e && e.message || e).slice(0, 100) + ' (vraag ' + n + ')' }; }
+    if (!podKlok2xx(x)) return { ok: false, start_ok: startOk, fout: o.naam + ': uitkomst HTTP ' + x.status + ' (vraag ' + n + ')' };
+    u = (x.j && typeof x.j === 'object') ? x.j : {};
+    if (u.bezig !== true || n >= o.max) break;
+  }
+  let regel = String(u.regel || '');
+  if (!regel && u.bezig === true && n >= o.max && o.hangt) regel = o.hangt;
+  regel = regel.slice(0, 1500);
+  const ok = regel ? await podKlokBericht({ kanaal: 'machinekamer', bron: o.bron, klasse: 'normaal', tekst: regel, sleutel: o.klok + ':pod:' + tick }, true) : true;
+  // Codex r2 MOET 1: een onbevestigde start (niet 200/202/409) is een fout, ook als de uitkomst daarna leeg en 200 is
+  if (!startOk) return { ok: false, start_ok: false, fout: o.naam + ': start HTTP ' + r.status + (regel ? (ok ? '; regel bezorgd' : '; regel niet bezorgd') : '') };
+  if (!regel) return { ok: true, start_ok: true, wat: 'start HTTP ' + r.status + ', klaar na ' + n + ' vragen, geen regel' };
+  return ok ? { ok: true, start_ok: true, wat: 'regel bezorgd' } : { ok: false, start_ok: true, fout: 'regel niet bezorgd' };
+}
+// AI - Werkvoorraad-tikker (CH35hNIhH4aKJA4H). Echt-alarm (wegwerpmap) gaat niet mee: deze klok draait alleen op de echte pod; tikt
+// een wegwerp-pod niet, dan verloopt hartslag 'werkvoorraad' (gestempeld door mk_werkvoorraad_tik) en meldt de Stiltewachter het.
+async function podKlokTikker() {
+  const lees = async function (pad) {   // continueRegularOutput: een fout of niet-2xx = leeg antwoord
+    try { const r = await podKlokRoute('GET', pad, null, 15000); return podKlok2xx(r) && r.j && typeof r.j === 'object' ? r.j : {}; } catch (e) { return {}; }
+  };
+  const h = await lees('/health');
+  const pa = await lees('/agents');
+  // Te controleren: afgeronde werkvoorraad-jobs van de laatste 3 uur → POST /result per job
+  const a = Array.isArray(pa.agents) ? pa.agents : [];
+  const grens = Date.now() - 3 * 3600 * 1000;
+  const vraag = a.filter(function (x) { return /^(machinekamer|socev):wv\d+ /.test(String(x.label || '')) && x.status === 'done' && x.geeindigd && Date.parse(x.geeindigd) > grens; })
+    .map(function (x) { return x.job_id; });
+  const results = [];
+  for (const id of vraag) {
+    let r = {};
+    try { const x = await podKlokRoute('POST', '/result', { job_id: id }, 30000); r = podKlok2xx(x) && x.j ? x.j : {}; } catch (e) { r = {}; }
+    if (!id || r.found !== true || r.done !== true) continue;
+    results.push({ job_id: id, found: true, ok: r.ok === true, error: r.error || null, tussenstand: r.tussenstand === true });
+  }
+  // Tik-invoer (letterlijk): uitrolmarker, wegwerp-rol, p_agents null bij geen geldig register
+  const u = (h.uitrol && typeof h.uitrol === 'object') ? h.uitrol : {};
+  const sinds = (u.wacht === true && typeof u.wacht_sinds === 'string' && !isNaN(Date.parse(u.wacht_sinds))) ? new Date(Date.parse(u.wacht_sinds)).toISOString() : null;
+  const wegwerp = h.ok === true && [h.server, h.app].some(function (x) { return x && typeof x === 'object' && x.echt === false; });
+  const health = (h.ok === true && h.agents) ? { lopend: h.agents.lopend, wachtrij_auto: h.agents.wachtrij_auto || 0, rol: wegwerp ? 'wegwerp' : (h.rol || ''), uitrol_wacht: u.wacht === true, uitrol_sinds: sinds } : null;
+  const ag = (!wegwerp && pa.ok === true && Array.isArray(pa.agents)) ? pa.agents.map(function (x) { return { job_id: x.job_id, label: x.label, status: x.status, ok: x.ok, gestart: x.gestart, geeindigd: x.geeindigd || null, rapport: x.rapport || null, eindcontrole: x.eindcontrole || null, error: x.error || null }; }) : null;
+  let tik;
+  try { tik = await appSbRpc('mk_werkvoorraad_tik', { p_health: health, p_agents: ag, p_results: results }, 30000); }
+  catch (e) { return { ok: false, fout: 'Tik: ' + String(e && e.message || e).slice(0, 160) }; }
+  tik = (tik && typeof tik === 'object' && !Array.isArray(tik)) ? tik : {};
+  const wat = [];
+  let startfout = null;
+  if (tik.start === true) {
+    let s = null, sj = null;
+    try { s = await podKlokRoute('POST', '/agent', { prompt: tik.prompt, label: tik.label, chat_id: '40687', max_minuten: tik.max_minuten, model: tik.model || undefined,
+      effort: (tik.soort === 'bundel' || tik.soort === 'nacontrole') ? 'medium' : undefined }, 60000); sj = s.j; }
+    catch (e) { sj = { error: String(e && e.message || e).slice(0, 120) }; }
+    if (sj && sj.job_id) {
+      try { await appSbRpc('mk_werkvoorraad_gestart', { p_id: tik.id, p_job_id: sj.job_id }, 20000); wat.push('gestart ' + tik.label); }
+      catch (e) { return { ok: false, fout: 'Markeer gestart (rij ' + tik.id + ', job ' + sj.job_id + '): ' + String(e && e.message || e).slice(0, 120) }; }
+    } else {
+      const fout = JSON.stringify(sj != null ? sj : (s ? s.tekst : null)).slice(0, 200);
+      try { await appSbRpc('mk_werkvoorraad_startfout', { p_id: tik.id, p_fout: fout }, 20000); } catch (e) {}   // continueRegularOutput
+      startfout = 'startfout rij ' + tik.id + ': ' + fout.slice(0, 120);   // Codex r2 MOET 2: geregistreerd, maar de tik telt als mislukt
+    }
+  }
+  if (tik.box_regel) {
+    // n8n liet dit door een /run-beurt (taalmodel) in de box zetten; de pod schrijft de rij zelf, dan pas gemeld
+    if (ovisBoxRij('\n' + String(tik.box_regel).trim() + '\n') === true) {
+      try { await appSbRpc('mk_werkvoorraad_box_gemeld', {}, 20000); wat.push('box-regel'); }
+      catch (e) { return { ok: false, fout: 'Markeer box gemeld: ' + String(e && e.message || e).slice(0, 120) }; }
+    } else return { ok: false, fout: 'box-regel niet geschreven' };
+  }
+  if (startfout) return { ok: false, start_ok: true, fout: startfout + (wat.length ? ' (' + wat.join(', ') + ')' : '') };
+  return { ok: true, start_ok: true, wat: wat.join(', ') || String(tik.reden || 'niets').slice(0, 80) };
+}
+// AI - CISO-bezorger (I33oOyrHzUdK1hSM): claim → bericht (dringend) → pas na een bezorgd bericht gemeld
+async function podKlokCiso() {
+  let rijen;
+  try { rijen = await appSbRpc('mk_ciso_bezorg_claim', {}, 20000); }
+  catch (e) { return { ok: false, fout: 'Claim bundel: ' + String(e && e.message || e).slice(0, 160) }; }
+  const x = (Array.isArray(rijen) ? rijen : []).find(function (r) { return r && r.id && r.tekst; });
+  if (!x) return { ok: true, start_ok: true, wat: 'niets te bezorgen' };
+  // de n8n-keten escapet en zet daarna terug: netto de eerste 3.900 tekens. Geen noodbox: de bundel blijft ongemeld en komt terug.
+  const ok = await podKlokBericht({ kanaal: 'machinekamer', bron: 'ciso', klasse: 'dringend', tekst: String(x.tekst).slice(0, 3900), sleutel: 'ciso-bezorger:' + x.id }, false);
+  if (!ok) return { ok: false, start_ok: true, fout: 'CISO-bundel ' + x.id + ' niet bezorgd' };
+  try { await appSbRpc('mk_ciso_bundel_gemeld', { p_id: x.id }, 20000); }
+  catch (e) { return { ok: false, start_ok: true, fout: 'Markeer gemeld ' + x.id + ': ' + String(e && e.message || e).slice(0, 120) }; }
+  return { ok: true, start_ok: true, wat: 'bundel ' + x.id + ' bezorgd' };
+}
+const PODKLOK_DOE = {
+  quotumalarm: podKlokQuotum,
+  'health-rapporten': podKlokHealthRapporten,
+  'facturen-ronde': podKlokFacturen,
+  'bank-ronde': podKlokBank,
+  'harvester-ronde': function (tick) { return podKlokRonde({ klok: 'harvester-ronde', naam: 'Harvester-ronde', pad: '/harvester-ronde', wachtMs: 3 * 60000, max: 8, bron: 'harvester-ronde', hangt: null }, tick); },
+  'nieuwsbrief-ronde': function (tick) { return podKlokRonde({ klok: 'nieuwsbrief-ronde', naam: 'Nieuwsbrief-bloemlezing', pad: '/nieuwsbrief-ronde', wachtMs: 2 * 60000, max: 14, bron: 'nachtwerk', hangt: 'Nieuwsbrief-bloemlezing hangt (na 28 min nog bezig).' }, tick); },
+  'werkvoorraad-tikker': podKlokTikker,
+  'ciso-bezorger': podKlokCiso,
+};
 /* podKlok:einde */
 // wv3484 (21-11-2026): alarm op een verlopen hartslag. De NZa-wachter lag 15-11 t/m 20-11 stil zonder dat iemand het zag: het oordeel
 // te_laat stond alleen op de Ringkaart, de Stiltewachter (n8n) bewaakt alleen zijn eigen watchlist. Elk kwartier (echte pod, rol
