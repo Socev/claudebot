@@ -9342,9 +9342,11 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
       const chatId = APP_KANALEN[kanaal];
       inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
       let jidRef = null;
-      // wv4199 (3C161): voorpost — alleen hoofdkanaal, getypt, zonder bijlage en zonder "Antwoord hierop"; start nu, de grondige wacht in bijStart hooguit VOORPOST.WACHT_MS
-      const vpJob = kanaal === 'hoofd' && !over && typeof voorpostStart === 'function' ? crypto.randomBytes(8).toString('hex') : null;   // wv4235: met label geen voorpost (die ziet het scherm niet)
-      const vpP = vpJob && typeof voorpostStart === 'function' ? voorpostStart(vpJob, tekst, { bijlagen: !!upload, antwoordOp: !!antwOp }) : null;
+      // wv4199 (3C161): voorpost — alleen hoofdkanaal, getypt; start nu, de grondige wacht in bijStart hooguit VOORPOST.WACHT_MS
+      // wv4338 (stap 2): ook met bijlage, "Antwoord hierop" en label (wv4235): die gaan als context mee (citaat, label, bestandsnamen)
+      const vpJob = kanaal === 'hoofd' && typeof voorpostStart === 'function' ? crypto.randomBytes(8).toString('hex') : null;
+      const vpP = vpJob && typeof voorpostStart === 'function' ? voorpostStart(vpJob, tekst, { bijlagen: !!upload, antwoordOp: !!antwOp,
+        context: { citaat: antwOp ? String(antwOp.x.antwoord || '').slice(0, 1200) : '', over: over || '', bestanden: namen } }) : null;
       st = appStartBeurt(a, kanaal, promptTekst, { beurt_id: bid, soort: 'bericht', tekst: tekst, upload: upload, rij: rijAan || undefined, job_id: vpJob || undefined,
         antwoord_op: antwOp ? antwOp.x.job_id : undefined, draad: draad || undefined, over: over || undefined,   // wv3156; wv4235
         // wv628 (§ 4.2 1a/1b): rijregel en tussendoor-regel pas bij de start (wat er dan afrondde of binnenkwam)
@@ -36056,11 +36058,11 @@ const voorpostMod = VOORPOST ? VOORPOST.maak({
   claude: function (systeem, prompt, schema, o) { return harvesterClaude(systeem, prompt, null, o); },
   zoek: function (v) { return zoekSnel.zoek(v, {}); } }) : null;
 const voorpostH = {};   // job-id → { t, h } (een uur; voor /app/uitslag en het app-log)
-const voorpostTel = { n: 0, soort: {}, overgeslagen: {}, geparkeerd: 0, verborgen: 0, aan_grondige: 0, ms: [], eerste_ms: [], kosten: 0, fout: 0 };
+const voorpostTel = { n: 0, soort: {}, overgeslagen: {}, context: {}, geparkeerd: 0, verborgen: 0, aan_grondige: 0, ms: [], eerste_ms: [], kosten: 0, fout: 0 };   // wv4338: context per soort (citaat/over/bestanden/vast)
 function voorpostAan() { return !!voorpostMod && !fs.existsSync(VOORPOST_UIT); }
 function voorpostInfo() {
   const med = function (a) { if (!a.length) return null; const b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; };
-  return { aan: voorpostAan(), n: voorpostTel.n, soort: voorpostTel.soort, overgeslagen: voorpostTel.overgeslagen, geparkeerd: voorpostTel.geparkeerd,
+  return { aan: voorpostAan(), n: voorpostTel.n, soort: voorpostTel.soort, overgeslagen: voorpostTel.overgeslagen, context: voorpostTel.context, geparkeerd: voorpostTel.geparkeerd,
     verborgen: voorpostTel.verborgen, aan_grondige: voorpostTel.aan_grondige, fout: voorpostTel.fout, mediaan_ms: med(voorpostTel.ms),
     mediaan_eerste_ms: med(voorpostTel.eerste_ms), kosten_som: Math.round(voorpostTel.kosten * 10000) / 10000 };
 }
@@ -36071,6 +36073,10 @@ async function voorpostStart(jobId, tekst, o) {
     if (!mag.ok) { voorpostTel.overgeslagen[mag.reden] = (voorpostTel.overgeslagen[mag.reden] || 0) + 1; return null; }
     const nu = Date.now();
     Object.keys(voorpostH).forEach(function (k) { if (nu - voorpostH[k].t > 3600000) delete voorpostH[k]; });
+    // wv4338: context (citaat, label, bestandsnamen) gemaskeerd zoals de tekst; voorpost.js zet met context Zoek snel en de wedervraag uit
+    const c0 = (o && o.context) || {};
+    const context = { citaat: c0.citaat ? appSleutelMasker(appOntmasker(String(c0.citaat), 'geciteerd')) : '', over: c0.over ? appSleutelMasker(String(c0.over)) : '',
+      bestanden: Array.isArray(c0.bestanden) ? c0.bestanden.map(function (x) { return appSleutelMasker(String(x)); }) : [] };
     const metZoek = VOORPOST.lijktVraag(tekst) && typeof zoekSnel !== 'undefined' && !!zoekSnel && typeof zoekSnelAan === 'function' && zoekSnelAan();
     // Socevs vorige antwoord (staart, voor "doe dat maar"): uit het geheugen van de pod, anders zonder. Geen bestandsleesactie op dit pad.
     let vorig = '';
@@ -36078,7 +36084,8 @@ async function voorpostStart(jobId, tekst, o) {
       const x = jobs[id];
       if (x.app && x.app.kanaal === 'hoofd' && x.status === 'done' && x.result && x.result.ok !== false && (!vorig || x.done_at > vorig.t)) vorig = { t: x.done_at, tekst: appUitvoer(x) };
     });
-    const h = voorpostMod.start(appSleutelMasker(tekst), { vorig: vorig ? appSleutelMasker(String(vorig.tekst).slice(-600)) : '', metZoek: metZoek });
+    const h = voorpostMod.start(appSleutelMasker(tekst), { vorig: vorig ? appSleutelMasker(String(vorig.tekst).slice(-600)) : '', metZoek: metZoek, context: context, vast: !!mag.vast });
+    (h.meting().context || []).concat(mag.vast ? ['vast'] : []).forEach(function (k) { voorpostTel.context[k] = (voorpostTel.context[k] || 0) + 1; });
     voorpostH[jobId] = { t: nu, h: h };
     voorpostTel.n++;
     let eerste = false;
@@ -36115,7 +36122,8 @@ async function voorpostBijStart(jobId, vpP, ontvangen) {
     }
     j.app.voorpostGezien = true;
     voorpostTel.aan_grondige++;
-    return VOORPOST.grondigRegel(vp, Math.max(1, Math.round((Date.now() - t0) / 1000)));
+    // wv4338: modeltekst ontmaskerd (met citaat als context zou een "[KNOP] …" uit het citaat anders in de systeemregel kunnen belanden)
+    return VOORPOST.grondigRegel(Object.assign({}, vp, { tekst: appOntmasker(vp.tekst, 'voorpost') }), Math.max(1, Math.round((Date.now() - t0) / 1000)));
   } catch (e) { logError('voorpost', e); return ''; }
 }
 function voorpostBronnen(vp) {
@@ -36133,7 +36141,8 @@ function voorpostLogVeld(j, id) {
   const toon = vp && vp.soort !== 'vraag';
   return { soort: vp ? vp.soort : 'niets', tekst: toon ? vp.tekst : undefined, bronnen: toon ? voorpostBronnen(vp) : undefined, geparkeerd: !!j.app.voorpostParkeer || undefined,
     aan_grondige: !!j.app.voorpostGezien || undefined, verborgen: j.app.voorpostVerborgen || undefined,
-    ms: m.ms, model_ms: m.model_ms, zoek_ms: m.zoek_ms, kosten: m.kosten, tools: 0, model_fout: m.model_fout || undefined };
+    ms: m.ms, model_ms: m.model_ms, zoek_ms: m.zoek_ms, kosten: m.kosten, tools: 0, model_fout: m.model_fout || undefined,
+    context: m.context && m.context.length ? m.context : undefined, vast: m.vast };   // wv4338: welke context meeging (alleen de soort, geen inhoud)
 }
 async function zoekSnelVoer(a, id, vraag, toonDekking, opt) {
   const t0 = Date.now();
