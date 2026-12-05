@@ -8505,7 +8505,7 @@ async function appNaBeurt(jobId) {
       catch (e) { logError('app-vragen', e); }
     }
     j.app.vraag = vraag;
-    if (r.ok !== false && out) appChatLog(j.app.kanaal, [{ rol: 'socev', ts: Date.now(), tekst: out }]);   // wv171
+    if (r.ok !== false && out && !j.app.zelf) appChatLog(j.app.kanaal, [{ rol: 'socev', ts: Date.now(), tekst: out }]);   // wv171; wv4598: de zelf-route schreef hem al
     const goed = await appLogSchrijf(j.app.kanaal, { t: new Date().toISOString(), job_id: jobId, beurt_id: j.app.beurt_id, soort: j.app.soort,
       getypt: new Date(j.created).toISOString(), antwoord_op: j.app.antwoord_op || undefined,   // wv628: typtijd (sorteren) en Antwoord hierop
       apparaat: j.app.apparaat, tekst: j.app.tekst, invoer: (j.app.invoer && j.app.invoer.length) ? j.app.invoer : undefined, antwoord: out, ok: r.ok !== false, fout: r.ok === false ? String(r.error || 'onbekend').slice(0, 200) : undefined,
@@ -8678,11 +8678,14 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
       // review #8: het tussendoor-venster van het volgende bericht begint pas bij dit bericht als dit echt start
       if (j.app.tussendoorTot) { appStaat.tussendoorTot = appStaat.tussendoorTot || {}; if (!(appStaat.tussendoorTot[kanaal] > j.app.tussendoorTot)) appStaat.tussendoorTot[kanaal] = j.app.tussendoorTot; }
       // appNaBeurt NIET teruggeven: een trage schijf mag de volgende beurt (ook uit Telegram) niet ophouden (Fable-review wv56 #3)
-      return processJob(jobId, prompt + (staart || ''), '', [], chatId, DEFAULT_WS, keuze, '').then(function () {
+      // wv4598: open terugmeldingen van het doorgeefluik (werklijst-Ja zonder beurt) gaan mee; weg pas als deze beurt goed afliep
+      const terugTk = kanaal === 'hoofd' && typeof doorgeefTerugNeem === 'function' ? doorgeefTerugNeem(jobId) : '';
+      return processJob(jobId, prompt + (staart || '') + terugTk, '', [], chatId, DEFAULT_WS, keuze, '').then(function () {
+        if (terugTk) doorgeefTerugKlaar(jobId);
         if (CODE_POD) CODE_POD.codePlekLos(jobId);
         if (codeId) CODE_POD.codeVaultKopieLater(codeId);   // wv3243: leeskopie in de vault na elke OVIS Code-beurt
         appNaBeurt(jobId).catch(function (e) { logError('app-na-beurt', e); });
-      }, function (e) { if (CODE_POD) CODE_POD.codePlekLos(jobId); throw e; });
+      }, function (e) { if (terugTk) doorgeefTerugKlaar(jobId); if (CODE_POD) CODE_POD.codePlekLos(jobId); throw e; });
     });
     });
   });
@@ -9481,7 +9484,7 @@ async function appTussendoor(kanaal, j, metCitaat) {
   const getypt = j.created;
   const items = (await appGeschiedenisRuw(kanaal)).items;
   let onder = 0, ondergrensIs = 'antwoord';
-  items.forEach(function (x) { if (APP_ANTWOORD_SOORTEN[x.soort]) { const t = Date.parse(x.t); if (t <= getypt && t > onder) onder = t; } });
+  items.forEach(function (x) { if (APP_ANTWOORD_SOORTEN[x.soort] && !(x.fasen && x.fasen.zelf)) { const t = Date.parse(x.t); if (t <= getypt && t > onder) onder = t; } });   // wv4598: zelf-route = geen antwoord van Socev
   Object.keys(jobs).forEach(function (id) {   // ook wat nog niet in het log staat (Telegram-beurt net klaar)
     const x = jobs[id];
     if (x === j || x.agent || x.chat_id !== j.chat_id || x.workspace !== j.workspace || x.status !== 'done' || !x.started) return;
@@ -9679,6 +9682,18 @@ async function appKnop(req, res, reg, a, s, d, kaart) {
   if (appAntwoord(v[sleutel])) { terug(); res._app.reden = 'al beantwoord'; return al(appAntwoord(v[sleutel])); }
   // wv4195 (3C68): bundelkaart — is een van deze regels intussen via een andere verzending (ander apparaat) beantwoord, dan niet nog eens
   if (kaart && typeof kaart.nogVrij === 'function') { const w = kaart.nogVrij(v); if (w) { terug(); res._app.reden = 'regels al beantwoord'; return appStuur(res, 409, { ok: false, fout: w, regels_bezet: true }); } }
+  // wv4598 (3C144 deel 3): een Ja op de werklijst-vraag (#mk-werklijst) in het hoofdkanaal handelt de pod zelf af (rij zetten, vaste zin als antwoord,
+  // terugmelding voor Socevs volgende beurt), zonder [KNOP]-beurt. Lukt dat niet (fout, time-out, luik of schakelaar uit), dan de gewone route hieronder.
+  if (luik && !gevoeligJa && !rij.voorpost && !(s && s.onderweg) && typeof doorgeefZelfKan === 'function' && doorgeefZelfKan(rij)) {
+    const zelf = await doorgeefZelf(res, a, { sleutel: sleutel, jobId: jobId, hash: hash, vb: vb, vz: vz, luik: luik, doorbouw: doorbouw,
+      knopTekst: (doorbouw ? '✓ Ja, en bouw door' : '✓ Ja') + ' — op de vraag: ' + vz });
+    if (zelf.klaar) return;
+    schrijfLog(nu() + ' doorgeef-zelf ' + velden({ vraag: hash, uitkomst: 'beurt', waarom: zelf.waarom || '-' }));
+    // na de await opnieuw lezen (doorgeefZelf gaf de vraag weer vrij; een tweede druk kreeg intussen "al beantwoord")
+    try { v = appVragen(); } catch (e) { logError('app-vragen', e); terug(); return appWeiger(res, 503, 'vragenregister onleesbaar; vraag de machinekamer', 'vragen kapot'); }
+    if (!v[sleutel]) { terug(); return appWeiger(res, 404, 'deze vraag ken ik niet (meer)', 'onbekende vraag'); }
+    if (appAntwoord(v[sleutel])) { terug(); res._app.reden = 'al beantwoord'; return al(appAntwoord(v[sleutel])); }
+  }
   if (appKnopInRij(rij.kanaal) >= APP_KNOP_RIJ_MAX) { terug(); return appWeiger(res, 429, 'er staan al ' + APP_KNOP_RIJ_MAX + ' knopdrukken in de rij; wacht tot Socev die heeft afgehandeld', 'knop rij vol'); }   // Fable #4: na de awaits opnieuw
   const tijd = appKlok();
   const kanaalNaam = ({ hoofd: 'het hoofdkanaal', machinekamer: 'de machinekamer', 'cijfer-meester': 'de Cijfer-Meester', 'ovis-nza': 'OVIS NZa' })[rij.kanaal] ||
@@ -35421,7 +35436,9 @@ function doorgeefAan() {
 }
 function doorgeefInfo() {
   const l = appStaat.doorgeefLaatst || null;
-  return { aan: doorgeefAan(), laatste: l ? { t: l.t, uitkomst: l.uitkomst } : null };
+  let zelf = false;   // wv4598: werklijst-Ja zonder beurt (schakelaar DOORGEEF_ZELF_UIT)
+  try { zelf = !fs.existsSync(DOORGEEF_ZELF_UIT); } catch (e) {}
+  return { aan: doorgeefAan(), zelf: zelf, laatste: l ? { t: l.t, uitkomst: l.uitkomst } : null };
 }
 function doorgeefDag(ms) {
   try { return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); }
@@ -35594,16 +35611,129 @@ function doorgeefStaart(u) {
   return '\n[Systeem: NIET op de werklijst gezet: ' + appEenRegel(u.reden || 'onbekende fout', 160) + '. Zeg dat in één zin tegen David; je box-rij blijft staan en de machinekamer leest hem bij haar volgende beurt.]';
 }
 // Vanuit appKnop, na een geslaagde start van de [KNOP]-beurt. Geeft een belofte van de staart die nooit afwijst en hooguit DOORGEEF_WACHT_MS duurt.
-function doorgeefKnop(sleutel, jobId, hash, zin, tDruk, app, doorbouw) {
+// Zet de rij en (bij een nieuwe rij) de regel in de machinekamer; geeft de belofte van de uitkomst, die nooit afwijst (wv4598: ook voor de zelf-route).
+function doorgeefZetEnMeld(sleutel, jobId, hash, zin, tDruk, app, doorbouw) {
   const zet = doorgeefZet({ sleutel: sleutel, jobId: jobId, hash: hash, zin: zin, tDruk: tDruk, app: app || null, doorbouw: doorbouw === true }).catch(function (e) { logError('doorgeefluik', e); return { ok: false, reden: 'interne fout' }; });
   zet.then(function (u) {
     appStaat.doorgeefLaatst = { t: new Date().toISOString(), uitkomst: u.uit ? 'uit' : u.ok ? (u.al || u.bestond ? 'stond er al' : 'gezet') : 'niet gezet' };
     schrijfLog(nu() + ' doorgeefluik ' + velden({ vraag: hash, uitkomst: appStaat.doorgeefLaatst.uitkomst, rij: u.id || '-' }));
     if (u.ok && !u.al && !u.bestond) doorgeefMeld(u, zin).catch(function (e) { logError('doorgeefluik', e); });
   });
+  return zet;
+}
+function doorgeefKnop(sleutel, jobId, hash, zin, tDruk, app, doorbouw) {
+  const zet = doorgeefZetEnMeld(sleutel, jobId, hash, zin, tDruk, app, doorbouw);
   let tm = null;
   const wacht = new Promise(function (r) { tm = setTimeout(function () { r({ ok: false, reden: 'de werkvoorraad antwoordde niet binnen 20 seconden; misschien staat de rij er toch, de machinekamer kijkt het na' }); }, DOORGEEF_WACHT_MS); });
   return Promise.race([zet, wacht]).then(function (u) { clearTimeout(tm); return doorgeefStaart(u); });
+}
+// ── wv4598 (besluitenpagina nr 444 = 3C144 deel 3, David Ja 25-11-2026): de werklijst-Ja zonder Socev-beurt ──
+// Meetweek (wv4291): een Ja op "Zal ik dit op de werklijst van de machinekamer zetten: …" startte een [KNOP]-beurt (mediaan 9,2 s, 2 modelstappen)
+// waarin Socev alleen "staat erop" zei en zijn box-rij op doorgegeven zette; de pod deed het echte werk al (doorgeefZet). Nu, als alles klopt
+// (Ja zonder vingerafdruk, geen kaart, herkend luik, luik aan, niet uit Onderweg of de voorpost, schakelaar DOORGEEF_ZELF_UIT bestaat niet):
+// 1. vragen.json: het antwoord (zelf: true) meteen vast, zodat een tweede druk "al beantwoord" krijgt;
+// 2. doorgeefZet direct (hooguit DOORGEEF_ZELF_WACHT_MS); de regel in de machinekamer blijft zoals hij was;
+// 3. de terugmelding voor Socev duurzaam in DOORGEEF_TERUG (claude-only, naast de staat van het luik; Codex ZOU 1): zijn volgende hoofdbeurt
+//    krijgt een systeemregel, ook na de nachtreset, en pas als die beurt goed afliep gaat de regel weg;
+// 4. een klare job met een vaste zin (de app volgt hem zoals elk antwoord), chat_log (Socevs vraagbericht, Davids Ja, de vaste zin), app-log met
+//    soort knop en fasen.zelf.
+// Fout, time-out, luik uit of terugmelding niet te schrijven: de vraag weer vrij en de gewone [KNOP]-beurt (doorgeefKnop zet dan "stond er al" of
+// probeert opnieuw). Nooit stil verliezen. Ontwerp: mk-scripts/wv4291/ontwerp.md (Codex-ontwerpreview GO-MET-WIJZIGINGEN).
+const DOORGEEF_ZELF_UIT = process.env.DOORGEEF_ZELF_UIT || '/opt/data/doorgeef-zelf-uit';
+const DOORGEEF_TERUG = process.env.DOORGEEF_TERUG || '/opt/data/doorgeefluik-terug.json';
+const DOORGEEF_ZELF_WACHT_MS = Number(process.env.DOORGEEF_ZELF_WACHT_MS) || DOORGEEF_WACHT_MS;
+const DOORGEEF_TERUG_MAX = 10, DOORGEEF_TERUG_BEWAAR_MS = 14 * 86400000;
+function doorgeefZelfKan(rij) {
+  try { if (fs.existsSync(DOORGEEF_ZELF_UIT)) return false; } catch (e) { return false; }
+  return !!(rij && rij.kanaal === 'hoofd' && rij.gevoelig === false && rij.soort === undefined) && doorgeefAan();
+}
+// Wat David in de app als antwoord ziet (vaste tekst; geen vraag, geen inhoud van de opdracht).
+function doorgeefZelfTekst(u, doorbouw) {
+  const app = u.app && typeof CODE_APPS !== 'undefined' && CODE_APPS && CODE_APPS.app(u.app) ? CODE_APPS.app(u.app).naam : null;
+  return (u.al || u.bestond ? 'Stond al op de werklijst van de machinekamer' : 'Staat op de werklijst van de machinekamer') +
+    (app ? ' (bij OVIS Code › ' + app + '; het rapport komt daar)' : '') + '; die begint met een ontwerp of meting.' +
+    (doorbouw ? (u.doorbouw && u.doorbouw.ok ? ' Je koos "Ja, en bouw door": geen "zo bouwen?"-vraag meer, wel een mededeling met Stop.'
+      : u.doorbouw ? ' Je koos "Ja, en bouw door", maar dat kon ik niet vastleggen; de machinekamer kijkt het na.' : '') : '');
+}
+function doorgeefTerugLees() {
+  const x = appLeesStreng(DOORGEEF_TERUG, { rijen: [] });
+  return x && Array.isArray(x.rijen) ? x : { rijen: [] };
+}
+// r = {sleutel, hash, wv, t, zin (≤ 120), app?, doorbouw?}; werpt bij een schrijffout (de aanroeper gaat dan de gewone route)
+function doorgeefTerugZet(r) {
+  const st = doorgeefTerugLees(), nu = Date.now();
+  st.rijen = st.rijen.filter(function (x) { return x && x.sleutel !== r.sleutel && nu - Date.parse(x.t) < DOORGEEF_TERUG_BEWAAR_MS; });
+  st.rijen.push(r);
+  appSchrijfJson(DOORGEEF_TERUG, st);
+}
+// Vlak voor een hoofdbeurt (appStartBeurt): de open terugmeldingen gaan mee en krijgen aan = deze job. Een terugmelding die al aan een andere,
+// nog lopende beurt hangt, blijft daar; hangt hij aan een beurt die niet meer bestaat (herstart) of klaar is, dan gaat hij opnieuw mee.
+function doorgeefTerugNeem(jobId) {
+  let st;
+  try { st = doorgeefTerugLees(); } catch (e) { logError('doorgeefluik', e); return ''; }
+  const neem = st.rijen.filter(function (x) { return x && !(x.aan && x.aan !== jobId && jobs[x.aan] && jobs[x.aan].status !== 'done'); }).slice(0, DOORGEEF_TERUG_MAX);
+  if (!neem.length) return '';
+  neem.forEach(function (x) { x.aan = jobId; });
+  try { appSchrijfJson(DOORGEEF_TERUG, st); } catch (e) { logError('doorgeefluik', e); return ''; }
+  schrijfLog(nu() + ' doorgeef-terug ' + velden({ job: jobId, n: neem.length, uitkomst: 'mee' }));
+  return neem.map(function (x) {
+    const app = x.app && typeof CODE_APPS !== 'undefined' && CODE_APPS && CODE_APPS.app(x.app) ? CODE_APPS.app(x.app).naam : null;
+    return '\n[Systeem: na je vorige beurt drukte David ' + (x.doorbouw ? '"' + DOORBOUW_KNOP + '"' : 'Ja') + ' op je werklijst-vraag ' + JSON.stringify(x.zin) +
+      ' (vraag-id ' + x.hash + ', ' + doorgeefDag(Date.parse(x.t)) + ' ' + appKlok(x.t) + '). De pod zette het zelf op de werklijst van de machinekamer (wv' + x.wv + ')' +
+      (app ? ', bij OVIS Code › ' + app : '') + ' en zei dat David al in de app. Zet je box-rij met #mk-werklijst over dit onderwerp op doorgegeven (wv' + x.wv +
+      ') en staat de vraag in 00_Systeem/Open vragen aan David.md, zet die rij op beantwoord (Ja, app-knop). Werk er zelf niet aan en meld het David niet opnieuw.]';
+  }).join('');
+}
+// Na afloop van die beurt: goed afgelopen = de meegegeven terugmeldingen weg; mislukt = weer open voor de volgende beurt.
+function doorgeefTerugKlaar(jobId) {
+  try {
+    const st = doorgeefTerugLees(), j = jobs[jobId], ok = !!(j && j.status === 'done' && j.result && j.result.ok !== false);
+    let n = 0;
+    st.rijen = st.rijen.filter(function (x) { if (!x || x.aan !== jobId) return true; n++; if (ok) return false; delete x.aan; return true; });
+    if (!n) return;
+    appSchrijfJson(DOORGEEF_TERUG, st);
+    schrijfLog(nu() + ' doorgeef-terug ' + velden({ job: jobId, n: n, uitkomst: ok ? 'weg' : 'opnieuw' }));
+  } catch (e) { logError('doorgeefluik', e); }
+}
+// Vanuit appKnop. {klaar: true} = afgehandeld (200 gestuurd); anders {waarom}, niets gestuurd en de vraag weer vrij: de aanroeper gaat de gewone route.
+// o = {sleutel, jobId, hash, vb, vz, luik, doorbouw, knopTekst}
+async function doorgeefZelf(res, a, o) {
+  const t0 = Date.now();
+  let v;
+  try { v = appVragen(); } catch (e) { logError('app-vragen', e); return { waarom: 'vragenregister' }; }
+  if (!v[o.sleutel] || appAntwoord(v[o.sleutel])) return { waarom: 'al beantwoord of onbekend' };
+  const jobId2 = crypto.randomBytes(8).toString('hex');
+  const antwoord = { keuze: 'ja', t: new Date(t0).toISOString(), apparaat: a.id, doorbouw: o.doorbouw || undefined, zelf: true };
+  v[o.sleutel].antwoord = Object.assign({ job: jobId2, gestart: false }, antwoord);
+  try { appVragenSchrijf(v); } catch (e) { logError('app-vragen', e); return { waarom: 'vragenregister niet schrijfbaar' }; }
+  const los = function () {   // synchroon: tussen dit vrijgeven en het herlezen in appKnop zit geen await
+    try { const w = appVragen(), x = w[o.sleutel] && w[o.sleutel].antwoord; if (x && x.job === jobId2) { w[o.sleutel].antwoord = null; appVragenSchrijf(w); } } catch (e) { logError('app-vragen', e); }
+  };
+  let tm = null;
+  const zet = doorgeefZetEnMeld(o.sleutel, o.jobId, o.hash, o.luik.zin, t0, o.luik.app, o.doorbouw);
+  const u = await Promise.race([zet, new Promise(function (r) { tm = setTimeout(function () { r({ ok: false, tijd: true }); }, DOORGEEF_ZELF_WACHT_MS); })]);
+  clearTimeout(tm);
+  const tZet = Date.now();
+  if (!u || !u.ok || !u.id) { los(); return { waarom: !u ? 'geen uitkomst' : u.uit ? 'luik uit' : u.tijd ? 'time-out' : 'niet gezet' }; }
+  try { doorgeefTerugZet({ sleutel: o.sleutel, hash: o.hash, wv: u.id, t: new Date(t0).toISOString(), zin: appEenRegel(doorgeefSchoon(o.luik.zin), 120), app: u.app || undefined, doorbouw: o.doorbouw || undefined }); }
+  catch (e) { logError('doorgeefluik', e); los(); return { waarom: 'terugmelding niet schrijfbaar' }; }
+  const tekst = doorgeefZelfTekst(u, o.doorbouw);
+  jobs[jobId2] = { status: 'done', created: t0, done_at: Date.now(), workspace: DEFAULT_WS, chat_id: APP_KANALEN.hoofd,
+    app: { kanaal: 'hoofd', apparaat: a.id, beurt_id: null, soort: 'knop', tekst: o.knopTekst, invoer: [], gestart: true, zelf: true },
+    result: { ok: true, output: tekst, files: [] },
+    fasen: { v: 1, rij: 0, voor: 0, result: tZet - t0, eind: Date.now() - t0, stappen: 0, tools: 0, zelf: true } };   // alleen tijden (fasen-tabel.py)
+  appKnopRijZet(o.sleutel, jobId2, function (x) { x.antwoord.gestart = true; });
+  appVjSluitGekoppeld(o.sleutel, 'ja');   // zoals bijStart: een antwoord in het gesprek sluit ook de gekoppelde kaart
+  // chat_log: het bericht waaronder gedrukt is, Davids Ja, de vaste zin (zoals bijStart + appNaBeurt; appNaBeurt schrijft hem bij zelf niet nog eens)
+  const ts = Math.max(Date.now(), (appStaat.chatlogLaatsteTs || 0) + 2);
+  appChatLog('hoofd', [{ rol: 'socev', tekst: o.vb ? o.vb.bericht : o.vz, ts: ts - 1 },
+    { rol: 'david', ts: ts, bevestiging: appKnopBevestiging('ja', false, a, false), tekst: (o.doorbouw ? 'Ja, en bouw door' : 'Ja') + ' (knop in de app) op de vraag: ' + JSON.stringify(o.vz) + '\n(vraag-id ' + o.hash + ')' },
+    { rol: 'socev', ts: ts + 1, tekst: tekst }]);
+  appNaBeurt(jobId2).catch(function (e) { logError('app-na-beurt', e); });
+  schrijfLog(nu() + ' doorgeef-zelf ' + velden({ vraag: o.hash, uitkomst: 'zelf', rij: 'wv' + u.id, al: u.al || u.bestond ? 1 : 0, ms: Date.now() - t0 }));
+  res._app.reden = 'knop ja ' + o.hash + ' -> ' + jobId2 + ' doorgeefluik zelf (wv' + u.id + ', geen beurt)' + (o.doorbouw ? ' doorbouw' : '');
+  appStuur(res, 200, { ok: true, job_id: jobId2, beantwoord: antwoord, in_rij: false });
+  return { klaar: true };
 }
 // ── einde Doorgeefluik ──
 

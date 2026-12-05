@@ -36,7 +36,8 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   let vragen = {}, log = [], rpc = [], berichten = [], prompts = [], rpcFout = null, rpcTraag = 0, stand = { aan: true, vrij_tot: '2026-11-21T22:00:00Z', max_eigen_vrij: 0, max_eigen_normaal: 2 };
   const wv = []; // nep-werkvoorraad
   const jobs = {};
-  const env = Object.assign({}, process.env, { DOORGEEF_SCHAKELAAR: SCH, DOORGEEF_STAAT: STAAT, DOORGEEF_BLOK: BLOK, DOORBOUW_TWEEDE_MS: '50' });
+  const ZELF_UIT = path.join(W, 'doorgeef-zelf-uit'); fs.writeFileSync(ZELF_UIT, '');   // wv4598: dit harnas toetst de [KNOP]-route; de zelf-route staat in test/doorgeef-zelf.sh
+  const env = Object.assign({}, process.env, { DOORGEEF_SCHAKELAAR: SCH, DOORGEEF_STAAT: STAAT, DOORGEEF_BLOK: BLOK, DOORGEEF_ZELF_UIT: ZELF_UIT, DOORBOUW_TWEEDE_MS: '50' });
   const ctx = vm.createContext({ require, console, process: Object.assign({}, process, { env }), Buffer, setTimeout, clearTimeout, Promise, Date, JSON, crypto, fs, path,
     jobs, appStaat: {}, APP_VRAAG_GELDIG_MS: 72 * 3600000, APP_KNOP_RIJ_MAX: 3, APP_KNOP_WACHT_MELD_MS: 30000, APP_CHATLOG_NIET: '', APP_BSN_MASKER: '[BSN-achtig getal weggelaten]',
     APP_KANALEN: { hoofd: 'c-hoofd', machinekamer: 'c-mk' }, MK_TEKST: { GRONDWET: 'GRONDWET-KERN v1 — vaste kopie' },
