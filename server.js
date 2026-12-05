@@ -29170,7 +29170,7 @@ if (podKlok && SERVER_ECHT === true) {
 // Ontwerp: mk-scripts/wv4601/ontwerp.md.
 const PODKLOK_N8N = {};          // n8n-workflow-id -> { actief, op }
 const PODKLOK_BEZIG = {};        // klok -> tick-ISO van de lopende start
-const PODKLOK_DREMPEL = { 'werkvoorraad-tikker': 3, 'ciso-bezorger': 2, quotumalarm: 2 };
+const PODKLOK_DREMPEL = { 'werkvoorraad-tikker': 3, 'ciso-bezorger': 2, quotumalarm: 2, 'facturen-ronde': 3 };   // wv4606: facturen 3 (bekende losse 500 door een zoekfout van het lees-luik, box #facturen-ronde-500; n8n had geen alarm)
 let podKlokMeetBezig = false;
 function podKlokMod() { return require(path.join(__dirname, 'pod-klok.js')); }
 async function podKlokMeetN8n() {

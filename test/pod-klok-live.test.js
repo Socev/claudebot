@@ -131,7 +131,9 @@ test('health-rapporten en facturen: 200/409 goed, anders fout; bank: start → u
   await o.ctx.START('health-rapporten', TICK); await o.ctx.START('facturen-ronde', TICK); await o.ctx.START('bank-ronde', TICK);
   assert.deepStrictEqual(o.st.uitkomst.map(function (u) { return u[0] + ':' + u[1].ok; }), ['health-rapporten:true', 'facturen-ronde:false', 'bank-ronde:true']);
   assert.match(o.st.uitkomst[1][1].fout, /pod antwoordde 500 "stuk"/);
-  assert.strictEqual(o.st.box.length, 1, 'facturen drempel 1: box-rij');
+  assert.strictEqual(o.st.box.length, 0, 'facturen drempel 3: eerste fout nog geen box');
+  await o.ctx.START('facturen-ronde', TICK + 3600000); assert.strictEqual(o.st.box.length, 0, 'facturen: tweede fout nog geen box');
+  await o.ctx.START('facturen-ronde', TICK + 7200000); assert.strictEqual(o.st.box.length, 1, 'facturen drempel 3: derde fout op rij = box-rij');
   assert.deepStrictEqual([o.st.berichten[0].kanaal, o.st.berichten[0].bron, o.st.berichten[0].tekst], ['hoofd', 'bank-ronde', 'Toestemming ABN verlopen.']);
   const p = opstelling({ 'POST /health-rapporten': { status: 409, j: { ok: false } } }, {}); await p.ctx.START('health-rapporten', TICK);
   assert.strictEqual(p.st.uitkomst[0][1].ok, true);
