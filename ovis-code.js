@@ -273,14 +273,18 @@ function maak(o) {
       if (!gh || !cf || !o.cfAccount) throw new Error('sleutel voor GitHub of Cloudflare ontbreekt');
       const ghKop = { Authorization: 'Bearer ' + gh, 'X-GitHub-Api-Version': '2022-11-28' }, cfKop = { Authorization: 'Bearer ' + cf };
       const repos = {};
-      for (let p = 1; p <= 5; p++) {
+      // wv4619 (Codex MOET 2): bladeren heeft een grens; houdt de lijst na de laatste pagina niet op, dan is de meting afgekapt en
+      // mag de registercontrole (code-apps.js controle, DM14) er niets uit afleiden.
+      const afgekapt = { repos: false, pages: false };
+      for (let p = 1; p <= 10; p++) {
         const lijst = await haalJson('https://api.github.com/user/repos?per_page=100&affiliation=owner&page=' + p, ghKop);
         if (!Array.isArray(lijst)) throw new Error('GitHub: geen lijst');
         lijst.forEach(function (r) { if (r && r.name) repos[r.name] = { push: r.pushed_at || null, prive: r.private === true, branch: r.default_branch || 'main', url: r.html_url || null }; });
         if (lijst.length < 100) break;
+        if (p === 10) afgekapt.repos = true;
       }
       const pages = {};
-      for (let p = 1; p <= 5; p++) {
+      for (let p = 1; p <= 10; p++) {
         const d = await haalJson('https://api.cloudflare.com/client/v4/accounts/' + o.cfAccount + '/pages/projects?page=' + p, cfKop);
         if (!d || d.success === false || !Array.isArray(d.result)) throw new Error('Cloudflare Pages: geen lijst');
         d.result.forEach(function (x) {
@@ -291,6 +295,7 @@ function maak(o) {
         });
         const ri = d.result_info || {};
         if (!(ri.total_pages > p)) break;
+        if (p === 10) afgekapt.pages = true;
       }
       const wd = await haalJson('https://api.cloudflare.com/client/v4/accounts/' + o.cfAccount + '/workers/scripts', cfKop);
       if (!wd || wd.success === false || !Array.isArray(wd.result)) throw new Error('Cloudflare Workers: geen lijst');
@@ -327,7 +332,7 @@ function maak(o) {
       }
       const inReg = { pages: new Set(), workers: new Set(), repos: new Set(C.SLAPEND) };
       C.APPS.forEach(function (a) { (a.pages || []).forEach(function (x) { inReg.pages.add(x); }); (a.workers || []).forEach(function (x) { inReg.workers.add(x); }); (a.repos || []).forEach(function (x) { inReg.repos.add(x); }); });
-      const s = { gemeten: t0, poging: t0, fout: null, repos: repos, pages: pages, workers: workers, main: main, wacht: wacht,
+      const s = { gemeten: t0, poging: t0, fout: null, repos: repos, pages: pages, workers: workers, main: main, wacht: wacht, afgekapt: afgekapt,
         onbekend: { pages: Object.keys(pages).filter(function (x) { return !inReg.pages.has(x); }), workers: Object.keys(workers).filter(function (x) { return !inReg.workers.has(x); }),
           repos: Object.keys(repos).filter(function (x) { return !inReg.repos.has(x); }) } };
       standSchrijf(s);

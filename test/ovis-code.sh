@@ -56,7 +56,7 @@ toets('A wv4423 Socev zelf: storing, nacontrole, nameting, herstel, onderhoud, k
   ['seintjes-3c16-nacontrole-soort', 'seintjes-herstel', 'seintjes-herstel-nameting-wk2', 'managers-kaart-ciso-2026-11-23', 'managers-afwerkronde', 'ochtend-storing-bericht', 'wachters-onderhoud-nacht',
    'meldingen-natoets-pixel', 'managers-herzegel-wv3313', 'managers-bundel-x'].every((l) => C.appVanLabel('machinekamer:' + l) === null) &&
   C.appVanLabel('machinekamer:Ochtend-NACONTROLE') === null, 'uitsluiting');
-toets('A wv4423 uitsluitlijst: alleen Socev zelf heeft er een (rest van het register ongewijzigd); veld wordt getoetst', C.APPS.filter((a) => a.niet).map((a) => a.id).join() === 'socev-zelf' &&
+toets('A wv4423 uitsluitlijst: alleen Socev zelf en WAHA (wv4619) hebben er een; veld wordt getoetst', C.APPS.filter((a) => a.niet).map((a) => a.id).join() === 'socev-zelf,waha' &&
   C.toets(C.APPS.map((a) => a.id === 'socev-zelf' ? Object.assign({}, a, { niet: [] }) : a)).some((f) => /niet ongeldig/.test(f)) &&
   C.toets(C.APPS.map((a) => a.id === 'socev-zelf' ? Object.assign({}, a, { niet: ['Hoofdletter'] }) : a)).some((f) => /niet ongeldig/.test(f)));
 toets('A wv4423 Socev zelf is te vinden op naam (doorgeefluik #app:)', C.appVanNaam('Socev zelf') === 'socev-zelf' && C.appVanNaam('OVIS Docs') === 'ovis-docs' && C.appVanNaam('Financiële datahub') === 'fin-datahub');
@@ -71,6 +71,38 @@ const kop = C.kop('pot', '/x/pot');
 toets('A kop uit de release noemt registerrijen en "vraagt Davids Ja"', /pot-sloel-notas/.test(kop) && /vraagt altijd Davids Ja/.test(kop) && /De vraag van David:$/.test(kop));
 toets('A wv3713 kop en draadkop noemen managers vooraf (alinea + vooraf.sh)', /Wat zeggen de managers/.test(kop) && /managers-vooraf\/vooraf\.sh/.test(kop) &&
   /managers-vooraf\/vooraf\.sh/.test(C.draadKop('pot', 'd0123abcd', 'titel', 'doel', '/x/pot')));
+// ── A wv4619: registercontrole (DM14) met een tijdelijke meetinvoer; het echte register tegen een stand met precies zijn namen ──
+{
+  const { execFileSync } = require('child_process');
+  const nu = Date.parse('2026-12-06T10:00:00Z');
+  const regNamen = { repos: new Set(C.SLAPEND), pages: new Set(), workers: new Set() };
+  C.APPS.forEach((a) => ['repos', 'pages', 'workers'].forEach((k) => (a[k] || []).forEach((x) => regNamen[k].add(x))));
+  const standVan = (extra) => Object.assign({ gemeten: '2026-12-06T09:00:00Z', fout: null, afgekapt: { repos: false, pages: false },
+    repos: Object.fromEntries([...regNamen.repos].map((x) => [x, {}])), pages: Object.fromEntries([...regNamen.pages].map((x) => [x, {}])),
+    workers: Object.fromEntries([...regNamen.workers].map((x) => [x, {}])) }, extra || {});
+  const gelijk = C.controle(standVan(), nu);
+  toets('A wv4619 controle: echt register tegen een stand met precies zijn namen = 0 bevindingen', !gelijk.onmeetbaar && gelijk.bevindingen.length === 0, gelijk);
+  const s1 = standVan(); s1.repos['wv4619-proef-repo'] = {}; s1.workers['wv4619-proef-worker'] = {}; delete s1.repos['socev-tasker'];
+  const k1 = C.controle(s1, nu);
+  toets('A wv4619 kruisproef: verzonnen repo en Worker = zonder regel, weggehaalde registerrepo = weg',
+    !k1.onmeetbaar && k1.zonder.repos.join() === 'wv4619-proef-repo' && k1.zonder.workers.join() === 'wv4619-proef-worker' && k1.weg.repos.join() === 'socev-tasker' && k1.bevindingen.length === 3, k1);
+  const s2 = standVan(); s2.repos['foo.bar'] = {}; s2.repos['foo-bar'] = {};
+  const ids = C.controle(s2, nu).bevindingen.map((b) => b.id);
+  toets('A wv4619 bevinding_id injectief (foo.bar ≠ foo-bar, Codex MOET 1)', ids.length === 2 && new Set(ids).size === 2 && ids.every((x) => /^DM14-zonder-repo-foo-bar-[0-9a-f]{8}$/.test(x)), ids);
+  const onm = [
+    C.controle(null, nu), C.controle(standVan({ gemeten: null }), nu), C.controle(standVan({ gemeten: '2026-12-05T06:00:00Z' }), nu),
+    C.controle(standVan({ workers: {} }), nu), C.controle(standVan({ afgekapt: { repos: true, pages: false } }), nu), C.controle(standVan({ afgekapt: undefined }), nu)];
+  toets('A wv4619 onmeetbaar: geen stand, nooit gemeten, > 26 uur, lege lijst, afgekapt, oud standformaat (nooit "alles weg")',
+    onm.every((u) => u.onmeetbaar && u.bevindingen.length === 0 && u.weg.repos.length === 0), onm.map((u) => u.onmeetbaar));
+  toets('A wv4619 losse fout met een verse oude stand is wel meetbaar', !C.controle(standVan({ fout: 'timeout', poging: '2026-12-06T09:55:00Z' }), nu).onmeetbaar);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wv4619-')), pad = path.join(tmp, 'stand.json');
+  const cli = (st) => { fs.writeFileSync(pad, JSON.stringify(st)); try { execFileSync(process.execPath, ['code-apps.js', 'controle', '--stand', pad], { stdio: 'pipe' }); return 0; } catch (e) { return e.status; } };
+  const vers = standVan({ gemeten: new Date().toISOString() }), versK = JSON.parse(JSON.stringify(vers)); versK.repos['wv4619-proef-repo'] = {};
+  const e0 = cli(vers), e1 = cli(versK), e2 = cli(standVan({ gemeten: '2020-01-01T00:00:00Z' }));
+  fs.rmSync(tmp, { recursive: true, force: true });
+  toets('A wv4619 CLI: exit 0 gelijk, 1 bevinding, 2 onmeetbaar', e0 === 0 && e1 === 1 && e2 === 2, [e0, e1, e2]);
+  toets('A wv4619 standMeet schrijft afgekapt (bladergrens niet stil)', /afgekapt\.repos = true/.test(fs.readFileSync('ovis-code.js', 'utf8')) && /wacht: wacht, afgekapt: afgekapt/.test(fs.readFileSync('ovis-code.js', 'utf8')));
+}
 
 // ── B. werkbestanden ──
 const MK = require('./mk-tekst.js');
