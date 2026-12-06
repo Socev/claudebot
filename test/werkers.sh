@@ -9,6 +9,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node --no-warnings - <<'JS'
 const fs = require('fs');
+process.env.POD_KLOK_MODUS = '/nonexistent/wv4617-pod-klok-modus.json';   // wv4617: toets los van de echte pod-klokstand
 const W = require('./werkers.js');
 const M = require('./managers.js');
 let fouten = 0, goed = 0;
@@ -112,6 +113,14 @@ const bewustN = W.WERKERS.filter((w) => w.n8n && w.bewust_uit), gewoonN = W.WERK
 const sbn = W.stand({ workflows: live.filter((w) => !bewustN.some((b) => b.n8n === w.id) && w.id !== gewoonN.n8n), hartslag: hs, nu: NU });
 toets('4q wv3871 check: n8n-werker bewust uit telt niet als uit, gewone n8n-werker wel', bewustN.length >= 2 && !sbn.check.niet_actief.some((x) => bewustN.some((b) => b.n8n === x.id)) &&
   sbn.check.niet_actief.some((x) => x.id === gewoonN.n8n && !x.overig), sbn.check.niet_actief);
+// wv4617: pod-klok live (wv4601) = de pod start de stroom; n8n uit is dan geen bevinding en geen status 'uit'; schaduw wel
+const pkW = W.WERKERS.find((w) => w.n8n && !w.bewust_uit);
+const spk = W.stand({ workflows: live.filter((w) => w.id !== pkW.n8n), hartslag: hs, nu: NU, podKlok: [pkW.n8n] });
+const kpk = [].concat(...Object.values(spk.groepen)).find((x) => x.id === pkW.id);
+toets('4r wv4617 pod-klok live: niet uit, geen bevinding, rooster pod-klok', !spk.check.niet_actief.some((x) => x.id === pkW.n8n) && kpk.status !== 'uit' &&
+  kpk.actief === true && kpk.rooster === 'pod-klok (n8n staat bewust uit)', kpk);
+const spk0 = W.stand({ workflows: live.filter((w) => w.id !== pkW.n8n), hartslag: hs, nu: NU, podKlok: [] });
+toets('4s wv4617 zonder pod-klok blijft n8n uit een bevinding', spk0.check.niet_actief.some((x) => x.id === pkW.n8n));
 
 // 5 Ploeg.md
 const md = W.markdown(st, '2026-11-02');

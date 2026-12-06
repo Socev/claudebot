@@ -53,7 +53,7 @@ const N8N = [
   {"id": "n8n-8cvqdjorQoOYFcrF", "naam": "Quotumalarm (weeklimiet Claude)", "soort": "routine", "n8n": "8cvqdjorQoOYFcrF", "model": "geen", "hartslag": [], "uitkomst": "Bericht aan David (machinekamer)"},
   {"id": "n8n-OcLEvP7xgEd9khA3", "naam": "Research-scout", "soort": "manager", "n8n": "OcLEvP7xgEd9khA3", "sessie": "research-scout", "model": "claude-opus-5-5", "hartslag": ["research_scout"], "uitkomst": "Bericht aan David (machinekamer)"},
   {"id": "n8n-BIDXbs6nAN3vWLcJ", "naam": "Second Brain - Mail Processor", "soort": "routine", "module": "intake", "n8n": "BIDXbs6nAN3vWLcJ", "sessie": "hoofd", "model": "claude-sonnet-5-5", "hartslag": [], "uitkomst": "raw_input in de vault + mail_verwerkt"},
-  {"id": "n8n-8swfS8Km2fhuJSdT", "naam": "Signal meelezen", "soort": "routine", "n8n": "8swfS8Km2fhuJSdT", "model": "geen", "hartslag": [], "uitkomst": "Supabase signal_* + Bericht (machinekamer)"},
+  {"id": "n8n-8swfS8Km2fhuJSdT", "naam": "Signal meelezen", "soort": "routine", "n8n": "8swfS8Km2fhuJSdT", "model": "geen", "hartslag": ["signal"], "uitkomst": "Supabase signal_* + Bericht (machinekamer)"},   // wv4617: signal_registreer stempelt 'signal' per kwartierrun (wv4540),
   {"id": "n8n-5yl8k8SWT4sK4spi", "naam": "Signal Nachtextractie", "soort": "wachter", "n8n": "5yl8k8SWT4sK4spi", "sessie": "signal", "model": "pod-standaard", "hartslag": [], "uitkomst": "vault + Bericht (hoofd/machinekamer)"},
   {"id": "n8n-fknxVgWDPcDAa4ZP", "naam": "Site-verversing", "soort": "routine", "n8n": "fknxVgWDPcDAa4ZP", "sessie": "site-verversing", "model": "pod-standaard", "hartslag": [], "uitkomst": "socev.dev"},
   {"id": "n8n-9aiWD9tXz448nS7E", "naam": "SMS Gateway", "soort": "routine", "n8n": "9aiWD9tXz448nS7E", "model": "geen", "hartslag": ["sms_aanvoer"], "uitkomst": "n8n-datatabel sms_inbox"},
@@ -182,6 +182,8 @@ const OVERIG = [
   {"n8n": "QsoEDYT0T6yra1iK", "naam": "Injectielabel (pod)", "soort": "luik"},
   {"n8n": "Z0OxkHC6vk3WCCHA", "naam": "Kluisluik (webhook)", "soort": "luik", "bewust_uit": true},   // wv4122: uit sinds 26-11-2026, geen aanroeper (David Ja op besluitenpagina nr 73); dubbel met Secret-invoerluik
   {"n8n": "ruUxLjRmYxgM8jzp", "naam": "Mailconcept naar Gmail", "soort": "luik"},
+  {"n8n": "4k8ImfVcA6FC96EF", "naam": "Mailconcept doktersmaten", "soort": "luik"},   // wv4617: webhook van de pod (wv4108/wv4314, aan sinds 1-12-2026)
+  {"n8n": "gpBkDT6SAl9TCXxM", "naam": "Mailconcept vervangen", "soort": "luik"},   // wv4617: webhook van de pod (wv4300, aan sinds 1-12-2026)
   {"n8n": "u2XdwcstzRuzb0nC", "naam": "OCR-gateway (DeepSeek) v2 (serieel)", "soort": "luik"},
   {"n8n": "43WqW5Y1NKy6YOw4", "naam": "Ping (bewaking)", "soort": "luik"},
   {"n8n": "daBOTmx9VdovlvtV", "naam": "Poortwachter (Jev)", "soort": "luik"},
@@ -276,8 +278,21 @@ function kaal(w) {
 }
 // stand(o): o.workflows = de actieve n8n-workflows uit de API ([{id, name, active, nodes}], kaal of volledig) of null bij een meetfout;
 // o.hartslag = rijen van mk_hartslag_stand of machinekamer.hartslag, of null; o.nu (ms). Op elk apparaat alles (wv3446: vaste-plektak weg).
+// wv4617 (DM12): een n8n-werker waarvan de pod-klok live staat (wv4601, C71 stap a) start de pod zelf; de n8n-workflow staat dan
+// bewust uit (de pod start alleen als n8n inactief is). Geen bevinding, geen status 'uit'. o.podKlok = lijst n8n-id's (toets) of het modusbestand.
+function podKlokLive(o) {
+  if (o && Array.isArray(o.podKlok)) return new Set(o.podKlok);
+  try {
+    const pk = require('./pod-klok');
+    const pad = process.env.POD_KLOK_MODUS || path.join(process.env.KLOKKEN_DIR || '/opt/data/scripts-staat/klokken', 'pod-klok-modus.json');
+    const m = pk.leesModus(pad);
+    return new Set(pk.KLOKKEN.filter(function (k) { return m[k.klok] === 'live'; }).map(function (k) { return k.id; }));
+  } catch (e) { return new Set(); }
+}
+
 function stand(o) {
   o = o || {};
+  const pkl = podKlokLive(o);
   const nu = o.nu || Date.now();
   if (!Array.isArray(o.workflows)) o = Object.assign({}, o, { workflows: null });   // een vreemde vorm telt als niet gemeten (Opus-review #5)
   if (!Array.isArray(o.hartslag)) o = Object.assign({}, o, { hartslag: null });
@@ -299,7 +314,7 @@ function stand(o) {
     if (sk && sk.stand === 'uit' && w.n8n && o.workflows && live && live.active) sk = null;
     if (sk && sk.stand === 'uit') status = 'uit door David';
     else if (sk && sk.stand === 'pauze') status = sk.verlopen ? 'pauze voorbij, nog uit' : 'pauze';
-    else if (w.n8n && o.workflows && (!live || !live.active)) status = 'uit';
+    else if (w.n8n && o.workflows && (!live || !live.active) && !pkl.has(w.n8n)) status = 'uit';
     else if (!slagen.length) status = 'geen hartslag';
     else {
       const ergst = slagen.reduce(function (x, s) { return ERG[s.oordeel] > ERG[x] ? s.oordeel : x; }, 'vers');
@@ -307,8 +322,8 @@ function stand(o) {
     }
     const laatst = slagen.reduce(function (x, s) { return s.laatst && (!x || s.laatst > x) ? s.laatst : x; }, null);
     const k = { id: w.id, naam: w.naam, soort: w.soort, module: w.module || null, trigger: w.trigger,
-      rooster: w.n8n ? (live && live.active ? rooster(live) || 'geen rooster (alleen met de hand)' : (o.workflows ? 'staat uit in n8n' : 'n8n nu niet leesbaar')) : (w.rooster || ''),
-      actief: w.n8n ? (o.workflows ? !!(live && live.active) : null) : true,
+      rooster: w.n8n && o.workflows && pkl.has(w.n8n) && !(live && live.active) ? 'pod-klok (n8n staat bewust uit)' : w.n8n ? (live && live.active ? rooster(live) || 'geen rooster (alleen met de hand)' : (o.workflows ? 'staat uit in n8n' : 'n8n nu niet leesbaar')) : (w.rooster || ''),
+      actief: w.n8n ? (o.workflows ? (!!(live && live.active) || pkl.has(w.n8n)) : null) : true,
       model: w.model, uitkomst: w.uitkomst, uitzetbaar: w.uitzetbaar !== false, status: status, laatst: laatst, hartslag: slagen,
       manager: w.manager || null, n8n: w.n8n || null,
       // wv1733 (OVIS M4b): schakelaar. kan = wat de knop mag (leeg buiten n8n of als de stand niet leesbaar is)
@@ -320,7 +335,7 @@ function stand(o) {
   });
   const groepen = {};
   SOORTEN.forEach(function (s) { groepen[s] = kaarten.filter(function (k) { return k.soort === s; }); });
-  const c = check(o.workflows, o.hartslag, o.schakelaars);
+  const c = check(o.workflows, o.hartslag, o.schakelaars, pkl);
   return { groepen: groepen, overig: { aantal: OVERIG.length, per_soort: telPer(OVERIG) }, check: c,
     fout: { n8n: o.workflows ? null : 'het rooster uit n8n is nu niet leesbaar', hartslag: o.hartslag ? null : 'de hartslag is nu niet leesbaar',
       schakelaar: sch ? null : 'de schakelaarstand is nu niet leesbaar' } };
@@ -329,7 +344,8 @@ function telPer(l) { const t = {}; l.forEach(function (w) { t[w.soort] = (t[w.so
 
 // check: elke actieve n8n-workflow staat in het register (als werker of als overig); elke n8n-werker is actief; elke hartslagcomponent
 // hoort bij een werker (proefrijen niet). null-velden = niet gemeten.
-function check(workflows, hartslag, schakelaars) {
+function check(workflows, hartslag, schakelaars, pkl) {
+  pkl = pkl || new Set();
   const uit = { n8n_actief: null, ontbreekt: null, niet_actief: null, hartslag_zonder_werker: null };
   const sch = schakelPerWerker(schakelaars) || {};   // wv1733: door David uitgezet of gepauzeerd = geen bevinding (wel een verlopen pauze)
   if (Array.isArray(workflows)) {
@@ -337,7 +353,7 @@ function check(workflows, hartslag, schakelaars) {
     const ids = new Set(actief.map(function (w) { return w.id; }));
     uit.n8n_actief = actief.length;
     uit.ontbreekt = actief.filter(function (w) { return !BEKEND_N8N.has(w.id); }).map(function (w) { return { id: w.id, naam: String(w.name || '').slice(0, 80) }; });
-    uit.niet_actief = N8N.filter(function (w) { return !ids.has(w.n8n) && !w.bewust_uit && !(sch[w.id] && sch[w.id].geldig && !sch[w.id].verlopen); }).map(function (w) { return { id: w.n8n, naam: w.naam }; })
+    uit.niet_actief = N8N.filter(function (w) { return !ids.has(w.n8n) && !w.bewust_uit && !pkl.has(w.n8n) && !(sch[w.id] && sch[w.id].geldig && !sch[w.id].verlopen); }).map(function (w) { return { id: w.n8n, naam: w.naam }; })
       .concat(OVERIG.filter(function (w) { return !ids.has(w.n8n) && !w.bewust_uit; }).map(function (w) { return { id: w.n8n, naam: w.naam, overig: true }; }));
   }
   if (Array.isArray(hartslag)) {
