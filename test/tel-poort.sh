@@ -1403,6 +1403,35 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8w agenda start geen beurt en geen chat_log', gestart.length === gestartW && st.chatlog.length === chatW, { b: gestart.length - gestartW, c: st.chatlog.length - chatW });
     toets('8w tel-audit: geen titels, agendastem wel, lijst=agenda 200 stil', !/Proefdag|Proefverjaardag/.test(audit()) && /agendastem/.test(audit()) &&
       !audit().split('\n').some((l) => /"reden":"agenda /.test(l) && /"status":200/.test(l)));
+    // wv4644: lijst=kentekens (Onderweg › Kentekens): alleen een Onderweg-sleutel, D1 gestubd, 60 s bewaard, stil in het auditlog
+    {
+      const kAanroep = [];
+      let kUit = [
+        { k: 'ZZ999Z', ts: '2026-12-07T07:14:00.000Z', g: 1, m: 'PROEFMERK', h: 'PROEFMERK MODEL X', a: 3.3, z: 'hoog', prijs: 123456 },
+        { k: '99ZZZ9', ts: '2026-12-06T18:00:00.000Z', g: 1, m: 'PROEF-AUTO', h: 'PROEFAUTO RS', a: null, z: null, prijs: null },
+        { k: 'QQ00QQ', ts: '2026-12-05T08:00:00.000Z', g: 0, m: null, h: null, a: null, z: null, prijs: null }];
+      H.__zet('telKentekenD1', async (sql, params) => { kAanroep.push({ sql, params }); if (kUit instanceof Error) throw kUit; return kUit; });
+      r = await tel('GET', '/tel/uit?lijst=kentekens', { sleutel: TKV });
+      toets('8kt kentekens met een Tasker-sleutel: 404, geen databank', r.status === 404 && kAanroep.length === 0, r.j);
+      r = await tel('GET', '/tel/uit?lijst=kentekens', { sleutel: OWV });
+      const it = (r.j && r.j.items) || [];
+      toets('8kt kentekens: 200, nieuwste eerst, streepjes, auto, 0-100, prijs', r.status === 200 && r.j.ok === true && it.length === 3 &&
+        it[0].kenteken === 'ZZ-999-Z' && it[0].auto === 'Proefmerk Model X' && it[0].nul100 === 3.3 && it[0].zeker === 'zeker' && it[0].prijs === 123456 &&
+        it[0].t === Date.parse('2026-12-07T07:14:00.000Z') && it[1].kenteken === '99-ZZZ-9' && it[1].auto === 'Proef-Auto RS' &&
+        it[1].nul100 === null && it[1].prijs === null && it[2].gevonden === false && it[2].auto === null, it);
+      toets('8kt kentekens: één leesvraag, alleen spraak, grens 60', kAanroep.length === 1 && /via = 'spraak'/.test(kAanroep[0].sql) && /^SELECT/.test(kAanroep[0].sql) && kAanroep[0].params[0] === 60, kAanroep);
+      r = await tel('GET', '/tel/uit?lijst=kentekens', { sleutel: OWV });
+      toets('8kt kentekens binnen 60 s: bewaard, geen tweede leesvraag', r.status === 200 && r.j.items.length === 3 && kAanroep.length === 1, kAanroep.length);
+      H.__zet('telKentekenBewaard', null);
+      kUit = new Error('d1 weg');
+      r = await tel('GET', '/tel/uit?lijst=kentekens', { sleutel: OWV });
+      toets('8kt kentekens als de databank faalt: 503 met zin', r.status === 503 && /niet te lezen/.test(r.j.fout), r.j);
+      toets('8kt tel-audit: geen kentekens', !/ZZ-?999-?Z|99-?ZZZ-?9|Proefmerk|PROEFMERK/i.test(audit()));
+      H.appStaat.tellers['tel-kentekens'] = Array.from({ length: 120 }, () => Date.now());
+      r = await tel('GET', '/tel/uit?lijst=kentekens', { sleutel: OWV });
+      toets('8kt kentekens: grens per uur 429', r.status === 429, r.j);
+      H.appStaat.tellers['tel-kentekens'] = [];
+    }
     // één microfoon
     const telK = (o) => { const k = { 'cf-access-jwt-assertion': jwt(), authorization: 'Bearer ' + (o.sleutel || OWV), 'content-type': o.ct || 'audio/mp4', 'x-tel-kies': o.kop === undefined ? '1' : o.kop };
       if (o.snel) k['x-tel-snel'] = '1';

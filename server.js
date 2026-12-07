@@ -21970,6 +21970,7 @@ function telUitRoute(req, res, t) {
     if (q.get('lijst') === 'vingerja') return telVingerJa(req, res, t, q);
     if (q.get('lijst') === 'agenda') return telAgendaLijst(req, res, t);   // wv3878: de regel "Straks 9:00 …" en "lees mijn dag voor"
     if (q.get('lijst') === 'agendastem') return telAgendaStem(req, res, t);
+    if (q.get('lijst') === 'kentekens') return telKentekens(req, res, t);   // wv4644: de laatst gespotte kentekens (Onderweg › Kentekens)
     if (q.get('lijst') === 'gesprek') return telGesprekRoute(req, res, t);   // wv4016: de briefing als gesprek
     if (q.get('lijst') === 'gesprekstem') return telGesprekStem(req, res, t, String(q.get('s') || ''));
     if (q.get('lijst') === 'tik') return telTikRoute(req, res, t, q);   // wv4016: een tik op JA/NEE = de knopdruk (niet gevoelig)
@@ -23087,6 +23088,71 @@ async function telAgendaLijst(req, res, t) {
   res._tel.stil = true;   // Onderweg leest hem bij openen en elke paar minuten; alleen weigeringen in het auditlog (titels nooit)
   telStuur(res, 200, { ok: true, vandaag: x.d.vandaag, nu: Date.now(), items: x.a.nog, morgen: x.a.morgen, zin: x.zin, stem: stem,
     onvolledig: x.onvolledig, bijgewerkt: new Date(x.d.op).toISOString() });
+}
+// wv4644 (David 7-12 "een aparte pagina voor de kentekens ... kenteken, auto, 0 tot 100 en de waarde"): de laatst gespotte
+// kentekens voor de Kentekens-pagina van Onderweg. Bron = D1 `kentekens` (Worker kentekens.socev.dev): tabel opvraging = elke
+// opvraging van de Socev Kenteken-knop (via spraak), met de catalogusprijs uit plate (RDW kent geen dagwaarde). Alleen lezen;
+// per kenteken de laatste keer, nieuwste eerst. 60 s bewaard. Namen en streepjes zoals de Worker ze uitspreekt (autoNaam/streepjes).
+const TEL_KENTEKEN_DB = process.env.KENTEKENS_D1 || '95bdd128-69ad-4113-91a7-db268e2d2a22';
+const TEL_KENTEKEN_MAX = 60, TEL_KENTEKEN_PER_UUR = 120, TEL_KENTEKEN_BEWAAR_MS = 60000;
+const TEL_KENTEKEN_SQL = "SELECT o.kenteken AS k, MAX(o.ts) AS ts, o.gevonden AS g, o.merk AS m, o.handelsbenaming AS h, " +
+  "o.acceleratie_0_100 AS a, o.zekerheid AS z, p.catalogusprijs AS prijs FROM opvraging o LEFT JOIN plate p ON p.kenteken = o.kenteken " +
+  "WHERE o.via = 'spraak' AND o.herkend = 1 AND o.kenteken IS NOT NULL GROUP BY o.kenteken ORDER BY ts DESC LIMIT ?1";
+var telKentekenBewaard = null;   // { t, items }; var: de tel-poort-toets zet hem terug
+async function telKentekenD1(sql, params) {
+  const tok = process.env.CLOUDFLARE_API_TOKEN;
+  if (!tok) throw new Error('kentekens: geen cloudflare-token');
+  const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + APP_CF_ACCOUNT + '/d1/database/' + TEL_KENTEKEN_DB + '/query', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: sql, params: params || [] }), signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(function () { return null; });
+  if (!r.ok || !j || !j.success || !Array.isArray(j.result) || !j.result[0] || !Array.isArray(j.result[0].results))
+    throw new Error('kentekens http ' + r.status);
+  return j.result[0].results;
+}
+// XX-99-99 enz. (de 14 RDW-patronen; anders zonder streepjes)
+function telKentekenNet(k) {
+  const s = String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.length !== 6) return s;
+  const soort = s.split('').map(function (c) { return /\d/.test(c) ? 'C' : 'L'; }).join('');
+  const P = { LLCCCC: [2, 2, 2], CCCCLL: [2, 2, 2], CCLLCC: [2, 2, 2], LLCCLL: [2, 2, 2], LLLLCC: [2, 2, 2], CCLLLL: [2, 2, 2],
+    CCLLLC: [2, 3, 1], CLLLCC: [1, 3, 2], LLCCCL: [2, 3, 1], LCCCLL: [1, 3, 2], LLLCCL: [3, 2, 1], LCCLLL: [1, 2, 3],
+    CLLCCC: [1, 2, 3], CCCLLC: [3, 2, 1] };
+  const d = P[soort];
+  if (!d) return s;
+  return [s.slice(0, d[0]), s.slice(d[0], d[0] + d[1]), s.slice(d[0] + d[1])].join('-');
+}
+function telKentekenAuto(merk, hb) {
+  const netjes = function (x) { return String(x || '').split(/(\s+|-|\/)/).map(function (w) { return /^[A-Za-z]{4,}$/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w; }).join('').trim(); };
+  const m = String(merk || '').trim();
+  let h = String(hb || '').trim();
+  for (const stuk of [m, m.replace(/[\s-]/g, ''), m.split(/[\s-]/)[0] || '']) {
+    if (stuk.length >= 2 && h.toUpperCase().startsWith(stuk.toUpperCase())) { h = h.slice(stuk.length).replace(/^[\s-]+/, ''); break; }
+  }
+  return netjes([m, h].filter(Boolean).join(' ')) || null;
+}
+function telKentekenRij(r) {
+  const getal = function (v) { const n = Number(v); return v === null || v === undefined || v === '' || !isFinite(n) ? null : n; };
+  const a = getal(r.a), prijs = getal(r.prijs), t = Date.parse(String(r.ts || ''));
+  return { kenteken: telKentekenNet(r.k).slice(0, 12), auto: r.g ? (telKentekenAuto(r.m, r.h) || '').slice(0, 60) || null : null,
+    nul100: a !== null && a > 0 && a < 60 ? Math.round(a * 10) / 10 : null,
+    zeker: ({ hoog: 'zeker', middel: 'schatting', laag: 'gok' })[String(r.z || '')] || null,
+    prijs: prijs !== null && prijs > 0 ? Math.round(prijs) : null, t: isFinite(t) ? t : null, gevonden: !!r.g };
+}
+async function telKentekens(req, res, t) {
+  if (telSoort(t) !== 'onderweg') return telWeiger(res, 404, 'onbekend', 'kentekens: geen onderweg-sleutel');
+  if (!appTeller('tel-kentekens', TEL_KENTEKEN_PER_UUR, 3600000)) return telWeiger(res, 429, 'te vaak dit uur', 'grens kentekens');
+  let items;
+  const b = telKentekenBewaard;
+  if (b && Date.now() - b.t < TEL_KENTEKEN_BEWAAR_MS) items = b.items;
+  else {
+    try { items = (await telKentekenD1(TEL_KENTEKEN_SQL, [TEL_KENTEKEN_MAX])).map(telKentekenRij); }
+    catch (e) { logError('tel-kentekens', e); return telWeiger(res, 503, 'je kentekens zijn nu niet te lezen', 'kentekens lezen'); }
+    telKentekenBewaard = { t: Date.now(), items: items };
+  }
+  if (res.headersSent) return;
+  res._tel.stil = true;   // geen kentekens in het auditlog; alleen weigeringen
+  telStuur(res, 200, { ok: true, nu: Date.now(), items: items });
 }
 async function telAgendaStem(req, res, t) {
   if (!(await telAgendaSloten(res, t, 'agendastem'))) return;
