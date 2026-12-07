@@ -31962,7 +31962,7 @@ const ghawaApp = (function () {
 })();
 // wv2883 (fase 3, plan § 2.3 punt 3): Website zonder Telegram. Eigen werkkopie van Socev/ghawa-site (GHAWA_SITE_DIR, niet de kapotte
 // /opt/data/repo), Socev-sleutel. Concept = commit op staging (proefsite), Publiceer = staging → main, alleen op Davids knop met een verse
-// vingerafdruk van dit apparaat en nooit vanaf een vaste plek. Beide pas als het aan-bestand er is (Davids Ja op de grondwet-aanvulling).
+// vingerafdruk van dit apparaat, sinds wv4664 ook op een pc met een vaste plek (Windows Hello); de machinekamer via mk-scripts/ghawa-publiceer.js. Beide pas als het aan-bestand er is (Davids Ja op de grondwet-aanvulling).
 //   GET  /app/ghawa/website                    berichten, pagina's, wat Publiceer meeneemt, cijfers site tegenover app
 //   POST /app/ghawa/website/concept            {titel, tekst, categorie?, fotos?: [{naam, bestand (base64), alt?}]}
 //   POST /app/ghawa/website/weg                {slug}  (alleen een concept dat nog niet live staat)
@@ -32027,8 +32027,9 @@ async function appGhawaWebsite(req, res, a, s, route, d) {
   const wat = route.replace(/^(GET|POST) \/app\/ghawa\/website\/?/, '') || 'stand';
   if (wat !== 'stand' && !appTeller('ghawa-site', 30, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens ghawa-site');
   if (wat === 'publiceer') {
-    // grondwet 1: publiceren alleen op Davids eigen knop, verse vingerafdruk van dit apparaat (verbruikt vóór de eerste await), nooit vanaf een vaste plek
-    if (a && a.soort === 'vast') return appWeiger(res, 403, 'publiceren kan niet vanaf een pc met een vaste plek; gebruik je telefoon', 'ghawa publiceer vast');
+    // grondwet 1: publiceren alleen op Davids eigen knop, verse bevestiging met de passkey van dit apparaat (verbruikt vóór de eerste await).
+    // wv4664 (David 7-12-2026: "Het laatste wat deze app moet doen is mij beperken", Ja met vingerafdruk b7f26559; toestemmingenregister
+    // ghawa-website regel g): ook vanaf een pc met een vaste plek (Windows Hello van die pc, invoerslot zoals elke POST daar), net als wv2356.
     if (!appVersOk(a, s)) { res._app.reden = 'ghawa publiceer, niet vers'; return appStuur(res, 403, { ok: false, fout: 'bevestig het publiceren met je vingerafdruk', vers_nodig: true }); }
     s.vers_tot = 0;
   }
@@ -32047,7 +32048,7 @@ async function appGhawaWebsite(req, res, a, s, route, d) {
     }
     if (wat === 'concept') r = await ghawaSite.s.concept(d || {});
     else if (wat === 'weg') r = await ghawaSite.s.weg(d || {});
-    else if (wat === 'publiceer') r = await ghawaSite.s.publiceer(d || {});
+    else if (wat === 'publiceer') r = await ghawaSite.s.publiceer({ sha: d && d.sha, door: a && a.soort === 'vast' ? 'David op de pc' + (a.vaste_plek ? ' (' + a.vaste_plek + ')' : '') + ' met bevestiging' : '' });   // wv4664: door alleen van de pod, nooit uit de body
     else if (wat === 'bedragen') { r = await ghawaSite.s.bedragen(ghawaApp ? ghawaApp.siteBedragen() : null); if (r.status === 200) { ghawaSiteCijfersOp = 0; try { await ghawaSiteCijfers(); } catch (e) { logError('ghawa-site', e); } } }
     else return appWeiger(res, 404, 'onbekend', 'ghawa-site onbekend');
   } catch (e) { logError('ghawa-site', e); return appWeiger(res, 503, 'De site is nu niet te bereiken; probeer het zo opnieuw', 'ghawa-site fout'); }

@@ -8,7 +8,8 @@
 //                    gecodeerd (sharp: gedraaid, ≤ 2000 px, ZONDER exif/gps) → bouwen moet slagen → commit op staging → proefsite.
 //   weg(b)           een concept dat alleen op de proefsite staat weer weghalen (nooit iets wat al live is).
 //   publiceer(b)     staging → main (merge --no-ff), alleen als staging nog precies is wat David zag (sha) en de bouw slaagt. De server
-//                    roept dit alleen aan na Davids knop met een verse vingerafdruk, nooit vanaf een vaste plek.
+//                    roept dit aan na Davids knop met een verse bevestiging van dat apparaat (telefoon of pc, wv4664); de machinekamer
+//                    via mk-scripts/ghawa-publiceer.js op Davids opdracht in de app (b.door = wie + citaat, in merge-bericht en site-log).
 //   vergelijk(...)   de bedragen die de site toont (uit origin/main) naast de app: alleen totalen.
 // Grondwet 1: concept en publiceren staan pas aan als het aan-bestand er is (gezet na Davids Ja op de grondwet-aanvulling). Zonder dat
 // bestand alleen lezen. Geen donateursnamen of rekeningnummers vanuit de pod naar de site: de pod schrijft alleen wat David typte en zijn
@@ -32,6 +33,8 @@ function slugVan(titel) {
   const s = String(titel || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return s.slice(0, 50).replace(/-+$/, '') || 'bericht';
 }
+// wv4664: korte vrije tekst over wie publiceerde (één regel, hooguit 300 tekens); leeg = de oude tekst "David met vingerafdruk".
+function doorTekst(x) { return String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300); }
 function yamlTekst(s) { return JSON.stringify(String(s)); }   // JSON-tekst is geldige YAML met dubbele aanhalingstekens
 // Frontmatter van een nieuwsbericht: alleen de velden die de lijst toont (geen volledige YAML-lezer nodig).
 function kop(md) {
@@ -430,8 +433,9 @@ function maak(cfg) {
       const ns = (await gitOk(['diff', '--name-only', '--no-renames', '--diff-filter=AM', 'origin/main...' + proef, '--', NIEUWS])).trim().split('\n').filter(Boolean);
       const slugs = ns.filter((p) => /\.md$/.test(p)).map((p) => path.basename(p, '.md'));
       const tijd = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(c.nu());
+      const door = doorTekst(b && b.door);   // wv4664: wie publiceerde (David met vingerafdruk, David op de pc, of de machinekamer met zijn citaat)
       return inWerkboom('origin/main', async (wb) => {
-        const m = await git(['merge', '--no-ff', '--no-edit', '-m', 'Publiceren op www.ghawa.org (OVIS GHAWA, David met vingerafdruk ' + tijd + ')' + (slugs.length ? ': ' + slugs.join(', ') : ''), proef], { cwd: wb });
+        const m = await git(['merge', '--no-ff', '--no-edit', '-m', 'Publiceren op www.ghawa.org (OVIS GHAWA, ' + (door || 'David met vingerafdruk') + ' ' + tijd + ')' + (slugs.length ? ': ' + slugs.join(', ') : ''), proef], { cwd: wb });
         if (!m.ok) { await git(['merge', '--abort'], { cwd: wb }); return { status: 409, ok: false, fout: 'Samenvoegen met de site lukt niet; er is niets gepubliceerd. Dat moet de machinekamer oplossen.' }; }
         const fb = await bouw(wb);
         if (fb) return { status: 422, ok: false, fout: 'Er is niets gepubliceerd. ' + fb };
@@ -439,7 +443,7 @@ function maak(cfg) {
         if (!r.ok) return { status: 409, ok: false, fout: 'Publiceren lukte niet (' + kortFout(r.err) + '); er is niets veranderd. Probeer het zo opnieuw.' };
         const nieuw = (await gitOk(['rev-parse', 'HEAD'], { cwd: wb })).trim();
         gehaald = 0;
-        log({ wat: 'publiceer', sha: nieuw.slice(0, 12), proef: proef.slice(0, 12), berichten: slugs });
+        log(Object.assign({ wat: 'publiceer', sha: nieuw.slice(0, 12), proef: proef.slice(0, 12), berichten: slugs }, door ? { door } : {}));
         return { status: 200, ok: true, sha: nieuw, berichten: slugs, urls: slugs.map((s) => lijstUrl(c.site, s)), site: c.site };
       });
     });

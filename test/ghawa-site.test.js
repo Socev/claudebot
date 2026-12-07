@@ -86,9 +86,11 @@ test('concept: op staging, main ongemoeid, tekst letterlijk, geldige kop; weghal
   assert.strictEqual(p0.status, 409);
   assert.strictEqual(tak(x, 'main'), main0);
   st = await s.stand();
-  const p = await s.publiceer({ sha: st.proef.sha });
+  const p = await s.publiceer({ sha: st.proef.sha, door: 'machinekamer op opdracht van David 7-12\n15:1x "Zet maar online"' });   // wv4664
   assert.strictEqual(p.status, 200, JSON.stringify(p));
   assert.deepStrictEqual(p.berichten, [r.slug]);
+  assert.match(sh(x.bare, 'log', '-1', '--format=%s', 'main'), /^Publiceren op www\.ghawa\.org \(OVIS GHAWA, machinekamer op opdracht van David 7-12 15:1x "Zet maar online" /, 'door in het merge-bericht, op één regel');
+  assert.strictEqual(JSON.parse(fs.readFileSync(x.logPad, 'utf8').trim().split('\n').pop()).door, 'machinekamer op opdracht van David 7-12 15:1x "Zet maar online"');
   assert.strictEqual(toonOp(x, 'main', 'src/content/nieuws/' + r.slug + '.md'), md);
   assert.throws(() => sh(x.bare, 'cat-file', '-e', 'main:src/content/nieuws/' + r2.slug + '.md'), 'weggehaald concept niet live');
   st = await s.stand();

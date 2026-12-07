@@ -43,7 +43,7 @@ grep -qE "^RELEASE_OPTIONEEL=\".* ghawa\.js ghawa-bij\.js" uitrol.sh || { echo "
 grep -qE "'ghawa'" app-vast.js || { echo "ROOD  app-vast.js: ghawa niet in APP_IDS"; f=1; }
 [ $f = 0 ] && echo "GROEN koppeling server.js, uitrol.sh en APP_IDS"
 # wv2883 (fase 3, website): ghawa-site.js praat alleen via git met de site (geen fetch/http), pusht alleen naar staging (concept, weg) en één keer
-# naar main (publiceer); server.js roept publiceer precies één keer aan, na de vaste-plek-weigering en een verse vingerafdruk (verbruikt).
+# naar main (publiceer); server.js roept publiceer precies één keer aan, na een verse vingerafdruk (verbruikt; sinds wv4664 ook op een pc).
 W=$(grep -vE '^\s*(\*|//)' ghawa-site.js)
 if echo "$W" | grep -oE "require\([^)]*\)" | grep -vE "^require\('(fs|path|os|child_process|crypto)'\)$|^require\(p\)$"; then echo "ROOD  CI-poort: ghawa-site.js laadt een andere module"; f=1; fi
 if echo "$W" | grep -nE "\bfetch\s*\(|require\('https?'\)|\beval\(|new Function|console\."; then echo "ROOD  CI-poort: ghawa-site.js raakt het net buiten git of logt"; f=1; fi
@@ -52,8 +52,12 @@ if echo "$W" | grep -nE "\bfetch\s*\(|require\('https?'\)|\beval\(|new Function|
 echo "$W" | grep -qE "push.*--force|'-f'|\+HEAD" && { echo "ROOD  ghawa-site.js: force-push"; f=1; }
 [ "$(grep -c "ghawaSite.s.publiceer(" server.js)" = 1 ] || { echo "ROOD  server.js: publiceer niet precies één aanroep"; f=1; }
 PB=$(awk '/^async function appGhawaWebsite/,/^}/' server.js)
-echo "$PB" | grep -q "if (wat === 'publiceer') {" && echo "$PB" | grep -q "a.soort === 'vast') return appWeiger(res, 403" && echo "$PB" | grep -q "if (!appVersOk(a, s))" && echo "$PB" | grep -q "s.vers_tot = 0;" \
-  || { echo "ROOD  server.js: publiceren zonder vaste-plek-weigering of verse vingerafdruk"; f=1; }
+# wv4664 (David 7-12-2026, toestemmingenregister ghawa-website g): ook op een pc met een vaste plek, wel altijd een verse bevestiging van
+# dat apparaat; 'door' (merge-bericht + site-log) zet de pod zelf, nooit uit de body.
+echo "$PB" | grep -q "if (wat === 'publiceer') {" && echo "$PB" | grep -q "if (!appVersOk(a, s))" && echo "$PB" | grep -q "s.vers_tot = 0;" \
+  || { echo "ROOD  server.js: publiceren zonder verse vingerafdruk"; f=1; }
+echo "$PB" | grep -q "a.soort === 'vast') return appWeiger(res, 403" && { echo "ROOD  server.js: publiceren weer dicht op een pc (wv4664)"; f=1; }
+echo "$PB" | grep -qF "ghawaSite.s.publiceer({ sha: d && d.sha, door: a && a.soort === 'vast'" || { echo "ROOD  server.js: publiceer krijgt meer dan sha uit de body"; f=1; }
 grep -qF "/^(GET \/app\/ghawa\/website|POST \/app\/ghawa\/website\/(concept|weg|publiceer|bedragen))$/.test(route)" server.js || { echo "ROOD  server.js: website-routes niet precies GET + concept/weg/publiceer/bedragen"; f=1; }
 # wv3954 (L04): bedragen op de proefsite alleen met een verse vingerafdruk, en ghawa-site.js weigert zonder de eigen schakelaar
 echo "$PB" | grep -q "if (wat === 'bedragen') {" && echo "$PB" | grep -q "ghawa bedragen, niet vers" || { echo "ROOD  server.js: bedragen zonder verse vingerafdruk"; f=1; }
