@@ -34,6 +34,25 @@ RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download
 # brace-expansion, picomatch en ip-address met bekende lekken. Hoofdversie 11 (werkt op node 22.9+);
 # 12 eist node 22.22.2+ en is een grotere sprong. Vóór de globale installaties hieronder.
 RUN npm install -g npm@11 && npm --version
+# tar in de npm-bundel (CISO C4, wv4634, 7-12-2026): npm 11.21.3 (en 12.2.3) bundelt tar 7.5.22, trivy: 20 HIGH. tar 7.5.24
+# dicht er één; de andere 19 zijn alleen in tar 8 dicht, en tar 8 breekt npm (npm pack: "tar.c(...).on is not a function",
+# npm install faalt stil; gemeten 7-12). Daarom de gebundelde tar vervangen door 7.5.24 (zelfde 7.x-API en afhankelijkheden,
+# vaste sha512 uit het npm-register), alleen als npm zelf een oudere meebrengt. Daarna toetsen dat npm nog inpakt en uitpakt.
+ARG NPM_TAR_VERSIE=7.5.24
+ARG NPM_TAR_SHA512=to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==
+RUN NM=/usr/local/lib/node_modules/npm/node_modules \
+ && if node -e "process.exit(require('$NM/semver').lt(require('$NM/tar/package.json').version, process.env.NPM_TAR_VERSIE) ? 0 : 1)"; then \
+      curl -fsSL -o /tmp/npm-tar.tgz "https://registry.npmjs.org/tar/-/tar-${NPM_TAR_VERSIE}.tgz" \
+   && node -e "const h = require('crypto').createHash('sha512').update(require('fs').readFileSync('/tmp/npm-tar.tgz')).digest('base64'); if (h !== process.env.NPM_TAR_SHA512) { console.error('tar-sha512 wijkt af'); process.exit(1); }" \
+   && rm -rf "$NM/tar" && mkdir "$NM/tar" && tar -xzf /tmp/npm-tar.tgz -C "$NM/tar" --strip-components=1 --no-same-owner && rm -f /tmp/npm-tar.tgz; \
+    fi \
+ && echo "npm $(npm --version), tar in de bundel $(node -p "require('$NM/tar/package.json').version")" \
+ && mkdir -p /tmp/npmtoets/pk /tmp/npmtoets/c && cd /tmp/npmtoets/pk \
+ && printf '{"name":"npmtoets","version":"1.0.0"}' > package.json && echo 'module.exports = 1;' > index.js && npm pack --silent \
+ && cd /tmp/npmtoets/c && echo '{}' > package.json \
+ && npm install --no-audit --no-fund --silent ../pk/npmtoets-1.0.0.tgz is-number@7.0.0 \
+ && test -f node_modules/npmtoets/index.js && test -f node_modules/is-number/index.js \
+ && cd / && rm -rf /tmp/npmtoets && npm cache clean --force
 
 # Claude Code CLI (levert 'claude') + rclone.
 # BEWUST NIET GEPIND - opdracht David 22-9-2026: "Je moet hem niet pinnen op een vast nummer, hij

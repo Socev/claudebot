@@ -138,7 +138,11 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   // wv2356: het server-blok rekent met de echte datum (geen vaste vandaag): "Nu bezig" (t/m 2026-11-03) telde tot 3-11 als komend, daarna
   // niet meer en de toets viel om. Verwacht = wat dezelfde lijst als gepland of nu toont (2 of 3), niet een vast getal.
   const komendLijst = r.j.reizen.filter((x) => x.stand === 'gepland' || x.stand === 'nu').length;
-  toets('8k tripperInfo: aantallen', ctx.__tr.tripperInfo().reizen === 10 && ctx.__tr.tripperInfo().komend === komendLijst && komendLijst >= 2 && fl.length === 0, [ctx.__tr.tripperInfo(), komendLijst, fl]);
+  // wv4634: "Eerder gepland" (t/m 2026-12-06) viel op 7-12 uit komend, zodat komendLijst >= 2 omviel; daarom geen ondergrens meer, maar
+  // per reis toetsen dat de stand klopt met de echte datum (Amsterdam), zodat de vergelijking ook met 0 komende reizen iets zegt.
+  const vdNu = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  const standFout = r.j.reizen.filter((x) => x.van && (x.stand === 'geweest') !== ((x.tot || x.van) < vdNu)).map((x) => [x.van, x.tot, x.stand]);
+  toets('8k tripperInfo: aantallen', ctx.__tr.tripperInfo().reizen === 10 && ctx.__tr.tripperInfo().komend === komendLijst && standFout.length === 0 && r.j.reizen.filter((x) => x.van).length >= 8 && fl.length === 0, [ctx.__tr.tripperInfo(), komendLijst, standFout, fl]);
   const ctx2 = vm.createContext({ require, __dirname: path.join(W, 'zonder'), path, fs, VAULT: V, VV: () => VV, memorylaneDelen: null, appStaat: { tellers: {} }, logError: () => {}, appTeller: () => true,
     appWeiger: (res, s, f) => gestuurd.push({ s, f }), appStuur: (res, s, j) => gestuurd.push({ s, j }), Object, JSON, String });
   vm.runInContext(src.slice(hb, he) + ';globalThis.__tr = { appTripper, tripperInfo };', ctx2, { filename: 'server.js#tripper2' });

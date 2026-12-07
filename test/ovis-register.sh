@@ -372,6 +372,8 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
     };
     const fn = new Function('require', 'path', 'fs', 'crypto', 'spawn', 'logError', 'schrijfLog', 'nu', 'serverPad', 'serverProefDeel', 'appSbRpc', 'VV', 'VAULT', 'SERVER_ECHT', 'rolPrimair', '__dirname', 'st', 'onderhoud', 'zoekSnelLeerKaart',   // wv3884: de zoek-leerkaart (wv3743) staat sinds 21-11 in de nachtronde
       // wv3884: de storingsdienst (wv3712, eigen toets test/storingsdienst*.sh) staat tussen zijn knipmarkers in dit blok; hier als 'module ontbreekt'
+      // wv4634: locatie-lezen (wv4603, eigen toets test/locatie-lezen.sh) staat in dit blok en leest telRitNu (Onderweg, buiten het knipsel)
+      'function telRitNu() { return null; }\n' +
       src.slice(b, e).replace('if (ovis && SERVER_ECHT) { setTimeout', 'if (false) { setTimeout')
         .replace(/\/\* storingsdienst:begin \*\/[\s\S]*?\/\* storingsdienst:einde \*\//, 'const storingsdienst = null; function storingsdienstVoorKaart() { return null; } function storingsdienstInfo() { return { module: false }; } async function storingsdienstTik() {}') +
       '\novisAms = function () { return st.klok; };\nreturn { ovisTik, ovisInfo, ovisStartScript, ovisStaatLees, ovis };');
