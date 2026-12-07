@@ -81,7 +81,8 @@
 // Flow ingebouwd (PANORAMA_FLOW, één keer neergezet). Veld `beelden` met 2–8 foto's (heel album van hooguit 8, of los in de volgorde waarin
 // David ze koos; geen filmpje), keuze projectie cylindrical (standaard) of rectilinear. motorPanorama hergebruikt de stukken van motorSplat:
 //   splatPoort (hartslag, ComfyUI-rij leeg, VRAM ≥ gpu_mib_schatting), splatFotosKlaar (Immich → splat-voor: rechtop, ≤ 1600 px, zonder
-//   metadata; daarna de toets: lange zijde ≥ 1024 en dezelfde beeldverhouding ± 1 %, anders mislukt zonder dat er iets naar Olares ging),
+//   metadata; nooit kleiner dan 1024, een kleinere foto blijft zo; daarna de toets op dezelfde beeldverhouding ± 1 %, anders mislukt zonder
+//   dat er iets naar Olares ging),
 //   taakmap st-<id> met taak.json { soort, projectie, doelbeeld: avg } en invoer/01.jpg … (volgorde = keuze), splatVolg (fase uit stand.json,
 //   bv. "schilderen tegel 2"; grens 62 min, de loper stopt zelf na 60), netwerktoets met alleen_hami: het rekenproces mag alleen de verbinding
 //   van Olares' GPU-deler naar zijn scheduler hebben (tcp 10.233.x.x:6000), netwerkpogingen 0.
@@ -2800,8 +2801,9 @@ function maak(deps) {
     const maten = fk.maten;
     if (fotos.length < SP.pano_min || fotos.length > SP.pano_max) { opruim(); return { fout: 'er bleven ' + fotos.length + ' bruikbare foto\'s over (2 tot 8 nodig)' + niets }; }
     if (!maten || maten.length !== fotos.length) { opruim(); return { fout: 'de maten van de foto\'s zijn niet te meten' + niets }; }
+    // lange zijde: splat-voor verkleint tot 1600 (nooit onder 1024); een kleinere foto blijft op zijn eigen maat (de proeffoto's van de makers zijn 800 px)
     const klein = maten.filter(function (m) { return Math.max(m[0], m[1]) < SP.pano_zijde_min; }).length;
-    if (klein) { opruim(); return { fout: klein + ' foto(\'s) zijn aan de lange kant kleiner dan ' + SP.pano_zijde_min + ' pixels; kies grotere foto\'s' + niets }; }
+    if (klein) t.splat.klein = klein;
     const vh = maten.map(function (m) { return m[0] / m[1]; });
     if (Math.max.apply(null, vh) / Math.min.apply(null, vh) > 1.01) {
       opruim();
@@ -2829,17 +2831,22 @@ function maak(deps) {
     const pp = path.join(out, 'panorama.png');
     let kop = Buffer.alloc(0);
     try { const fd = fs.openSync(pp, 'r'); try { kop = Buffer.alloc(24); fs.readSync(fd, kop, 0, 24, 0); } finally { fs.closeSync(fd); } } catch (e) {}
-    const maat = pngMaat(kop);
-    if (!maat) { try { fs.rmSync(pp, { force: true }); } catch (e) {} return { fout: 'de 3D-app gaf geen geldig panorama (geen PNG)' }; }
+    // kop eerst (goedkoop), dan volledig decoderen met een pixelgrens (review r1 ZOU 1)
+    const pt2 = pngMaat(kop) ? await beeldPy(['pano-toets', pp], SP.voor_ms) : { ok: false };
+    if (!pt2.ok) { try { fs.rmSync(pp, { force: true }); } catch (e) {} return { fout: 'de 3D-app gaf geen geldig panorama' + (pt2.reden ? ' (' + pt2.reden + ')' : ' (geen PNG)') }; }
+    const maat = { breed: pt2.breed, hoog: pt2.hoog };
     let naamUit = 'panorama.png', bytes = pk.bytes;
     if (pk.bytes > GRENS.bestand_max) {
-      // groter dan wat Bestanden bewaart: JPEG 92 (alleen de pixels) in plaats van de PNG
+      // groter dan wat Bestanden bewaart: JPEG (alleen de pixels), zo nodig lagere kwaliteit of kleiner tot hij past (review r1 ZOU 2)
       t.fase = 'panorama verkleinen tot JPEG';
-      const j = await beeldPy(['pano-jpeg', pp, path.join(out, 'panorama.jpg')], SP.voor_ms);
+      const j = await beeldPy(['pano-jpeg', pp, path.join(out, 'panorama.jpg'), String(GRENS.bestand_max)], SP.voor_ms);
       try { fs.rmSync(pp, { force: true }); } catch (e) {}
-      if (!j.ok) return { fout: 'het panorama is groter dan 20 MB en omzetten naar JPEG mislukte: ' + j.reden };
-      naamUit = 'panorama.jpg'; bytes = j.bytes;
-      t.noot = (t.noot ? t.noot + '; ' : '') + 'het panorama als PNG was ' + Math.round(pk.bytes / 1e6) + ' MB: bewaard als JPEG';
+      let jb = 0;
+      try { jb = fs.lstatSync(path.join(out, 'panorama.jpg')).size; } catch (e) {}
+      if (!j.ok || !jb || jb > GRENS.bestand_max) { try { fs.rmSync(path.join(out, 'panorama.jpg'), { force: true }); } catch (e) {} return { fout: 'het panorama is groter dan 20 MB en omzetten naar JPEG mislukte' + (j.reden ? ': ' + j.reden : '') }; }
+      naamUit = 'panorama.jpg'; bytes = jb;
+      if (j.breed !== maat.breed) { maat.breed = j.breed; maat.hoog = j.hoog; }
+      t.noot = (t.noot ? t.noot + '; ' : '') + 'het panorama als PNG was ' + Math.round(pk.bytes / 1e6) + ' MB: bewaard als JPEG' + (j.kwaliteit && j.kwaliteit < 92 ? ' (kwaliteit ' + j.kwaliteit + ')' : '');
     }
     const rk = t.meting && t.meting.rekenen ? t.meting.rekenen : {};
     Object.assign(t.splat, { panorama: [maat.breed, maat.hoog], bestand: naamUit, bytes: bytes, rekenen_s: Number(v.k.duur_s) || null,

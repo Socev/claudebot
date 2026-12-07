@@ -49,6 +49,8 @@ import os
 Image.frombytes('RGB', (3000, 2600), os.urandom(3000 * 2600 * 3)).save(d + '/groot.png', compress_level=1)
 `, [B]);
 const GROOT = fs.statSync(path.join(B, 'groot.png')).size;
+// kapotte PNG: geldige kop, afgekapt midden in de beelddata (review r1 ZOU 1)
+fs.writeFileSync(path.join(B, 'kapot.png'), fs.readFileSync(path.join(B, 'groot.png')).subarray(0, 4000));
 
 // ── nep-Immich ──
 const IM = { assets: {}, albums: {} };
@@ -195,7 +197,7 @@ const loperTimer = setInterval(lopertik, 30);
     && /^2\d\d \d{1,2} /.test(g2.kleur[0]) && /^2\d\d 2\d\d /.test(g2.kleur[1]), [t.status, t.reden, g2.kleur]);
 
   // ── vóór het indienen: vorm en maat ──
-  const nGezien = NL.gezien.length;
+  let nGezien = NL.gezien.length;
   r = await maak({ immich: [rood, zetFoto('staand.jpg')] });
   t = await wacht(r.taak.id);
   toets('v1 staand naast liggend = mislukt met uitleg, niets naar de 3D-app', t.status === 'mislukt' && /niet dezelfde vorm/.test(t.reden) && /niets naar de videokaart/.test(t.reden) && NL.gezien.length === nGezien, [t.status, t.reden]);
@@ -205,8 +207,8 @@ const loperTimer = setInterval(lopertik, 30);
   toets('v3 EXIF-gedraaide foto telt rechtop (staand) = andere vorm', t.status === 'mislukt' && /niet dezelfde vorm/.test(t.reden), [t.status, t.reden]);
   r = await maak({ immich: [zetFoto('klein.jpg'), zetFoto('klein.jpg')] });
   t = await wacht(r.taak.id);
-  toets('v4 kleiner dan 1024 px = mislukt met uitleg', t.status === 'mislukt' && /kleiner dan 1024/.test(t.reden) && NL.gezien.length === nGezien, [t.status, t.reden]);
-
+  const gk = NL.gezien[NL.gezien.length - 1];
+  toets('v4 foto kleiner dan 1024 px gaat door op eigen maat (niet vergroot, geteld)', t.status === 'klaar' && gk.kleur.every((k) => / 800 600$/.test(k)) && t.splat.klein === 2, [t.status, t.reden, gk && gk.kleur, t.splat]);
   // ── netwerk ──
   NL.scenario = standaard(); NL.scenario.klaar.netwerk.rekenproces_details = ['tcp 10.233.98.105:8080 01'];
   r = await maak({ immich: [rood, groen] });
@@ -237,6 +239,16 @@ const loperTimer = setInterval(lopertik, 30);
   const bj = bewaard[r.taak.id];
   toets('l3 PNG > 20 MB (' + Math.round(GROOT / 1e6) + ' MB) = JPEG 92 in Bestanden met noot', GROOT > 20 * 1024 * 1024 && t.status === 'klaar' && bj && bj.length === 1 && bj[0].naam === 'panorama.jpg'
     && bj[0].bytes[0] === 0xff && bj[0].bytes.length < 20 * 1024 * 1024 && /JPEG/.test(t.noot || ''), [t.status, t.reden, t.noot, bj && bj.map((x) => [x.naam, x.bytes.length])]);
+  NL.scenario = standaard(); NL.scenario.uit = 'kapot.png';
+  r = await maak({ immich: [rood, groen] });
+  t = await wacht(r.taak.id);
+  toets('l5 PNG met geldige kop maar kapotte beelddata = mislukt (volledig gedecodeerd), niets bewaard', t.status === 'mislukt' && /geen geldig panorama \(het panorama is onleesbaar\)/.test(t.reden) && !bewaard[r.taak.id], t.reden);
+  const PYS = path.join(__dirname, '..', 'studio-beeld.py');
+  const pj = (max, doel) => { try { return JSON.parse(execFileSync('python3', ['-I', PYS, 'pano-jpeg', path.join(B, 'groot.png'), doel, String(max)]).toString()); } catch (e) { return JSON.parse(String(e.stdout)); } };
+  const j1 = pj(1500000, path.join(W, 'j1.jpg'));
+  toets('l6 pano-jpeg: past hij niet, dan lagere kwaliteit/kleiner tot ≤ grens (1,5 MB)', j1.ok === true && fs.statSync(path.join(W, 'j1.jpg')).size <= 1500000 && j1.bytes === fs.statSync(path.join(W, 'j1.jpg')).size && (j1.kwaliteit < 92 || j1.breed < 3000), j1);
+  const j2 = pj(1000, path.join(W, 'j2.jpg'));
+  toets('l7 pano-jpeg: onhaalbare grens = nette weigering, geen bestand', j2.ok === false && /past ook als JPEG niet/.test(j2.reden) && !fs.existsSync(path.join(W, 'j2.jpg')), j2);
   toets('l4 geen fouten gelogd', fouts.length === 0, fouts);
 
   // ── minuutronde: proefmap met een ander voorvoegsel blijft staan; eigen weesmap gaat weg ──

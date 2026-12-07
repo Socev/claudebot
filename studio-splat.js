@@ -32,7 +32,7 @@ const SPLAT = {
   // alleen privé-IPv4 telt (een openbaar antwoord zet nooit het internet open). Lukt het opzoeken niet: geen host toegestaan (dicht).
   olares_host: 'primumnonnocere.olares.com',
   // wv4654: taaksoort panorama (AnyStitch, loper 0.3.0). De loper stopt zelf na 3600 s; de pod wacht iets langer zodat de loper eerst stopt.
-  // 2–8 foto's, lange zijde nooit onder 1024 px (splat-voor maakt hooguit 1600; Immichs grote voorbeeld is ± 1440).
+  // 2–8 foto's; verkleinen nooit onder 1024 px lange zijde (splat-voor maakt hooguit 1600; Immichs grote voorbeeld is ± 1440); kleiner blijft zo.
   pano_min: 2, pano_max: 8, pano_grens_ms: 62 * 60 * 1000, pano_uit_max: 200 * 1000 * 1000, pano_zijde_min: 1024,
   // wv4654: voorvoegsel van de taakmappen. Alleen een toets of een losse proef zet een ander (de minuutronde van de draaiende pod kijkt alleen
   // naar het eigen voorvoegsel; zo houdt een proef van minuten zijn map).
