@@ -272,7 +272,7 @@ const LOPER_DAVID_NA_MS = 10 * 60 * 1000;
 // (socev-rechten na-ronde, ACL-toets, zegel als slot op de skill); niet groen = geen ronde, box-rij (1×/dag per sessie), /health.
 // Ontbreekt managers-poort.js in de release, dan ook geen ronde (dicht). Herzegelen na een skillwijziging (machinekamer):
 // node /opt/data/app/current/managers-poort.js zegel <sessie|alle> --door "<wvNNN: wat>"
-const MANAGER_POORT_SESSIES = new Set(['ciso', 'data-manager', 'design-manager', 'ui-manager', 'mrlean']);
+const MANAGER_POORT_SESSIES = new Set(['ciso', 'data-manager', 'design-manager', 'ui-manager', 'mrlean', 'model-manager']);   // wv4641: Model-manager
 const MANAGERS_ZEGEL = serverPad('managers_zegel', process.env.MANAGERS_ZEGEL, '/opt/data/managers/zegel.json', serverProefDeel('managers-zegel.json'));
 // wv998: de vier draaien met cwd = een eigen werkmap buiten de vault (vaste CLAUDE.md uit de release, eigen geheugen); de poort maakt
 // en toetst hem. Zo laadt een ronde geen vault-CLAUDE.md, geneste CLAUDE.md of gedeeld auto-memory (socev-schrijfbaar). ws blijft vault.
@@ -3019,6 +3019,7 @@ const LESSEN_DOMEIN = {
   'design-manager': 'machine', // wv845
   'ui-manager': 'machine',     // wv896 (Fable diffreview #8)
   'mrlean': 'machine',         // wv2430
+  'model-manager': 'machine',  // wv4641 (pod-ronde, geen taalmodel; de afwerkrij is machinekamer)
   'dagsamenvatting': 'machine'  // wv589
 };
 (typeof CODE_IDS === 'undefined' ? [] : CODE_IDS).forEach(function (id) { LESSEN_DOMEIN[CODE_APPS.SESSIE_VOOR + id] = 'machine'; });   // wv3227: OVIS Code = machinekamerwerk
@@ -37700,7 +37701,7 @@ const SOCEV_ENV_EXTRA = {
 // slotregel (zelfde formaat; n8n en managers.js ongewijzigd). DATUM uit de prompt; '- OP AFROEP]' in de kop = --afroep.
 // DEKT NIET: het script draait mk-scripts-code met PAT en service role (mk-scripts is 0700 claude; spoor in de managers-poort, het
 // script ook onder spoor); de afwerkrij leest socev-tekst met de volle machinekamer-omgeving (zoals elke machinekamer-beurt).
-const MANAGER_POD_RONDE = { 'design-manager': 'design', 'ui-manager': 'ui', 'mrlean': 'mrlean' };
+const MANAGER_POD_RONDE = { 'design-manager': 'design', 'ui-manager': 'ui', 'mrlean': 'mrlean', 'model-manager': 'model-manager' };   // wv4641: Model-manager (meet.py, openbare catalogi)
 const POD_RONDE_SCRIPT = (!SERVER_ECHT && process.env.POD_RONDE_SCRIPT) || '/opt/data/mk-scripts/managers-pod/pod-ronde.py';
 const POD_RONDE_ENV = ['PATH', 'HOME', 'TZ', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH', 'RELEASE_SHA', 'PORT', 'SUPABASE_URL', 'SB_SQL_LOKAAL', 'SUPABASE_SERVICE_ROLE'];   // wv3896: zonder beheertoken, wel de schakelaar (Codex MOET 1)
 const POD_RONDE_MAX_MS = 25 * 60 * 1000;

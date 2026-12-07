@@ -30,7 +30,7 @@ vm.runInContext(code + '\nthis.args = podRondeArgs; this.draai = podRondeDraai; 
   toets('op afroep: --afroep', a2.slice(-1)[0] === '--afroep' && a2.indexOf('2026-11-11') > 0, JSON.stringify(a2));
   const a3 = ctx.args('design', 'tekst met OP AFROEP] middenin en zonder datum');
   toets('geen datum: Amsterdam vandaag; OP AFROEP alleen in de kop telt', /^\d{4}-\d{2}-\d{2}$/.test(a3[4]) && a3.indexOf('--afroep') < 0, JSON.stringify(a3));
-  toets('drie sessies op de pod-ronde', JSON.stringify(ctx.M) === '{"design-manager":"design","ui-manager":"ui","mrlean":"mrlean"}');
+  toets('vier sessies op de pod-ronde (wv4641: Model-manager)', JSON.stringify(ctx.M) === '{"design-manager":"design","ui-manager":"ui","mrlean":"mrlean","model-manager":"model-manager"}');
   const r = await ctx.draai('ui', 'DATUM = 2026-11-07');
   const env = JSON.parse((/ENV (.*)/.exec(r.output) || [, '[]'])[1]);
   toets('kind krijgt geen API_SECRET/N8N_API_KEY en geen beheertoken (wv3896; alleen POD_RONDE_ENV)', env.indexOf('API_SECRET') < 0 && env.indexOf('N8N_API_KEY') < 0 && env.indexOf('SUPABASE_MCP_TOKEN') < 0 && env.every((k) => ['PATH','HOME','TZ','LANG','PLAYWRIGHT_BROWSERS_PATH','RELEASE_SHA','PORT','SUPABASE_URL','SB_SQL_LOKAAL','SUPABASE_MCP_TOKEN','SUPABASE_SERVICE_ROLE','LC_CTYPE'].indexOf(k) >= 0), env.join(','));

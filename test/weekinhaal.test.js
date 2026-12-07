@@ -232,10 +232,10 @@ test('opruimen wist rondes ouder dan 60 dagen', async () => {
   st.nu += 61 * 24 * UUR; m.opruimen();
   assert.deepEqual(m.staat().rondes, {});
 });
-test('vaste lijst: tien stromen, elk met hartslagcomponent en sessie of ronde', () => {
-  assert.equal(W.LIJST.length, 10);
+test('vaste lijst: elf stromen (wv4641: Model-manager), elk met hartslagcomponent en sessie of ronde', () => {
+  assert.equal(W.LIJST.length, 11);
   for (const x of W.LIJST) { assert.ok(x.id && x.comp && x.naam); assert.ok(!!x.sessie !== !!x.ronde, x.naam); }
-  assert.equal(new Set(W.LIJST.map((x) => x.id)).size, 10);
+  assert.equal(new Set(W.LIJST.map((x) => x.id)).size, 11);
 });
 
 // ── koppeling in server.js (knipsel tussen /* weekinhaal:begin */ en /* weekinhaal:eind */ in een vm) ──

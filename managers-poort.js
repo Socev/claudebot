@@ -163,7 +163,10 @@ function config(V, D) {
       code: [path.join(D, 'mk-scripts', 'ui-manager'), wv, path.join(D, 'socev-site', 'secretpoort.js'), vv,
         path.join(D, 'mk-scripts', 'design-manager', 'nep', 'maak-socev-app.cjs'), pr] },
     // wv2430 MrLean: meet.py leest werkvoorraad, voor_jou, hartslag (SELECT), vragen.json/audit.jsonl (tellingen) en vaultpagina's
-    mrlean: { slot: [path.join(S, 'mrlean'), wachter], code: [path.join(D, 'mk-scripts', 'mrlean'), wv, vv, path.join(D, 'socev-site', 'secretpoort.js'), pr] }
+    mrlean: { slot: [path.join(S, 'mrlean'), wachter], code: [path.join(D, 'mk-scripts', 'mrlean'), wv, vv, path.join(D, 'socev-site', 'secretpoort.js'), pr] },
+    // wv4641 Model-manager: geen taalmodel en geen skill (de ronde leest niets uit de vault), dus een leeg slot; meet.py/register.py/AFWERK.md
+    // staan onder ACL + spoor. Het oordeel doet de afwerkrij (machinekamer) volgens mk-scripts/model-manager/AFWERK.md.
+    'model-manager': { slot: [], code: [path.join(D, 'mk-scripts', 'model-manager'), wv, vv, path.join(D, 'socev-site', 'secretpoort.js'), pr] }
   };
 }
 

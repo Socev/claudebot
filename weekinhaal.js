@@ -29,6 +29,7 @@ const LIJST = [
   { id: 'B5BlzKh4YSeT1xra', naam: 'AI - Design Manager', comp: 'design_manager', sessie: 'design-manager' },
   { id: 'fyOInqi5keQTUG5Y', naam: 'AI - UI Manager', comp: 'ui_manager', sessie: 'ui-manager' },
   { id: '7PzT2InwDZQo1acS', naam: 'AI - MrLean', comp: 'mrlean', sessie: 'mrlean' },
+  { id: 'DdhETt7TqefoW6Xt', naam: 'AI - Model-manager', comp: 'model_manager', sessie: 'model-manager' },   // wv4641
   { id: 'I8Zp1BVfmcknTGmp', naam: 'AI - Systeemrapport', comp: 'systeemrapport', sessie: 'structuur-wachter' },
   { id: 'sYkXgXKcZx4nDndO', naam: 'AI - Vault-Conciërge', comp: 'vault_concierge', sessie: 'vault-concierge' },
   { id: 'OcLEvP7xgEd9khA3', naam: 'AI - Research-scout', comp: 'research_scout', sessie: 'research-scout' },
