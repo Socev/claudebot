@@ -29,7 +29,9 @@
 #                                         ≤ 50 MP vóór het decoderen, type uit de bytes (JPEG/PNG/WEBP), volledig decoderen, rechtop (EXIF), RGB,
 #                                         lange zijde ≤ 1600 px, opnieuw opgeslagen als JPEG 92 uit alleen de pixels (geen EXIF, XMP, ICC, GPS),
 #                                         als <uit-map>/01.jpg … 32.jpg; plus voorbeeld.jpg (eerste foto, 480 px). Toets na afloop: geen APP1/APP2/
-#                                         APP13-segment in de uitvoer. Een onleesbare foto wordt overgeslagen (geteld); JSON: n, overgeslagen.
+#                                         APP13-segment in de uitvoer. Een onleesbare foto wordt overgeslagen (geteld); JSON: n, overgeslagen,
+#                                         maten (wv4654: [breed, hoog] per foto, in volgorde).
+#   pano-jpeg <in.png> <uit.jpg>          (wv4654, Panorama) PNG van de 3D-app → JPEG 92 uit alleen de pixels (als hij te groot is voor Bestanden).
 #   video-kies <in-map> <uit-map> <n>     (wv4185, Film → 3D) <in-map> = beeldjes die ffmpeg gelijkmatig uit één filmpje haalde (JPEG, op
 #                                         volgorde). Verdeelt ze in n gelijke stukken en kiest per stuk het SCHERPSTE beeldje (variantie van de
 #                                         randen op 320 px grijs): bij lopen door een kamer is een deel van de beeldjes bewogen. Schrijft de
@@ -440,7 +442,25 @@ def splat_voor(in_map, uit_map):
         im.close()
     if n < 2:
         klaar(2, ok=False, reden="minder dan 2 bruikbare foto's (%d overgeslagen)" % over, n=n, overgeslagen=over)
-    klaar(0, ok=True, n=n, overgeslagen=over, lange_zijde_max=max(max(b, h) for b, h in maten))
+    # wv4654: maten per foto (in volgorde) voor de panorama-toets op beeldverhouding en lange zijde
+    klaar(0, ok=True, n=n, overgeslagen=over, lange_zijde_max=max(max(b, h) for b, h in maten), maten=[list(m) for m in maten])
+
+
+def pano_jpeg(bron, doel):
+    # wv4654: panorama (PNG van de 3D-app, al via een fd gekopieerd naar de werkmap) groter dan de grens van Bestanden → JPEG 92 zonder metadata
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = int(DECODE_MAX_MP * 1_000_000)
+    warnings.simplefilter("error", Image.DecompressionBombWarning)
+    try:
+        im = Image.open(bron, formats=["PNG"])
+        im.load()
+        data, maat = schoon_jpeg(im.convert("RGB"), 100000, 92)
+    except Exception:
+        klaar(2, ok=False, reden="het panorama is onleesbaar")
+    fd = os.open(doel, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    klaar(0, ok=True, breed=maat[0], hoog=maat[1], bytes=len(data))
 
 
 VIDEO_KANDIDATEN_MAX = 400
@@ -495,11 +515,13 @@ def video_kies(in_map, uit_map, n):
 
 
 def main(a):
-    grenzen(600 if a[:1] in (["splat-voor"], ["video-kies"]) else 90)
+    grenzen(600 if a[:1] in (["splat-voor"], ["video-kies"], ["pano-jpeg"]) else 90)
     if len(a) == 4 and a[0] == "video-kies" and a[3].isdigit() and 2 <= int(a[3]) <= SPLAT_MAX:
         video_kies(a[1], a[2], int(a[3]))
     if len(a) == 3 and a[0] == "splat-voor":
         splat_voor(a[1], a[2])
+    if len(a) == 3 and a[0] == "pano-jpeg":
+        pano_jpeg(a[1], a[2])
     if a and a[0].startswith("pijp-"):
         pijp(a)
     if len(a) == 4 and a[0] == "neem":

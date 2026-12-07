@@ -75,6 +75,18 @@
 // Opruimen (minuutronde): ruw.ply na 30 dagen; st-*-mappen van geen lopende taak, ouder dan 1 uur, alleen na klaar.json of als de app
 // niet (meer) bezig is. Een scène blijft tot David hem wist (POST /app/studio/splat/<id>/verwijder: map + voorbeeld in Bestanden).
 // Hulpstukken voor de gedeelde taakmap: studio-splat.js (ontbreekt die, dan staat de flow op "kapot", de rest van Studio werkt gewoon).
+//
+// PANORAMA (wv4654, vervolg op wv4633, 7-12-2026). Zesde motor `panorama`: dezelfde Olares-app (loper 0.3.0) met taaksoort "panorama" (AnyStitch v1:
+// Depth Anything 3 schat diepte en camerastand, FLUX.2-klein schildert de naden dicht). Alleen privé (FLUX Non-Commercial, DA3 CC BY-NC).
+// Flow ingebouwd (PANORAMA_FLOW, één keer neergezet). Veld `beelden` met 2–8 foto's (heel album van hooguit 8, of los in de volgorde waarin
+// David ze koos; geen filmpje), keuze projectie cylindrical (standaard) of rectilinear. motorPanorama hergebruikt de stukken van motorSplat:
+//   splatPoort (hartslag, ComfyUI-rij leeg, VRAM ≥ gpu_mib_schatting), splatFotosKlaar (Immich → splat-voor: rechtop, ≤ 1600 px, zonder
+//   metadata; daarna de toets: lange zijde ≥ 1024 en dezelfde beeldverhouding ± 1 %, anders mislukt zonder dat er iets naar Olares ging),
+//   taakmap st-<id> met taak.json { soort, projectie, doelbeeld: avg } en invoer/01.jpg … (volgorde = keuze), splatVolg (fase uit stand.json,
+//   bv. "schilderen tegel 2"; grens 62 min, de loper stopt zelf na 60), netwerktoets met alleen_hami: het rekenproces mag alleen de verbinding
+//   van Olares' GPU-deler naar zijn scheduler hebben (tcp 10.233.x.x:6000), netwerkpogingen 0.
+//   Uitkomst uit/panorama.png via een fd-kopie naar de taakmap van de pod, de gedeelde taakmap (met Davids foto's) meteen weg; PNG > 20 MB
+//   wordt JPEG 92 (studio-beeld.py pano-jpeg). Bestanden: alleen panorama.png (gemeten 7-12: 1,5–1,7 MB bij 2 en 8 foto's).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -154,6 +166,8 @@ function pngMaat(b) {
   if (!b || b.length < 24 || b[0] !== 0x89 || b.subarray(1, 4).toString('latin1') !== 'PNG' || b.subarray(12, 16).toString('latin1') !== 'IHDR') return null;
   return { breed: b.readUInt32BE(16), hoog: b.readUInt32BE(20) };
 }
+// wv4654: flow Panorama (leesbare kopie: studio-flows/panorama/flow.yaml; test/studio-wv4654.test.js houdt ze gelijk)
+const PANORAMA_FLOW = {"titel": "Panorama", "uitleg": "Naait 2 tot 8 overlappende foto's aan elkaar tot één panorama, ook als je tussen de foto's een stap opzij deed. Kies ze van links naar rechts (of in de volgorde waarin je ze nam). Rekent op de eigen videokaart (Olares, AnyStitch); niets gaat naar buiten.", "waarschuwing": "Alleen privé: de modellen (FLUX.2-klein, Depth Anything 3) mogen niet voor iets zakelijks of GHAWA. Alleen je eigen foto's, nooit iets uit de praktijk of met patiënten.", "motor": "panorama", "status": "proef", "uitvoer": "beeld", "bron": "Olares-app splat, taaksoort panorama (AnyStitch v1 + FLUX.2-klein-base-9B + Depth Anything 3 Giant; FLUX Non-Commercial en CC BY-NC: alleen privé); wv4633/wv4654. Ingebouwd in studio.js (PANORAMA_FLOW); dit bestand is de leesbare kopie.", "tijd": "± 3–10 min (2 foto's ± 3 min, 8 foto's ± 10 min)", "max_seconden": 1800, "gpu_mib_schatting": 21000, "max_per_dag": 8, "prijs": {"eenheid": "panorama", "bedrag": 0, "bron": "lokaal op Olares"}, "velden": [{"naam": "fotos", "label": "2–8 overlappende foto's (heel album of losse)", "soort": "beelden", "verplicht": true}, {"naam": "projectie", "label": "Vorm", "soort": "keuze", "verplicht": true, "standaard": "cylindrical", "opties": [{"label": "Rond (breed rondkijken)", "waarde": "cylindrical", "uitleg": "Voor een brede blik om je heen: rechte lijnen buigen iets aan de randen."}, {"label": "Plat (gevel, muur, 2–3 foto's)", "waarde": "rectilinear", "uitleg": "Rechte lijnen blijven recht; past bij een smal stuk, zoals een gevel of muurschildering."}]}]};
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LEEG_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');   // 1×1
 function beeldSoort(b) {
@@ -434,6 +448,19 @@ function maak(deps) {
   const MERK = deps.merk || null;   // wv2984: pad van het incognito-merkbestand (null = geen geheime taken)
   // wv3272: motor splat; deps.splat = alleen de toets (paden, tempo); deps.box(kop, regels) = box-rij in de machinekamer
   const SP = splatLib() ? splatLib().cfgVan(deps.splat) : null;
+  // wv4654: ingebouwde flow Panorama. De release bevat geen studio-flows/, dus de pod zet hem één keer neer als de map nog ontbreekt
+  // (bestaat hij al, ook aangepast, dan niets). Zo ziet een oudere pod hem nooit als "onbekende motor".
+  if (deps.ingebouwd !== false) {
+    const doel = path.join(FLOWS, 'panorama');
+    try {
+      if (!fs.existsSync(doel)) {
+        fs.mkdirSync(path.join(doel + '.nieuw'), { recursive: true });
+        fs.writeFileSync(path.join(doel + '.nieuw', 'flow.yaml'), JSON.stringify(PANORAMA_FLOW, null, 1) + '\n', { mode: 0o644 });
+        fs.renameSync(doel + '.nieuw', doel);
+        log('studio flow panorama neergezet (ingebouwd)');
+      }
+    } catch (e) { fout('studio-ingebouwd', e); }
+  }
   st.splatIds = new Map();     // taak-id → asset-ids (alleen in het geheugen)
   st.splatHangt = null;        // { taak, naam, sinds, lang, box } zolang de app een stop niet bevestigde
 
@@ -537,7 +564,7 @@ function maak(deps) {
           ram_mib_schatting: Math.max(0, Math.min(200000, Number(y.ram_mib_schatting) || 0)), vrij_na: y.vrij_na === true, zonder_taalmodel: y.zonder_taalmodel === true,
           fps: Math.max(8, Math.min(30, Math.round(Number(y.fps) || 16))),   // wv3266: beelden per seconde van de mp4 (uitvoer video)
         });
-        if (['comfyui', 'piper', 'elevenlabs', 'splat'].indexOf(f.motor) < 0) f.fout = 'onbekende motor';
+        if (['comfyui', 'piper', 'elevenlabs', 'splat', 'panorama'].indexOf(f.motor) < 0) f.fout = 'onbekende motor';   // wv4654: panorama
         f.waarschuwing = schoon(y.waarschuwing, 240) || null;   // wv3272: vast schermzinnetje van de flow
         if (['proef', 'actief', 'uit'].indexOf(f.status) < 0) f.fout = 'onbekende status';
         if (f.motor === 'comfyui') f.api = JSON.parse(fs.readFileSync(path.join(FLOWS, n, 'flow.json'), 'utf8'));
@@ -547,11 +574,23 @@ function maak(deps) {
         else if (nBeeld && f.motor !== 'comfyui') f.fout = 'een foto als invoer kan alleen bij ComfyUI';
         // wv3272: meerdere foto's alleen bij motor splat, precies één zo'n veld; zonder studio-splat.js kan het niet
         const nBeelden = f.velden.filter(function (v) { return v.soort === 'beelden'; }).length;
-        if (nBeelden && f.motor !== 'splat') f.fout = 'meerdere foto\'s als invoer kan alleen bij de 3D-motor';
+        if (nBeelden && f.motor !== 'splat' && f.motor !== 'panorama') f.fout = 'meerdere foto\'s als invoer kan alleen bij de 3D-motor';
         if (f.motor === 'splat') {
           f.uitvoer = '3d';
           if (nBeelden !== 1 || nBeeld) f.fout = 'een 3D-flow heeft precies één veld met foto\'s nodig';
           else if (!SP) f.fout = 'de 3D-onderdelen ontbreken in deze versie van de pod';
+        }
+        if (f.motor === 'panorama') {
+          // wv4654: één PNG in Bestanden; 2–8 foto's (album of los, geen filmpje); de grenzen komen uit de pod, niet uit flow.yaml
+          f.uitvoer = 'beeld';
+          if (nBeelden !== 1 || nBeeld) f.fout = 'een panorama-flow heeft precies één veld met foto\'s nodig';
+          else if (!SP) f.fout = 'de 3D-onderdelen ontbreken in deze versie van de pod';
+          else f.velden = f.velden.map(function (v) {
+            if (v.soort !== 'beelden') return v;
+            const o = Object.assign({}, v, { min: SP.pano_min, max: SP.pano_max, bron: ['immich_album', 'immich'], doel: 'panorama' });
+            delete o.film;
+            return o;
+          });
         }
         if (f.motor === 'elevenlabs') {
           // wv782: betaald. Tarieven en modellen uit de pod (ELEVEN), nooit uit flow.yaml: een flow kan zichzelf niet goedkoper maken.
@@ -726,7 +765,8 @@ function maak(deps) {
     return { id: f.id, titel: f.titel, uitleg: f.uitleg || '', motor: f.motor,
       motor_naam: f.motor === 'router' ? 'lokaal · FlowStudio via Router' : f.motor === 'piper' ? 'lokaal · Piper op de pod (CPU)'
         : f.motor === 'elevenlabs' ? 'betaald · ElevenLabs via Router (de tekst gaat naar ElevenLabs, VS)'
-        : f.motor === 'splat' ? 'lokaal · 3D-app op Olares (eigen videokaart)' : 'lokaal · ComfyUI rechtstreeks',
+        : f.motor === 'splat' ? 'lokaal · 3D-app op Olares (eigen videokaart)'
+        : f.motor === 'panorama' ? 'lokaal · 3D-app op Olares (eigen videokaart, AnyStitch; alleen privé)' : 'lokaal · ComfyUI rechtstreeks',   // wv4654
       waarschuwing: f.waarschuwing || null,   // wv3272
       status: f.status, uitvoer: f.uitvoer, klaar: klaar, reden: f.fout || f.reden || (f.status === 'uit' ? 'staat uit' : null),
       prijs: f.betaald ? 'ElevenLabs-credits · ± 1 credit per 2 tekens (v3 en Multilingual 1 per teken)' : 'gratis', tijd: f.tijd || '',
@@ -754,7 +794,7 @@ function maak(deps) {
     // wv782: een betaalde flow zonder Router-sleutel wacht (kopie: het cache-object van lokaleFlows blijft schoon)
     Object.keys(lok).forEach(function (k) {
       const f = lok[k];
-      if (f.motor === 'splat' && !f.fout) { const r = splatReden(); if (r) { lijst.push(Object.assign({}, f, { reden: r })); return; } }   // wv3272
+      if ((f.motor === 'splat' || f.motor === 'panorama') && !f.fout) { const r = splatReden(); if (r) { lijst.push(Object.assign({}, f, { reden: r })); return; } }   // wv3272
       if (f.betaald && !f.fout && !sleutel) lijst.push(Object.assign({}, f, { reden: sleutelFout ? 'de kluis is nu niet bereikbaar; de Router-sleutel kan niet gelezen worden' : 'wacht op de Router-sleutel (router_studio_key)' }));
       else lijst.push(f);
     });
@@ -811,18 +851,22 @@ function maak(deps) {
       } else if (v.soort === 'schakel') {
         w = w === true || w === 'true' || w === 1;
       } else if (v.soort === 'beelden') {
-        // wv3272: heel Immich-album of 2–32 losse foto's uit Immich; ids alleen als UUID
+        // wv3272: heel Immich-album of 2–32 losse foto's uit Immich; ids alleen als UUID. wv4654: grenzen en bronnen per veld (panorama 2–8, geen filmpje)
+        const bronMag = function (b) { return !Array.isArray(v.bron) || v.bron.indexOf(b) >= 0; };
+        const mn = Number.isInteger(v.min) ? v.min : 2, mx = Number.isInteger(v.max) ? v.max : 32;
         if (w && typeof w === 'object' && !Array.isArray(w) && typeof w.immich_album === 'string') {
+          if (!bronMag('immich_album')) return { fout: v.label + ': een heel album kan hier niet; kies losse foto\'s' };
           if (!UUID_RE.test(w.immich_album)) return { fout: v.label + ': onbekend album in Immich' };
           w = { album: w.immich_album };
         } else if (w && typeof w === 'object' && Array.isArray(w.immich)) {
           const l = w.immich.map(String);
-          if (l.length < 2 || l.length > 32) return { fout: v.label + ': kies 2 tot 32 foto\'s' };
+          if (l.length < mn || l.length > mx) return { fout: v.label + ': kies ' + mn + ' tot ' + mx + ' foto\'s' };
           if (!l.every(function (x) { return UUID_RE.test(x); })) return { fout: v.label + ': onbekende foto in Immich' };
           if (new Set(l).size !== l.length) return { fout: v.label + ': een foto staat er twee keer in' };
           w = { los: l };
         } else if (w && typeof w === 'object' && !Array.isArray(w) && typeof w.immich_video === 'string') {
           // wv4185: één filmpje uit Immich
+          if (!bronMag('immich_video')) return { fout: v.label + ': een filmpje kan hier niet; kies foto\'s' };
           if (!UUID_RE.test(w.immich_video)) return { fout: v.label + ': onbekend filmpje in Immich' };
           w = { video: w.immich_video };
         } else return { fout: v.label + ': kies een album, foto\'s of een filmpje uit Immich' };
@@ -1194,15 +1238,16 @@ function maak(deps) {
     }
     // wv3272: 3D — eerst de goedkope vingerafdrukvraag, dan ruimte en (bij een album) de lijst uit Immich; ids alleen in het geheugen
     let sp = null;
-    if (f.motor === 'splat') {
+    if (f.motor === 'splat' || f.motor === 'panorama') {   // wv4654: panorama zelfde weg (geen scène-opslag, dus geen ruimtetoets)
       if (f.status === 'proef' && !ctx.versOk()) return { status: 403, fout: 'deze flow is nog op proef: bevestig met je vingerafdruk', vers_nodig: true };
-      const rz = splatLib().ruimteToets(SP);
+      const rz = f.motor === 'splat' ? splatLib().ruimteToets(SP) : null;
       if (rz) return { status: 409, fout: 'Kan nu niet: ' + rz + '.' };
       const v = f.velden.find(function (x) { return x.soort === 'beelden'; });
       const kz = w.waarden[v.naam];
       if (kz.album) {
         const a = await splatAlbum(kz.album);
         if (a.fout) return a;
+        if (f.motor === 'panorama' && a.in_album > SP.pano_max) return { status: 409, fout: 'dit album heeft ' + a.in_album + ' foto\'s; een panorama maakt Socev van 2 tot ' + SP.pano_max + ' foto\'s. Kies ze los, van links naar rechts' };
         sp = { veld: v.naam, bron: 'album', ids: a.ids, in_album: a.in_album };
       } else if (kz.video) {
         const vi = await splatFilmToets(kz.video);   // wv4185
@@ -1478,6 +1523,7 @@ function maak(deps) {
     else if (f.motor === 'comfyui') r = await motorComfy(t, f, out, ctl);
     else if (f.motor === 'elevenlabs') r = await motorEleven(t, f, out, ctl);
     else if (f.motor === 'splat') r = await motorSplat(t, f, out, ctl);   // wv3272
+    else if (f.motor === 'panorama') r = await motorPanorama(t, f, out, ctl);   // wv4654
     else return { fout: 'onbekende motor' };
     if (!r || !r.ok || (ctl.gestopt && !t.geleverd)) return r;
     // wv743: telefoonversies (8 kHz PCM + µ-law) naast het origineel; mislukt het, dan het origineel toch bewaren met een noot
@@ -2605,19 +2651,9 @@ function maak(deps) {
       scherpte: { alle: pk.scherpte_alle, gekozen: pk.scherpte_gekozen, laagste: pk.scherpte_laagste } };
   }
   function splatBox(kop, regels) { try { if (typeof deps.box === 'function') deps.box(kop, regels); } catch (e) { fout('studio-splat-box', e); } }
-  async function motorSplat(t, f, out, ctl) {
-    const L = splatLib();
-    const keuze = st.splatIds.get(t.id);
-    st.splatIds.delete(t.id);
-    const film = keuze && !Array.isArray(keuze) && UUID_RE.test(String(keuze.video)) ? keuze.video : null;   // wv4185
-    const ids = Array.isArray(keuze) ? keuze : film ? [] : null;
-    if (!L || !SP) return { fout: 'de 3D-onderdelen ontbreken in deze versie van de pod' };
-    if (st.splatHangt) return { fout: 'de 3D-app heeft een vorige stop nog niet bevestigd; er is niets gestart' };
-    if (!film && (!ids || ids.length < SP.fotos_min)) return { fout: 'de lijst met foto\'s is er niet meer (pod herstart?); kies ze opnieuw' };
-    t.splat = Object.assign({}, t.splat || {});
-    // 1. poort: ruimte, hartslag, ComfyUI-rij leeg en genoeg vrij videogeheugen (zelfde wacht als ComfyUI-flows)
-    const rz = L.ruimteToets(SP);
-    if (rz) return { fout: 'Kan nu niet: ' + rz + '. Er is niets gestart.' };
+  // ── wv4654: gedeelde stukken van motorSplat en motorPanorama (zelfde 3D-app, zelfde taakmap, zelfde poort) ──
+  // Poort: hartslag van de app, ComfyUI-rij leeg en genoeg vrij videogeheugen (zelfde wacht als ComfyUI-flows). → null (door) of { fout }
+  async function splatPoort(t, f, L, ctl) {
     const tot = klok() + T.wachtMax;
     let voor;
     for (;;) {
@@ -2633,7 +2669,11 @@ function maak(deps) {
       await wacht(T.wachtStap, ctl);
     }
     t.meting = { vram_vrij_voor_mib: voor.vram_vrij_mib };
-    // 2. foto's ophalen (Immich) en klaarzetten (studio-beeld.py splat-voor); nooit een id of naam in fase, log of reden
+    return null;
+  }
+  // Foto's ophalen (Immich, of beeldjes uit een filmpje) en klaarzetten (studio-beeld.py splat-voor: rechtop, ≤ 1600 px, zonder metadata).
+  // out = map voor Bestanden (dan gaat voorbeeld.jpg daarheen) of null (voorbeeld weg). → { fotos: [{ naam, bytes }], maten, klaarMap } of { fout }
+  async function splatFotosKlaar(t, ids, film, ctl, out) {
     const werk = path.join(WERK, t.id), ruwIn = path.join(werk, 'ruw'), klaarMap = path.join(werk, 'fotos');
     mkdir(ruwIn); mkdir(klaarMap);
     t.fase = 'foto\'s ophalen uit Immich'; t.procent = 0;
@@ -2664,19 +2704,18 @@ function maak(deps) {
     const over = mis + (Number(pv.overgeslagen) || 0);
     if (over) t.splat.overgeslagen = over;
     if (voorbeeldNoot) t.noot = voorbeeldNoot + ' foto(\'s) uit Immich waren geen jpg/png/webp of groter dan 20 MB: gewerkt met het grote voorbeeldbeeld';
-    try { fs.copyFileSync(path.join(klaarMap, 'voorbeeld.jpg'), path.join(out, 'voorbeeld.jpg')); fs.rmSync(path.join(klaarMap, 'voorbeeld.jpg')); }
+    try { if (out) fs.copyFileSync(path.join(klaarMap, 'voorbeeld.jpg'), path.join(out, 'voorbeeld.jpg')); fs.rmSync(path.join(klaarMap, 'voorbeeld.jpg')); }
     catch (e) { return { fout: 'het voorbeeldplaatje ontbreekt' }; }
     const fotos = fs.readdirSync(klaarMap).filter(function (n) { return /^\d{2}\.jpg$/.test(n); }).sort()
       .map(function (n) { return { naam: n, bytes: fs.readFileSync(path.join(klaarMap, n)) }; });
-    if (ctl.gestopt) return { fout: 'gestopt' };
-    // 3. taakmap klaarzetten (st-<id>.nieuw → st-<id>)
-    let naam;
-    try { naam = L.maakTaakmap(SP, t.id, fotos); }
-    catch (e) { L.wisTaakmap(SP, L.mapNaam(t.id) + '.nieuw'); return { fout: 'de taak kon niet klaargezet worden: ' + schoon(e && e.message, 100) }; }
-    finally { fotos.length = 0; try { fs.rmSync(klaarMap, { recursive: true, force: true }); } catch (e) {} }
-    // 4. volgen
+    const maten = Array.isArray(pv.maten) ? pv.maten.filter(function (m) { return Array.isArray(m) && m.length === 2 && m.every(function (x) { return Number.isInteger(x) && x > 0; }); }) : null;
+    return { fotos: fotos, maten: maten, klaarMap: klaarMap, overgeslagen: over };
+  }
+  // Volgen tot klaar.json of een bevestigde stop, daarna de netwerktoets. o: { grens_ms, rekenen, wat, resultaat, faseRe, meting, netwerk }
+  // → { k, s, nt } (klaar.json ok en netwerk schoon; de taakmap staat er nog) of { fout[, noot] } (de taakmap is dan al weg of de rij hangt).
+  async function splatVolg(t, naam, L, ctl, o) {
     const start = klok();
-    let stopOp = null, grensFout = null, s = null, bevestigd = false;
+    let stopOp = null, grensFout = null, s = null;
     t.fase = 'wacht tot de 3D-app de taak oppakt'; t.procent = null;
     for (;;) {
       await wacht(T.poll, ctl);
@@ -2691,9 +2730,9 @@ function maak(deps) {
         stopOp = klok(); grensFout = 'de 3D-app pakte de taak te laat op';
       }
       if (!stopOp) {
-        if (s.geclaimd) t.fase = '3D rekenen' + (s.stand && typeof s.stand.fase === 'string' && /^[a-z ]{2,30}$/.test(s.stand.fase) ? ': ' + s.stand.fase : '');
-        if (ctl.gestopt || klok() - start > SP.grens_ms) {
-          if (!ctl.gestopt) grensFout = 'de 3D-app deed er langer over dan ' + Math.round(SP.grens_ms / 60000) + ' min';
+        if (s.geclaimd) t.fase = o.rekenen + (s.stand && typeof s.stand.fase === 'string' && o.faseRe.test(s.stand.fase) ? ': ' + s.stand.fase : '');
+        if (ctl.gestopt || klok() - start > o.grens_ms) {
+          if (!ctl.gestopt) grensFout = 'de 3D-app deed er langer over dan ' + Math.round(o.grens_ms / 60000) + ' min';
           L.schrijfStop(SP, naam);
           stopOp = klok(); t.fase = 'stoppen';
         }
@@ -2701,7 +2740,7 @@ function maak(deps) {
       }
       // stop gevraagd: bevestiging = klaar.json (hierboven) of hartslag bezig:false ná het verzoek
       const hb = L.leesHartslag(SP, klok());
-      if (hb.vers && !hb.bezig && hb.tijd_s * 1000 > stopOp) { bevestigd = true; break; }
+      if (hb.vers && !hb.bezig && hb.tijd_s * 1000 > stopOp) break;
       if (klok() - stopOp > SP.stop_bevestig_ms) {
         st.splatHangt = { taak: t.id, naam: naam, sinds: stopOp, lang: false, box: false };
         log('studio splat taak=' + t.id + ' stop niet bevestigd; rij dicht tot de 3D-app stopt');
@@ -2711,29 +2750,132 @@ function maak(deps) {
     // klaar.json of bevestigde stop
     const k = s && s.klaar ? s.klaar : null;
     const hosts = k ? await L.hostAdressen(SP) : [];   // wv4185: adres van de Olares-host per taak (wisselt na een herstart)
-    const nt = k ? L.netwerkToets(k, s.meting, hosts) : null;
+    const nt = k ? L.netwerkToets(k, s.meting, hosts, o.netwerk) : null;
     if (k && !hosts.length) log('studio splat taak=' + t.id + ' adres van de Olares-host niet op te zoeken; alleen het cluster telt als binnen');
     if (k) {
-      t.meting = Object.assign(t.meting || {}, { rekenen: L.metingKort(s.meting), loper_duur_s: Number(k.duur_s) || null, loper: schoon(k.loper, 12),
+      t.meting = Object.assign(t.meting || {}, { rekenen: o.meting(s.meting), loper_duur_s: Number(k.duur_s) || null, loper: schoon(k.loper, 12),
         netwerk: { pogingen: nt.pogingen, sockets: nt.sockets, rekenproces: nt.rekenproces, buiten: nt.buiten } });
+      if (nt.rekenproces_anders != null) t.meting.netwerk.rekenproces_anders = nt.rekenproces_anders;   // wv4654
       log('studio splat taak=' + t.id + ' status=' + schoon(k.status || (k.ok ? 'ok' : 'fout'), 10) + ' duur_s=' + (Number(k.duur_s) || 0) + ' netwerkpogingen=' + nt.pogingen
-        + ' sockets=' + nt.sockets + ' rekenproces=' + nt.rekenproces + ' buiten=' + nt.buiten);
+        + ' sockets=' + nt.sockets + ' rekenproces=' + nt.rekenproces + ' buiten=' + nt.buiten + (o.wat !== '3D' ? ' soort=' + o.wat : ''));
     }
     if (nt && nt.afwijking) {
       L.wisTaakmap(SP, naam);
-      splatBox('Studio 3D-taak: netwerkafwijking bij de 3D-app (' + nt.reden + ') #infinisplat (pod, automatisch)', ['status: open',
-        'van: pod studio.js motorSplat, taak ' + t.id, 'gemeten: netwerkpogingen ' + nt.pogingen + ', sockets ' + nt.sockets + ', rekenproces ' + nt.rekenproces + ', buiten Olares ' + nt.buiten,
-        'gevolg: de taak is als mislukt gemarkeerd en de scène is niet bewaard; de taakmap is gewist',
+      splatBox('Studio ' + o.wat + '-taak: netwerkafwijking bij de 3D-app (' + nt.reden + ') #infinisplat (pod, automatisch)', ['status: open',
+        'van: pod studio.js ' + (o.wat === '3D' ? 'motorSplat' : 'motorPanorama') + ', taak ' + t.id, 'gemeten: netwerkpogingen ' + nt.pogingen + ', sockets ' + nt.sockets + ', rekenproces ' + nt.rekenproces + ', buiten Olares ' + nt.buiten
+          + (nt.rekenproces_anders != null ? ', rekenproces naast de GPU-deler ' + nt.rekenproces_anders : ''),
+        'gevolg: de taak is als mislukt gemarkeerd en ' + (o.resultaat || 'de scène') + ' is niet bewaard; de taakmap is gewist',
         'host nu: ' + (hosts.length ? hosts.join(', ') : 'niet op te zoeken') + ' (' + SP.olares_host + ')',
         'voorstel: klaar.json/meting.json van de volgende taak naast fase 1 leggen (plan InfiniSplat § Log); adressen duiden met gethostbyaddr']);
-      return { fout: 'netwerkafwijking bij de 3D-app (' + nt.reden + '); de scène is niet bewaard' };
+      return { fout: 'netwerkafwijking bij de 3D-app (' + nt.reden + '); ' + (o.resultaat || 'de scène') + ' is niet bewaard' };
     }
     if (stopOp || ctl.gestopt) { L.wisTaakmap(SP, naam); return { fout: grensFout || 'gestopt' }; }
-    if (k && k.ok === true && nt.ontbreekt) { L.wisTaakmap(SP, naam); return { fout: 'de netwerkmeting van de 3D-app ontbreekt (' + nt.reden + '); de scène is niet bewaard' }; }
+    if (k && k.ok === true && nt.ontbreekt) { L.wisTaakmap(SP, naam); return { fout: 'de netwerkmeting van de 3D-app ontbreekt (' + nt.reden + '); ' + (o.resultaat || 'de scène') + ' is niet bewaard' }; }
     if (!k || k.ok !== true) {
       L.wisTaakmap(SP, naam);
-      return { fout: '3D rekenen mislukte' + (k && k.fout ? ': ' + foutTekst(String(k.fout).replace(/\/[^\s:'"]+/g, '…')).slice(0, 160) : '') };
+      return { fout: o.rekenen + ' mislukte' + (k && k.fout ? ': ' + foutTekst(String(k.fout).replace(/\/[^\s:'"]+/g, '…')).slice(0, 160) : '') };
     }
+    return { k: k, s: s, nt: nt };
+  }
+  // ── wv4654: motor panorama (AnyStitch v1 in dezelfde 3D-app, taaksoort "panorama"; zie de kop) ──
+  const PANO_PROJECTIES = ['cylindrical', 'rectilinear'];
+  async function motorPanorama(t, f, out, ctl) {
+    const L = splatLib();
+    const keuze = st.splatIds.get(t.id);
+    st.splatIds.delete(t.id);
+    const ids = Array.isArray(keuze) ? keuze : null;
+    if (!L || !SP) return { fout: 'de 3D-onderdelen ontbreken in deze versie van de pod' };
+    if (st.splatHangt) return { fout: 'de 3D-app heeft een vorige stop nog niet bevestigd; er is niets gestart' };
+    if (!ids || ids.length < SP.pano_min || ids.length > SP.pano_max) return { fout: 'de lijst met foto\'s is er niet meer (pod herstart?); kies ze opnieuw' };
+    t.splat = Object.assign({}, t.splat || {});
+    // 1. poort (hartslag, ComfyUI-rij leeg, genoeg vrij videogeheugen)
+    const pt = await splatPoort(t, f, L, ctl);
+    if (pt) return pt;
+    // 2. foto's ophalen en klaarzetten; daarna de toets op aantal, lange zijde en beeldverhouding (± 1 %, dezelfde grens als de loper)
+    const fk = await splatFotosKlaar(t, ids, null, ctl, null);
+    if (fk.fout) return fk;
+    const fotos = fk.fotos;
+    const opruim = function () { fotos.length = 0; try { fs.rmSync(fk.klaarMap, { recursive: true, force: true }); } catch (e) {} };
+    const niets = '; er is niets naar de videokaart gestuurd';
+    const maten = fk.maten;
+    if (fotos.length < SP.pano_min || fotos.length > SP.pano_max) { opruim(); return { fout: 'er bleven ' + fotos.length + ' bruikbare foto\'s over (2 tot 8 nodig)' + niets }; }
+    if (!maten || maten.length !== fotos.length) { opruim(); return { fout: 'de maten van de foto\'s zijn niet te meten' + niets }; }
+    const klein = maten.filter(function (m) { return Math.max(m[0], m[1]) < SP.pano_zijde_min; }).length;
+    if (klein) { opruim(); return { fout: klein + ' foto(\'s) zijn aan de lange kant kleiner dan ' + SP.pano_zijde_min + ' pixels; kies grotere foto\'s' + niets }; }
+    const vh = maten.map(function (m) { return m[0] / m[1]; });
+    if (Math.max.apply(null, vh) / Math.min.apply(null, vh) > 1.01) {
+      opruim();
+      return { fout: 'de foto\'s hebben niet dezelfde vorm (bijvoorbeeld staand en liggend door elkaar, of één bijgesneden). Een panorama kan alleen van foto\'s met dezelfde beeldverhouding' + niets };
+    }
+    if (fk.overgeslagen) t.noot = (t.noot ? t.noot + '; ' : '') + fk.overgeslagen + ' foto(\'s) waren onleesbaar en zijn overgeslagen';
+    if (ctl.gestopt) { opruim(); return { fout: 'gestopt' }; }
+    // 3. taakmap klaarzetten: taak.json { soort, projectie, doelbeeld }, foto's als 01.jpg … in de volgorde waarin David ze koos
+    const projectie = PANO_PROJECTIES.indexOf(t.velden && t.velden.projectie) >= 0 ? t.velden.projectie : PANO_PROJECTIES[0];
+    t.splat.projectie = projectie;
+    let naam;
+    try { naam = L.maakTaakmap(SP, t.id, fotos, { soort: 'panorama', projectie: projectie, doelbeeld: 'avg' }); }
+    catch (e) { L.wisTaakmap(SP, L.mapNaam(t.id, SP) + '.nieuw'); return { fout: 'de taak kon niet klaargezet worden: ' + schoon(e && e.message, 100) }; }
+    finally { opruim(); }
+    // 4. volgen; het rekenproces mag alleen de verbinding van de GPU-deler hebben
+    const v = await splatVolg(t, naam, L, ctl, { grens_ms: SP.pano_grens_ms, rekenen: 'panorama maken', wat: 'panorama', resultaat: 'het panorama',
+      faseRe: /^[a-z0-9 ]{2,40}$/, meting: L.metingKortPano, netwerk: { alleen_hami: true } });
+    if (v.fout) return v;
+    // 5. panorama overnemen (fd-kopie) en de taakmap meteen weg (Davids foto's)
+    t.fase = 'panorama overnemen';
+    let pk;
+    try { pk = await L.kopieerUit(SP, naam, 'panorama.png', out, 'panorama.png', SP.pano_uit_max); }
+    catch (e) { L.wisTaakmap(SP, naam); try { fs.rmSync(path.join(out, 'panorama.png'), { force: true }); } catch (x) {} return { fout: 'panorama overnemen mislukte: ' + schoon(e && e.message, 120) }; }
+    L.wisTaakmap(SP, naam);
+    const pp = path.join(out, 'panorama.png');
+    let kop = Buffer.alloc(0);
+    try { const fd = fs.openSync(pp, 'r'); try { kop = Buffer.alloc(24); fs.readSync(fd, kop, 0, 24, 0); } finally { fs.closeSync(fd); } } catch (e) {}
+    const maat = pngMaat(kop);
+    if (!maat) { try { fs.rmSync(pp, { force: true }); } catch (e) {} return { fout: 'de 3D-app gaf geen geldig panorama (geen PNG)' }; }
+    let naamUit = 'panorama.png', bytes = pk.bytes;
+    if (pk.bytes > GRENS.bestand_max) {
+      // groter dan wat Bestanden bewaart: JPEG 92 (alleen de pixels) in plaats van de PNG
+      t.fase = 'panorama verkleinen tot JPEG';
+      const j = await beeldPy(['pano-jpeg', pp, path.join(out, 'panorama.jpg')], SP.voor_ms);
+      try { fs.rmSync(pp, { force: true }); } catch (e) {}
+      if (!j.ok) return { fout: 'het panorama is groter dan 20 MB en omzetten naar JPEG mislukte: ' + j.reden };
+      naamUit = 'panorama.jpg'; bytes = j.bytes;
+      t.noot = (t.noot ? t.noot + '; ' : '') + 'het panorama als PNG was ' + Math.round(pk.bytes / 1e6) + ' MB: bewaard als JPEG';
+    }
+    const rk = t.meting && t.meting.rekenen ? t.meting.rekenen : {};
+    Object.assign(t.splat, { panorama: [maat.breed, maat.hoog], bestand: naamUit, bytes: bytes, rekenen_s: Number(v.k.duur_s) || null,
+      tegels: rk.tegels || null, geheugen: rk.geheugen || null, vram_piek_mib: rk.vram_piek_toestel_mib || null });
+    t.fase = 'bewaren';
+    return { ok: true };
+  }
+  async function motorSplat(t, f, out, ctl) {
+    const L = splatLib();
+    const keuze = st.splatIds.get(t.id);
+    st.splatIds.delete(t.id);
+    const film = keuze && !Array.isArray(keuze) && UUID_RE.test(String(keuze.video)) ? keuze.video : null;   // wv4185
+    const ids = Array.isArray(keuze) ? keuze : film ? [] : null;
+    if (!L || !SP) return { fout: 'de 3D-onderdelen ontbreken in deze versie van de pod' };
+    if (st.splatHangt) return { fout: 'de 3D-app heeft een vorige stop nog niet bevestigd; er is niets gestart' };
+    if (!film && (!ids || ids.length < SP.fotos_min)) return { fout: 'de lijst met foto\'s is er niet meer (pod herstart?); kies ze opnieuw' };
+    t.splat = Object.assign({}, t.splat || {});
+    // 1. poort: ruimte, hartslag, ComfyUI-rij leeg en genoeg vrij videogeheugen (zelfde wacht als ComfyUI-flows)
+    const rz = L.ruimteToets(SP);
+    if (rz) return { fout: 'Kan nu niet: ' + rz + '. Er is niets gestart.' };
+    const pt = await splatPoort(t, f, L, ctl);
+    if (pt) return pt;
+    // 2. foto's ophalen (Immich) en klaarzetten (studio-beeld.py splat-voor); nooit een id of naam in fase, log of reden
+    const fk = await splatFotosKlaar(t, ids, film, ctl, out);
+    if (fk.fout) return fk;
+    const fotos = fk.fotos;
+    if (ctl.gestopt) return { fout: 'gestopt' };
+    // 3. taakmap klaarzetten (st-<id>.nieuw → st-<id>)
+    let naam;
+    try { naam = L.maakTaakmap(SP, t.id, fotos); }
+    catch (e) { L.wisTaakmap(SP, L.mapNaam(t.id, SP) + '.nieuw'); return { fout: 'de taak kon niet klaargezet worden: ' + schoon(e && e.message, 100) }; }
+    finally { fotos.length = 0; try { fs.rmSync(fk.klaarMap, { recursive: true, force: true }); } catch (e) {} }
+    // 4. volgen (klaar.json of bevestigde stop) en de netwerktoets
+    const v = await splatVolg(t, naam, L, ctl, { grens_ms: SP.grens_ms, rekenen: '3D rekenen', wat: '3D', faseRe: /^[a-z ]{2,30}$/, meting: L.metingKort });
+    if (v.fout) return v;
+    const k = v.k, s = v.s;
     // 5. scène overnemen (fd-kopie) en de taakmap meteen weg (Davids foto's)
     const doel = path.join(SP.opslag, t.id);
     const weg = function () { try { fs.rmSync(doel, { recursive: true, force: true }); } catch (e) {} };
@@ -2807,19 +2949,20 @@ function maak(deps) {
     // weesmappen: st-* van geen lopende taak, ouder dan wees_ms; alleen na klaar.json, zonder claim, of als de app niet (meer) bezig is
     let namen = [];
     try { if (L.echteMap(SP.taken, SP.uid)) namen = fs.readdirSync(SP.taken); } catch (e) { namen = []; }
-    const lopend = st.bezig && !st.bezig.geheim ? 'st-' + st.bezig.id : null;
+    const vv = L.voorvoegsel(SP);   // wv4654: alleen het eigen voorvoegsel (een losse proef gebruikt een ander)
+    const lopend = st.bezig && !st.bezig.geheim ? vv + st.bezig.id : null;
     namen.forEach(function (n) {
-      const m = /^st-([a-f0-9]{16})(\.nieuw)?$/.exec(n);
-      if (!m || n === lopend || n === lopend + '.nieuw' || (st.splatHangt && st.splatHangt.naam === n)) return;
+      const m = /^([a-z]{2}-)([a-f0-9]{16})(\.nieuw)?$/.exec(n);
+      if (!m || m[1] !== vv || n === lopend || n === lopend + '.nieuw' || (st.splatHangt && st.splatHangt.naam === n)) return;
       let mt = 0;
       try { mt = fs.lstatSync(path.join(SP.taken, n)).mtimeMs; } catch (e) { return; }
       const s = L.leesTaakmap(SP, n);
       if (s.weg) return;
-      if (!m[2] && s.geclaimd && !s.klaar) {
+      if (!m[3] && s.geclaimd && !s.klaar) {
         // geclaimd zonder klaar.json en niet van ons (pod herstart): eerst stop, dan houdt het slot dicht tot de app het bevestigt
         if (!(h.vers && !h.bezig) && !st.splatHangt) {
           L.schrijfStop(SP, n);
-          st.splatHangt = { taak: m[1], naam: n, sinds: nu, lang: false, box: false };
+          st.splatHangt = { taak: m[2], naam: n, sinds: nu, lang: false, box: false };
           log('studio splat wees-taakmap ' + n + ' nog bezig bij de 3D-app; stop gevraagd, rij dicht tot bevestigd');
           return;
         }

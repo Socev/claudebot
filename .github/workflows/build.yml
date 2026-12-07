@@ -482,6 +482,12 @@ jobs:
         run: |
           python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
           bash test/studio-splat.sh
+      # wv4654: Studio-motor panorama (zelfde 3D-app, taaksoort panorama) tegen een nep-loper: 2–8 foto's, volgorde, vorm, netwerk alleen GPU-deler
+      - name: "studio-panorama (wv4654)"
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          node test/studio-wv4654.test.js
       # wv2614: Studio × Immich (foto uit Immich als bron, Zet in Immich: nieuwe foto + stapel + albums, origineel onveranderd)
       - name: "studio-immich (wv2614, fotoherstel fase 2)"
         if: ${{ !cancelled() }}

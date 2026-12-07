@@ -1,0 +1,37 @@
+{
+ "titel": "Panorama",
+ "uitleg": "Naait 2 tot 8 overlappende foto's aan elkaar tot één panorama, ook als je tussen de foto's een stap opzij deed. Kies ze van links naar rechts (of in de volgorde waarin je ze nam). Rekent op de eigen videokaart (Olares, AnyStitch); niets gaat naar buiten.",
+ "waarschuwing": "Alleen privé: de modellen (FLUX.2-klein, Depth Anything 3) mogen niet voor iets zakelijks of GHAWA. Alleen je eigen foto's, nooit iets uit de praktijk of met patiënten.",
+ "motor": "panorama",
+ "status": "proef",
+ "uitvoer": "beeld",
+ "bron": "Olares-app splat, taaksoort panorama (AnyStitch v1 + FLUX.2-klein-base-9B + Depth Anything 3 Giant; FLUX Non-Commercial en CC BY-NC: alleen privé); wv4633/wv4654. Ingebouwd in studio.js (PANORAMA_FLOW); dit bestand is de leesbare kopie.",
+ "tijd": "± 3–10 min (2 foto's ± 3 min, 8 foto's ± 10 min)",
+ "max_seconden": 1800,
+ "gpu_mib_schatting": 21000,
+ "max_per_dag": 8,
+ "prijs": {
+  "eenheid": "panorama",
+  "bedrag": 0,
+  "bron": "lokaal op Olares"
+ },
+ "velden": [
+  {
+   "naam": "fotos",
+   "label": "2–8 overlappende foto's (heel album of losse)",
+   "soort": "beelden",
+   "verplicht": true
+  },
+  {
+   "naam": "projectie",
+   "label": "Vorm",
+   "soort": "keuze",
+   "verplicht": true,
+   "standaard": "cylindrical",
+   "opties": [
+    { "label": "Rond (breed rondkijken)", "waarde": "cylindrical", "uitleg": "Voor een brede blik om je heen: rechte lijnen buigen iets aan de randen." },
+    { "label": "Plat (gevel, muur, 2–3 foto's)", "waarde": "rectilinear", "uitleg": "Rechte lijnen blijven recht; past bij een smal stuk, zoals een gevel of muurschildering." }
+   ]
+  }
+ ]
+}

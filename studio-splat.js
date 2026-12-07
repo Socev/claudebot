@@ -31,12 +31,19 @@ const SPLAT = {
   // wv4185: het thuisnetwerkadres van de Olares-host wisselt (26-11: .54 → .71 na een herstart). Per taak opgezocht via deze naam;
   // alleen privé-IPv4 telt (een openbaar antwoord zet nooit het internet open). Lukt het opzoeken niet: geen host toegestaan (dicht).
   olares_host: 'primumnonnocere.olares.com',
+  // wv4654: taaksoort panorama (AnyStitch, loper 0.3.0). De loper stopt zelf na 3600 s; de pod wacht iets langer zodat de loper eerst stopt.
+  // 2–8 foto's, lange zijde nooit onder 1024 px (splat-voor maakt hooguit 1600; Immichs grote voorbeeld is ± 1440).
+  pano_min: 2, pano_max: 8, pano_grens_ms: 62 * 60 * 1000, pano_uit_max: 200 * 1000 * 1000, pano_zijde_min: 1024,
+  // wv4654: voorvoegsel van de taakmappen. Alleen een toets of een losse proef zet een ander (de minuutronde van de draaiende pod kijkt alleen
+  // naar het eigen voorvoegsel; zo houdt een proef van minuten zijn map).
+  voorvoegsel: 'st-',
 };
 const TAAK_RE = /^[a-f0-9]{16}$/;
 const O = fs.constants;
 
 function cfgVan(over) { return Object.assign({}, SPLAT, over || {}); }
-function mapNaam(taakId) { if (!TAAK_RE.test(String(taakId))) throw new Error('splat: ongeldige taak-id'); return 'st-' + taakId; }
+function voorvoegsel(cfg) { const v = cfg && cfg.voorvoegsel; return typeof v === 'string' && /^[a-z]{2}-$/.test(v) ? v : 'st-'; }
+function mapNaam(taakId, cfg) { if (!TAAK_RE.test(String(taakId))) throw new Error('splat: ongeldige taak-id'); return voorvoegsel(cfg) + taakId; }
 
 // Echte map, geen koppeling, juiste eigenaar. Gooit niet: true/false.
 function echteMap(p, uid) {
@@ -44,7 +51,8 @@ function echteMap(p, uid) {
 }
 // mapToets: de taakmap zelf en `naam` erin (MOET 1). naam = 'st-<id>' of 'st-<id>.nieuw'.
 function mapToets(cfg, naam) {
-  if (!/^st-[a-f0-9]{16}(\.nieuw)?$/.test(String(naam))) return false;
+  const vv = voorvoegsel(cfg);
+  if (String(naam).slice(0, 3) !== vv || !/^[a-z]{2}-[a-f0-9]{16}(\.nieuw)?$/.test(String(naam))) return false;
   if (!echteMap(cfg.taken, cfg.uid)) return false;
   let echt;
   try { echt = fs.realpathSync(cfg.taken); } catch (e) { return false; }
@@ -86,14 +94,17 @@ function leesHartslag(cfg, nuMs) {
 
 // Taakmap klaarzetten: st-<id>.nieuw (0700) met taak.json en invoer/NN.jpg, daarna rename naar st-<id> (protocol fase 1).
 // fotos: [{ naam: '01.jpg', bytes: Buffer }] (alleen uit de eigen werkmap van de pod). Gooit met een korte reden.
-function maakTaakmap(cfg, taakId, fotos) {
-  const naam = mapNaam(taakId), nieuw = naam + '.nieuw';
+// wv4654: taak = extra velden voor taak.json (panorama: { soort, projectie, doelbeeld }); zonder taak het 3D-formaat van fase 1.
+// De volgorde van de foto's = de bestandsnaam (01.jpg, 02.jpg …): de loper sorteert op naam (AnyStitch wil camera-volgorde).
+function maakTaakmap(cfg, taakId, fotos, taak) {
+  const naam = mapNaam(taakId, cfg), nieuw = naam + '.nieuw';
   if (!echteMap(cfg.taken, cfg.uid)) throw new Error('de gedeelde taakmap is er niet (goed)');
   if (bestaatL(path.join(cfg.taken, naam)) || bestaatL(path.join(cfg.taken, nieuw))) throw new Error('de taakmap bestaat al');
   fs.mkdirSync(path.join(cfg.taken, nieuw), { mode: 0o700 });
   if (!mapToets(cfg, nieuw)) throw new Error('de nieuwe taakmap klopt niet');
   const p = path.join(cfg.taken, nieuw);
-  maakExcl(path.join(p, 'taak.json'), Buffer.from(JSON.stringify({ id: naam, long_side: cfg.long_side, max_views: cfg.max_views }) + '\n'), 0o600);
+  const tj = taak ? Object.assign({}, taak, { id: naam }) : { id: naam, long_side: cfg.long_side, max_views: cfg.max_views };
+  maakExcl(path.join(p, 'taak.json'), Buffer.from(JSON.stringify(tj) + '\n'), 0o600);
   fs.mkdirSync(path.join(p, 'invoer'), { mode: 0o700 });
   if (!echteMap(path.join(p, 'invoer'), cfg.uid)) throw new Error('de invoermap klopt niet');
   for (const f of fotos) {
@@ -126,32 +137,35 @@ function leesTaakmap(cfg, naam) {
 
 // uit/scene.ply via een fd (O_NOFOLLOW, gewoon bestand, ≤ ruw_max) naar <doelMap>/.ruw.tmp kopiëren, dan rename naar ruw.ply.
 // → Promise<{ bytes, sha256 }>; gooit met een korte reden. doelMap is van de pod (niet gedeeld).
-function kopieerRuw(cfg, naam, doelMap) {
+function kopieerRuw(cfg, naam, doelMap) { return kopieerUit(cfg, naam, 'scene.ply', doelMap, 'ruw.ply', cfg.ruw_max); }
+// wv4654: zelfde weg voor elk uitvoerbestand van de loper (panorama: uit/panorama.png → <doelMap>/panorama.png).
+function kopieerUit(cfg, naam, bron, doelMap, doelNaam, max) {
   return new Promise(function (klaar, faal) {
+    if (!/^[a-z]{1,20}\.(ply|png)$/.test(String(bron)) || !/^[a-z]{1,20}\.(ply|png)$/.test(String(doelNaam))) return faal(new Error('ongeldige bestandsnaam'));
     if (!mapToets(cfg, naam)) return faal(new Error('de taakmap klopt niet'));
     const uit = path.join(cfg.taken, naam, 'uit');
     if (!echteMap(uit, cfg.uid)) return faal(new Error('uit/ is geen echte map'));
     let fd;
-    try { fd = fs.openSync(path.join(uit, 'scene.ply'), O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); }
-    catch (e) { return faal(new Error(e && e.code === 'ELOOP' ? 'scene.ply is een koppeling' : 'scene.ply ontbreekt')); }
+    try { fd = fs.openSync(path.join(uit, bron), O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); }
+    catch (e) { return faal(new Error(e && e.code === 'ELOOP' ? bron + ' is een koppeling' : bron + ' ontbreekt')); }
     let s;
-    try { s = fs.fstatSync(fd); } catch (e) { fs.closeSync(fd); return faal(new Error('scene.ply onleesbaar')); }
-    if (!s.isFile()) { fs.closeSync(fd); return faal(new Error('scene.ply is geen gewoon bestand')); }
-    if (s.size <= 0 || s.size > cfg.ruw_max) { fs.closeSync(fd); return faal(new Error('scene.ply is leeg of groter dan ' + Math.round(cfg.ruw_max / 1e6) + ' MB')); }
-    const tmp = path.join(doelMap, '.ruw.tmp');
+    try { s = fs.fstatSync(fd); } catch (e) { fs.closeSync(fd); return faal(new Error(bron + ' onleesbaar')); }
+    if (!s.isFile()) { fs.closeSync(fd); return faal(new Error(bron + ' is geen gewoon bestand')); }
+    if (s.size <= 0 || s.size > max) { fs.closeSync(fd); return faal(new Error(bron + ' is leeg of groter dan ' + Math.round(max / 1e6) + ' MB')); }
+    const tmp = path.join(doelMap, '.uit.tmp');
     try { fs.rmSync(tmp, { force: true }); } catch (e) {}
     const h = crypto.createHash('sha256');
     let n = 0, af = false;
     const rs = fs.createReadStream(null, { fd: fd, autoClose: true, start: 0, end: s.size - 1 });
     const ws = fs.createWriteStream(tmp, { flags: 'wx', mode: 0o600 });
     const fout = function (e) { if (af) return; af = true; rs.destroy(); ws.destroy(); try { fs.rmSync(tmp, { force: true }); } catch (x) {} faal(e); };
-    rs.on('data', function (b) { n += b.length; h.update(b); if (n > cfg.ruw_max) fout(new Error('scene.ply groeide tijdens het kopiëren')); });
-    rs.on('error', function () { fout(new Error('scene.ply lezen mislukte')); });
+    rs.on('data', function (b) { n += b.length; h.update(b); if (n > max) fout(new Error(bron + ' groeide tijdens het kopiëren')); });
+    rs.on('error', function () { fout(new Error(bron + ' lezen mislukte')); });
     ws.on('error', function () { fout(new Error('kopie schrijven mislukte (schijf?)')); });
     ws.on('finish', function () {
       if (af) return;
-      if (n !== s.size) return fout(new Error('scene.ply veranderde tijdens het kopiëren'));
-      try { fs.renameSync(tmp, path.join(doelMap, 'ruw.ply')); } catch (e) { return fout(new Error('kopie hernoemen mislukte')); }
+      if (n !== s.size) return fout(new Error(bron + ' veranderde tijdens het kopiëren'));
+      try { fs.renameSync(tmp, path.join(doelMap, doelNaam)); } catch (e) { return fout(new Error('kopie hernoemen mislukte')); }
       af = true; klaar({ bytes: n, sha256: h.digest('hex') });
     });
     rs.pipe(ws);
@@ -206,23 +220,30 @@ function ipToegestaan(ip, hosts) {
 }
 // → { ok, afwijking, ontbreekt, pogingen, sockets, rekenproces, buiten: n, reden }. afwijking = iets gezien dat niet mag (mislukt + box-rij);
 // ontbreekt = geen (volledige) meting (bij een geslaagde taak: mislukt zonder box-rij; bij een mislukte taak normaal).
-function netwerkToets(klaar, meting, hosts) {
+// wv4654: opties.alleen_hami = het rekenproces mag alleen de verbinding van Olares' GPU-deler (HAMi) naar zijn scheduler hebben
+// (tcp naar 10.233.x.x:6000; zonder die verbinding krijgt het proces geen tijdslot op de videokaart). Elke andere socket van het
+// rekenproces = afwijking, ook binnen het cluster.
+function netwerkToets(klaar, meting, hosts, opties) {
   const nw = klaar && klaar.netwerk && typeof klaar.netwerk === 'object' ? klaar.netwerk : null;
   const pog = meting && Number.isInteger(meting.netwerkpogingen) ? meting.netwerkpogingen : null;
   const uit = { ok: false, afwijking: false, ontbreekt: false, pogingen: pog, sockets: nw ? Number(nw.verbindingen_naar_buiten) || 0 : null,
     rekenproces: nw ? Number(nw.rekenproces_sockets) || 0 : null, buiten: 0, reden: null };
   if (!nw) { uit.ontbreekt = true; uit.reden = 'de 3D-app gaf geen netwerkmeting'; return uit; }
   const lijsten = [[nw.details, nw.verbindingen_naar_buiten], [nw.rekenproces_details, nw.rekenproces_sockets]];
+  let anders = 0;
   for (const [l, n] of lijsten) {
     const lijst = Array.isArray(l) ? l : [];
     if (Number(n) > lijst.length) { uit.afwijking = true; uit.reden = 'meer verbindingen dan de 3D-app kon opsommen'; return uit; }
     for (const r of lijst) {
       const m = /^(tcp6?|udp6?) (\S+):(\d+)(?: |$)/.exec(String(r));
       if (!m || !ipToegestaan(m[2], hosts)) uit.buiten++;
+      if (opties && opties.alleen_hami && l === nw.rekenproces_details && !(m && m[1] === 'tcp' && /^10\.233\.\d{1,3}\.\d{1,3}$/.test(m[2]) && m[3] === '6000')) anders++;
     }
   }
+  if (opties && opties.alleen_hami) uit.rekenproces_anders = anders;
   if (pog > 0) uit.reden = pog + ' netwerkpoging(en) van het rekenproces';
   else if (uit.buiten) uit.reden = uit.buiten + ' verbinding(en) buiten Olares';
+  else if (anders) uit.reden = anders + ' verbinding(en) van het rekenproces naast die van de GPU-deler';
   uit.afwijking = !!uit.reden;
   if (!uit.reden && pog === null) { uit.ontbreekt = true; uit.reden = 'de 3D-app gaf geen telling van netwerkpogingen'; }
   uit.ok = !uit.reden;
@@ -231,10 +252,21 @@ function netwerkToets(klaar, meting, hosts) {
 // meting.json van de app zonder paden of spoor: alleen deze velden
 const METING_VELDEN = ['fotos', 'lange_zijde', 'gpu', 'vram_vrij_bij_start_mib', 'vram_totaal_mib', 'laden_s', 'rekenen_s', 'wegschrijven_s', 'totaal_s',
   'puntjes', 'vram_piek_torch_mib', 'vram_piek_gereserveerd_mib', 'vram_piek_toestel_mib', 'netwerkpogingen', 'torch', 'cuda'];
-function metingKort(m) {
+// wv4654: panorama (splat/panorama.py) meet andere dingen; canvas en panorama zijn [breed, hoog]
+const METING_VELDEN_PANO = ['fotos', 'gpu', 'vram_vrij_bij_start_mib', 'vram_totaal_mib', 'geometrie_s', 'laden_s', 'schilderen_s', 'totaal_s', 'tegels',
+  'vram_piek_toestel_mib', 'vram_piek_geometrie_mib', 'vram_piek_schilderen_mib', 'werkgeheugen_piek_mib', 'netwerkpogingen', 'torch', 'cuda'];
+function metingKortPano(m) {
+  const o = metingKort(m, METING_VELDEN_PANO);
+  if (!m || typeof m !== 'object') return o;
+  ['canvas', 'panorama'].forEach(function (k) { const v = m[k]; if (Array.isArray(v) && v.length === 2 && v.every(function (x) { return Number.isInteger(x) && x > 0 && x < 100000; })) o[k] = v.slice(); });
+  const g = m.keuzes && typeof m.keuzes === 'object' ? m.keuzes.geheugen : null;
+  if (g === 'bf16' || g === 'fp8') o.geheugen = g;
+  return o;
+}
+function metingKort(m, velden) {
   const o = {};
   if (!m || typeof m !== 'object') return o;
-  METING_VELDEN.forEach(function (k) { const v = m[k]; if (typeof v === 'number' && isFinite(v)) o[k] = v; else if (typeof v === 'string') o[k] = v.replace(/[^\w .+-]/g, '').slice(0, 60); });
+  (velden || METING_VELDEN).forEach(function (k) { const v = m[k]; if (typeof v === 'number' && isFinite(v)) o[k] = v; else if (typeof v === 'string') o[k] = v.replace(/[^\w .+-]/g, '').slice(0, 60); });
   return o;
 }
 
@@ -292,6 +324,6 @@ function bundelGit(cfg) {
   return j && /^[0-9a-f]{7,40}$/.test(String(j.git || '')) ? String(j.git) : null;
 }
 
-module.exports = { SPLAT, TAAK_RE, cfgVan, mapNaam, mapToets, echteMap, bestaatL, maakExcl, leesJsonVeilig, leesHartslag, maakTaakmap, schrijfStop,
-  wisTaakmap, leesTaakmap, kopieerRuw, plyPuntjes, sha256Bestand, ipToegestaan, netwerkToets, hostAdressen, privIPv4, metingKort, du, vrijeRuimte, ruimteToets,
+module.exports = { SPLAT, TAAK_RE, cfgVan, voorvoegsel, mapNaam, mapToets, echteMap, bestaatL, maakExcl, leesJsonVeilig, leesHartslag, maakTaakmap, schrijfStop,
+  wisTaakmap, leesTaakmap, kopieerRuw, kopieerUit, plyPuntjes, sha256Bestand, ipToegestaan, netwerkToets, hostAdressen, privIPv4, metingKort, metingKortPano, du, vrijeRuimte, ruimteToets,
   splatTransform, bundelGit };
