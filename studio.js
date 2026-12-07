@@ -169,6 +169,9 @@ function pngMaat(b) {
 }
 // wv4654: flow Panorama (leesbare kopie: studio-flows/panorama/flow.yaml; test/studio-wv4654.test.js houdt ze gelijk)
 const PANORAMA_FLOW = {"titel": "Panorama", "uitleg": "Naait 2 tot 8 overlappende foto's aan elkaar tot één panorama, ook als je tussen de foto's een stap opzij deed. Kies ze van links naar rechts (of in de volgorde waarin je ze nam). Rekent op de eigen videokaart (Olares, AnyStitch); niets gaat naar buiten.", "waarschuwing": "Alleen privé: de modellen (FLUX.2-klein, Depth Anything 3) mogen niet voor iets zakelijks of GHAWA. Alleen je eigen foto's, nooit iets uit de praktijk of met patiënten.", "motor": "panorama", "status": "proef", "uitvoer": "beeld", "bron": "Olares-app splat, taaksoort panorama (AnyStitch v1 + FLUX.2-klein-base-9B + Depth Anything 3 Giant; FLUX Non-Commercial en CC BY-NC: alleen privé); wv4633/wv4654. Ingebouwd in studio.js (PANORAMA_FLOW); dit bestand is de leesbare kopie.", "tijd": "± 3–10 min (2 foto's ± 3 min, 8 foto's ± 10 min)", "max_seconden": 1800, "gpu_mib_schatting": 21000, "max_per_dag": 8, "prijs": {"eenheid": "panorama", "bedrag": 0, "bron": "lokaal op Olares"}, "velden": [{"naam": "fotos", "label": "2–8 overlappende foto's (heel album of losse)", "soort": "beelden", "verplicht": true}, {"naam": "projectie", "label": "Vorm", "soort": "keuze", "verplicht": true, "standaard": "cylindrical", "opties": [{"label": "Rond (breed rondkijken)", "waarde": "cylindrical", "uitleg": "Voor een brede blik om je heen: rechte lijnen buigen iets aan de randen."}, {"label": "Plat (gevel, muur, 2–3 foto's)", "waarde": "rectilinear", "uitleg": "Rechte lijnen blijven recht; past bij een smal stuk, zoals een gevel of muurschildering."}]}]};
+// wv4651: de vijf betaalde Comfy-flows (leesbare kopie: studio-flows/betaald-*/; test/studio-wv4651.test.js houdt ze gelijk). Eén keer neergezet
+// zoals Panorama; bestaat de map al (ook aangepast), dan niets.
+const BETAALD_FLOWS = {"betaald-beeld-maken":{"yaml":{"titel":"Beeld maken — FLUX 3 (betaald)","uitleg":"Maakt een beeld uit je beschrijving met FLUX 3 van Black Forest Labs, een van de beste beeldmodellen. Voor posters, promo en presentaties. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).","waarschuwing":"Gaat naar buiten (via het Comfy-tegoed naar Black Forest Labs, Duitsland). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.","motor":"comfyui","betaald":"comfy","status":"proef","uitvoer":"beeld","bron":"wv4651: Flux3ImageNode (comfy_api_nodes.nodes_bfl) in ComfyUI 0.46; prijs en witte lijst in studio.js (BETAALD).","tijd":"± 10–40 s","max_seconden":300,"max_per_dag":20,"ai_model":"FLUX 3","velden":[{"naam":"opdracht","label":"Wat wil je zien?","soort":"tekstvak","verplicht":true,"max":3000,"pad":"1.inputs.prompt","rol":"prompt"},{"naam":"vorm","label":"Vorm","soort":"keuze","standaard":"1:1","pad":"1.inputs.aspect_ratio","opties":[{"label":"Vierkant","waarde":"1:1"},{"label":"Liggend 16:9","waarde":"16:9"},{"label":"Staand 9:16","waarde":"9:16"},{"label":"Liggend 4:3","waarde":"4:3"},{"label":"Staand 3:4","waarde":"3:4"}]},{"naam":"grootte","label":"Grootte","soort":"keuze","standaard":"1K","pad":"1.inputs.resolution","opties":[{"label":"1K (± 1 MP) · $ 0,07","waarde":"1K"},{"label":"2K (± 4 MP) · $ 0,14","waarde":"2K"}]},{"naam":"seed","label":"Seed","soort":"seed","meer":true,"pad":"1.inputs.seed"}]},"json":{"1":{"class_type":"Flux3ImageNode","inputs":{"prompt":"","aspect_ratio":"1:1","resolution":"1K","grounding":false,"safety_tolerance":2,"seed":42}},"2":{"class_type":"PreviewImage","inputs":{"images":["1",0]}}}},"betaald-beeld-bewerken":{"yaml":{"titel":"Foto bewerken — FLUX 3 (betaald)","uitleg":"Past een foto aan naar je beschrijving met FLUX 3 (bijvoorbeeld: andere achtergrond, tekst erbij, stijl van een poster). Noem de foto in je opdracht 'image 1'. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).","waarschuwing":"Gaat naar buiten (via het Comfy-tegoed naar Black Forest Labs, Duitsland). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.","motor":"comfyui","betaald":"comfy","status":"proef","uitvoer":"beeld","bron":"wv4651: Flux3ImageNode met één referentiebeeld; prijs en witte lijst in studio.js (BETAALD).","tijd":"± 10–40 s","max_seconden":300,"max_per_dag":20,"ai_model":"FLUX 3","velden":[{"naam":"foto","label":"Foto","soort":"beeld","verplicht":true,"pad":"1.inputs.image"},{"naam":"opdracht","label":"Wat moet er anders?","soort":"tekstvak","verplicht":true,"max":3000,"pad":"2.inputs.prompt","rol":"prompt"},{"naam":"vorm","label":"Vorm","soort":"keuze","standaard":"auto","pad":"2.inputs.aspect_ratio","opties":[{"label":"Zoals de foto","waarde":"auto"},{"label":"Vierkant","waarde":"1:1"},{"label":"Liggend 16:9","waarde":"16:9"},{"label":"Staand 9:16","waarde":"9:16"}]},{"naam":"grootte","label":"Grootte","soort":"keuze","standaard":"1K","pad":"2.inputs.resolution","opties":[{"label":"1K (± 1 MP) · $ 0,07","waarde":"1K"},{"label":"2K (± 4 MP) · $ 0,14","waarde":"2K"}]},{"naam":"seed","label":"Seed","soort":"seed","meer":true,"pad":"2.inputs.seed"}]},"json":{"1":{"class_type":"LoadImage","inputs":{"image":"studio/fotoherstel-invoer.png"}},"2":{"class_type":"Flux3ImageNode","inputs":{"prompt":"","images.image_1":["1",0],"aspect_ratio":"auto","resolution":"1K","grounding":false,"safety_tolerance":2,"seed":42}},"3":{"class_type":"PreviewImage","inputs":{"images":["2",0]}}}},"betaald-achtergrond-weg":{"yaml":{"titel":"Achtergrond weg — Bria (betaald)","uitleg":"Haalt de achtergrond van een foto weg (Bria RMBG 3); je krijgt een PNG met doorzichtige achtergrond, voor posters en presentaties. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).","waarschuwing":"Gaat naar buiten (via het Comfy-tegoed naar Bria). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.","motor":"comfyui","betaald":"comfy","status":"proef","uitvoer":"beeld","bron":"wv4651: BriaRemoveImageBackground (RMBG3); prijs bevestigd met de saldometing van 7-12 ($ 0,02574).","tijd":"± 10 s","max_seconden":180,"max_per_dag":30,"ai_model":"Bria RMBG 3","velden":[{"naam":"foto","label":"Foto","soort":"beeld","verplicht":true,"pad":"1.inputs.image"}]},"json":{"1":{"class_type":"LoadImage","inputs":{"image":"studio/fotoherstel-invoer.png"}},"2":{"class_type":"BriaRemoveImageBackground","inputs":{"image":["1",0],"moderation":"false","seed":0,"model":"RMBG3"}},"3":{"class_type":"PreviewImage","inputs":{"images":["2",0]}}}},"betaald-foto-naar-filmpje":{"yaml":{"titel":"Foto → filmpje — Kling (betaald)","uitleg":"Maakt van één foto een filmpje van 5 of 10 seconden (Kling 2.6), eventueel met geluid erbij. Beschrijf wat er moet bewegen. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).","waarschuwing":"Gaat naar buiten (via het Comfy-tegoed naar Kling (Kuaishou, China)). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.","motor":"comfyui","betaald":"comfy","status":"proef","uitvoer":"video","bron":"wv4651: KlingImageToVideoWithAudio (kling-v2-6, pro) → SaveVideo (mp4, door de pod leeggemaakt na het ophalen).","tijd":"± 1–5 min","max_seconden":900,"max_per_dag":10,"ai_model":"Kling 2.6","velden":[{"naam":"foto","label":"Foto (begin van het filmpje)","soort":"beeld","verplicht":true,"pad":"1.inputs.image"},{"naam":"opdracht","label":"Wat moet er bewegen?","soort":"tekstvak","verplicht":true,"max":2500,"pad":"2.inputs.prompt","rol":"prompt"},{"naam":"duur","label":"Lengte","soort":"keuze","standaard":5,"pad":"2.inputs.duration","opties":[{"label":"5 seconden","waarde":5},{"label":"10 seconden","waarde":10}]},{"naam":"geluid","label":"Met geluid (kost het dubbele)","soort":"schakel","standaard":false,"pad":"2.inputs.generate_audio"}]},"json":{"1":{"class_type":"LoadImage","inputs":{"image":"studio/fotoherstel-invoer.png"}},"2":{"class_type":"KlingImageToVideoWithAudio","inputs":{"model_name":"kling-v2-6","start_frame":["1",0],"prompt":"","mode":"pro","duration":5,"generate_audio":false}},"3":{"class_type":"SaveVideo","inputs":{"video":["2",0],"filename_prefix":"studio-betaald/vid","format":"mp4"}}}},"betaald-muziek":{"yaml":{"titel":"Muziek — Sonilo (betaald)","uitleg":"Maakt muziek uit je beschrijving (Sonilo), zonder zang, van 10 seconden tot ruim 3 minuten. Voor onder een filmpje of presentatie. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).","waarschuwing":"Gaat naar buiten (via het Comfy-tegoed naar Sonilo). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.","motor":"comfyui","betaald":"comfy","status":"proef","uitvoer":"geluid","bron":"wv4651: SoniloTextToMusic, prijs per seconde (vooraf vast door de gekozen lengte). Stable Audio 2.5 gaf 7-12 'API Error: Not Found'.","tijd":"± 20–90 s","max_seconden":420,"max_per_dag":20,"ai_model":"Sonilo","velden":[{"naam":"opdracht","label":"Wat voor muziek?","soort":"tekstvak","verplicht":true,"max":2000,"pad":"1.inputs.prompt","rol":"prompt"},{"naam":"duur","label":"Lengte","soort":"keuze","standaard":30,"pad":"1.inputs.duration","opties":[{"label":"10 s · $ 0,03","waarde":10},{"label":"30 s · $ 0,10","waarde":30},{"label":"60 s · $ 0,19","waarde":60},{"label":"2 min · $ 0,39","waarde":120},{"label":"3 min 10 · $ 0,61","waarde":190}]}]},"json":{"1":{"class_type":"SoniloTextToMusic","inputs":{"prompt":"","duration":30,"seed":0}},"2":{"class_type":"PreviewAudio","inputs":{"audio":["1",0]}}}}};
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LEEG_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');   // 1×1
 function beeldSoort(b) {
@@ -222,6 +225,51 @@ function pcmNaarWav(pcm, rate) {
   return Buffer.concat([h, pcm]);
 }
 
+// ── Betaalde Comfy-partnerknopen (wv4651, Model-manager fase 2, 7-12-2026; ontwerp vault 01_Ontwikkeling/Model-manager (ontwerp 2026-12-07).md
+// § Fase 2; David Ja 7-12 10:15: Comfy-tegoed, plafond € 20 per maand, geen automatisch bijladen). Codex-ontwerpreview r1 verwerkt.
+// GEMETEN 7-12 (ComfyUI 0.46): de sleutel gaat per aanroep mee in /prompt extra_data.api_key_comfy_org; ComfyUI haalt hem zelf uit /queue,
+// /history en de logs (proef met een nepwaarde). Saldo: cloud.comfy.org/api/billing/usage/timeseries (kop X-API-Key) summary.balance.amount_cents
+// (met breuken), na een echte Bria-aanroep binnen 5 s bijgewerkt: 2500 → 2497,426 = precies de badgeprijs. spend_micros loopt per uur achter.
+// REGELS. (1) Witte lijst hieronder, nooit uit flow.yaml: een flow met betaald: "comfy" heeft precies één van deze knopen; elke andere partnerknoop
+// blijft geweigerd. (2) Prijs vooraf = prijsfunctie over de ingevulde knoopwaarden (uit de price_badge van 7-12); de pod toetst bij elk gebruik of
+// de badge in ComfyUI nog dezelfde is (hash), anders weigeren (review MOET 1: een gewijzigde prijs is geen grens meer). Geen knoop met een
+// onbegrensde prijs (Seed Audio rekent per minuut uitvoer zonder duurgrens: niet op de lijst). (3) Plafond $ 20 per kalendermaand (Europe/
+// Amsterdam) = € 20 bij een vaste, ruime koers 1 € = 1 $ (7-12-2026; de euro is meer waard, dus nooit meer dan € 20). Telling in
+// comfy-verbruik.jsonl: gereserveerd vóór de aanroep, daarna verrekend = max(gemeten saldoverschil, schatting) of geschat = schatting (review
+// MOET 2/3: nooit lager boeken dan de schatting; een saldodaling kan ook van Davids eigen browser komen). (4) Saldo vlak vóór het indienen:
+// onleesbaar of lager dan de schatting = niets indienen. (5) Elke taak een verse vingerafdruk, ná de plafond- en saldotoets. (6) Rekende Comfy
+// meer dan 1,5 × de schatting, dan gaan alle betaalde flows dicht (comfy-blok.json) tot de machinekamer herijkt; box-rij. (7) Nooit automatisch
+// opnieuw, nooit bijladen of tegoed kopen.
+const BETAALD = {
+  plafond_usd_maand: 20, koers: { usd_per_eur: 1, datum: '2026-12-07', noot: 'ruim: € 20 is meer dan $ 20' }, taak_max_usd: 1.5,
+  saldo_url: 'https://cloud.comfy.org/api/billing/usage/timeseries?months=1', saldo_ms: 15000, na_max_ms: 60000, na_stap_ms: 5000, afwijking: 1.5,
+  maker: 'Comfy-tegoed',
+  knopen: {
+    // FLUX 3 (Black Forest Labs, Duitsland): beeld maken én bewerken (0–10 referentiebeelden); 4K ($ 0,868) niet; grounding (zoeken op het web) uit
+    Flux3ImageNode: { module: 'comfy_api_nodes.nodes_bfl', badge: '6060bec292a8ebf5', maker: 'FLUX 3 (Black Forest Labs, Duitsland)',
+      vast: { grounding: false },
+      prijs: function (i) { const t = { '0.75K': 0.05863, '1K': 0.06864, '1.5K': 0.1001, '2K': 0.143 }; return Object.hasOwn(t, i.resolution) ? t[i.resolution] : null; },
+      tekst: '$ 0,07 per beeld (1K) of $ 0,14 (2K)' },
+    // Bria RMBG (achtergrond weg): vaste prijs, bevestigd met de saldometing van 7-12 (2,574 cent)
+    BriaRemoveImageBackground: { module: 'comfy_api_nodes.nodes_bria', badge: '5b1a9920c4e60927', maker: 'Bria (Israël/VS)',
+      vast: { moderation: 'false' }, prijs: function () { return 0.02574; }, tekst: '$ 0,026 per foto' },
+    // Kling 2.6 (Kuaishou, China): foto → filmpje van 5 of 10 s, met of zonder geluid; $ 0,07 per seconde, ×2 met geluid
+    KlingImageToVideoWithAudio: { module: 'comfy_api_nodes.nodes_kling', badge: 'c9f28691d0db3b7e', maker: 'Kling 2.6 (Kuaishou, China)',
+      prijs: function (i) { return (i.duration === 5 || i.duration === 10) && typeof i.generate_audio === 'boolean' ? 0.07 * i.duration * (i.generate_audio ? 2 : 1) : null; },
+      tekst: '$ 0,35 per 5 s ($ 0,70 met geluid); 10 s het dubbele' },
+    // Sonilo (muziek uit tekst, tot 6 min; wij tot 190 s): $ 0,0032175 per seconde, vooraf vast door de gekozen duur. Stable Audio 2.5 gaf in de
+    // echte proef van 7-12 "API Error: Not Found" (niets afgeschreven) en staat daarom niet op de lijst.
+    SoniloTextToMusic: { module: 'comfy_api_nodes.nodes_sonilo', badge: '8fc9b08fc2cc6a0b', maker: 'Sonilo',
+      prijs: function (i) { return Number.isInteger(i.duration) && i.duration >= 1 && i.duration <= 190 ? 0.0032175 * i.duration : null; },
+      tekst: '$ 0,10 per 30 s muziek ($ 0,0032 per seconde)' },
+  },
+  // video-uitvoer: ComfyUI heeft geen schijfloze video-uitvoer; één SaveVideo in onze map (prefix en mp4/h264 van de pod), via /view gelezen en
+  // daarna 0 bytes gemaakt (upload type output, overwrite; gemeten 7-12), zoals Naar SVG (wv4637)
+  video_uit: { klasse: 'SaveVideo', module: 'comfy_extras.nodes_video', map: 'studio-betaald', prefix: 'studio-betaald/vid', max_bytes: 300 * 1024 * 1024 },
+};
+function badgeHash(k) { return crypto.createHash('sha256').update(JSON.stringify(k && k.price_badge)).digest('hex').slice(0, 16); }
+function usdTekst(x) { return '$ ' + (Math.round(Number(x) * 1000) / 1000).toFixed(Number(x) < 0.1 ? 3 : 2).replace('.', ','); }
+
 // ── Knopentoets (bouwplan § 5.3 stap 2, § 7; Fable M2). Vaste lijst IN DE POD: een flow kan zichzelf niet toestaan. ──
 // Toegestaan: kern (python_module "nodes" of "comfy_extras.*") minus de weigerlijst, plus custom nodes op naam uit CUSTOM_WIT
 // (leeg: David noemt ze zelf). Geweigerd: comfy_api_nodes.* (betaald via Comfy-krediet), alles met file/path/url/download/eval/exec
@@ -274,7 +322,7 @@ function wsKan(info) {
   const k = info && Object.hasOwn(info, KNOPEN.ws_beeld.klasse) && info[KNOPEN.ws_beeld.klasse];
   return !!(k && k.python_module === KNOPEN.ws_beeld.module && k.output_node === true);
 }
-function knoopToets(klasse, info) {
+function knoopToets(klasse, info, betaald) {
   if (typeof klasse !== 'string' || !/^[A-Za-z0-9_+.\- ]{1,120}$/.test(klasse)) return 'ongeldige knoopnaam';
   if (KNOPEN.weiger_naam.indexOf(klasse) >= 0) return 'knoop ' + klasse + ' staat op de weigerlijst';
   if (KNOPEN.weiger_patroon.test(klasse)) return 'knoop ' + klasse + ' kan bestanden, adressen of code raken';
@@ -283,7 +331,13 @@ function knoopToets(klasse, info) {
   // elke uitvoerknoop buiten de Preview-lijst schrijft in ComfyUI's uitvoermap (SaveVideo, CheckpointSave, VAESave …)
   if (k.output_node === true && KNOPEN.preview_ok.indexOf(klasse) < 0) return 'knoop ' + klasse + ' schrijft in ComfyUI\'s uitvoermap';
   const mod = String(k.python_module || '');
-  if (mod === 'comfy_api_nodes' || mod.indexOf('comfy_api_nodes.') === 0) return 'knoop ' + klasse + ' is een betaalde partnerknoop';
+  if (mod === 'comfy_api_nodes' || mod.indexOf('comfy_api_nodes.') === 0) {
+    // wv4651: alleen in een betaalde flow, alleen de klassen van de witte lijst uit precies hun module, en alleen met dezelfde prijsbadge als 7-12
+    if (!betaald || !Object.hasOwn(BETAALD.knopen, klasse)) return 'knoop ' + klasse + ' is een betaalde partnerknoop';
+    if (BETAALD.knopen[klasse].module !== mod) return 'knoop ' + klasse + ' komt uit een andere module dan verwacht';
+    if (badgeHash(k) !== BETAALD.knopen[klasse].badge) return 'de prijs van ' + klasse + ' is bij Comfy veranderd; de machinekamer moet hem eerst opnieuw nakijken';
+    return null;
+  }
   if (mod === 'nodes' || mod.indexOf('comfy_extras.') === 0) return null;
   if (mod.indexOf('custom_nodes.') === 0 && Object.hasOwn(KNOPEN.custom_wit, klasse)
     && KNOPEN.custom_wit[klasse].indexOf(mod.slice('custom_nodes.'.length).split('.')[0].toLowerCase()) >= 0) return null;
@@ -328,6 +382,10 @@ function flowToets(api, info, opties) {
   const ws = !!(opties && opties.ws);
   const tekst = !!(opties && opties.geheugen && opties.tekst);   // wv3044
   const svg = !!(opties && opties.geheugen && opties.svg);   // wv4637
+  const betaald = !!(opties && opties.betaald && !opties.geheugen);   // wv4651: alleen in Studio, nooit in een geheugen-taak (Imagine)
+  const video = betaald && !!opties.video;   // wv4651: precies één SaveVideo met de uitgang van de partnerknoop
+  if (video && (ws || tekst || svg)) return { fout: 'een betaalde videoflow heeft alleen video-uitvoer' };
+  const betaaldKnopen = [], videoKnopen = [];
   if (ws && tekst) return { fout: 'een tekstflow heeft geen beelduitvoer' };
   if (svg && (ws || tekst)) return { fout: 'een SVG-flow heeft alleen SVG-uitvoer' };
   if (svg && !svgUitKan(info)) return { fout: 'SaveSVGNode ontbreekt in deze ComfyUI' };
@@ -372,12 +430,26 @@ function flowToets(api, info, opties) {
       uit[id] = { class_type: klasse, inputs: { svg: sr, filename_prefix: KNOPEN.svg_uit.prefix } };
       continue;
     }
+    // wv4651: betaalde videoflow — precies één SaveVideo met als enige invoer uitgang 0 van de partnerknoop; prefix en mp4/h264 van de pod
+    if (video && klasse === BETAALD.video_uit.klasse) {
+      const sr = n.inputs.video;
+      const kv = info && Object.hasOwn(info, klasse) && info[klasse];
+      if (!kv || kv.python_module !== BETAALD.video_uit.module || kv.output_node !== true) return { fout: 'SaveVideo ontbreekt in deze ComfyUI' };
+      if (!Array.isArray(sr) || sr.length !== 2 || typeof sr[0] !== 'string' || sr[1] !== 0 || !Object.hasOwn(api, sr[0]) || !api[sr[0]]
+        || !Object.hasOwn(BETAALD.knopen, api[sr[0]].class_type))
+        return { fout: 'knoop ' + id + ': de video-uitvoer mag alleen het filmpje van de betaalde knoop bewaren' };
+      videoKnopen.push(String(id));
+      uit[id] = { class_type: klasse, inputs: { video: sr, filename_prefix: BETAALD.video_uit.prefix, format: 'mp4', 'format.codec': 'h264' } };
+      continue;
+    }
     // wv3038: in een geheugen-taak (Imagine) alleen beelduitvoer via de websocket; elke andere uitvoerknoop (PreviewAny met de uitgeschreven
     // beschrijving, PreviewAudio …) zet inhoud in ComfyUI's geschiedenis of tijdelijke map en wordt geweigerd
     if (opties && opties.geheugen && info && Object.hasOwn(info, klasse) && info[klasse] && info[klasse].output_node === true)
       return { fout: 'knoop ' + id + ' (' + klasse + ') zet uitvoer bij ComfyUI; in Imagine mag alleen het beeld via de websocket' };
-    const f = knoopToets(klasse, info);
+    const f = knoopToets(klasse, info, betaald);
     if (f) return { fout: f };
+    const bk = betaald && Object.hasOwn(BETAALD.knopen, klasse) ? BETAALD.knopen[klasse] : null;   // wv4651
+    if (bk) betaaldKnopen.push(String(id));
     const inputs = {};
     // wv2482: een LoadImage leest alleen de vaste Studio-invoer; die naam staat pas na de upload in ComfyUI's keuzelijst (en object_info
     // is 10 min gecachet), dus alleen DIE waarde slaat de lijsttoets over
@@ -391,6 +463,15 @@ function flowToets(api, info, opties) {
       if (fv) return { fout: 'knoop ' + id + ': ' + fv };
       inputs[naam] = n.inputs[naam];
     }
+    // wv4651: vaste waarden van de witte lijst (bv. FLUX 3 zonder zoeken op het web) gaan altijd over wat de flow zegt
+    if (bk && bk.vast) for (const k of Object.keys(bk.vast)) inputs[k] = bk.vast[k];
+    // wv4651 (echte proef 7-12): Studio's seed-veld geeft getallen tot 2^53; de partnerknopen kennen een eigen maximum (FLUX 3 2^32−1, Stable Audio
+    // 2^32−2) en ComfyUI keurt de flow anders af. Binnen het maximum van de knoop terugbrengen (de seed zegt bij deze knopen weinig).
+    if (bk && Number.isInteger(inputs.seed)) {
+      const ki = info[klasse] && info[klasse].input || {}, sp = (ki.required && ki.required.seed) || (ki.optional && ki.optional.seed);
+      const mx = sp && sp[1] && Number.isSafeInteger(sp[1].max) ? sp[1].max : null;
+      if (mx != null && mx >= 0 && (inputs.seed > mx || inputs.seed < 0)) inputs.seed = Math.abs(inputs.seed) % (mx + 1);
+    }
     for (const naam of Object.keys(n.inputs)) {
       const w = n.inputs[naam];
       if (Array.isArray(w) && w.length === 2 && typeof w[0] === 'string' && !api[w[0]]) return { fout: 'knoop ' + id + ' verwijst naar een knoop die er niet is' };
@@ -398,6 +479,18 @@ function flowToets(api, info, opties) {
     uit[id] = { class_type: klasse, inputs: inputs };
   }
   if (ws && !wsKnopen.length) return { fout: 'de flow heeft geen beelduitvoer' };
+  // wv4651: een betaalde flow heeft precies één partnerknoop (zo is de prijs die van die ene knoop); een videoflow precies één SaveVideo
+  if (betaald && betaaldKnopen.length !== 1) return { fout: 'een betaalde flow moet precies één betaalde knoop hebben' };
+  if (betaald && video !== (videoKnopen.length === 1) ) return { fout: video ? 'de betaalde videoflow moet precies één video-uitvoer hebben' : 'video-uitvoer kan alleen in een betaalde videoflow' };
+  if (betaald) {
+    const n = uit[betaaldKnopen[0]], usd = BETAALD.knopen[n.class_type].prijs(n.inputs);
+    if (typeof usd !== 'number' || !isFinite(usd) || usd <= 0) return { fout: 'deze instelling van ' + n.class_type + ' heeft geen bekende prijs; niets ingediend' };
+    if (usd > BETAALD.taak_max_usd) return { fout: 'kost ' + usdTekst(usd) + ', meer dan ' + usdTekst(BETAALD.taak_max_usd) + ' per keer; kies een kleinere instelling' };
+    const r = ws ? { prompt: uit, ws_knopen: wsKnopen } : { prompt: uit };
+    r.betaald = { knoop: betaaldKnopen[0], klasse: n.class_type, usd: Math.round(usd * 1e5) / 1e5 };
+    if (video) r.video_knopen = videoKnopen;
+    return r;
+  }
   if (tekst) return tekstKnopen.length === 1 ? { prompt: uit, tekst_knopen: tekstKnopen } : { fout: 'de tekstflow moet precies één tekstuitvoer hebben' };
   if (svg) return svgKnopen.length === 1 ? { prompt: uit, svg_knopen: svgKnopen } : { fout: 'de SVG-flow moet precies één SVG-uitvoer hebben' };
   return ws ? { prompt: uit, ws_knopen: wsKnopen } : { prompt: uit };
@@ -437,7 +530,7 @@ function maak(deps) {
   const doeFetch = deps.fetch || fetch;
   const klok = deps.nu || Date.now;
   const T = Object.assign({ poll: POLL_MS, wachtStap: COMFY_WACHT_STAP_MS, wachtMax: COMFY_WACHT_MAX_MS, fsTimeout: 6000,
-    taalmodelMs: GEHEUGEN.taalmodel_ms, naFree: GEHEUGEN.na_free_ms, ramWacht: VIDEO.ram_wacht_ms }, deps.tempo || {});
+    taalmodelMs: GEHEUGEN.taalmodel_ms, naFree: GEHEUGEN.na_free_ms, ramWacht: VIDEO.ram_wacht_ms, comfyNa: BETAALD.na_max_ms, comfyNaStap: BETAALD.na_stap_ms }, deps.tempo || {});
   const FFMPEG = deps.ffmpeg || VIDEO.ffmpeg;   // wv3266
   // wv2679: adres van het lokale taalmodel (alleen GET /health); deps.taalmodelUrl === null = geen taalmodel (toets)
   const TAALMODEL = deps.taalmodelUrl === null ? null : String(deps.taalmodelUrl || GEHEUGEN.taalmodel).replace(/\/+$/, '');   // tempo: alleen de toets
@@ -461,6 +554,20 @@ function maak(deps) {
         log('studio flow panorama neergezet (ingebouwd)');
       }
     } catch (e) { fout('studio-ingebouwd', e); }
+  }
+  if (deps.ingebouwd !== false) {
+    for (const naam of Object.keys(BETAALD_FLOWS)) {
+      const doel = path.join(FLOWS, naam);
+      try {
+        if (fs.existsSync(doel)) continue;
+        fs.rmSync(doel + '.nieuw', { recursive: true, force: true });
+        fs.mkdirSync(doel + '.nieuw', { recursive: true });
+        fs.writeFileSync(path.join(doel + '.nieuw', 'flow.yaml'), JSON.stringify(BETAALD_FLOWS[naam].yaml, null, 1) + '\n', { mode: 0o644 });
+        fs.writeFileSync(path.join(doel + '.nieuw', 'flow.json'), JSON.stringify(BETAALD_FLOWS[naam].json, null, 1) + '\n', { mode: 0o644 });
+        fs.renameSync(doel + '.nieuw', doel);
+        log('studio flow ' + naam + ' neergezet (ingebouwd, wv4651)');
+      } catch (e) { fout('studio-ingebouwd', e); }
+    }
   }
   st.splatIds = new Map();     // taak-id → asset-ids (alleen in het geheugen)
   st.splatHangt = null;        // { taak, naam, sinds, lang, box } zolang de app een stop niet bevestigde
@@ -513,6 +620,53 @@ function maak(deps) {
   }
   C.bron('studio', creditsSinds);
   function bundelUit() { const b = C.stand(); return Object.assign({ tekst: C.tekst(b), studio_periode: creditsSinds(b.periode_van) }, b); }
+  // ── wv4651: Comfy-verbruik, los van de ElevenLabs-rem (zie BETAALD) ──
+  // comfy-verbruik.jsonl: per taak 'gereserveerd' (usd_schat, vóór de aanroep), daarna 'verrekend' (usd = gemeten saldoverschil; telt als
+  // max(usd, usd_schat)), 'geschat' (aangeroepen, kosten niet gemeten: usd_schat telt) of 'vrijgegeven' (nooit ingediend of door ComfyUI geweigerd
+  // vóór het uitvoeren: telt niet). Laatste regel per taak telt; een open reservering telt mee. Geen opdrachttekst, geen sleutel.
+  const CVERBRUIK = path.join(DIR, 'comfy-verbruik.jsonl');
+  const CBLOK = path.join(DIR, 'comfy-blok.json');
+  const cvb = {};
+  (function laadComfy() {
+    let t = '';
+    try { t = fs.readFileSync(CVERBRUIK, 'utf8'); } catch (e) { return; }
+    t.split('\n').forEach(function (r) {
+      if (!r.trim()) return;
+      try { const o = JSON.parse(r); if (o && typeof o.taak === 'string' && typeof o.usd_schat === 'number') cvb[o.taak] = o; } catch (e) {}
+    });
+  })();
+  function cZet(taak, soort, schat, extra) {
+    const o = Object.assign({ t: new Date(klok()).toISOString(), taak: taak, aanbieder: 'comfy', maand: (cvb[taak] && cvb[taak].maand) || dagNL(klok()).slice(0, 7),
+      soort: soort, usd_schat: Math.max(0, Math.round((Number(schat) || 0) * 1e5) / 1e5) }, extra || {});
+    mkdir(DIR);
+    fs.appendFileSync(CVERBRUIK, JSON.stringify(o) + '\n', { mode: 0o600 });   // gooit bij een volle schijf: dan geen aanroep
+    cvb[taak] = o;
+    return o;
+  }
+  function cTelt(o) {
+    if (!o || o.soort === 'vrijgegeven') return 0;
+    const sch = Number(o.usd_schat) || 0;
+    return o.soort === 'verrekend' ? Math.max(Number(o.usd) || 0, sch) : sch;
+  }
+  function cMaand() {
+    const m = dagNL(klok()).slice(0, 7);
+    let s = 0;
+    Object.keys(cvb).forEach(function (k) { if (cvb[k].maand === m) s += cTelt(cvb[k]); });
+    return Math.round(s * 1e5) / 1e5;
+  }
+  function cBlok() { try { const j = JSON.parse(fs.readFileSync(CBLOK, 'utf8')); return j && j.reden ? j : null; } catch (e) { return null; } }
+  // Saldo in dollars (summary.balance.amount_cents / 100) of een fout; sleutel alleen in de kop, nooit in een fout of log
+  const SALDO_URL = deps.comfySaldoUrl || BETAALD.saldo_url;
+  async function comfySaldo() {
+    const k = typeof deps.comfySleutel === 'function' ? await deps.comfySleutel() : null;
+    if (!k) throw new Error('geen Comfy-sleutel');
+    const r = await doeFetch(SALDO_URL, { headers: { 'X-API-Key': k, 'User-Agent': 'socev-studio/1' }, signal: AbortSignal.timeout(BETAALD.saldo_ms) });
+    const j = await r.json().catch(function () { return null; });
+    const c = j && j.summary && j.summary.balance && j.summary.balance.amount_cents;
+    if (!r.ok || typeof c !== 'number' || !isFinite(c)) throw new Error('saldo onleesbaar (HTTP ' + r.status + ')');
+    return c / 100;
+  }
+  function betaaldStand() { return { maand_usd: cMaand(), plafond_usd: BETAALD.plafond_usd_maand, dicht: cBlok() ? true : false }; }
   (function laad() {
     try {
       const j = JSON.parse(fs.readFileSync(TAKEN, 'utf8'));
@@ -532,6 +686,12 @@ function maak(deps) {
       const t = st.taken.find(function (x) { return x.id === k; });
       try { verbruikZet(k, vb[k].aanbieder, t && t.aangeroepen ? 'geschat' : 'vrijgegeven', t && t.aangeroepen ? schatVan(vb[k]) : 0, { na_herstart: true }); }
       catch (e) { fout('studio-verbruik', e); }
+    });
+    // wv4651: idem voor het Comfy-verbruik; een aangeroepen taak telt met zijn schatting
+    Object.keys(cvb).forEach(function (k) {
+      if (cvb[k].soort !== 'gereserveerd') return;
+      const t = st.taken.find(function (x) { return x.id === k; });
+      try { cZet(k, t && t.aangeroepen ? 'geschat' : 'vrijgegeven', cvb[k].usd_schat, { na_herstart: true }); } catch (e) { fout('studio-comfy-verbruik', e); }
     });
   })();
 
@@ -607,6 +767,18 @@ function maak(deps) {
           const tv = f.velden.find(function (v) { return v.naam === 'tekst'; }), sv = f.velden.find(function (v) { return v.naam === 'stem'; });
           if (!tv || !sv) f.fout = 'een ElevenLabs-flow heeft de velden tekst en stem nodig';
         }
+        if (y.betaald === 'comfy') {
+          // wv4651: betaald via het Comfy-tegoed. Welke knoop, wat hij kost en het plafond staan in de pod (BETAALD), niet hier.
+          f.betaald = true; f.aanbieder = 'comfy';
+          if (f.motor !== 'comfyui') f.fout = 'betaald via Comfy kan alleen bij ComfyUI';
+          else if (['beeld', 'geluid', 'video'].indexOf(f.uitvoer) < 0) f.fout = 'onbekende uitvoer voor een betaalde flow';
+          else if (f.verborgen) f.fout = 'een betaalde flow staat altijd zichtbaar in Studio';
+          else {
+            const pk = Object.keys(f.api || {}).map(function (k) { return f.api[k] && f.api[k].class_type; }).filter(function (c) { return Object.hasOwn(BETAALD.knopen, c); });
+            if (pk.length !== 1) f.fout = 'een betaalde flow moet precies één betaalde knoop hebben';
+            else f.betaald_klasse = pk[0];
+          }
+        } else if (y.betaald !== undefined && y.betaald !== false) f.fout = 'onbekende betaalwijze';
       } catch (e) { f.fout = 'flow.yaml of flow.json onleesbaar'; f.titel = f.titel || n; f.status = 'uit'; }
       flows[n] = f;
     }
@@ -764,16 +936,18 @@ function maak(deps) {
   function flowUit(f) {
     const klaar = !f.fout && !f.reden && f.status !== 'uit';
     return { id: f.id, titel: f.titel, uitleg: f.uitleg || '', motor: f.motor,
-      motor_naam: f.motor === 'router' ? 'lokaal · FlowStudio via Router' : f.motor === 'piper' ? 'lokaal · Piper op de pod (CPU)'
+      motor_naam: f.aanbieder === 'comfy' ? 'betaald · ' + (BETAALD.knopen[f.betaald_klasse] || {}).maker + ' via het Comfy-tegoed (gaat naar buiten)'   // wv4651
+        : f.motor === 'router' ? 'lokaal · FlowStudio via Router' : f.motor === 'piper' ? 'lokaal · Piper op de pod (CPU)'
         : f.motor === 'elevenlabs' ? 'betaald · ElevenLabs via Router (de tekst gaat naar ElevenLabs, VS)'
         : f.motor === 'splat' ? 'lokaal · 3D-app op Olares (eigen videokaart)'
         : f.motor === 'panorama' ? 'lokaal · 3D-app op Olares (eigen videokaart, AnyStitch; alleen privé)' : 'lokaal · ComfyUI rechtstreeks',   // wv4654
       waarschuwing: f.waarschuwing || null,   // wv3272
       status: f.status, uitvoer: f.uitvoer, klaar: klaar, reden: f.fout || f.reden || (f.status === 'uit' ? 'staat uit' : null),
-      prijs: f.betaald ? 'ElevenLabs-credits · ± 1 credit per 2 tekens (v3 en Multilingual 1 per teken)' : 'gratis', tijd: f.tijd || '',
+      prijs: f.aanbieder === 'comfy' ? (BETAALD.knopen[f.betaald_klasse] || {}).tekst + '; deze maand ' + usdTekst(cMaand()) + ' van ' + usdTekst(BETAALD.plafond_usd_maand) + ' gebruikt; elke keer je vingerafdruk'   // wv4651
+        : f.betaald ? 'ElevenLabs-credits · ± 1 credit per 2 tekens (v3 en Multilingual 1 per teken)' : 'gratis', tijd: f.tijd || '',
       vers_per_keer: f.status === 'proef' || f.betaald === true, bandje: f.bandje === true, stem: f.stem || null,
       betaald: f.betaald === true, aanbieder: f.aanbieder || null,
-      credits_tabel: f.betaald ? creditsTabel() : null,   // wv2751: credits per teken per model
+      credits_tabel: f.aanbieder === 'elevenlabs' ? creditsTabel() : null,   // wv2751: credits per teken per model
       velden: (f.velden || []).map(function (v) {
         const o = Object.assign({}, v); delete o.pad;
         if (o.opties) o.opties = o.opties.map(function (x) { const y = Object.assign({}, x); delete y.zet; delete y.voorbewerking; return y; });   // wv2482, wv2679
@@ -792,11 +966,22 @@ function maak(deps) {
       if (g) { f.reden = geheugenTekst(g.nodig_mib, g.vrij_mib, f.uitvoer); f.geheugen = g; }
     }));
     const lok = lokaleFlows();
+    // wv4651: Comfy-sleutel alleen lezen als er een betaalde Comfy-flow is; zonder sleutel of met een open blokkade wacht de flow
+    let csl = null, cslFout = false;
+    const cblok = cBlok();
+    if (Object.keys(lok).some(function (k) { return lok[k].aanbieder === 'comfy' && !lok[k].fout; }) && typeof deps.comfySleutel === 'function')
+      csl = await deps.comfySleutel().catch(function (e) { fout('studio-comfy-sleutel', e); cslFout = true; return null; });
     // wv782: een betaalde flow zonder Router-sleutel wacht (kopie: het cache-object van lokaleFlows blijft schoon)
     Object.keys(lok).forEach(function (k) {
       const f = lok[k];
+      if (f.aanbieder === 'comfy' && !f.fout) {
+        const r = cblok ? 'Comfy rekende meer dan verwacht; de betaalde flows staan dicht tot de machinekamer het nakijkt'
+          : !csl ? (cslFout ? 'de kluis is nu niet bereikbaar; de Comfy-sleutel kan niet gelezen worden' : 'wacht op de Comfy-sleutel (comfy_org_api_key)') : null;
+        lijst.push(r ? Object.assign({}, f, { reden: r }) : f);
+        return;
+      }
       if ((f.motor === 'splat' || f.motor === 'panorama') && !f.fout) { const r = splatReden(); if (r) { lijst.push(Object.assign({}, f, { reden: r })); return; } }   // wv3272
-      if (f.betaald && !f.fout && !sleutel) lijst.push(Object.assign({}, f, { reden: sleutelFout ? 'de kluis is nu niet bereikbaar; de Router-sleutel kan niet gelezen worden' : 'wacht op de Router-sleutel (router_studio_key)' }));
+      if (f.aanbieder === 'elevenlabs' && !f.fout && !sleutel) lijst.push(Object.assign({}, f, { reden: sleutelFout ? 'de kluis is nu niet bereikbaar; de Router-sleutel kan niet gelezen worden' : 'wacht op de Router-sleutel (router_studio_key)' }));
       else lijst.push(f);
     });
     return { flows: lijst, sleutel: !!sleutel, router_fout: st.router.fout };
@@ -810,7 +995,7 @@ function maak(deps) {
     const gpuS = st.taken.filter(function (t) { return t.gpu_s > 0 && dagNL(Date.parse(t.gemaakt)).slice(0, 7) === maand; })
       .reduce(function (s, t) { return s + t.gpu_s; }, 0);
     return { vandaag: vandaagN(), per_dag: GRENS.per_dag, in_rij: st.rij.length, rij_max: GRENS.rij, bezig: st.bezig ? (st.bezig.geheim ? 'incognito' : st.bezig.naloop ? 'opruimen' : st.bezig.id) : null,
-      gpu_minuten_maand: Math.round(gpuS / 6) / 10, elevenlabs: bundelUit(),
+      gpu_minuten_maand: Math.round(gpuS / 6) / 10, elevenlabs: bundelUit(), comfy: betaaldStand(),   // wv4651
       splat_wacht: st.splatHangt ? (st.splatHangt.lang ? 'de 3D-app reageert niet; 3D-taken wachten' : 'wacht tot de 3D-app stopt') : null };   // wv3272
   }
   function taakUit(t) {
@@ -821,8 +1006,9 @@ function maak(deps) {
       seintje: t.seintje && t.seintje !== 'stil' ? t.seintje : null,   // wv4173: wanneer het seintje ging (null = geen)
       beeld: t.beeld ? { breed: t.beeld.breed, hoog: t.beeld.hoog, verkleind: t.beeld.verkleind === true, immich: t.beeld.immich || null } : null,   // wv2482, wv2614
       immich: t.immich ? { stapel: t.immich.stapel === true, albums: t.immich.albums || 0, dubbel: t.immich.dubbel === true, link: t.immich.link || null, noot: t.immich.noot || null } : null,   // wv2614
-      betaald: t.betaald === true, kosten_credits: t.betaald ? (vb[t.id] ? creditsVan(vb[t.id]) : t.prijs_vooraf || 0) : 0,
-      kosten_staat: t.betaald && vb[t.id] ? vb[t.id].soort : null, credits: t.credits == null ? null : t.credits };
+      betaald: t.betaald === true, kosten_credits: t.betaald && t.aanbieder !== 'comfy' ? (vb[t.id] ? creditsVan(vb[t.id]) : t.prijs_vooraf || 0) : 0,
+      kosten_staat: t.betaald && t.aanbieder !== 'comfy' && vb[t.id] ? vb[t.id].soort : t.aanbieder === 'comfy' && cvb[t.id] ? cvb[t.id].soort : null, credits: t.credits == null ? null : t.credits,
+      kosten_usd: t.aanbieder === 'comfy' ? (cvb[t.id] ? cTelt(cvb[t.id]) : t.prijs_vooraf || 0) : undefined };   // wv4651
   }
 
   // ── invoer ──
@@ -1224,13 +1410,28 @@ function maak(deps) {
     if (f.fout || f.reden || f.status === 'uit') return { status: 409, fout: 'deze flow kan nu niet: ' + (f.fout || f.reden || 'staat uit') };
     if (f.uitvoer === 'tekst') return { status: 409, fout: 'deze stap kan alleen via Imagine (opdracht uitbreiden)' };
     if (f.uitvoer === 'svg') return { status: 409, fout: 'deze stap kan alleen via Imagine (Naar SVG)' };   // wv4637: de Studio-weg kent het leegmaken niet   // wv3044: de Studio-weg zou de tekst in ComfyUI's geschiedenis laten
-    if (f.uitvoer === 'video' && f.motor === 'comfyui') return { status: 409, fout: 'bewegend beeld kan alleen via Imagine (Laat bewegen)' };   // wv3266: alleen de geheugen-weg met geheugenwacht
+    if (f.uitvoer === 'video' && f.motor === 'comfyui' && f.aanbieder !== 'comfy') return { status: 409, fout: 'bewegend beeld kan alleen via Imagine (Laat bewegen)' };   // wv4651: betaald filmpje wel   // wv3266: alleen de geheugen-weg met geheugenwacht
     const w = waardenVan(f, d.velden);
     if (w.fout) return { status: 400, fout: w.fout };
     // wv782: betaald — stem en model uit de witte lijst, prijs vooraf en plafond (vóór de vingerafdruk: geen vingerafdruk verbruiken
     // voor een taak die toch geweigerd wordt)
     let prijs = 0;
-    if (f.betaald) {
+    if (f.aanbieder === 'comfy') {
+      // wv4651: prijs uit de ingevulde flow (witte lijst + badge-hash), plafond en saldo — allemaal vóór de vingerafdruk
+      if (cBlok()) return { status: 409, fout: 'Comfy rekende eerder meer dan verwacht; de betaalde flows staan dicht tot de machinekamer het nakijkt' };
+      const vi = vulIn(f.api, f, w.waarden);
+      if (vi.fout) return { status: 400, fout: vi.fout };
+      let info;
+      try { info = await objectInfo(); } catch (e) { return { status: 503, fout: foutTekst(e.message) }; }
+      const tk = flowToets(vi.api, info, { betaald: true, video: f.uitvoer === 'video' });
+      if (tk.fout) return { status: 409, fout: 'deze flow kan nu niet: ' + tk.fout };
+      prijs = tk.betaald.usd;
+      const al = cMaand();
+      if (al + prijs > BETAALD.plafond_usd_maand + 1e-9) return { status: 409, plafond: true, fout: 'Dit kost ' + usdTekst(prijs) + '; deze maand is al ' + usdTekst(al) + ' van het plafond van ' + usdTekst(BETAALD.plafond_usd_maand) + ' (€ 20) gebruikt. Er is niets gestart.' };
+      let saldo;
+      try { saldo = await comfySaldo(); } catch (e) { return { status: 503, fout: 'het Comfy-saldo is nu niet te lezen; er is niets gestart' }; }
+      if (saldo < prijs) return { status: 409, fout: 'Het Comfy-tegoed is te laag (nog ' + usdTekst(saldo) + ', dit kost ' + usdTekst(prijs) + '). Er is niets gestart; bijladen doe je zelf bij Comfy.' };
+    } else if (f.betaald) {
       if (!ELEVEN.stem_re.test(String(w.waarden.stem || ''))) return { status: 400, fout: 'onbekende stem (ElevenLabs voice-id)' };
       if (!Object.hasOwn(ELEVEN.modellen, String(w.waarden.model || ''))) return { status: 400, fout: 'onbekend model' };
       const tekst = String(w.waarden.tekst || '').trim();
@@ -1282,7 +1483,13 @@ function maak(deps) {
     const flowMax = Number(f.max_per_dag) || 0, dag = dagNL(klok());
     if (flowMax > 0 && st.taken.filter(function (t) { return t.flow === f.id && dagNL(Date.parse(t.gemaakt)) === dag; }).length >= flowMax)
       return { status: 429, fout: 'deze flow heeft vandaag al ' + flowMax + ' taken gehad; morgen weer' };
-    if (f.betaald) {
+    if (f.aanbieder === 'comfy') {
+      // wv4651: plafond opnieuw (synchroon: twee tabbladen tegelijk), dan pas de vingerafdruk verbruiken
+      if (cBlok()) return { status: 409, fout: 'Comfy rekende eerder meer dan verwacht; de betaalde flows staan dicht tot de machinekamer het nakijkt' };
+      if (cMaand() + prijs > BETAALD.plafond_usd_maand + 1e-9) return { status: 409, plafond: true, fout: 'Dit kost ' + usdTekst(prijs) + '; daarmee gaat deze maand over het plafond van ' + usdTekst(BETAALD.plafond_usd_maand) + ' (€ 20). Er is niets gestart.' };
+      if (!ctx.versOk()) return { status: 403, fout: 'kost ' + usdTekst(prijs) + ' van het Comfy-tegoed: bevestig met je vingerafdruk', vers_nodig: true };
+      ctx.versVerbruik();
+    } else if (f.betaald) {
       const bs = C.stand();
       if (!C.past(prijs, bs)) return { status: 409, plafond: true, fout: C.weigering(prijs, 'dit bandje', bs) };
       if (!ctx.versOk()) return { status: 403, fout: 'kost ± ' + C.getal(prijs) + ' ElevenLabs-credits: bevestig met je vingerafdruk', vers_nodig: true };
@@ -1312,7 +1519,12 @@ function maak(deps) {
       if (sp.bron === 'video' && sp.duur) t.splat.film_s = sp.duur;   // wv4185
       st.splatIds.set(t.id, sp.bron === 'video' ? { video: sp.video } : sp.ids);
     }
-    if (f.betaald) {
+    if (f.aanbieder === 'comfy') {
+      // wv4651: write-ahead in comfy-verbruik.jsonl (lukt het niet, dan geen taak en dus geen aanroep)
+      t.betaald = true; t.aanbieder = 'comfy'; t.prijs_vooraf = prijs;
+      try { cZet(t.id, 'gereserveerd', prijs, { flow: f.id, knoop: f.betaald_klasse }); }
+      catch (e) { fout('studio-comfy-verbruik', e); return { status: 500, fout: 'de reservering kon niet bewaard worden; er is niets aangeroepen' }; }
+    } else if (f.betaald) {
       // write-ahead: eerst reserveren, dan pas in de rij (lukt het schrijven niet, dan geen taak en dus geen aanroep)
       t.betaald = true; t.aanbieder = f.aanbieder; t.prijs_vooraf = prijs;
       try { verbruikZet(t.id, f.aanbieder, 'gereserveerd', prijs, { model: w.waarden.model, tekens: String(w.waarden.tekst || '').trim().length }); }
@@ -1345,7 +1557,7 @@ function maak(deps) {
     const flowId = String(o.flow || '');
     const c = await catalogus(false);
     const f = c.flows.find(function (x) { return x.id === flowId; });
-    if (!f || f.motor !== 'comfyui') return { status: 404, fout: 'deze bewerking bestaat niet (meer)' };
+    if (!f || f.motor !== 'comfyui' || f.betaald) return { status: 404, fout: 'deze bewerking bestaat niet (meer)' };   // wv4651: betaald nooit via Imagine
     if (f.fout || f.reden || f.status === 'uit') return { status: 409, fout: 'deze bewerking kan nu niet: ' + (f.fout || f.reden || 'staat uit') };
     const v = f.velden.find(function (x) { return x.soort === 'beeld'; });
     if (metBeeld && !v) return { status: 409, fout: 'deze bewerking neemt geen foto' };
@@ -1438,6 +1650,33 @@ function maak(deps) {
     catch (e) { fout(t.geheim ? 'imagine-incognito' : 'imagine-klaar', new Error('afronden mislukt')); }
   }
 
+  // ── wv4651: afrekenen van een betaalde Comfy-taak (synchroon, in de afronding) ──
+  // Niet ingediend of door ComfyUI geweigerd vóór het uitvoeren (t.geweigerd) = vrijgegeven. Ingediend: gemeten saldoverschil > 0 = verrekend
+  // (telt als max(verschil, schatting)), anders geschat (schatting telt). Meer dan BETAALD.afwijking × de schatting = alle betaalde flows dicht + box.
+  function comfyAf(t) {
+    const schat = Number(t.prijs_vooraf) || 0;
+    let o;
+    if (!t.aangeroepen || t.geweigerd) o = cZet(t.id, 'vrijgegeven', schat);
+    else if (typeof t.gemeten_usd === 'number' && t.gemeten_usd > 0) o = cZet(t.id, 'verrekend', schat, { usd: Math.round(t.gemeten_usd * 1e5) / 1e5 });
+    else o = cZet(t.id, 'geschat', schat, { reden: t.gemeten_usd === 0 ? 'geen saldoverschil binnen ' + Math.round(BETAALD.na_max_ms / 1000) + ' s' : 'saldo na afloop niet te lezen' });
+    const telt = cTelt(o);
+    if (o.soort !== 'vrijgegeven') {
+      const zin = 'Kosten: ' + usdTekst(telt) + ' van het Comfy-tegoed' + (o.soort === 'verrekend' ? (Math.abs((o.usd || 0) - schat) < 0.0005 ? ' (gemeten)' : ' (gemeten ' + usdTekst(o.usd) + ', geschat ' + usdTekst(schat) + ')') : ' (geschat; het saldo liet geen verschil zien)')
+        + '; deze maand ' + usdTekst(cMaand()) + ' van ' + usdTekst(BETAALD.plafond_usd_maand) + '.';
+      t.noot = t.noot ? t.noot + ' ' + zin : zin;
+    }
+    if (o.soort === 'verrekend' && o.usd > schat * BETAALD.afwijking + 0.01) {
+      try { schrijfJson(CBLOK, { reden: 'meer dan verwacht', taak: t.id, flow: t.flow, knoop: cvb[t.id].knoop || null, geschat_usd: schat, gemeten_usd: o.usd, op: new Date(klok()).toISOString() }); }
+      catch (e) { fout('studio-comfy-blok', e); }
+      log('studio comfy-blok taak=' + t.id + ' geschat=' + schat + ' gemeten=' + o.usd);
+      if (typeof deps.box === 'function') {
+        try { Promise.resolve(deps.box('Studio: Comfy rekende meer dan verwacht (wv4651)', ['taak ' + t.id + ' flow ' + t.flow + ': geschat ' + usdTekst(schat) + ', gemeten saldoverschil ' + usdTekst(o.usd) + '.',
+          'Alle betaalde Comfy-flows staan dicht (' + CBLOK + '). Herijk de prijs in studio.js (BETAALD) of verklaar het verschil (Davids eigen ComfyUI-gebruik?), dan het bestand weg.'])).catch(function (e) { fout('studio-comfy-box', e); }); }
+        catch (e) { fout('studio-comfy-box', e); }
+      }
+    }
+  }
+
   // ── wv4173 (besluitenpagina nr 184 = 2C84 a): seintje als een lange taak klaar of mislukt is ──
   // Studio slaapt zodra David wegtikt; een 3D-scène kost minuten. Daarom: duurde een eigen Studio-taak (van Maak tot einde) langer dan
   // een minuut en is hij klaar of mislukt, dan één seintje (de gewone lege push; een tik opent Studio bij dat resultaat). Niet voor een
@@ -1491,13 +1730,16 @@ function maak(deps) {
       try { fs.rmSync(path.join(WERK, t.id), { recursive: true, force: true }); } catch (e) {}
       // wv782: reservering verrekenen. Geleverd = de schatting vooraf (met credits erbij); aanroep gedaan maar uitkomst onbekend =
       // 'geschat' (telt mee); nooit aangeroepen of door de aanbieder geweigerd (HTTP-fout, ElevenLabs rekent die niet) = vrijgegeven.
-      if (t.betaald) {
+      if (t.betaald && t.aanbieder === 'comfy') {
+        try { comfyAf(t); } catch (e) { fout('studio-comfy-verbruik', e); }   // wv4651
+      } else if (t.betaald) {
         const soort = t.geleverd ? 'verrekend' : (t.aangeroepen && !t.geweigerd ? 'geschat' : 'vrijgegeven');
         try { verbruikZet(t.id, t.aanbieder, soort, t.prijs_vooraf, t.credits != null ? { credits: t.credits } : null); }
         catch (e) { fout('studio-verbruik', e); }
       }
       audit({ taak: t.id, flow: t.flow, motor: t.motor, uitkomst: t.status, duur_s: t.duur_s, bestanden: (t.bestanden || []).length,
-        kosten_credits: t.betaald && vb[t.id] ? creditsVan(vb[t.id]) : 0, credits: t.credits == null ? undefined : t.credits,
+        kosten_credits: t.betaald && t.aanbieder !== 'comfy' && vb[t.id] ? creditsVan(vb[t.id]) : 0, credits: t.credits == null ? undefined : t.credits,
+        kosten_usd: t.aanbieder === 'comfy' && cvb[t.id] ? cTelt(cvb[t.id]) : undefined, kosten_soort: t.aanbieder === 'comfy' && cvb[t.id] ? cvb[t.id].soort : undefined,   // wv4651
         proef: !!t.proef, reden: t.status === 'klaar' ? null : String(t.reden || '').slice(0, 160) });
       log('studio taak=' + t.id + ' flow=' + t.flow + ' motor=' + t.motor + ' uitkomst=' + t.status + ' duur_s=' + t.duur_s);
       seintjeNa(t);   // wv4173 (2C84 a)
@@ -1540,7 +1782,7 @@ function maak(deps) {
     }
     // bewaren via de bestaande bewaarfunctie van Bestanden (Fable M1); bij een bandje het label uit de bron (wv743)
     const m = deps.bewaar(t.id, out, { soort: 'studio', label: t.bron ? bronLabel(t.bron) : f.titel, ok: true, app: true,
-      studio: { flow: f.id, motor: f.motor, kosten_credits: t.betaald ? (t.credits != null ? t.credits : t.prijs_vooraf) : 0, duur_s: Math.round((klok() - Date.parse(t.start)) / 1000) } });
+      studio: { flow: f.id, motor: f.motor, kosten_credits: t.betaald && t.aanbieder !== 'comfy' ? (t.credits != null ? t.credits : t.prijs_vooraf) : 0, duur_s: Math.round((klok() - Date.parse(t.start)) / 1000) } });
     if (!m || !m.bestanden || !m.bestanden.length) return { fout: m && m.vol ? 'de opslag op de pod zit vol (2 GB); er is niets bewaard' : 'het resultaat kon niet bewaard worden' };
     t.bestanden = m.bestanden.map(function (b) { return { n: b.n, naam: b.naam, grootte: b.grootte }; });
     return { ok: true };
@@ -1925,7 +2167,27 @@ function maak(deps) {
     const r = flowToets(api, info);
     return r.fout || null;
   }
+  // wv4651: een betaalde Comfy-taak meet na afloop (ook bij fout of stop) het saldo opnieuw, als hij is ingediend
   async function motorComfy(t, f, out, ctl) {
+    if (t.aanbieder !== 'comfy') return motorComfyKern(t, f, out, ctl);
+    try { return await motorComfyKern(t, f, out, ctl); }
+    finally { if (t.aangeroepen && !t.geweigerd) await comfyNa(t); }
+  }
+  async function comfyNa(t) {
+    t.fase = 'kosten nameten'; t.procent = null;
+    const voor = t.saldo_voor;
+    if (typeof voor !== 'number') { t.gemeten_usd = null; return; }
+    const tot = klok() + T.comfyNa;
+    let laatst = null;
+    for (;;) {
+      try { laatst = await comfySaldo(); } catch (e) { laatst = null; }
+      if (laatst != null && voor - laatst > 0.000005) { t.gemeten_usd = Math.round((voor - laatst) * 1e5) / 1e5; return; }
+      if (klok() >= tot) break;
+      await wacht(T.comfyNaStap);
+    }
+    t.gemeten_usd = laatst == null ? null : 0;
+  }
+  async function motorComfyKern(t, f, out, ctl) {
     const v = vulIn(f.api, f, t.velden);
     if (v.fout) return { fout: v.fout };
     let info;
@@ -1936,11 +2198,16 @@ function maak(deps) {
     const videoTaak = !!t.geheugen && t.uitvoer === 'video';   // wv3266: Laat bewegen (beelden over de websocket, mp4 op de pod)
     const svgTaak = !!t.geheugen && t.uitvoer === 'svg';   // wv4637: Naar SVG (bestand via /view, daarna leeg overschreven)
     if (t.uitvoer === 'svg' && !svgTaak) return { fout: 'Naar SVG kan alleen via Imagine; niets ingediend' };
-    if (t.uitvoer === 'video' && !videoTaak) return { fout: 'bewegend beeld kan alleen via Imagine; niets ingediend' };
+    const betaaldVideo = !t.geheugen && t.aanbieder === 'comfy' && t.uitvoer === 'video';   // wv4651: filmpje via SaveVideo
+    if (t.uitvoer === 'video' && !videoTaak && !betaaldVideo) return { fout: 'bewegend beeld kan alleen via Imagine; niets ingediend' };
     if (videoTaak && !(f.ram_mib_schatting > 0 && f.zonder_taalmodel && f.vrij_na)) return { fout: 'een videoflow moet de geheugenpoort hebben (werkgeheugen, taalmodel uit, vrijgeven na afloop); niets ingediend' };
     if (t.geheugen && !tekstTaak && !svgTaak && !wsKan(info)) return { fout: 'ComfyUI kent SaveImageWebsocket niet (meer); zonder kan Imagine niets maken. Er is niets ingediend.' };
-    const toets = flowToets(v.api, info, { ws: !tekstTaak && !svgTaak && (!!t.beeld || !!t.geheugen) && wsKan(info), geheugen: !!t.geheugen, tekst: tekstTaak, svg: svgTaak });   // wv2990: een geheugen-taak altijd via de websocket; wv3038: en niets anders
+    // wv4651: een betaalde taak is nooit een geheugen-taak (maakGeheugen weigert hem); een betaald filmpje gaat via SaveVideo, niet de websocket
+    const toets = t.aanbieder === 'comfy' ? flowToets(v.api, info, { ws: !betaaldVideo && !!t.beeld && wsKan(info), betaald: true, video: betaaldVideo })
+      : flowToets(v.api, info, { ws: !tekstTaak && !svgTaak && (!!t.beeld || !!t.geheugen) && wsKan(info), geheugen: !!t.geheugen, tekst: tekstTaak, svg: svgTaak });   // wv2990: een geheugen-taak altijd via de websocket; wv3038: en niets anders
     if (toets.fout) return { fout: 'knopentoets: ' + toets.fout };
+    // wv4651: de prijs bij het indienen mag niet hoger zijn dan de gereserveerde (bij Maak)
+    if (t.aanbieder === 'comfy' && !(toets.betaald && toets.betaald.usd <= (Number(t.prijs_vooraf) || 0) + 1e-9)) return { fout: 'de prijs veranderde sinds Maak; er is niets ingediend' };
     if (tekstTaak && !(toets.tekst_knopen && toets.tekst_knopen.length === 1)) return { fout: 'knopentoets: zonder tekstuitvoer kan Imagine niets uitbreiden; niets ingediend' };
     if (svgTaak && !(toets.svg_knopen && toets.svg_knopen.length === 1)) return { fout: 'knopentoets: zonder SVG-uitvoer kan Imagine niets omzetten; niets ingediend' };   // wv4637
     if (t.geheugen && !tekstTaak && !svgTaak && !(toets.ws_knopen && toets.ws_knopen.length)) return { fout: 'knopentoets: zonder websocket-uitvoer kan Imagine niets maken; niets ingediend' };   // wv2990 (Fable KAN 3)
@@ -2048,6 +2315,7 @@ function maak(deps) {
     // wv3044: tekstuitvoer — alleen het 'executed'-bericht van de ene tekstknoop (per prompt_id onthouden, zoals klaar/fout)
     const tekstModus = !wsModus && Array.isArray(toets.tekst_knopen) && toets.tekst_knopen.length === 1;
     const svgModus = !wsModus && !tekstModus && !!t.geheugen && Array.isArray(toets.svg_knopen) && toets.svg_knopen.length === 1;   // wv4637
+    const videoUit = !wsModus && !tekstModus && !svgModus && !t.geheugen && Array.isArray(toets.video_knopen) && toets.video_knopen.length === 1;   // wv4651
     const wsBeelden = [], perPid = {};
     let wsKnoop = null, wsBytes = 0, wsDicht = false;
     // wv3266: een videotaak krijgt alle beelden van de clip (hooguit VIDEO.beelden_max, samen ≤ VIDEO.bytes_max); verder als hierboven
@@ -2109,8 +2377,27 @@ function maak(deps) {
         t.meting.prompt_id = eigenPid;   // review diff MOET 1: vóór de POST als lopend bekend, zodat de naloop hem niet als 'weg' uit het merk haalt
         if (!merkErbij(eigenPid)) { t.meting.prompt_id = null; return { fout: 'incognito kon niet veilig starten (merk niet te schrijven); er is niets ingediend' }; }
       }
-      const p = await comfyPost('/prompt', eigenPid ? { prompt: toets.prompt, client_id: clientId, prompt_id: eigenPid } : { prompt: toets.prompt, client_id: clientId });
+      // wv4651: betaald — sleutel en saldo vlak vóór het indienen; de sleutel alleen in extra_data (ComfyUI haalt hem uit /queue en /history)
+      let extra = null;
+      if (t.aanbieder === 'comfy') {
+        let k = null;
+        try { k = typeof deps.comfySleutel === 'function' ? await deps.comfySleutel() : null; } catch (e) { k = null; }
+        if (!k) return { fout: 'de Comfy-sleutel is nu niet te lezen; er is niets ingediend' };
+        let sv;
+        try { sv = await comfySaldo(); } catch (e) { return { fout: 'het Comfy-saldo is nu niet te lezen; er is niets ingediend' }; }
+        if (sv < (Number(t.prijs_vooraf) || 0)) return { fout: 'het Comfy-tegoed is te laag (nog ' + usdTekst(sv) + '); er is niets ingediend' };
+        if (ctl.gestopt) return { fout: 'gestopt' };
+        t.saldo_voor = sv;
+        t.aangeroepen = true;   // vóór de POST: na een herstart telt hij dan als geschat
+        bewaarTaken();
+        extra = { api_key_comfy_org: k };
+      }
+      const body = eigenPid ? { prompt: toets.prompt, client_id: clientId, prompt_id: eigenPid } : { prompt: toets.prompt, client_id: clientId };
+      if (extra) body.extra_data = extra;
+      const p = await comfyPost('/prompt', body);
+      extra = null;
       if (!p.ok || !p.j || !p.j.prompt_id) {
+        if (t.aanbieder === 'comfy' && p.status === 400) t.geweigerd = true;   // wv4651: ComfyUI keurde de flow af vóór het uitvoeren: niets betaald
         if (eigenPid) pid = eigenPid;   // staat hij toch in ComfyUI, dan ruimt de naloop hem op (het merk houdt hem vast)
         return { fout: 'ComfyUI weigerde de flow: ' + foutTekst(p.j && p.j.error ? (p.j.error.message || p.j.error.type) : 'HTTP ' + p.status) };
       }
@@ -2181,6 +2468,17 @@ function maak(deps) {
         t._uit.push({ bytes: mp.bytes, ext: 'mp4', breed: m0.breed, hoog: m0.hoog, video: true, beelden: n, fps: f.fps, affiche: Buffer.from(wsBeelden[0]) });
         t.meting.uit_breed = m0.breed; t.meting.uit_hoog = m0.hoog; t.meting.beelden = n; t.meting.mp4_bytes = mp.bytes.length; t.meting.mp4_s = mp.duur_s;
         try { const na = await comfyStats(); t.meting.vram_vrij_na_mib = na.vram_vrij_mib; t.meting.ram_vrij_na_mib = na.ram_vrij_mib; } catch (e) {}
+        return { ok: true };
+      }
+      if (videoUit) {
+        // wv4651: het filmpje van onze ene SaveVideo via /view naar de werkmap; leegmaken op Olares doet histWisNu (finally hieronder)
+        const b = videoBestand(hist.outputs[toets.video_knopen[0]]);
+        if (!b) return { fout: 'ComfyUI gaf geen filmpje terug' };
+        const rr = await comfyGet('/view?filename=' + encodeURIComponent(b.filename) + '&subfolder=' + encodeURIComponent(b.subfolder) + '&type=output', 180000);
+        const buf = await leesMax(rr, BETAALD.video_uit.max_bytes);
+        if (!buf || buf.length < 32 || buf.subarray(4, 8).toString('latin1') !== 'ftyp') return { fout: 'het filmpje was leeg, onleesbaar of groter dan ' + Math.round(BETAALD.video_uit.max_bytes / 1048576) + ' MB' };
+        fs.writeFileSync(path.join(out, 'filmpje.mp4'), buf, { mode: 0o600 });
+        t.meting.mp4_bytes = buf.length;
         return { ok: true };
       }
       if (svgModus) {
@@ -2264,6 +2562,7 @@ function maak(deps) {
       // wv3044: bij tekstuitvoer staat de gemaakte tekst in die regel; gemeten 14-11 (echte ComfyUI 0.44): na execution_success staat de
       // prompt nog even in de rij, dus de eerste poging faalt bijna altijd. Daarom hier hooguit 15 s opnieuw (elke 250 ms) vóór de minuutronde.
       if (pid && (tekstModus || vid || svgModus)) { for (let i = 0; i < 60; i++) { if (await histWisNu(pid)) break; await wacht(250); } }   // wv4637: ook het SVG-bestand meteen leeg   // wv3266: ook de bewegingsopdracht
+      else if (pid && videoUit) { for (let i = 0; i < 60; i++) { if (await histWisNu(pid)) break; await wacht(250); } }   // wv4651: het betaalde filmpje meteen 0 bytes
       if (pid) await histWis(pid);
     }
   }
@@ -2347,7 +2646,7 @@ function maak(deps) {
       const outs = h0 && Object.hasOwn(h0, pid) && h0[pid] && h0[pid].outputs;
       if (outs && typeof outs === 'object') {
         for (const nid of Object.keys(outs)) {
-          const b = svgBestand(outs[nid]);
+          const b = svgBestand(outs[nid]) || videoBestand(outs[nid]);   // wv4651: ook het betaalde filmpje
           if (b && !(await svgLeeg(b))) return false;
         }
       }
@@ -2365,10 +2664,19 @@ function maak(deps) {
     if (String(b.subfolder || '') !== KNOPEN.svg_uit.map || String(b.type || '') !== 'output') return null;
     return { filename: b.filename, subfolder: KNOPEN.svg_uit.map };
   }
+  // wv4651: { filename, subfolder } van een filmpje in de map van de betaalde video-uitvoer, of null
+  function videoBestand(o) {
+    const l = o && Array.isArray(o.images) ? o.images : null;
+    const b = l && l.length === 1 ? l[0] : null;
+    if (!b || typeof b.filename !== 'string' || !/^[A-Za-z0-9_.\-]{1,120}\.mp4$/.test(b.filename) || b.filename.indexOf('..') >= 0) return null;
+    if (String(b.subfolder || '') !== BETAALD.video_uit.map || String(b.type || '') !== 'output') return null;
+    return { filename: b.filename, subfolder: BETAALD.video_uit.map, video: true };
+  }
   async function svgLeeg(b) {
     try {
       const fd = new FormData();
-      fd.append('image', new Blob([KNOPEN.svg_uit.leeg], { type: 'image/svg+xml' }), b.filename);
+      // wv4651: een filmpje wordt 0 bytes (gemeten 7-12: /upload/image neemt elk bestand, overwrite)
+      fd.append('image', b.video ? new Blob([Buffer.alloc(0)], { type: 'video/mp4' }) : new Blob([KNOPEN.svg_uit.leeg], { type: 'image/svg+xml' }), b.filename);
       fd.append('type', 'output'); fd.append('subfolder', b.subfolder); fd.append('overwrite', 'true');
       const r = await doeFetch(COMFY + '/upload/image', { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
       const j = await r.json().catch(function () { return null; });
@@ -3072,7 +3380,8 @@ function maak(deps) {
     if (t.status === 'wacht') {
       st.rij = st.rij.filter(function (x) { return x !== id; });
       t.status = 'gestopt'; t.reden = 'uit de rij gehaald'; t.eind = new Date(klok()).toISOString(); t.fase = null;
-      if (t.betaald) { try { verbruikZet(t.id, t.aanbieder, 'vrijgegeven', 0); } catch (e) { fout('studio-verbruik', e); } }   // wv782
+      if (t.betaald && t.aanbieder === 'comfy') { try { cZet(t.id, 'vrijgegeven', t.prijs_vooraf); } catch (e) { fout('studio-comfy-verbruik', e); } }   // wv4651
+      else if (t.betaald) { try { verbruikZet(t.id, t.aanbieder, 'vrijgegeven', 0); } catch (e) { fout('studio-verbruik', e); } }   // wv782
       st.splatIds.delete(t.id);   // wv3272
       audit({ taak: t.id, flow: t.flow, motor: t.motor, uitkomst: 'gestopt', duur_s: 0, bestanden: 0, kosten_credits: 0 });
       bewaarTaken();

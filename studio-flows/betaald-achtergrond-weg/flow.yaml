@@ -1,0 +1,23 @@
+{
+ "titel": "Achtergrond weg — Bria (betaald)",
+ "uitleg": "Haalt de achtergrond van een foto weg (Bria RMBG 3); je krijgt een PNG met doorzichtige achtergrond, voor posters en presentaties. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).",
+ "waarschuwing": "Gaat naar buiten (via het Comfy-tegoed naar Bria). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.",
+ "motor": "comfyui",
+ "betaald": "comfy",
+ "status": "proef",
+ "uitvoer": "beeld",
+ "bron": "wv4651: BriaRemoveImageBackground (RMBG3); prijs bevestigd met de saldometing van 7-12 ($ 0,02574).",
+ "tijd": "± 10 s",
+ "max_seconden": 180,
+ "max_per_dag": 30,
+ "ai_model": "Bria RMBG 3",
+ "velden": [
+  {
+   "naam": "foto",
+   "label": "Foto",
+   "soort": "beeld",
+   "verplicht": true,
+   "pad": "1.inputs.image"
+  }
+ ]
+}

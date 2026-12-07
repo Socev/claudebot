@@ -1,0 +1,78 @@
+{
+ "titel": "Beeld maken — FLUX 3 (betaald)",
+ "uitleg": "Maakt een beeld uit je beschrijving met FLUX 3 van Black Forest Labs, een van de beste beeldmodellen. Voor posters, promo en presentaties. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).",
+ "waarschuwing": "Gaat naar buiten (via het Comfy-tegoed naar Black Forest Labs, Duitsland). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.",
+ "motor": "comfyui",
+ "betaald": "comfy",
+ "status": "proef",
+ "uitvoer": "beeld",
+ "bron": "wv4651: Flux3ImageNode (comfy_api_nodes.nodes_bfl) in ComfyUI 0.46; prijs en witte lijst in studio.js (BETAALD).",
+ "tijd": "± 10–40 s",
+ "max_seconden": 300,
+ "max_per_dag": 20,
+ "ai_model": "FLUX 3",
+ "velden": [
+  {
+   "naam": "opdracht",
+   "label": "Wat wil je zien?",
+   "soort": "tekstvak",
+   "verplicht": true,
+   "max": 3000,
+   "pad": "1.inputs.prompt",
+   "rol": "prompt"
+  },
+  {
+   "naam": "vorm",
+   "label": "Vorm",
+   "soort": "keuze",
+   "standaard": "1:1",
+   "pad": "1.inputs.aspect_ratio",
+   "opties": [
+    {
+     "label": "Vierkant",
+     "waarde": "1:1"
+    },
+    {
+     "label": "Liggend 16:9",
+     "waarde": "16:9"
+    },
+    {
+     "label": "Staand 9:16",
+     "waarde": "9:16"
+    },
+    {
+     "label": "Liggend 4:3",
+     "waarde": "4:3"
+    },
+    {
+     "label": "Staand 3:4",
+     "waarde": "3:4"
+    }
+   ]
+  },
+  {
+   "naam": "grootte",
+   "label": "Grootte",
+   "soort": "keuze",
+   "standaard": "1K",
+   "pad": "1.inputs.resolution",
+   "opties": [
+    {
+     "label": "1K (± 1 MP) · $ 0,07",
+     "waarde": "1K"
+    },
+    {
+     "label": "2K (± 4 MP) · $ 0,14",
+     "waarde": "2K"
+    }
+   ]
+  },
+  {
+   "naam": "seed",
+   "label": "Seed",
+   "soort": "seed",
+   "meer": true,
+   "pad": "1.inputs.seed"
+  }
+ ]
+}

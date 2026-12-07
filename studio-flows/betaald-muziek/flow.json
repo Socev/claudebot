@@ -1,0 +1,19 @@
+{
+ "1": {
+  "class_type": "SoniloTextToMusic",
+  "inputs": {
+   "prompt": "",
+   "duration": 30,
+   "seed": 0
+  }
+ },
+ "2": {
+  "class_type": "PreviewAudio",
+  "inputs": {
+   "audio": [
+    "1",
+    0
+   ]
+  }
+ }
+}

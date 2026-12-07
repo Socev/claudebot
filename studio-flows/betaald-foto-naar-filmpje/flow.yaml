@@ -1,0 +1,56 @@
+{
+ "titel": "Foto → filmpje — Kling (betaald)",
+ "uitleg": "Maakt van één foto een filmpje van 5 of 10 seconden (Kling 2.6), eventueel met geluid erbij. Beschrijf wat er moet bewegen. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).",
+ "waarschuwing": "Gaat naar buiten (via het Comfy-tegoed naar Kling (Kuaishou, China)). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.",
+ "motor": "comfyui",
+ "betaald": "comfy",
+ "status": "proef",
+ "uitvoer": "video",
+ "bron": "wv4651: KlingImageToVideoWithAudio (kling-v2-6, pro) → SaveVideo (mp4, door de pod leeggemaakt na het ophalen).",
+ "tijd": "± 1–5 min",
+ "max_seconden": 900,
+ "max_per_dag": 10,
+ "ai_model": "Kling 2.6",
+ "velden": [
+  {
+   "naam": "foto",
+   "label": "Foto (begin van het filmpje)",
+   "soort": "beeld",
+   "verplicht": true,
+   "pad": "1.inputs.image"
+  },
+  {
+   "naam": "opdracht",
+   "label": "Wat moet er bewegen?",
+   "soort": "tekstvak",
+   "verplicht": true,
+   "max": 2500,
+   "pad": "2.inputs.prompt",
+   "rol": "prompt"
+  },
+  {
+   "naam": "duur",
+   "label": "Lengte",
+   "soort": "keuze",
+   "standaard": 5,
+   "pad": "2.inputs.duration",
+   "opties": [
+    {
+     "label": "5 seconden",
+     "waarde": 5
+    },
+    {
+     "label": "10 seconden",
+     "waarde": 10
+    }
+   ]
+  },
+  {
+   "naam": "geluid",
+   "label": "Met geluid (kost het dubbele)",
+   "soort": "schakel",
+   "standaard": false,
+   "pad": "2.inputs.generate_audio"
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "1": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "studio/fotoherstel-invoer.png"
+  }
+ },
+ "2": {
+  "class_type": "Flux3ImageNode",
+  "inputs": {
+   "prompt": "",
+   "images.image_1": [
+    "1",
+    0
+   ],
+   "aspect_ratio": "auto",
+   "resolution": "1K",
+   "grounding": false,
+   "safety_tolerance": 2,
+   "seed": 42
+  }
+ },
+ "3": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "2",
+    0
+   ]
+  }
+ }
+}

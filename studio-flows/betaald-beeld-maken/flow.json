@@ -1,0 +1,22 @@
+{
+ "1": {
+  "class_type": "Flux3ImageNode",
+  "inputs": {
+   "prompt": "",
+   "aspect_ratio": "1:1",
+   "resolution": "1K",
+   "grounding": false,
+   "safety_tolerance": 2,
+   "seed": 42
+  }
+ },
+ "2": {
+  "class_type": "PreviewImage",
+  "inputs": {
+   "images": [
+    "1",
+    0
+   ]
+  }
+ }
+}

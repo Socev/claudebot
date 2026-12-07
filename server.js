@@ -23969,12 +23969,26 @@ async function studioSleutel() {
   studioSleutelCache = { w: w || null, tot: Date.now() + (w ? 10 : 2) * 60 * 1000 };
   return studioSleutelCache.w;
 }
+// wv4651 (Model-manager fase 2): Comfy-tegoed voor de vier betaalde partnerknopen in Studio. Zelfde route als de Router-sleutel; alleen studio.js
+// gebruikt hem (in /prompt extra_data en de saldokop naar cloud.comfy.org), nooit in een log of antwoord.
+let comfySleutelCache = null;   // { w, tot }
+async function comfySleutel() {
+  if (comfySleutelCache && Date.now() < comfySleutelCache.tot) return comfySleutelCache.w;
+  if (!sbBeheerKan()) return null;
+  const r = await sbBeheerQuery("select decrypted_secret as w from vault.decrypted_secrets where name = 'comfy_org_api_key'", { ua: 'socev-studio/1', ms: 20000 });
+  if (!r.ok) { await r.text().catch(function () {}); throw new Error('kluis gaf HTTP ' + r.status); }
+  const rijen = await r.json();
+  const w = Array.isArray(rijen) && rijen[0] && typeof rijen[0].w === 'string' ? rijen[0].w.trim() : '';
+  comfySleutelCache = { w: w || null, tot: Date.now() + (w ? 10 : 2) * 60 * 1000 };
+  return comfySleutelCache.w;
+}
 const IMAGINE_DIR = serverPad('imagine', process.env.IMAGINE_DIR, '/opt/data/imagine', serverProefDeel('imagine'));   // wv2984
 const studio = (function () {
   const p = path.join(__dirname, 'studio.js');
   if (!fs.existsSync(p)) return null;
   try {
     return require(p).maak({ dir: STUDIO_DIR, bewaar: appBewaar, primair: function () { return rolPrimair(); }, sleutel: studioSleutel, credits: elevenCredits || undefined,
+      comfySleutel: comfySleutel,   // wv4651
       routerUrl: process.env.STUDIO_ROUTER_URL, comfyUrl: process.env.STUDIO_COMFY_URL, flowstudioUrl: process.env.STUDIO_FLOWSTUDIO_URL,   // wv736: geheugencontrole
       piper: process.env.STUDIO_PIPER_BIN ? { bin: process.env.STUDIO_PIPER_BIN, model: process.env.STUDIO_PIPER_MODEL, data: process.env.STUDIO_PIPER_DATA } : null,
       log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: logError,

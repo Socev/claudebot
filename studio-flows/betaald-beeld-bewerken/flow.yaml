@@ -1,0 +1,81 @@
+{
+ "titel": "Foto bewerken — FLUX 3 (betaald)",
+ "uitleg": "Past een foto aan naar je beschrijving met FLUX 3 (bijvoorbeeld: andere achtergrond, tekst erbij, stijl van een poster). Noem de foto in je opdracht 'image 1'. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).",
+ "waarschuwing": "Gaat naar buiten (via het Comfy-tegoed naar Black Forest Labs, Duitsland). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.",
+ "motor": "comfyui",
+ "betaald": "comfy",
+ "status": "proef",
+ "uitvoer": "beeld",
+ "bron": "wv4651: Flux3ImageNode met één referentiebeeld; prijs en witte lijst in studio.js (BETAALD).",
+ "tijd": "± 10–40 s",
+ "max_seconden": 300,
+ "max_per_dag": 20,
+ "ai_model": "FLUX 3",
+ "velden": [
+  {
+   "naam": "foto",
+   "label": "Foto",
+   "soort": "beeld",
+   "verplicht": true,
+   "pad": "1.inputs.image"
+  },
+  {
+   "naam": "opdracht",
+   "label": "Wat moet er anders?",
+   "soort": "tekstvak",
+   "verplicht": true,
+   "max": 3000,
+   "pad": "2.inputs.prompt",
+   "rol": "prompt"
+  },
+  {
+   "naam": "vorm",
+   "label": "Vorm",
+   "soort": "keuze",
+   "standaard": "auto",
+   "pad": "2.inputs.aspect_ratio",
+   "opties": [
+    {
+     "label": "Zoals de foto",
+     "waarde": "auto"
+    },
+    {
+     "label": "Vierkant",
+     "waarde": "1:1"
+    },
+    {
+     "label": "Liggend 16:9",
+     "waarde": "16:9"
+    },
+    {
+     "label": "Staand 9:16",
+     "waarde": "9:16"
+    }
+   ]
+  },
+  {
+   "naam": "grootte",
+   "label": "Grootte",
+   "soort": "keuze",
+   "standaard": "1K",
+   "pad": "2.inputs.resolution",
+   "opties": [
+    {
+     "label": "1K (± 1 MP) · $ 0,07",
+     "waarde": "1K"
+    },
+    {
+     "label": "2K (± 4 MP) · $ 0,14",
+     "waarde": "2K"
+    }
+   ]
+  },
+  {
+   "naam": "seed",
+   "label": "Seed",
+   "soort": "seed",
+   "meer": true,
+   "pad": "2.inputs.seed"
+  }
+ ]
+}

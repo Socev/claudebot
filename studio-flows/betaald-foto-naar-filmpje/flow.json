@@ -1,0 +1,33 @@
+{
+ "1": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "studio/fotoherstel-invoer.png"
+  }
+ },
+ "2": {
+  "class_type": "KlingImageToVideoWithAudio",
+  "inputs": {
+   "model_name": "kling-v2-6",
+   "start_frame": [
+    "1",
+    0
+   ],
+   "prompt": "",
+   "mode": "pro",
+   "duration": 5,
+   "generate_audio": false
+  }
+ },
+ "3": {
+  "class_type": "SaveVideo",
+  "inputs": {
+   "video": [
+    "2",
+    0
+   ],
+   "filename_prefix": "studio-betaald/vid",
+   "format": "mp4"
+  }
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "titel": "Muziek — Sonilo (betaald)",
+ "uitleg": "Maakt muziek uit je beschrijving (Sonilo), zonder zang, van 10 seconden tot ruim 3 minuten. Voor onder een filmpje of presentatie. Kost geld van het Comfy-tegoed: prijs vooraf, elke keer je vingerafdruk, plafond € 20 per maand (wv4651).",
+ "waarschuwing": "Gaat naar buiten (via het Comfy-tegoed naar Sonilo). Alleen eigen of openbaar materiaal; nooit iets uit de praktijk of met patiënten. Herkenbare mensen liever met de gratis lokale flows.",
+ "motor": "comfyui",
+ "betaald": "comfy",
+ "status": "proef",
+ "uitvoer": "geluid",
+ "bron": "wv4651: SoniloTextToMusic, prijs per seconde (vooraf vast door de gekozen lengte). Stable Audio 2.5 gaf 7-12 'API Error: Not Found'.",
+ "tijd": "± 20–90 s",
+ "max_seconden": 420,
+ "max_per_dag": 20,
+ "ai_model": "Sonilo",
+ "velden": [
+  {
+   "naam": "opdracht",
+   "label": "Wat voor muziek?",
+   "soort": "tekstvak",
+   "verplicht": true,
+   "max": 2000,
+   "pad": "1.inputs.prompt",
+   "rol": "prompt"
+  },
+  {
+   "naam": "duur",
+   "label": "Lengte",
+   "soort": "keuze",
+   "standaard": 30,
+   "pad": "1.inputs.duration",
+   "opties": [
+    {
+     "label": "10 s · $ 0,03",
+     "waarde": 10
+    },
+    {
+     "label": "30 s · $ 0,10",
+     "waarde": 30
+    },
+    {
+     "label": "60 s · $ 0,19",
+     "waarde": 60
+    },
+    {
+     "label": "2 min · $ 0,39",
+     "waarde": 120
+    },
+    {
+     "label": "3 min 10 · $ 0,61",
+     "waarde": 190
+    }
+   ]
+  }
+ ]
+}
