@@ -1,0 +1,270 @@
+{
+ "LoadImage": {
+  "input": {
+   "required": {
+    "image": [
+     [
+      "voorbeeld.png"
+     ],
+     {
+      "image_upload": true
+     }
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "image"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "IMAGE",
+   "MASK"
+  ],
+  "output_is_list": [
+   false,
+   false
+  ],
+  "output_name": [
+   "IMAGE",
+   "MASK"
+  ],
+  "name": "LoadImage",
+  "display_name": "Load Image",
+  "description": "",
+  "python_module": "nodes",
+  "category": "image",
+  "output_node": false,
+  "has_intermediate_output": false,
+  "search_aliases": [
+   "load image",
+   "open image",
+   "import image",
+   "image input",
+   "upload image",
+   "read image",
+   "image loader"
+  ],
+  "essentials_category": "Basics"
+ },
+ "UnlimitedSVGLoader": {
+  "input": {
+   "required": {
+    "model_name": [
+     "COMBO",
+     {
+      "multiselect": false,
+      "options": [
+       "unlimited_svg.safetensors",
+       "qwen_3_4b.safetensors"
+      ]
+     }
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "model_name"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "CLIP"
+  ],
+  "output_is_list": [
+   false
+  ],
+  "output_name": [
+   "CLIP"
+  ],
+  "output_tooltips": [
+   null
+  ],
+  "output_matchtypes": null,
+  "name": "UnlimitedSVGLoader",
+  "display_name": "Load Unlimited SVG Model",
+  "description": "",
+  "python_module": "custom_nodes.ComfyUI-UnlimitedSVG",
+  "category": "loaders",
+  "output_node": false,
+  "deprecated": false,
+  "experimental": false,
+  "dev_only": false,
+  "api_node": false,
+  "price_badge": null,
+  "search_aliases": null,
+  "essentials_category": null,
+  "has_intermediate_output": false
+ },
+ "UnlimitedSVGImageToSVG": {
+  "input": {
+   "required": {
+    "image": [
+     "IMAGE",
+     {}
+    ],
+    "clip": [
+     "CLIP",
+     {}
+    ],
+    "max_length": [
+     "INT",
+     {
+      "tooltip": "Maximum number of tokens in the SVG.",
+      "default": 30000,
+      "min": 1,
+      "max": 32768
+     }
+    ],
+    "temperature": [
+     "FLOAT",
+     {
+      "tooltip": "0 is deterministic. Keep 0-0.3 for diagrams, charts and CAD; use 0.5-0.8 for photos and natural scenes.",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.01
+     }
+    ],
+    "seed": [
+     "INT",
+     {
+      "tooltip": "Used when temperature is above 0.",
+      "default": 0,
+      "min": 0,
+      "max": 18446744073709551615,
+      "control_after_generate": true
+     }
+    ]
+   },
+   "optional": {
+    "mask": [
+     "MASK",
+     {
+      "tooltip": "Transparent areas of the image; they are filled with white before conversion. Connect the MASK output of Load Image."
+     }
+    ]
+   },
+   "hidden": {
+    "unique_id": [
+     "UNIQUE_ID"
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "image",
+    "clip",
+    "max_length",
+    "temperature",
+    "seed"
+   ],
+   "optional": [
+    "mask"
+   ],
+   "hidden": [
+    "unique_id"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "SVG"
+  ],
+  "output_is_list": [
+   false
+  ],
+  "output_name": [
+   "SVG"
+  ],
+  "output_tooltips": [
+   null
+  ],
+  "output_matchtypes": null,
+  "name": "UnlimitedSVGImageToSVG",
+  "display_name": "Image to SVG (Unlimited SVG)",
+  "description": "",
+  "python_module": "custom_nodes.ComfyUI-UnlimitedSVG",
+  "category": "image",
+  "output_node": false,
+  "deprecated": false,
+  "experimental": false,
+  "dev_only": false,
+  "api_node": false,
+  "price_badge": null,
+  "search_aliases": [
+   "vectorize",
+   "trace",
+   "svg"
+  ],
+  "essentials_category": null,
+  "has_intermediate_output": false
+ },
+ "SaveSVGNode": {
+  "input": {
+   "required": {
+    "svg": [
+     "SVG",
+     {}
+    ],
+    "filename_prefix": [
+     "STRING",
+     {
+      "tooltip": "The prefix for the file to save. This may include formatting information such as %date:yyyy-MM-dd% or %Empty Latent Image.width% to include values from nodes.",
+      "default": "svg/ComfyUI",
+      "multiline": false
+     }
+    ]
+   },
+   "hidden": {
+    "prompt": [
+     "PROMPT"
+    ],
+    "extra_pnginfo": [
+     "EXTRA_PNGINFO"
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "svg",
+    "filename_prefix"
+   ],
+   "hidden": [
+    "prompt",
+    "extra_pnginfo"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "SVG"
+  ],
+  "output_is_list": [
+   false
+  ],
+  "output_name": [
+   "svg"
+  ],
+  "output_tooltips": [
+   null
+  ],
+  "output_matchtypes": null,
+  "name": "SaveSVGNode",
+  "display_name": "Save SVG",
+  "description": "Save SVG files on disk.",
+  "python_module": "comfy_extras.nodes_images",
+  "category": "image",
+  "output_node": true,
+  "deprecated": false,
+  "experimental": false,
+  "dev_only": false,
+  "api_node": false,
+  "price_badge": null,
+  "search_aliases": [
+   "export vector",
+   "save vector graphics"
+  ],
+  "essentials_category": null,
+  "has_intermediate_output": false
+ }
+}

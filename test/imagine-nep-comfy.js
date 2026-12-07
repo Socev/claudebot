@@ -11,6 +11,8 @@
 // C.laatsteUpload = kopie van de laatste upload (alleen in het geheugen van de nep, voor de toets).
 // wv3266: o.oi = extra knopen voor /object_info (fixture); een prompt met WanImageToVideo/MiniMaxH3ImageToVideo stuurt length beelden (de invoer)
 // over de websocket; C.ramVrij = ram_free van /system_stats (bytes); C.gebeurd = volgorde van /free, /prompt en /interrupt.
+// wv4637: SaveSVGNode schrijft C.svgUit (met de prompt in <metadata>, zoals ComfyUI 0.46) naar output/<prefix>_<teller>_.svg en zet hem als
+// images[] in de geschiedenis; /upload/image met type output schrijft in output/ (zo maakt de pod het bestand leeg); /view leest temp of output.
 const fs = require('fs'), path = require('path'), http = require('http'), crypto = require('crypto');
 const { execFileSync } = require('child_process');
 function omgekeerd(buf, deel) {
@@ -56,7 +58,7 @@ function start(dir, o) {
     }
     OI[k] = a;
   }
-  const C = { prompts: [], hist: {}, histDelete: [], interrupts: [], free: 0, rij: { queue_running: [], queue_pending: [] }, ws: {}, scenario: 'goed', n: 0, hangt: null, t2iBeeld: null, uploads: 0, laatsteUpload: null, uitTekst: 'UITGEBREID ', tekstWacht: 0, ramVrij: 60 * 1073741824, stats: 0, gebeurd: [] };
+  const C = { prompts: [], hist: {}, histDelete: [], interrupts: [], free: 0, rij: { queue_running: [], queue_pending: [] }, ws: {}, scenario: 'goed', n: 0, hangt: null, t2iBeeld: null, uploads: 0, laatsteUpload: null, uitTekst: 'UITGEBREID ', tekstWacht: 0, ramVrij: 60 * 1073741824, stats: 0, gebeurd: [], svgTeller: 0, svgUit: null, uitUploads: 0 };
   const histPad = path.join(dir, 'history.json');
   const histBewaar = () => fs.writeFileSync(histPad, JSON.stringify(C.hist));
   histBewaar();
@@ -101,6 +103,14 @@ function start(dir, o) {
         outputs[id] = { text: [tekst] };
         zendTekst(cid, { type: 'executed', data: { node: id, display_node: id, output: { text: [tekst] }, prompt_id: pid } });
       }
+      if (k === 'SaveSVGNode') {   // wv4637
+        const pre = String(prompt[id].inputs.filename_prefix || 'svg/ComfyUI'), sub = path.dirname(pre) === '.' ? '' : path.dirname(pre);
+        const fn = path.basename(pre) + '_' + String(++C.svgTeller).padStart(5, '0') + '_.svg';
+        fs.mkdirSync(path.join(dir, 'output', sub), { recursive: true });
+        const svg = typeof C.svgUit === 'string' ? C.svgUit : '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><path d="M0 0H4V4Z"/></svg>';
+        fs.writeFileSync(path.join(dir, 'output', sub, fn), svg.replace(/(<svg\b[^>]*>)/, '$1<metadata><![CDATA[' + JSON.stringify({ prompt: prompt }) + ']]></metadata>'));
+        outputs[id] = { images: [{ filename: fn, subfolder: sub, type: 'output' }] };
+      }
       if (k === 'PreviewImage') { const fn = 'ComfyUI_temp_' + (++C.n) + '_.png'; fs.writeFileSync(path.join(dir, 'temp', fn), invoer); outputs[id] = { images: [{ filename: fn, subfolder: '', type: 'temp' }] }; }
     }
     // wv3044: C.naRij = ms dat de prompt na execution_success nog in de rij staat (zoals de echte ComfyUI 0.44); de geschiedenis komt pas daarna
@@ -123,9 +133,12 @@ function start(dir, o) {
         const f = fd.get('image');
         C.uploads++;
         const ub = Buffer.from(await f.arrayBuffer());
-        if (ub.length > 200) C.laatsteUpload = ub;   // wv3021 (niet de 1×1)
-        fs.writeFileSync(path.join(dir, 'input', fd.get('subfolder'), f.name), ub);
-        return stuur(200, { name: f.name, subfolder: fd.get('subfolder'), type: 'input' });
+        const typ = fd.get('type') === 'output' ? 'output' : fd.get('type') === 'temp' ? 'temp' : 'input';   // wv4637
+        if (typ === 'output') C.uitUploads++;
+        else if (ub.length > 200) C.laatsteUpload = ub;   // wv3021 (niet de 1×1)
+        fs.mkdirSync(path.join(dir, typ, fd.get('subfolder')), { recursive: true });
+        fs.writeFileSync(path.join(dir, typ, fd.get('subfolder'), f.name), ub);
+        return stuur(200, { name: f.name, subfolder: fd.get('subfolder'), type: typ });
       }
       if (req.url === '/object_info') return stuur(200, OI);
       if (req.url === '/queue' && req.method === 'GET') return stuur(200, C.rij);
@@ -149,8 +162,8 @@ function start(dir, o) {
       const m = /^\/history\/(.+)$/.exec(req.url);
       if (m) { const p = decodeURIComponent(m[1]); return stuur(200, C.hist[p] ? { [p]: C.hist[p] } : {}); }
       if (req.url.indexOf('/view?') === 0) {
-        const fn = new URLSearchParams(req.url.slice(6)).get('filename');
-        const f = path.join(dir, 'temp', path.basename(fn));
+        const q = new URLSearchParams(req.url.slice(6)), fn = q.get('filename');
+        const f = q.get('type') === 'output' ? path.join(dir, 'output', path.basename(q.get('subfolder') || ''), path.basename(fn)) : path.join(dir, 'temp', path.basename(fn));   // wv4637
         if (!fs.existsSync(f)) return stuur(404, {});
         res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(fs.readFileSync(f));
       }

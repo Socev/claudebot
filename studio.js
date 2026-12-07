@@ -225,6 +225,10 @@ const KNOPEN = {
     DDColor_Colorize: ['comfyui-ddcolor'],
     FaceRestoreModelLoader: ['facerestore_cf'],
     FaceRestoreCFWithModel: ['facerestore_cf'],
+    // wv4637 (Imagine "Naar SVG", wv4622/wv4636: jtydhr88/ComfyUI-UnlimitedSVG, MIT, commit 57784b1a): taalmodel laden + beeld → SVG-object.
+    // Geen pad- of URL-invoer (model_name = keuzelijst, verder beeld, getallen, masker); schrijven doet alleen SaveSVGNode (svg_uit hieronder)
+    UnlimitedSVGLoader: ['comfyui-unlimitedsvg'],
+    UnlimitedSVGImageToSVG: ['comfyui-unlimitedsvg'],
   },
   // LoadImage leest een bestand uit ComfyUI's invoermap: alleen de vaste Studio-naam, nooit een ander (wv2482)
   laad_beeld: ['LoadImage'],
@@ -239,7 +243,18 @@ const KNOPEN = {
   // /history-regel wist de pod meteen erna (histWis, zoals bij elke taak)
   tekst_bron: ['TextGenerate', 'TextGenerateV2'],
   tekst_max: 8000,
+  // wv4637 (Imagine "Naar SVG"): ComfyUI 0.46 kent geen schijfloze SVG-uitvoer (gemeten wv4636: alleen SaveSVGNode neemt een SVG aan, de
+  // websocket-voortgang mist het laatste stuk). Daarom precies één SaveSVGNode in een geheugen-taak met uitvoer 'svg', met als enige invoer
+  // uitgang 0 van een knoop uit bron; de bestandsnaam zet de pod (prefix, nooit iets uit de flow). Het bestand (met de hele prompt in
+  // <metadata>) leest de pod via /view en overschrijft het daarna met een lege SVG (upload type output, overwrite); histWisNu doet dat vóór
+  // elke wis van een geschiedenisregel, dus ook na stop, time-out of herstart. Op Olares blijft per omzetting alleen een leeg bestandje.
+  svg_uit: { klasse: 'SaveSVGNode', module: 'comfy_extras.nodes_images', bron: ['UnlimitedSVGImageToSVG'], map: 'imagine-svg', prefix: 'imagine-svg/svg',
+    max_bytes: 4 * 1024 * 1024, leeg: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
 };
+function svgUitKan(info) {
+  const k = info && Object.hasOwn(info, KNOPEN.svg_uit.klasse) && info[KNOPEN.svg_uit.klasse];
+  return !!(k && k.python_module === KNOPEN.svg_uit.module && k.output_node === true);
+}
 function wsKan(info) {
   const k = info && Object.hasOwn(info, KNOPEN.ws_beeld.klasse) && info[KNOPEN.ws_beeld.klasse];
   return !!(k && k.python_module === KNOPEN.ws_beeld.module && k.output_node === true);
@@ -297,9 +312,12 @@ function waardeToets(spec, naam, w) {
 function flowToets(api, info, opties) {
   const ws = !!(opties && opties.ws);
   const tekst = !!(opties && opties.geheugen && opties.tekst);   // wv3044
+  const svg = !!(opties && opties.geheugen && opties.svg);   // wv4637
   if (ws && tekst) return { fout: 'een tekstflow heeft geen beelduitvoer' };
+  if (svg && (ws || tekst)) return { fout: 'een SVG-flow heeft alleen SVG-uitvoer' };
+  if (svg && !svgUitKan(info)) return { fout: 'SaveSVGNode ontbreekt in deze ComfyUI' };
   if (ws && !wsKan(info)) return { fout: 'SaveImageWebsocket ontbreekt in deze ComfyUI' };
-  const wsKnopen = [], tekstKnopen = [];
+  const wsKnopen = [], tekstKnopen = [], svgKnopen = [];
   if (!api || typeof api !== 'object' || Array.isArray(api)) return { fout: 'flow.json is geen ComfyUI-API-export' };
   const uit = {};
   const ids = Object.keys(api);
@@ -329,6 +347,16 @@ function flowToets(api, info, opties) {
       uit[id] = { class_type: klasse, inputs: { source: sr } };
       continue;
     }
+    // wv4637: SVG-flow (Imagine "Naar SVG"): precies één SaveSVGNode met als enige invoer uitgang 0 van een SVG-maker; naam van de pod
+    if (svg && klasse === KNOPEN.svg_uit.klasse) {
+      const sr = n.inputs.svg;
+      if (!Array.isArray(sr) || sr.length !== 2 || typeof sr[0] !== 'string' || sr[1] !== 0 || !Object.hasOwn(api, sr[0]) || !api[sr[0]]
+        || KNOPEN.svg_uit.bron.indexOf(api[sr[0]].class_type) < 0 || Object.keys(n.inputs).some(function (k) { return k !== 'svg' && k !== 'filename_prefix'; }))
+        return { fout: 'knoop ' + id + ': de SVG-uitvoer mag alleen de gemaakte SVG bewaren' };
+      svgKnopen.push(String(id));
+      uit[id] = { class_type: klasse, inputs: { svg: sr, filename_prefix: KNOPEN.svg_uit.prefix } };
+      continue;
+    }
     // wv3038: in een geheugen-taak (Imagine) alleen beelduitvoer via de websocket; elke andere uitvoerknoop (PreviewAny met de uitgeschreven
     // beschrijving, PreviewAudio …) zet inhoud in ComfyUI's geschiedenis of tijdelijke map en wordt geweigerd
     if (opties && opties.geheugen && info && Object.hasOwn(info, klasse) && info[klasse] && info[klasse].output_node === true)
@@ -356,6 +384,7 @@ function flowToets(api, info, opties) {
   }
   if (ws && !wsKnopen.length) return { fout: 'de flow heeft geen beelduitvoer' };
   if (tekst) return tekstKnopen.length === 1 ? { prompt: uit, tekst_knopen: tekstKnopen } : { fout: 'de tekstflow moet precies één tekstuitvoer hebben' };
+  if (svg) return svgKnopen.length === 1 ? { prompt: uit, svg_knopen: svgKnopen } : { fout: 'de SVG-flow moet precies één SVG-uitvoer hebben' };
   return ws ? { prompt: uit, ws_knopen: wsKnopen } : { prompt: uit };
 }
 
@@ -875,6 +904,31 @@ function maak(deps) {
       k.stdin.end(buf);
     });
   }
+  // wv4637 (Imagine "Naar SVG"): svg-schoon.py (python3 -I, zelfde map) saneert de SVG van ComfyUI; stdin = SVG, stdout = één JSON-regel
+  // { ok, svg, weg } of { ok: false, reden }. Geen tijdelijk bestand, vaste omgeving, harde tijdgrens. Aangeroepen door imagine.js.
+  const SVG_PY = deps.svgSchoon || { bin: PY.bin, script: path.join(__dirname, 'svg-schoon.py'), ms: 30 * 1000, max: 16 * 1024 * 1024 };
+  function svgSchoon(buf) {
+    return new Promise(function (klaar) {
+      let k, n = 0, af = false;
+      const uit = [];   // review Codex ZOU 1: buffers, pas aan het eind als UTF-8 lezen (geen teken over een chunkgrens kapot)
+      const eind = function (r) { if (af) return; af = true; clearTimeout(tm); klaar(r); };
+      try { k = spawn(SVG_PY.bin, ['-I', SVG_PY.script], { env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore'] }); }
+      catch (e) { return klaar({ ok: false, reden: 'schoonmaken start niet' }); }
+      const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} eind({ ok: false, reden: 'schoonmaken duurde te lang' }); }, SVG_PY.ms);
+      k.stdout.on('data', function (b) { n += b.length; if (n <= SVG_PY.max) uit.push(b); });
+      k.stdin.on('error', function () {});
+      k.on('error', function () { eind({ ok: false, reden: 'schoonmaken start niet' }); });
+      k.on('close', function (code) {
+        let j = null;
+        if (n <= SVG_PY.max) { try { j = JSON.parse(Buffer.concat(uit).toString('utf8').trim().split('\n').pop()); } catch (e) { j = null; } }
+        uit.length = 0;
+        if (!j || typeof j !== 'object' || code !== 0) return eind({ ok: false, reden: 'schoonmaken gaf geen antwoord' });
+        if (j.ok !== true || typeof j.svg !== 'string') return eind({ ok: false, reden: schoon(j.reden || 'geweigerd', 120) });
+        eind({ ok: true, svg: j.svg, weg: j.weg && typeof j.weg === 'object' ? { elementen: Number(j.weg.elementen) || 0, attributen: Number(j.weg.attributen) || 0 } : null });
+      });
+      k.stdin.end(buf);
+    });
+  }
   // Grens voor deze taak: max_mp van het veld, of lager via max_mp_per ("schaal=4": 1).
   function beeldGrens(v, waarden) {
     let g = v.max_mp;
@@ -1123,7 +1177,8 @@ function maak(deps) {
     const f = c.flows.find(function (x) { return x.id === flowId; });
     if (!f) return { status: 404, fout: 'deze flow bestaat niet (meer)' };
     if (f.fout || f.reden || f.status === 'uit') return { status: 409, fout: 'deze flow kan nu niet: ' + (f.fout || f.reden || 'staat uit') };
-    if (f.uitvoer === 'tekst') return { status: 409, fout: 'deze stap kan alleen via Imagine (opdracht uitbreiden)' };   // wv3044: de Studio-weg zou de tekst in ComfyUI's geschiedenis laten
+    if (f.uitvoer === 'tekst') return { status: 409, fout: 'deze stap kan alleen via Imagine (opdracht uitbreiden)' };
+    if (f.uitvoer === 'svg') return { status: 409, fout: 'deze stap kan alleen via Imagine (Naar SVG)' };   // wv4637: de Studio-weg kent het leegmaken niet   // wv3044: de Studio-weg zou de tekst in ComfyUI's geschiedenis laten
     if (f.uitvoer === 'video' && f.motor === 'comfyui') return { status: 409, fout: 'bewegend beeld kan alleen via Imagine (Laat bewegen)' };   // wv3266: alleen de geheugen-weg met geheugenwacht
     const w = waardenVan(f, d.velden);
     if (w.fout) return { status: 400, fout: w.fout };
@@ -1249,11 +1304,12 @@ function maak(deps) {
     const v = f.velden.find(function (x) { return x.soort === 'beeld'; });
     if (metBeeld && !v) return { status: 409, fout: 'deze bewerking neemt geen foto' };
     if (metBeeld && f.uitvoer === 'tekst') return { status: 400, fout: 'deze stap neemt geen foto' };   // wv3044
+    if (f.uitvoer === 'svg' && (!metBeeld || o.svg !== true)) return { status: 400, fout: 'deze stap kan alleen via Naar SVG' };   // wv4637
     if (!metBeeld && (v || (f.uitvoer !== 'beeld' && f.uitvoer !== 'tekst'))) return { status: 400, fout: 'geen beeld' };   // wv2990: alleen tekst naar beeld zonder foto; wv3044: of tekst naar tekst
     // wv3266: video alleen met een foto, niet geheim, één tegelijk (ook geen tweede in de rij)
     if (f.uitvoer === 'video' && geheim) return { status: 409, fout: 'laten bewegen kan niet in incognito' };
     if (f.uitvoer === 'video' && videoLoopt()) return { status: 409, fout: 'er wordt al een filmpje gemaakt; wacht tot dat klaar is' };
-    const telt = f.uitvoer !== 'tekst';   // wv3044: opdracht uitbreiden telt niet voor de 30 per dag (Imagine begrenst het zelf); wel voor de rij
+    const telt = f.uitvoer !== 'tekst' && f.uitvoer !== 'svg';   // wv3044: opdracht uitbreiden telt niet voor de 30 per dag (Imagine begrenst het zelf); wel voor de rij; wv4637: Naar SVG ook niet
     const invoer = Object.assign({}, o.velden && typeof o.velden === 'object' ? o.velden : {});
     if (v) invoer[v.naam] = { n: 1 };
     const w = waardenVan(f, invoer);
@@ -1290,7 +1346,7 @@ function maak(deps) {
       proef: f.status === 'proef', apparaat: String(o.apparaat || ''), model: f.ai_model || null,
       beeld: metBeeld ? { veld: v.naam, breed: r.verkleind ? r.nieuw_breed : r.breed, hoog: r.verkleind ? r.nieuw_hoog : r.hoog, ext: r.verkleind ? r.ext : soort,
         verkleind: !!r.verkleind, grens_mp: grens } : null,
-      _in: bytes, _uit: [], _tekst: null, _klaar: o.klaar };
+      _in: bytes, _uit: [], _tekst: null, _svg: null, _klaar: o.klaar };
     if (v) t.velden[v.naam] = '(foto)';
     st.geheugen.push(t);
     st.rij.push(t.id);
@@ -1326,9 +1382,10 @@ function maak(deps) {
   // Afronding van een geheugen-taak: callback (eigen catch), daarna alle verwijzingen naar de bytes los en uit st.geheugen.
   function geheugenAf(t) {
     const u = { status: t.status, reden: t.reden || null, duur_s: t.duur_s || 0, model: t.model, flow: t.flow,
-      beelden: t.status === 'klaar' ? t._uit.slice() : [], tekst: t.status === 'klaar' && typeof t._tekst === 'string' ? t._tekst : null };   // wv3044
+      beelden: t.status === 'klaar' ? t._uit.slice() : [], tekst: t.status === 'klaar' && typeof t._tekst === 'string' ? t._tekst : null,   // wv3044
+      svg: t.status === 'klaar' && Buffer.isBuffer(t._svg) ? t._svg : null };   // wv4637
     const k = t._klaar;
-    t._in = null; t._uit = []; t._tekst = null; t._klaar = null;
+    t._in = null; t._uit = []; t._tekst = null; t._svg = null; t._klaar = null;
     if (t.geheim) t.velden = null;
     st.geheugen = st.geheugen.filter(function (x) { return x !== t; });
     try { if (k) Promise.resolve(k(u)).catch(function () { fout(t.geheim ? 'imagine-incognito' : 'imagine-klaar', new Error('afronden mislukt')); }); }
@@ -1830,13 +1887,16 @@ function maak(deps) {
     // wv2984: een geheugen-taak (Imagine) alleen zo; zonder die knoop geen terugval op de Preview-weg
     const tekstTaak = !!t.geheugen && t.uitvoer === 'tekst';   // wv3044: opdracht uitbreiden (tekst over de websocket, geen beeld)
     const videoTaak = !!t.geheugen && t.uitvoer === 'video';   // wv3266: Laat bewegen (beelden over de websocket, mp4 op de pod)
+    const svgTaak = !!t.geheugen && t.uitvoer === 'svg';   // wv4637: Naar SVG (bestand via /view, daarna leeg overschreven)
+    if (t.uitvoer === 'svg' && !svgTaak) return { fout: 'Naar SVG kan alleen via Imagine; niets ingediend' };
     if (t.uitvoer === 'video' && !videoTaak) return { fout: 'bewegend beeld kan alleen via Imagine; niets ingediend' };
     if (videoTaak && !(f.ram_mib_schatting > 0 && f.zonder_taalmodel && f.vrij_na)) return { fout: 'een videoflow moet de geheugenpoort hebben (werkgeheugen, taalmodel uit, vrijgeven na afloop); niets ingediend' };
-    if (t.geheugen && !tekstTaak && !wsKan(info)) return { fout: 'ComfyUI kent SaveImageWebsocket niet (meer); zonder kan Imagine niets maken. Er is niets ingediend.' };
-    const toets = flowToets(v.api, info, { ws: !tekstTaak && (!!t.beeld || !!t.geheugen) && wsKan(info), geheugen: !!t.geheugen, tekst: tekstTaak });   // wv2990: een geheugen-taak altijd via de websocket; wv3038: en niets anders
+    if (t.geheugen && !tekstTaak && !svgTaak && !wsKan(info)) return { fout: 'ComfyUI kent SaveImageWebsocket niet (meer); zonder kan Imagine niets maken. Er is niets ingediend.' };
+    const toets = flowToets(v.api, info, { ws: !tekstTaak && !svgTaak && (!!t.beeld || !!t.geheugen) && wsKan(info), geheugen: !!t.geheugen, tekst: tekstTaak, svg: svgTaak });   // wv2990: een geheugen-taak altijd via de websocket; wv3038: en niets anders
     if (toets.fout) return { fout: 'knopentoets: ' + toets.fout };
     if (tekstTaak && !(toets.tekst_knopen && toets.tekst_knopen.length === 1)) return { fout: 'knopentoets: zonder tekstuitvoer kan Imagine niets uitbreiden; niets ingediend' };
-    if (t.geheugen && !tekstTaak && !(toets.ws_knopen && toets.ws_knopen.length)) return { fout: 'knopentoets: zonder websocket-uitvoer kan Imagine niets maken; niets ingediend' };   // wv2990 (Fable KAN 3)
+    if (svgTaak && !(toets.svg_knopen && toets.svg_knopen.length === 1)) return { fout: 'knopentoets: zonder SVG-uitvoer kan Imagine niets omzetten; niets ingediend' };   // wv4637
+    if (t.geheugen && !tekstTaak && !svgTaak && !(toets.ws_knopen && toets.ws_knopen.length)) return { fout: 'knopentoets: zonder websocket-uitvoer kan Imagine niets maken; niets ingediend' };   // wv2990 (Fable KAN 3)
     // wv2482 (diffreview MOET 2): een LoadImage alleen in een taak met een eigen foto (anders leest hij wat er toevallig staat)
     if (!t.beeld && Object.keys(toets.prompt).some(function (k) { return KNOPEN.laad_beeld.indexOf(toets.prompt[k].class_type) >= 0; }))
       return { fout: 'knopentoets: een LoadImage kan alleen in een flow met een fotoveld' };
@@ -1876,7 +1936,7 @@ function maak(deps) {
       await wacht(T.wachtStap, ctl);
     }
     const clientId = 'socev-studio-' + t.id;
-    t.meting = { vram_vrij_voor_mib: voor.vram_vrij_mib, ram_vrij_voor_mib: voor.ram_vrij_mib, uitvoer: toets.tekst_knopen ? 'websocket-tekst' : toets.ws_knopen ? 'websocket' : 'preview' };
+    t.meting = { vram_vrij_voor_mib: voor.vram_vrij_mib, ram_vrij_voor_mib: voor.ram_vrij_mib, uitvoer: toets.tekst_knopen ? 'websocket-tekst' : toets.svg_knopen ? 'svg-bestand' : toets.ws_knopen ? 'websocket' : 'preview' };
     if (voor.host_vrij_mib != null) t.meting.host_vrij_voor_mib = voor.host_vrij_mib;
     if (!f.vrij_na) return motorComfyIn(t, f, out, ctl, toets, clientId, v.voorbewerking);
     // wv2679: na een zware flow altijd de gewichten uit het geheugen (ook bij fout of stop)
@@ -1940,6 +2000,7 @@ function maak(deps) {
     const wsModus = Array.isArray(toets.ws_knopen) && toets.ws_knopen.length > 0;
     // wv3044: tekstuitvoer — alleen het 'executed'-bericht van de ene tekstknoop (per prompt_id onthouden, zoals klaar/fout)
     const tekstModus = !wsModus && Array.isArray(toets.tekst_knopen) && toets.tekst_knopen.length === 1;
+    const svgModus = !wsModus && !tekstModus && !!t.geheugen && Array.isArray(toets.svg_knopen) && toets.svg_knopen.length === 1;   // wv4637
     const wsBeelden = [], perPid = {};
     let wsKnoop = null, wsBytes = 0, wsDicht = false;
     // wv3266: een videotaak krijgt alle beelden van de clip (hooguit VIDEO.beelden_max, samen ≤ VIDEO.bytes_max); verder als hierboven
@@ -2075,6 +2136,20 @@ function maak(deps) {
         try { const na = await comfyStats(); t.meting.vram_vrij_na_mib = na.vram_vrij_mib; t.meting.ram_vrij_na_mib = na.ram_vrij_mib; } catch (e) {}
         return { ok: true };
       }
+      if (svgModus) {
+        // wv4637: het SVG-bestand van onze ene SaveSVGNode via /view in het geheugen van de taak (t._svg → geheugenAf → imagine.js, dat hem
+        // saneert). Leegmaken op Olares gebeurt in histWisNu (finally hieronder), vóór de geschiedenisregel weggaat.
+        const o = hist.outputs[toets.svg_knopen[0]];
+        const b = svgBestand(o);
+        if (!b) return { fout: 'ComfyUI gaf geen SVG-bestand terug' };
+        const rr = await comfyGet('/view?filename=' + encodeURIComponent(b.filename) + '&subfolder=' + encodeURIComponent(b.subfolder) + '&type=output', 60000);
+        const buf = await leesMax(rr, KNOPEN.svg_uit.max_bytes);
+        if (!buf || !buf.length) return { fout: 'het SVG-bestand was leeg of groter dan ' + Math.round(KNOPEN.svg_uit.max_bytes / 1048576) + ' MB' };
+        t._svg = buf;
+        t.meting.svg_bytes = buf.length;
+        try { const na = await comfyStats(); t.meting.vram_vrij_na_mib = na.vram_vrij_mib; t.meting.ram_vrij_na_mib = na.ram_vrij_mib; } catch (e) {}
+        return { ok: true };
+      }
       if (tekstModus) {
         // wv3044: de tekst alleen in het geheugen van de taak (t._tekst → geheugenAf → imagine.js); nooit in een log, audit of bestand
         const tx = typeof ev0.tekst === 'string' ? schoon(ev0.tekst, KNOPEN.tekst_max).trim() : '';
@@ -2141,7 +2216,7 @@ function maak(deps) {
       // Nu wissen en natellen; staat hij er nog (stop of time-out: de regel komt pas ná afloop), dan wist vrijRonde hem later.
       // wv3044: bij tekstuitvoer staat de gemaakte tekst in die regel; gemeten 14-11 (echte ComfyUI 0.44): na execution_success staat de
       // prompt nog even in de rij, dus de eerste poging faalt bijna altijd. Daarom hier hooguit 15 s opnieuw (elke 250 ms) vóór de minuutronde.
-      if (pid && (tekstModus || vid)) { for (let i = 0; i < 60; i++) { if (await histWisNu(pid)) break; await wacht(250); } }   // wv3266: ook de bewegingsopdracht
+      if (pid && (tekstModus || vid || svgModus)) { for (let i = 0; i < 60; i++) { if (await histWisNu(pid)) break; await wacht(250); } }   // wv4637: ook het SVG-bestand meteen leeg   // wv3266: ook de bewegingsopdracht
       if (pid) await histWis(pid);
     }
   }
@@ -2215,14 +2290,42 @@ function maak(deps) {
   }
   // Eerst de rij: zolang onze prompt daar staat, is zijn regel er nog niet (ComfyUI schrijft hem bij het afronden, onder dezelfde slot
   // als het uit de rij halen). Pas als hij niet meer in de rij staat, wissen en natellen.
+  // wv4637: eerst elk SVG-bestand uit onze map in die regel leeg overschrijven; lukt dat niet, dan de regel laten staan (volgende ronde
+  // opnieuw), anders weten we de bestandsnaam niet meer
   async function histWisNu(pid) {
     try {
       const q = await comfyRij();
       if (q.lopend.concat(q.wacht).some(function (x) { return Array.isArray(x) && String(x[1]) === pid; })) return false;
+      const h0 = await (await comfyGet('/history/' + encodeURIComponent(pid))).json();
+      const outs = h0 && Object.hasOwn(h0, pid) && h0[pid] && h0[pid].outputs;
+      if (outs && typeof outs === 'object') {
+        for (const nid of Object.keys(outs)) {
+          const b = svgBestand(outs[nid]);
+          if (b && !(await svgLeeg(b))) return false;
+        }
+      }
       const r = await comfyPost('/history', { delete: [pid] });
       if (!r.ok) return false;
       const h = await (await comfyGet('/history/' + encodeURIComponent(pid))).json();
       return !h || !Object.hasOwn(h, pid);
+    } catch (e) { return false; }
+  }
+  // wv4637: { filename, subfolder } van een SVG-bestand in onze map (uitvoer van SaveSVGNode), of null
+  function svgBestand(o) {
+    const l = o && Array.isArray(o.images) ? o.images : null;
+    const b = l && l.length === 1 ? l[0] : null;
+    if (!b || typeof b.filename !== 'string' || !/^[A-Za-z0-9_.\-]{1,120}\.svg$/.test(b.filename) || b.filename.indexOf('..') >= 0) return null;
+    if (String(b.subfolder || '') !== KNOPEN.svg_uit.map || String(b.type || '') !== 'output') return null;
+    return { filename: b.filename, subfolder: KNOPEN.svg_uit.map };
+  }
+  async function svgLeeg(b) {
+    try {
+      const fd = new FormData();
+      fd.append('image', new Blob([KNOPEN.svg_uit.leeg], { type: 'image/svg+xml' }), b.filename);
+      fd.append('type', 'output'); fd.append('subfolder', b.subfolder); fd.append('overwrite', 'true');
+      const r = await doeFetch(COMFY + '/upload/image', { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
+      const j = await r.json().catch(function () { return null; });
+      return r.ok && !!j && j.name === b.filename && String(j.subfolder || '') === b.subfolder && j.type === 'output';
     } catch (e) { return false; }
   }
   async function histWis(pid) {
@@ -2908,7 +3011,7 @@ function maak(deps) {
     _vrijRonde: vrijRonde,   // wv2482: alleen de toets (anders elke minuut via de timer)
     // wv2984: OVIS Imagine (geheugen-taken; incognito)
     maakGeheugen: maakGeheugen, geheugenTaak: function (id) { const t = st.geheugen.find(function (x) { return x.id === id; }); return t ? geheugenUit(t) : null; },
-    stopGeheugen: stopGeheugen, geheimWis: geheimWis, geheimNaloop: geheimNaloop,
+    stopGeheugen: stopGeheugen, geheimWis: geheimWis, geheimNaloop: geheimNaloop, svgSchoon: svgSchoon,   // wv4637
     incognito: function () { return { nog_te_wissen: nogTeWissen(), blok: st.blok, herstart: st.herstartMerk }; },
     beeldPijp: beeldPijp, immichHaal: immichHaal, flowVan: async function (id) { const c = await catalogus(false); const f = c.flows.find(function (x) { return x.id === id; }); return f ? flowUit(f) : null; },
     splatKaart: splatKaart, splatBestand: splatBestand, splatWis: splatWis, _splatRonde: splatRonde,   // wv3272

@@ -1,0 +1,26 @@
+{
+ "ai_model": "Unlimited SVG",
+ "titel": "Naar SVG (Unlimited SVG)",
+ "uitleg": "Zet een plaatje (logo, schema, tekening of foto) om in een bewerkbare SVG, op de eigen videokaart (jtydhr88/ComfyUI-UnlimitedSVG, MIT). Alleen via OVIS Imagine (Naar SVG): de pod maakt het bestand op Olares meteen leeg en schoont de SVG.",
+ "motor": "comfyui",
+ "status": "actief",
+ "verborgen": true,
+ "uitvoer": "svg",
+ "bron": "Machinekamer 7-12-2026 (wv4637) op Davids wens (wv4622); knopen UnlimitedSVGLoader + UnlimitedSVGImageToSVG (commit 57784b1a), kern SaveSVGNode (ComfyUI 0.46); gemeten wv4636: 7-11 s per plaatje, VRAM-piek ± 7,3 GB",
+ "tijd": "± 10–30 s",
+ "max_seconden": 300,
+ "gpu_mib_schatting": 8000,
+ "ram_mib_schatting": 9000,
+ "zonder_taalmodel": true,
+ "vrij_na": false,
+ "max_per_dag": 30,
+ "prijs": { "eenheid": "plaatje", "bedrag": 0, "bron": "lokaal op Olares" },
+ "velden": [
+  { "naam": "foto", "label": "Plaatje", "soort": "beeld", "verplicht": true, "pad": "1.inputs.image", "max_mp": 2 },
+  { "naam": "soort", "label": "Soort plaatje", "soort": "keuze", "standaard": "tekening", "opties": [
+    { "label": "Tekening, logo of schema", "waarde": "tekening", "uitleg": "Strak en voorspelbaar (temperatuur 0).", "zet": { "3.inputs.temperature": 0.0 } },
+    { "label": "Foto", "waarde": "foto", "uitleg": "Vrijer, voor foto's en natuurlijke beelden (temperatuur 0,6).", "zet": { "3.inputs.temperature": 0.6 } }
+  ] },
+  { "naam": "seed", "label": "Seed", "soort": "seed", "meer": true, "pad": "3.inputs.seed" }
+ ]
+}

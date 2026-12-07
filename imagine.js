@@ -83,6 +83,17 @@
 //   Houd = de gewone knop Zet in Immich op het filmpje (dezelfde albums als het origineel, dus de diashow speelt het); Weg = het beeld
 //   weggooien (alleen de kopie in Imagine). Het besluit volgt uit de toestand (nachtStand). Een immich-id dat ooit gekozen werd, komt nooit terug.
 //   Niets naar Immich zonder tik: de nacht leest alleen.
+//
+// NAAR SVG (wv4637, 7-12-2026; David via wv4622, installatie en meting wv4636; Codex-review wv4622 MOET 1): een foto of versie (gewoon) of
+//   incognitobeeld wordt een bewerkbare SVG (Unlimited SVG in ComfyUI, verborgen Studio-flow naar-svg, uitvoer 'svg'). Keuze "Tekening, logo of
+//   schema" (temperatuur 0) of "Foto" (0,6). Zelfde weg als opdracht uitbreiden: de taak en de SVG staan ALLEEN in dit proces (Map svgs,
+//   hooguit SVG_T.ms, alleen voor hetzelfde apparaat en dezelfde stand), nooit in imagine.sqlite, een bestand op de pod, log of audit; geen
+//   nieuwe versie in de bibliotheek. Elke SVG gaat door svg-schoon.py (expat, allowlist van elementen/attributen, href en url() alleen '#id',
+//   <metadata> met de ComfyUI-prompt altijd weg) vóór hij de app bereikt; de app toont hem alleen als <img src=blob:> en downloadt dezelfde
+//   geschoonde tekst. Op Olares: ComfyUI 0.46 kan een SVG alleen via SaveSVGNode op schijf zetten (gemeten wv4636); studio.js leest het bestand
+//   en overschrijft het meteen met een lege SVG (histWisNu), wist de geschiedenisregel en zet de invoer terug op 1×1. Er blijft per omzetting
+//   een leeg bestandje (imagine-svg/svg_<n>_.svg, ± 40 bytes) achter; ook in incognito (daar met merk en naloop zoals elke geheime taak).
+//   Telt niet voor de 30 beelden per dag (eigen grens SVG_T.dag per apparaat), wel voor de rij van 5 (één taak tegelijk op de videokaart).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -114,6 +125,8 @@ const PLUS = { 'opdracht-qwen': 'beeld-plus-qwen', 'opdracht-flux': 'beeld-plus-
 // wv3044: opdracht uitbreiden (zie de kop). per_apparaat = tegelijk lopend; dag = per apparaat per dag (telt niet voor de 30 beelden)
 const UITB = { flow: 'opdracht-uitbreiden', ms: 15 * 60 * 1000, per_apparaat: 2, dag: 100, tekst_max: 2000 };
 const REFS_MAX = 2, MASKER_B64_MAX = 4 * 1024 * 1024;
+// wv4637: Naar SVG (zie de kop). ms = hoe lang de geschoonde SVG in het werkgeheugen blijft
+const SVG_T = { flow: 'naar-svg', ms: 60 * 60 * 1000, per_apparaat: 2, dag: 100, soorten: ['tekening', 'foto'] };
 const VERGELIJK = ['opdracht-qwen', 'opdracht-flux'];   // links, rechts
 const VERGELIJK_DERDE = 'opdracht-minimax';   // wv4335: met body.minimax === true als derde taak (achteraan in de rij)
 const SNIJ = { id: 'snijden', naam: 'Bijsnijden en draaien' };
@@ -1151,6 +1164,124 @@ function maak(deps) {
     return eigen || null;
   }
 
+  // ── wv4637: Naar SVG (zie de kop) ──
+  const svgs = new Map();   // id → { apparaat, geheim, sessie (incognito), gen, studio, status, soort, svg, weg, reden, gemaakt, eind, duur_s }
+  const sTel = new Map();   // apparaat → { dag, n }
+  function svgLoopt(s) { for (const x of svgs.values()) { if (x.sessie === s && x.studio) return true; } return false; }
+  function svgLos(x) { x.svg = null; x.studio = null; }
+  function svgWeg(id, x) {
+    if (svgs.get(id) !== x) return;
+    svgs.delete(id);
+    if (x.studio) { try { S.stopGeheugen(x.studio, x.geheim ? x.apparaat : undefined); } catch (e) {} }
+    svgLos(x);
+    if (x.geheim && x.sessie) incVrij(x.sessie);
+  }
+  function svgWegVan(s, a) { [...svgs.entries()].forEach(function (e) { if (e[1].geheim && (e[1].sessie === s || e[1].apparaat === a)) { const x = e[1]; svgs.delete(e[0]); if (x.studio) { try { S.stopGeheugen(x.studio, a); } catch (er) {} } svgLos(x); } }); }
+  function svgRonde() { const nu = klok(); [...svgs.entries()].forEach(function (e) { if (nu - e[1].gemaakt > SVG_T.ms) svgWeg(e[0], e[1]); }); }
+  // De saneerder (svg-schoon.py) start studio.js (S.svgSchoon): imagine.js start zelf geen proces (CI-poort)
+  async function svgStart(a, d, ctx, geheim) {
+    if (!deps.primair()) return { status: 409, fout: 'deze kant van Socev is nu passief' };
+    const s = geheim ? incOpen(a) : null;
+    if (geheim && !s) return { status: 409, fout: 'er wordt net gewist' };
+    const soort = d && d.soort !== undefined ? String(d.soort) : 'tekening';
+    if (SVG_T.soorten.indexOf(soort) < 0) return { status: 400, fout: 'kies tekening of foto' };
+    let bytes = null, bronId = null;
+    if (geheim) {
+      bronId = String(d && d.beeld);
+      const x = HEX16.test(bronId) ? incGeldig(s, bronId) : null;
+      if (!x) return { status: 410, fout: 'dit beeld is er niet meer (verlopen of gewist)' };
+      bytes = x.bytes;
+    } else {
+      const v = versie(d && d.versie);
+      if (!v) return { status: 404, fout: 'dit beeld bestaat niet (meer)' };
+      if (v.ext === 'mp4') return { status: 409, fout: 'een filmpje kan niet naar SVG; kies een foto' };
+      try { bytes = fs.readFileSync(bestand(v)); } catch (e) { return { status: 410, fout: 'het beeldbestand is weg' }; }
+    }
+    svgRonde();
+    let n = 0;
+    svgs.forEach(function (x) { if (x.apparaat === a && (x.studio || x.status === 'wacht' || x.status === 'schonen')) n++; });
+    if (n >= SVG_T.per_apparaat) return { status: 429, fout: 'er lopen al ' + SVG_T.per_apparaat + ' omzettingen naar SVG; wacht tot er een klaar is' };
+    const dag = new Date(klok()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+    const tel = sTel.get(a);
+    if (tel && tel.dag === dag && tel.n >= SVG_T.dag) return { status: 429, fout: 'vandaag al ' + SVG_T.dag + ' keer naar SVG; morgen weer' };
+    sTel.set(a, tel && tel.dag === dag ? { dag: dag, n: tel.n + 1 } : { dag: dag, n: 1 });
+    const terug = function () { const ut = sTel.get(a); if (ut && ut.dag === dag && ut.n > 0) ut.n--; };
+    const id = hex16();
+    const x = { apparaat: a, geheim: geheim, sessie: s, gen: s ? s.gen : 0, studio: null, status: 'wacht', soort: soort, svg: null, weg: null, reden: null, gemaakt: klok(), eind: null, duur_s: null };
+    svgs.set(id, x);
+    let r;
+    try {
+      r = await S.maakGeheugen({ flow: SVG_T.flow, velden: { soort: soort }, beeld: bytes, svg: true, beurt_id: String((d && d.beurt_id) || ''), geheim: geheim, apparaat: a,
+        klaar: function (u) { return svgKlaar(id, x, u); } }, ctx);
+    } catch (e) { r = { status: 500, fout: 'starten lukte niet' }; }
+    bytes = null;
+    if (r.status !== 200) { if (svgs.get(id) === x) svgs.delete(id); terug(); return r; }
+    if (r.al) {
+      if (svgs.get(id) === x) svgs.delete(id);
+      terug();
+      for (const e of svgs.entries()) { if (e[1].studio === r.taak.id && e[1].apparaat === a && e[1].geheim === geheim) return { status: 200, svg: e[0], al: true }; }
+      return { status: 200, al: true };
+    }
+    if (svgs.get(id) !== x) {
+      // tijdens het starten gewist (Alles wissen) of verlopen: de net gestarte taak ook stoppen (zoals bij uitbreiden, review wv3044 MOET 1)
+      try { S.stopGeheugen(r.taak.id, geheim ? a : undefined); } catch (e) {}
+      svgLos(x);
+      if (geheim && s) { s.comfy = true; incVrij(s); }
+      return { status: 409, fout: 'er is intussen gewist' };
+    }
+    if (x.status === 'wacht') x.studio = r.taak.id;
+    if (geheim) {
+      s.comfy = true;
+      if (s.gen !== x.gen || s.wissen || !incGeldig(s, bronId)) { svgWeg(id, x); return { status: 409, fout: 'er is intussen gewist' }; }
+    } else log('imagine svg taak=' + id + ' soort=' + soort);
+    return { status: 200, svg: id };
+  }
+  function svgNogGoed(id, x) {
+    if (svgs.get(id) !== x) return false;
+    if (!x.geheim) return true;
+    const s = inc.get(x.apparaat);
+    return !!s && s === x.sessie && s.gen === x.gen && !s.wissen;
+  }
+  async function svgKlaar(id, x, u) {
+    if (!svgNogGoed(id, x)) { svgs.delete(id); svgLos(x); return; }
+    x.studio = null; x.eind = klok(); x.duur_s = u.duur_s || null;
+    if (u.status === 'klaar' && Buffer.isBuffer(u.svg) && u.svg.length) {
+      x.status = 'schonen';
+      const j = await S.svgSchoon(u.svg);
+      u.svg = null;
+      if (!svgNogGoed(id, x)) { svgs.delete(id); svgLos(x); return; }   // intussen gewist of weggegooid: niets bewaren
+      if (j.ok && typeof j.svg === 'string' && j.svg) { x.status = 'klaar'; x.svg = j.svg; x.weg = j.weg || null; }
+      else { x.status = 'mislukt'; x.reden = 'de SVG was niet bruikbaar: ' + String(j.reden || 'onbekend').slice(0, 120); }
+    } else { x.status = u.status === 'klaar' ? 'mislukt' : u.status; x.reden = u.status === 'klaar' ? 'het model gaf geen SVG terug' : (u.reden || 'mislukt'); }
+    if (x.geheim && x.sessie) incVrij(x.sessie);   // de geheime taak is uit ComfyUI: daar laten vrijgeven
+    if (!x.geheim) log('imagine svg klaar taak=' + id + ' uitkomst=' + x.status + ' duur_s=' + (x.duur_s || 0) + (x.svg ? ' bytes=' + Buffer.byteLength(x.svg) : ''));
+  }
+  function svgVan(a, id, geheim) {
+    svgRonde();
+    const x = HEX16.test(String(id)) ? svgs.get(String(id)) : null;
+    return x && x.apparaat === a && x.geheim === geheim ? x : null;
+  }
+  function svgLees(a, id, geheim) {
+    const x = svgVan(a, id, geheim);
+    if (!x) return { status: 404, fout: 'deze SVG is er niet meer (verlopen of gewist)' };
+    const lo = x.studio ? S.geheugenTaak(x.studio) : null;
+    const u = { id: id, status: lo ? lo.status : x.status, fase: lo ? lo.fase : x.status === 'schonen' ? 'schoonmaken' : null, plek_in_rij: lo ? lo.plek_in_rij : null,
+      soort: x.soort, reden: x.reden || null, duur_s: x.duur_s, rest_s: Math.max(0, Math.ceil((x.gemaakt + SVG_T.ms - klok()) / 1000)) };
+    if (x.status === 'klaar') { u.svg = x.svg; u.weg = x.weg; }
+    return { status: 200, body: { svg: u } };
+  }
+  function svgStop(a, id, geheim) {
+    const x = svgVan(a, id, geheim);
+    if (!x) return { status: 404, fout: 'deze SVG is er niet meer' };
+    svgWeg(String(id), x);
+    return { status: 200 };
+  }
+  async function svgStand() {
+    let f = null;
+    try { f = await S.flowVan(SVG_T.flow); } catch (e) { f = null; }
+    return { klaar: !!(f && f.klaar), reden: f ? f.reden : 'Naar SVG staat niet in de Studio', tijd: f ? f.tijd : '', minuten: SVG_T.ms / 60000 };
+  }
+
   // ── wv4104 (2C75): Oude foto tot leven — keten (zie de kop) ──
   const ketenVers = new Map();   // keten-id → tijdstip van de vingerafdruk bij de tik (alleen in dit proces)
   function ctxKeten(id) {
@@ -1614,13 +1745,13 @@ function maak(deps) {
     const x = s.beelden.get(id);
     if (!x) return;
     s.beelden.delete(id); incLos(x);
-    if (s.comfy) { s.comfy = s.beelden.size > 0 || [...s.taken.values()].some(function (t) { return !!t.studio; }) || uitbLoopt(s); S.geheimNaloop(true).catch(function () {}); }
+    if (s.comfy) { s.comfy = s.beelden.size > 0 || [...s.taken.values()].some(function (t) { return !!t.studio; }) || uitbLoopt(s) || svgLoopt(s); S.geheimNaloop(true).catch(function () {}); }
   }
   // wv2990 (Fable ZOU 1/2): een tekst-naar-beeldtaak die zonder beeld in de Map eindigt (gestopt, mislukt, paste niet) heeft geen bron die later
   // verloopt; dan nu het werkgeheugen van ComfyUI laten vrijgeven (opdracht in de cache), net als bij een beeld dat de Map verlaat
   function incVrij(s) {
     if (!s.comfy) return;
-    s.comfy = s.beelden.size > 0 || [...s.taken.values()].some(function (t) { return !!t.studio; }) || uitbLoopt(s);   // wv3044
+    s.comfy = s.beelden.size > 0 || [...s.taken.values()].some(function (t) { return !!t.studio; }) || uitbLoopt(s) || svgLoopt(s);   // wv3044; wv4637
     S.geheimNaloop(true).catch(function () {});
   }
   // een verlopen beeld: weg uit de Map (ook bij een aanvraag), nooit meer uitgeleverd
@@ -1812,9 +1943,10 @@ function maak(deps) {
       s.beelden.forEach(incLos); s.beelden.clear();
       s.taken.forEach(function (t) { if (t.studio) { try { S.stopGeheugen(t.studio, a); } catch (e) {} } });
       uitbWegVan(s, a);   // wv3044: ook de uitgebreide opdrachten (en hun lopende taken)
+      svgWegVan(s, a);   // wv4637: ook de SVG's (en hun lopende taken)
       const r = await S.geheimWis(a);
       // na de afronding opnieuw leeg (een resultaat dat net binnenkwam, viel al weg op de generatie; voor de zekerheid)
-      s.beelden.forEach(incLos); s.beelden.clear(); s.taken.clear(); uitbWegVan(s, a);
+      s.beelden.forEach(incLos); s.beelden.clear(); s.taken.clear(); uitbWegVan(s, a); svgWegVan(s, a);
       s.comfy = false; s.herstart = false;
       const stappen = [{ stap: 'beelden', ok: s.beelden.size === 0, n: n }].concat(r.stappen);
       return { status: 200, stappen: stappen, schoon: stappen.every(function (x) { return x.ok; }) };
@@ -1853,7 +1985,7 @@ function maak(deps) {
     });
   }
 
-  const timer = setInterval(function () { incRonde(); uitbRonde(); ronde().catch(function () { fout('imagine-ronde', new Error('ronde mislukt')); }); }, T.ronde);   // wv4092: ronde
+  const timer = setInterval(function () { incRonde(); uitbRonde(); svgRonde(); ronde().catch(function () { fout('imagine-ronde', new Error('ronde mislukt')); }); }, T.ronde);   // wv4092: ronde
   if (timer.unref) timer.unref();
   // wv4092 (B121): opruimronde kort na de start en daarna elke 6 uur
   const opruimEerst = setTimeout(function () { try { opruim(); } catch (e) { fout('imagine-opruim', new Error('opruimen mislukt')); } }, T.opruim_start || OPRUIM.start_ms);
@@ -1868,7 +2000,7 @@ function maak(deps) {
     let m;
     if (!post && p === '/app/imagine') {
       const l = lijst();
-      return { status: 200, reden: 'imagine', body: { ok: true, fase: 2, bronnen: l.bronnen, taken: l.taken, seintjes: seintjes(), standen: await standen(), bewegen: await bewegenStand(), recepten: recepten(), tekst: (await standen([TEKST]))[0], teksten: await standen(TEKSTEN), tekst_standaard: TEKST.model, uitbreiden: await uitbStand(), schijf: schijf(), immich: !!im(),
+      return { status: 200, reden: 'imagine', body: { ok: true, fase: 2, bronnen: l.bronnen, taken: l.taken, seintjes: seintjes(), standen: await standen(), bewegen: await bewegenStand(), recepten: recepten(), tekst: (await standen([TEKST]))[0], teksten: await standen(TEKSTEN), tekst_standaard: TEKST.model, uitbreiden: await uitbStand(), svg: await svgStand(), schijf: schijf(), immich: !!im(),
         keten: { stappen: KETEN.map(function (k) { return { id: k.id, naam: k.naam }; }), tijd: KETEN_T.tijd },   // wv4104   // wv3021: fase 2 = vergelijk en bijsnijden
         incognito: { nog_te_wissen: S.incognito().nog_te_wissen } } };
     }
@@ -1885,6 +2017,9 @@ function maak(deps) {
     if (post && p === '/app/imagine/uitbreiden') return uit(await uitbreid(a, d, ctx, false), 'imagine uitbreiden');   // wv3044
     if (!post && (m = /^\/app\/imagine\/uitbreiden\/([a-f0-9]{16})$/.exec(p))) return uit(uitbLees(a, m[1], false), 'imagine uitbreiden lees');
     if (post && (m = /^\/app\/imagine\/uitbreiden\/([a-f0-9]{16})\/weg$/.exec(p))) return uit(uitbStop(a, m[1], false), 'imagine uitbreiden weg');
+    if (post && p === '/app/imagine/svg') return uit(await svgStart(a, d, ctx, false), 'imagine svg');   // wv4637
+    if (!post && (m = /^\/app\/imagine\/svg\/([a-f0-9]{16})$/.exec(p))) return uit(svgLees(a, m[1], false), 'imagine svg lees');
+    if (post && (m = /^\/app\/imagine\/svg\/([a-f0-9]{16})\/weg$/.exec(p))) return uit(svgStop(a, m[1], false), 'imagine svg weg');
     if (post && p === '/app/imagine/vergelijk') return uit(await vergelijk(d, ctx, a), 'imagine vergelijk');   // wv3021
     if (post && (m = /^\/app\/imagine\/vergelijk\/([a-f0-9]{16})\/kies$/.exec(p))) return uit(kies(m[1], d), 'imagine vergelijk kies');
     if (post && (m = /^\/app\/imagine\/v\/([a-f0-9]{16})\/snij$/.exec(p))) return uit(await snij(m[1], d), 'imagine snij');
@@ -1911,6 +2046,9 @@ function maak(deps) {
     if (post && p === '/app/imagine/incognito/uitbreiden') return uit(await uitbreid(a, d, ctx, true), 'imagine incognito uitbreiden');   // wv3044
     if (!post && (m = /^\/app\/imagine\/incognito\/uitbreiden\/([a-f0-9]{16})$/.exec(p))) return uit(uitbLees(a, m[1], true), 'imagine incognito uitbreiden lees');
     if (post && (m = /^\/app\/imagine\/incognito\/uitbreiden\/([a-f0-9]{16})\/weg$/.exec(p))) return uit(uitbStop(a, m[1], true), 'imagine incognito uitbreiden weg');
+    if (post && p === '/app/imagine/incognito/svg') return uit(await svgStart(a, d, ctx, true), 'imagine incognito svg');   // wv4637
+    if (!post && (m = /^\/app\/imagine\/incognito\/svg\/([a-f0-9]{16})$/.exec(p))) return uit(svgLees(a, m[1], true), 'imagine incognito svg lees');
+    if (post && (m = /^\/app\/imagine\/incognito\/svg\/([a-f0-9]{16})\/weg$/.exec(p))) return uit(svgStop(a, m[1], true), 'imagine incognito svg weg');
     if (post && p === '/app/imagine/incognito/wis') return uit(await incWis(a), 'imagine incognito wis');
     if (post && (m = /^\/app\/imagine\/incognito\/stop\/([a-f0-9]{16})$/.exec(p))) {
       const s = sessie(a), t = s.taken.get(m[1]);
@@ -1935,7 +2073,7 @@ function maak(deps) {
         nacht: nachtInfo() };   // wv4109
     } catch (e) { return { aan: true, fout: true }; }
   }
-  return { nachtStart: nachtStart, nachtOchtend: nachtOchtend, nachtStand: nachtStand, app: app, info: info, BEWEGEN: BEWEGEN, BEWEGEN_STANDAARD: BEWEGEN_STANDAARD, STANDEN: STANDEN, TEKST: TEKST, TEKSTEN: TEKSTEN, GRENS: GRENS, PLUS: PLUS, UITB: UITB, stopTimers: function () { clearInterval(timer); clearTimeout(opruimEerst); clearInterval(opruimTimer); }, _opruim: opruim, _ronde2: ronde, _hangers: hangers, _inc: inc, _ronde: incRonde, _uitb: uitb, _uitbRonde: uitbRonde, _ronde3: ronde, _ketenVers: ketenVers, _db: function () { return open(); } };
+  return { nachtStart: nachtStart, nachtOchtend: nachtOchtend, nachtStand: nachtStand, app: app, info: info, BEWEGEN: BEWEGEN, BEWEGEN_STANDAARD: BEWEGEN_STANDAARD, STANDEN: STANDEN, TEKST: TEKST, TEKSTEN: TEKSTEN, GRENS: GRENS, PLUS: PLUS, UITB: UITB, stopTimers: function () { clearInterval(timer); clearTimeout(opruimEerst); clearInterval(opruimTimer); }, _opruim: opruim, _ronde2: ronde, _hangers: hangers, _inc: inc, _ronde: incRonde, _uitb: uitb, _uitbRonde: uitbRonde, _svgs: svgs, _svgRonde: svgRonde, SVG_T: SVG_T, _ronde3: ronde, _ketenVers: ketenVers, _db: function () { return open(); } };
 }
 
-module.exports = { NACHT: NACHT, OPRUIM: OPRUIM, KETEN: KETEN, KETEN_T: KETEN_T, maak: maak, BEWEGEN: BEWEGEN, BEWEGEN_STANDAARD: BEWEGEN_STANDAARD, STANDEN: STANDEN, TEKST: TEKST, TEKSTEN: TEKSTEN, GRENS: GRENS, PLUS: PLUS, UITB: UITB };
+module.exports = { SVG_T: SVG_T, NACHT: NACHT, OPRUIM: OPRUIM, KETEN: KETEN, KETEN_T: KETEN_T, maak: maak, BEWEGEN: BEWEGEN, BEWEGEN_STANDAARD: BEWEGEN_STANDAARD, STANDEN: STANDEN, TEKST: TEKST, TEKSTEN: TEKSTEN, GRENS: GRENS, PLUS: PLUS, UITB: UITB };

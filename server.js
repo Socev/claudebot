@@ -6540,7 +6540,7 @@ APP_GLIJD_ROUTES.add('POST /app/zoek-snel/treffers');   // wv3682: de treffers v
 APP_GLIJD_ROUTES.add('POST /app/zoek-snel/overal');
 APP_GLIJD_ROUTES.add('POST /app/zoek-snel/gekozen');
 APP_GLIJD_ROUTES.add('POST /app/zoek-snel/uitzoeken');   // wv3821: de tik op "Zoek het uit" = David die iets doet   // wv3743: een tik op een waarde = David die iets doet   // wv3742: de andere bronnen tegelijk met de treffers = David die typt
-['laad', 'bewerk', 'nieuw', 'vergelijk', 'uitbreiden', 'keten', 'incognito/laad', 'incognito/bewerk', 'incognito/nieuw', 'incognito/uitbreiden', 'incognito/wis'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/imagine/' + r); });   // wv2984: OVIS Imagine = David die werkt
+['laad', 'bewerk', 'nieuw', 'vergelijk', 'uitbreiden', 'keten', 'svg', 'incognito/laad', 'incognito/bewerk', 'incognito/nieuw', 'incognito/uitbreiden', 'incognito/svg', 'incognito/wis'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/imagine/' + r); });   // wv2984: OVIS Imagine = David die werkt
 ['plan', 'soort', 'positie', 'transactie', 'bestand', 'dagboek', 'volglijst', 'signaal', 'bedrijf', 'week/keuze', 'past'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/beleggen/' + r); });   // wv3755: past   // wv2993: bedrijf, week/keuze   // wv2982: OVIS Beleggen = David die werkt   // wv1252: Zoek snel = David die typt (onder het invoerslot op een vaste plek: niet in APP_SLOT_VRIJ)
 ['open', 'koppel', 'intrek', 'leeg', 'info', 'aanvraag', 'medisch', 'mededeling', 'vanzelf'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/personeelsscherm/' + r); });
 ['controleer', 'inlees', 'intrek', 'code', 'koppel', 'rol', 'rooster', 'persoon'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/pma/' + r); });   // wv3037: OVIS PMA = David die werkt (wv3047: koppel, rol, rooster, persoon)   // wv2991: Personeelsscherm = David die werkt (wv3020: info, aanvraag)
@@ -24130,6 +24130,8 @@ async function appStudio(req, res, a, s, d, route) {
 //   POST /app/imagine/incognito/(laad|bewerk|nieuw|wis), /incognito/stop/<taak>, /incognito/b/<id>/(weg|export)
 //   wv3044: GET /app/imagine/(incognito/)uitbreiden/<id>, POST /app/imagine/(incognito/)uitbreiden en …/uitbreiden/<id>/weg (opdracht uitbreiden;
 //   de tekst alleen in het procesgeheugen van imagine.js, nooit in de log)
+//   wv4637: GET /app/imagine/(incognito/)svg/<id>, POST /app/imagine/svg (versie, soort tekening|foto) en /incognito/svg (beeld, soort), …/svg/<id>/weg
+//   (Naar SVG; de geschoonde SVG alleen in het procesgeheugen van imagine.js, nooit in de log)
 // Incognito: alleen geheugen van dit proces, per apparaat (a.id); in api.log alleen de vaste redentekst, nooit inhoud; geen logError met tekst.
 const imagineApp = (function () {
   const p = path.join(__dirname, 'imagine.js');
