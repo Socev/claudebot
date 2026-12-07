@@ -99,6 +99,12 @@ function polyPrijs(m) {   // kans op "Yes": midden van bod en laat, anders laats
 }
 function polyJaNee(m) { try { const o = JSON.parse(m.outcomes); return Array.isArray(o) && o.length === 2 && /^yes$/i.test(o[0]) && /^no$/i.test(o[1]); } catch (e) { return false; } }
 function plusDagen(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+// wv4646: beslisdatum voor een gebeurtenis zonder aangekondigde datum = laatste dag van de volgende kalendermaand, nooit voorbij de uiterste
+// datum (vandaag + max). Het model kreeg alleen de uiterste datum (+120 d) en koos dan 9 van 10 keer het kwartaaleinde.
+function standaardBeslisdatum(vandaag, maxDagen) {
+  const d = new Date(vandaag + 'T12:00:00Z'); const eind = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0, 12)).toISOString().slice(0, 10);
+  const grens = plusDagen(vandaag, maxDagen); return eind < grens ? eind : grens;
+}
 function polyMarkten(tekst) {   // public-search → platte lijst markten
   let d; try { d = typeof tekst === 'string' ? JSON.parse(tekst) : tekst; } catch (e) { return []; }
   const uit = [];
@@ -276,4 +282,4 @@ function scores(rijen, cfg) {   // rijen: [{kans_eigen, ingeprijsd, ingeprijsd_h
 
 module.exports = { schoon, veiligeLink, uitgeverVan, kernWoorden, gelijkenis, woordRe, kaal, sleutelVan, isReclame, koppenUit, clusters, rangKoppen, secKoppen,
   recent, secTop, secGroot, polyPrijs, polyMarkten, polyKandidaten, polyStand, isinOk, tariefVan, lsTreffers, lsKiesIsin, lsKiesNaam, naamWoorden, verifieer, canoniek, hashVan,
-  voordeelVan, verwachtVan, koopToets, verkoopReden, bewijsGenoeg, scores, plusDagen, gem, SOORTEN, THEMAS };
+  voordeelVan, verwachtVan, koopToets, verkoopReden, bewijsGenoeg, scores, plusDagen, standaardBeslisdatum, gem, SOORTEN, THEMAS };

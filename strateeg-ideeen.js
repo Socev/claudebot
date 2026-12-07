@@ -83,9 +83,10 @@ const SYS_A = [
   'uitslag van een studie, een besluit van een rechter of bestuur). Geef voorrang aan gebeurtenissen die de koers bij ja duidelijk bewegen (5 % of meer):',
   'een bod dat nog moet komen, een uitslag van FDA, EMA of een studie, een uitspraak, een bestuurswissel. De afronding van een al aangekondigde overname',
   'beweegt de koers maar een paar procent: neem die alleen als er niets beters is. Formuleer de stelling zo dat ja goed is voor de koers als dat kan',
-  '(het boek koopt alleen, nooit short). Kies de beslisdatum zo vroeg als de gebeurtenis redelijkerwijs beslist is: een aangekondigde datum plus een',
-  'paar dagen, anders liefst het einde van de EERSTvolgende maand waarin het beslist kan zijn; de uiterste datum van de termijn alleen als het echt niet',
-  'eerder kan (hoe eerder beslist, hoe eerder gescoord). Een koerseffect bij ja onder ' + Math.round(CFG.stelling.effect_min * 100) + ' % wordt niet vastgelegd.',
+  '(het boek koopt alleen, nooit short). De beslisdatum volgt de termijnregel bovenaan de invoer: heeft de gebeurtenis een aangekondigde datum',
+  '(hoorzitting, FDA-datum, aandeelhoudersvergadering, einde van een biedingsperiode, kwartaalcijfers) binnen de termijn, neem die datum plus een paar',
+  'dagen; zo niet, neem de standaarddatum uit die regel en formuleer de stelling als iets dat vóór die datum wel of niet gebeurt (een tussenstap, zoals',
+  '"vóór die datum een formeel bod"). Wordt de gebeurtenis pas na de uiterste datum beslist en is er geen tussenstap: geen stelling. Een koerseffect bij ja onder ' + Math.round(CFG.stelling.effect_min * 100) + ' % wordt niet vastgelegd.',
   'Geef hooguit drie stellingen, de toetsbaarste en die met het grootste verschil tussen',
   'jouw kans en de markt. Zie je geen voorsprong, geef dan toch een eerlijke stelling met een kans dicht bij wat ingeprijsd is: elke stelling wordt',
   'gevolgd en gescoord, of er nu fictief geld op komt of niet (dat beslist een vaste regel, niet jij). Alleen als er niets toetsbaars is: een lege lijst.',
@@ -398,7 +399,12 @@ function maak(o) {
     return { ja, melders: m };
   }
   function kopRegels(cl) { const kmap = {}; const r = cl.map((c, i) => { const id = 'k' + (i + 1); kmap[id] = Object.assign({}, c.eerste, { melders: c.melders, hard: c.hard }); return id + ' | ' + (c.eerste.datum || '?') + ' | ' + c.eerste.uitgever + ' | ' + c.melders + ' melder' + (c.melders === 1 ? '' : 's') + (c.hard ? ' | officiële bron' : '') + ' | ' + c.eerste.titel; }); return { kmap, tekst: r.join('\n') }; }
-  function termijnRegel(vandaag) { return 'Vandaag: ' + vandaag + '. De beslisdatum ligt na vandaag en uiterlijk op ' + I.plusDagen(vandaag, CFG.stelling.termijn_max_dagen) + ' (kies binnen die termijn een gebeurtenis die dan beslist is, of een tussenstap).'; }
+  // wv4646: naast de uiterste datum ook de standaarddatum (einde volgende maand); met alleen de uiterste datum koos het model steeds die (kwartaaleinde)
+  function termijnRegel(vandaag) {
+    const max = CFG.stelling.termijn_max_dagen;
+    return 'Vandaag: ' + vandaag + '. De beslisdatum ligt na vandaag en uiterlijk op ' + I.plusDagen(vandaag, max) + ' (' + max + ' dagen; later wordt geweigerd). ' +
+      'Met een aangekondigde datum binnen die termijn: die datum plus een paar dagen. Zonder aangekondigde datum: ' + I.standaardBeslisdatum(vandaag, max) + ' (standaarddatum).';
+  }
   // wv4564: recent afgewezen voorstellen (niet om een volle lijst, daggrens of bedrijfsgrens; nooit belang) mee in A, anders komt hetzelfde elke ronde terug (Tesla–SpaceX 12×)
   function afgewezenRegels() {
     const n = CFG.stelling.afgewezen_mee || 0; if (!n) return '(geen)';
@@ -410,7 +416,8 @@ function maak(o) {
     }
     return uit.join('\n') || '(geen)';
   }
-  function openRegels() { return db().prepare("SELECT s.tekst, s.beslisdatum FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.status = 'open' ORDER BY s.id DESC LIMIT 30").all().map((x) => '- ' + x.tekst + ' (uiterlijk ' + x.beslisdatum + ')').join('\n') || '(geen)'; }
+  // zonder beslisdatum (wv4646): de oude stellingen met "uiterlijk 2027-03-31" werkten als voorbeeld voor nieuwe; voor het niet-herhalen volstaat de tekst
+  function openRegels() { return db().prepare("SELECT s.tekst FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.status = 'open' ORDER BY s.id DESC LIMIT 30").all().map((x) => '- ' + x.tekst).join('\n') || '(geen)'; }
 
   async function ronde(soort) {
     const t0 = nu(), vandaag = nlNu().dag, id = rondeStart(soort);
@@ -573,7 +580,7 @@ function maak(o) {
       const cl = I.rangKoppen(I.clusters(I.recent(ruw, I.plusDagen(vandaag, -15))), 40, 10);
       if (!cl.length) { klaar('geen_stelling', 'Ik vond er de afgelopen twee weken geen nieuws over; zonder bron maak ik er geen stelling van.'); rondeKlaar(id, { status: 'klaar', t0, reden: 'geen_koppen' }); return; }
       const { kmap, tekst } = kopRegels(cl);
-      // markten die bij een termijn tot 120 dagen kunnen passen (de precieze termijncontrole volgt na D2)
+      // markten die bij een termijn tot 120 dagen kunnen passen (ruimer dan de termijn van nu, 60 d: schaadt niet) (de precieze termijncontrole volgt na D2)
       const kand = I.polyKandidaten(markten, I.plusDagen(vandaag, 60), Object.assign({}, CFG.poly, { eind_van: -62, eind_tot: 105 }));
       const prompt = termijnRegel(vandaag) + '\n<idee>\n' + inv.tekst_schoon + '\n</idee>\n<koppen>\n' + tekst + '\n</koppen>\n<markten>\n' + (kand.map((m) => m.id + ' | ' + m.vraag + ' | loopt af ' + m.eind).join('\n') || '(geen)') + '\n</markten>\nOpen stellingen (niet herhalen):\n' + openRegels();
       const d2 = await roep('D2', id, SYS_D2, prompt, SCHEMA_D2, true, 300000);
@@ -583,7 +590,7 @@ function maak(o) {
       const n = await verwerkVoorstellen(lijst, kmap, id, { vandaag, bron: 'david', invoerId: inv.id, max: 1, extra: true, polyKandidaten: markten });
       if (!n) {
         const af = db().prepare('SELECT reden_code FROM idee_afgewezen WHERE ronde_id = ? ORDER BY id DESC LIMIT 1').get(id);
-        const ZIN = { bron_weg: 'Het model verwees naar een bron die ik niet had opgehaald; daarom geen stelling.', belang: BN.BELANG_ZIN, datum: 'De beslisdatum lag in het verleden of verder dan 120 dagen weg.',
+        const ZIN = { bron_weg: 'Het model verwees naar een bron die ik niet had opgehaald; daarom geen stelling.', belang: BN.BELANG_ZIN, datum: 'De beslisdatum lag in het verleden of verder dan ' + CFG.stelling.termijn_max_dagen + ' dagen weg; het boek volgt alleen gebeurtenissen die binnen die termijn beslist worden.',
           kans: 'De kans was niet bruikbaar (te zeker of onleesbaar).', al_beslist: 'De voorspellingsmarkt beschouwt dit al als beslist.', per_bedrijf: 'Over dit bedrijf lopen al twee stellingen.', open_max: 'Er lopen al twintig stellingen.',
           effect_klein: 'Het verwachte koerseffect als het gebeurt is kleiner dan ' + Math.round(CFG.stelling.effect_min * 100) + ' %; daar zet het boek nooit geld op, dus geen stelling.' };
         klaar('geen_stelling', (af && ZIN[af.reden_code]) || 'Er kwam geen bruikbare stelling uit.');

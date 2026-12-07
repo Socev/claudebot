@@ -113,7 +113,9 @@ test('verifiëren: verzonnen bron, belang, datum, kans', () => {
   assert.strictEqual(I.verifieer(STELLING({ waarom: 'omdat Anthropic investeert' }), ctx).code, 'belang');
   assert.strictEqual(I.verifieer(STELLING({ bedrijf: { naam: 'Anthropic', ticker: '', isin: 'US03703U1079' } }), ctx).code, 'belang');
   assert.strictEqual(I.verifieer(STELLING({ beslisdatum: '2026-11-20' }), ctx).code, 'datum');
-  assert.strictEqual(I.verifieer(STELLING({ beslisdatum: '2027-06-01' }), ctx).code, 'datum', 'verder dan 120 dagen');
+  assert.strictEqual(I.verifieer(STELLING({ beslisdatum: '2027-06-01' }), ctx).code, 'datum', 'verder dan 60 dagen');
+  assert.strictEqual(I.verifieer(STELLING({ beslisdatum: '2027-01-24' }), ctx).code, 'datum', 'wv4646: 61 dagen = te ver');
+  assert.notStrictEqual(I.verifieer(STELLING({ beslisdatum: '2027-01-23' }), ctx).code, 'datum', 'wv4646: 60 dagen mag');
   assert.strictEqual(I.verifieer(STELLING({ kans: 0.99 }), ctx).code, 'kans');
   const v = I.verifieer(STELLING({ effect_ja_pct: 90, tekst: 'OpenAI-deal voor NVIDIA' }), ctx).s;
   assert.strictEqual(v.effect_ja, 0.4, 'effect afgekapt op 40 %'); assert.strictEqual(v.belang_label, 'concurrent');
@@ -181,6 +183,7 @@ test('denkronde: koppen zonder belang en reclame naar het model, stelling vastge
   const pA = w.log.prompts.find((p) => p.schema === G.SCHEMA_A);
   assert.ok(pA, 'aanroep A gedaan'); assert.ok(!/Anthropic/i.test(pA.prompt), 'belangkop bereikt het model niet'); assert.ok(!/stocks to buy/i.test(pA.prompt), 'reclame weg');
   assert.match(pA.prompt, /2 melders/, 'twee uitgevers = één feit met twee melders');
+  assert.match(pA.prompt, /uiterlijk op 2027-01-23 \(60 dagen/, 'wv4646: uiterste datum 60 dagen'); assert.match(pA.prompt, /Zonder aangekondigde datum: 2026-12-31 \(standaarddatum\)/, 'wv4646: standaarddatum');
   const st = w.d.prepare('SELECT * FROM idee_stelling').all();
   assert.strictEqual(st.length, 1); assert.strictEqual(st[0].ls_id, 43763); assert.strictEqual(st[0].ingeprijsd_hoe, 'model');
   assert.strictEqual(JSON.parse(st[0].bronnen)[0].link.startsWith('https://news.example.com/'), true, 'bron komt uit de opgehaalde koppen');
@@ -414,7 +417,7 @@ test('wv4564: een voorstel met |effect bij ja| onder de koopgrens wordt afgeweze
   assert.strictEqual(I.verifieer(STELLING({ effect_ja_pct: 0 }), ctx).code, 'effect_klein', 'ontbrekend effect telt als 0');
   assert.ok(I.verifieer(STELLING({ effect_ja_pct: 5 }), ctx).ok, 'precies op de grens mag');
   assert.ok(I.verifieer(STELLING({ effect_ja_pct: -8 }), ctx).ok, 'groot negatief effect blijft een meetpunt');
-  assert.match(CFG.prompts, /^3 /, 'promptversie 3 in de regels (anders verandert de sha niet)');
+  assert.match(CFG.prompts, /^[3-9] /, 'promptversie 3 of later in de regels (anders verandert de sha niet)');
 });
 
 function oudeStelling(d, x) {
@@ -473,5 +476,33 @@ test('wv4564: recent afgewezen voorstellen gaan mee in A (niet die om een volle 
   assert.strictEqual((pA.prompt.match(/SpaceX/g) || []).length, 1, 'dubbele tekst één keer');
   assert.ok(!/Pfizer/.test(pA.prompt), 'afgewezen om een volle lijst = mag later opnieuw');
   assert.ok(!/Anthropic/i.test(pA.prompt), 'belang nooit naar het model');
-  assert.match(pA.sys, /EERSTvolgende maand/); assert.match(pA.sys, /onder 5 % wordt niet vastgelegd/);
+  assert.match(pA.sys, /standaarddatum uit die regel/); assert.match(pA.sys, /onder 5 % wordt niet vastgelegd/);
+});
+
+test('wv4646: standaardBeslisdatum = einde volgende maand, nooit voorbij de termijn', () => {
+  assert.strictEqual(I.standaardBeslisdatum('2026-12-07', 60), '2027-01-31');
+  assert.strictEqual(I.standaardBeslisdatum('2026-11-24', 60), '2026-12-31');
+  assert.strictEqual(I.standaardBeslisdatum('2026-12-31', 60), '2027-01-31');
+  assert.strictEqual(I.standaardBeslisdatum('2027-01-31', 60), '2027-02-28');
+  assert.strictEqual(I.standaardBeslisdatum('2026-12-01', 60), '2027-01-30', 'einde januari ligt 61 d weg: de grens wint');
+  assert.strictEqual(I.standaardBeslisdatum('2027-07-01', 60), '2027-08-30');
+  for (const v of ['2026-01-01', '2026-02-28', '2026-06-15', '2026-12-31', '2028-02-29']) { const d = I.standaardBeslisdatum(v, 60); assert.ok(d > v && d <= I.plusDagen(v, 60), v); }
+});
+
+test('wv4646: open stellingen gaan zonder beslisdatum naar A (geen voorbeeld voor de datum)', async () => {
+  const klok = { t: nlMs('2026-11-24', '07:46') };
+  const items = KOPPEN(klok.t - 3600000);
+  const w = wereld({ klok, items, antwoord: antwoordA() });
+  await w.m._denk.ronde('vast');
+  assert.strictEqual(w.d.prepare("SELECT COUNT(*) AS n FROM idee_stand WHERE status = 'open'").get().n, 1);
+  klok.t = nlMs('2026-11-24', '12:46');
+  const nieuw = ['Bank weighs sale of unit', 'Miner gets permit review date', 'Retailer explores strategic options', 'Drugmaker awaits panel vote', 'Airline in merger talks', 'Utility faces rate ruling'];
+  nieuw.forEach((t, j) => items.push({ t, u: 'Pers' + j, ms: klok.t - 600000, l: 'n' + j }));
+  const nA = w.log.prompts.filter((p) => p.schema === G.SCHEMA_A).length;
+  await w.m._denk.ronde('vast');
+  const pA = w.log.prompts.filter((p) => p.schema === G.SCHEMA_A);
+  assert.strictEqual(pA.length, nA + 1, 'tweede aanroep A');
+  const p2 = pA[pA.length - 1].prompt;
+  assert.match(p2, /Open stellingen \(niet herhalen\):\n- Jensen Huang/, 'open stelling staat erin');
+  assert.ok(!/\(uiterlijk 20/.test(p2), 'zonder beslisdatum');
 });
