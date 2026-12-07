@@ -64,7 +64,9 @@ function toetsBron(s, label) {
   const L = ctx.L, heeft = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
 
   // 1+2: alle aanroepen
-  const re = /\bberichtIntern\(/g; let m, n = 0, dyn = [];
+  // wv4629: ook podKlokBericht({...}, nood) en podKlokRonde({... bron ...}) (pod-klok, wv4601): bron 'harvester-ronde' ontbrak, 400 op 6-12.
+  // podKlokBericht met bron o.bron komt uit podKlokRonde; die aanroepen worden zelf getoetst.
+  const re = /\b(berichtIntern|podKlokBericht|podKlokRonde)\(/g; let m, n = 0, dyn = [];
   const slecht = [];
   while ((m = re.exec(s))) {
     const voor = s.slice(Math.max(0, m.index - 9), m.index);
@@ -72,6 +74,14 @@ function toetsBron(s, label) {
     const regel = s.slice(0, m.index).split('\n').length;
     const pOpen = m.index + m[0].length - 1, pDicht = sluit(s, pOpen);
     let arg = s.slice(pOpen + 1, pDicht).trim(), extraSoort = false;
+    if (m[1] === 'berichtIntern' && /function podKlokBericht\([^)]*\) \{$/.test(s.slice(s.lastIndexOf('function ', m.index), s.indexOf('\n', s.lastIndexOf('function ', m.index))))) {
+      dyn.push('r.' + regel + ' verpakking podKlokBericht (aanroepen getoetst)'); continue;
+    }
+    if (m[1] !== 'berichtIntern') {
+      if (arg[0] === '{') arg = arg.slice(0, sluit(arg, 0) + 1);   // eerste argument
+      if (m[1] === 'podKlokBericht' && velden(arg).bron === 'o.bron') { dyn.push('r.' + regel + ' bron o.bron (via podKlokRonde getoetst)'); continue; }
+      if (m[1] === 'podKlokRonde' && /^o\b/.test(arg)) continue;
+    }
     if (/^[A-Za-z_$][\w$]*$/.test(arg)) {   // berichtIntern(d): const d = { ... } in de 1500 tekens ervoor
       const naam = arg, stuk = s.slice(Math.max(0, m.index - 1500), m.index);
       const k = stuk.lastIndexOf('const ' + naam + ' = {');

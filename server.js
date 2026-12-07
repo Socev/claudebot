@@ -20247,6 +20247,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'apps-avond',           // wv3815: avondeditie "Uit je Apps" van het redactie-loket (20:30–22:29, alleen bij nieuws); hoofdkanaal, soort dag
   'pot-antwoord',          // wv3677/wv3765: herstelbericht na een mislukte Ja op de POT-aantalkaart; hoofdkanaal, soort dag (mislukte handeling op Davids knop)
   'herinnering-david',    // wv3906: Davids eigen herinnering uit Zet erbij (Vandaag te doen), op zijn tijdstip; hoofdkanaal, soort dag
+  'harvester-ronde',      // wv4629: regel van de pod-klok harvester-ronde (wv4601; n8n Em9VynFMj1RpmZMJ gaf dezelfde bron); machinekamer, archief
   'vastgoed',             // wv4182 (2C49): één regel als de dagelijkse Vastgoed-ronde iets veranderd vond (openbare gegevens, stukken, kelderdossier); hoofdkanaal, soort dag
   'pakjes']);             // wv4154 (2C58): seintje per pakje (tijdvak bekend, aangekomen), 07–22 u, hooguit twee per pakje; hoofdkanaal, soort dag
 // wv804 (één meldingenkanaal § 4.1, ontwerp § 1): soort per bericht. Bron -> standaardsoort; elke andere bron (ook een nieuwe
