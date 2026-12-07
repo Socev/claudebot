@@ -504,3 +504,14 @@ test('Codex MOET 2: bundel hooguit 25 facturen (wat de mail toont); de rest de v
   assert.equal(fs30.length, 52);
 });
 
+
+test('wv4660: administratie die David zelf betaalt → geen herinnering, ook niet voor een betaalverzoek van vóór de instelling', () => {
+  const t = opzet();
+  const a = factuur(t);
+  bank(t, 'tolgaarde', '2026-12-01');
+  assert.equal(t.H.standen(t.fdb, DI).find((x) => x.factuur === a.id).stand, 'te_laat', 'zonder de instelling: wel een kandidaat');
+  t.fdb.db.prepare("UPDATE entiteit SET zelf_betalen = 1 WHERE sleutel = 'tolgaarde'").run();
+  assert.deepEqual(t.H.standen(t.fdb, DI), []);
+  assert.equal(t.H.claim(t.fdb, DI).mails.length, 0);
+  assert.equal(t.n('SELECT count(*) AS n FROM betaal_herinnering'), 0);
+});

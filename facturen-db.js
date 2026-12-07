@@ -1520,6 +1520,25 @@ const M34_VERVANG = [
   ['bron', "soort IN ('verzamelpostvak','upload','bankluis','intake','bonjacht')", BRON_V34],
 ];
 function M34(db, vervang) { return M5(db, vervang || M34_VERVANG, 'migratie_34'); }
+/*
+ * wv4660 (David 7-12-2026 13:39, app machinekamer: "Er staat een factuur voor de SEL in de app; Dat zijn facturen die niet naar Cynthia moeten,
+ * die betaal ik zelf"): instelling per administratie entiteit.zelf_betalen. Aan = nooit een betaalverzoek of herinnering naar nogbetalen@
+ * (Cynthia); de factuur blijft op Davids eigen betaallijst en gaat gewoon naar de boekhouding volgens boekhoud_route. SEL staat aan.
+ * De trigger op betaal_verzending (M26) weigert dan ook in de database. Herhaalbaar: kolom via pragma_table_info, trigger opnieuw gemaakt; de
+ * UPDATE zet SEL alleen aan bij het toevoegen van de kolom (een latere keuze in de database blijft staan).
+ */
+function M35(db) {
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('entiteit', 'zelf_betalen')) {
+    db.exec('ALTER TABLE entiteit ADD COLUMN zelf_betalen INTEGER NOT NULL DEFAULT 0 CHECK (zelf_betalen IN (0,1))');
+    db.exec("UPDATE entiteit SET zelf_betalen = 1 WHERE sleutel = 'sel'");
+  }
+  db.exec(`DROP TRIGGER IF EXISTS betaal_verzending_nieuw;
+CREATE TRIGGER betaal_verzending_nieuw BEFORE INSERT ON betaal_verzending
+WHEN NEW.status <> 'wacht' OR NOT EXISTS (SELECT 1 FROM factuur f JOIN entiteit e ON e.sleutel = f.entiteit WHERE f.id = NEW.factuur AND f.entiteit = NEW.entiteit
+  AND f.entiteit <> 'prive' AND e.zelf_betalen = 0
+  AND f.alleen_eigenaar = 0 AND f.soort = 'factuur' AND f.betaalspoor = 'te_betalen' AND f.bevestigd_op IS NOT NULL)
+BEGIN SELECT RAISE(ABORT, 'betaal_verzending: alleen een bevestigde, zelf te betalen factuur van een zakelijke entiteit (niet Privé, niet een administratie die David zelf betaalt)'); END;`);
+}
 const M33 = `
 CREATE TABLE IF NOT EXISTS huur_verzending (
   reeks TEXT NOT NULL CHECK (reeks IN ('rondom-2027')),
@@ -1594,6 +1613,7 @@ const MIGRATIES = [
   { versie: 32, naam: "bonjacht op de lijsten van de boekhouder: bron 'bonjacht', bonjacht_lijst, bonjacht_regel, leverancier.portaal_url (wv3973)", fn: (db) => M32(db) },
   { versie: 33, naam: 'huurfactuur RondOm 2027 zelf versturen: huur_verzending, huur_vrijgave (wv4466)', sql: M33 },
   { versie: 34, naam: "met de hand naar de boekhouder: factuur.status 'met_de_hand', bron.soort 'met_de_hand' (wv4490)", fn: (db) => M34(db) },
+  { versie: 35, naam: 'administratie die David zelf betaalt: entiteit.zelf_betalen, SEL aan; nooit naar nogbetalen@ (wv4660)', fn: (db) => M35(db) },
 ];
 const SCHEMA_VERSIE = MIGRATIES[MIGRATIES.length - 1].versie;
 const TABELLEN = ['meta', 'entiteit', 'rekening', 'gebruiker', 'gebruiker_entiteit', 'bron', 'bron_ronde', 'bericht', 'document', 'leverancier',

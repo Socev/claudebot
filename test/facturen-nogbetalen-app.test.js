@@ -493,3 +493,73 @@ test('C08 (Codex ZOU 1): na een mislukte verzending en daarna een kaartkoppeling
   const c = betaalRij(t, f.id).rij.cynthia;
   assert.deepEqual([c.status, c.knop, c.toch_betalen], ['mislukt', null, true]);
 });
+
+// ───────────────────────────── wv4660: administratie die David zelf betaalt (SEL) ─────────────────────────────
+
+test('wv4660: SEL betaal je zelf — Bevestigen zonder betaalverzoek, geen knop Naar Cynthia, "Laat Cynthia kiezen" geweigerd, database weigert ook', () => {
+  const t = opzet();
+  // het zaad zet SEL na de migratie neer (zelf_betalen 0); in productie zet M35 SEL aan
+  t.fdb.db.prepare("UPDATE entiteit SET zelf_betalen = 1 WHERE sleutel = 'sel'").run();
+  // Bevestigen zelf: naar de boekhouding (opdracht) en op de betaallijst, maar geen rij naar Cynthia
+  const s = nieuweFactuur(t, { entiteit: 'sel' }).id;
+  let r = bevestig(t, s);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.equal(r.j.betaalspoor, 'te_betalen');
+  assert.ok(r.j.opdracht && r.j.opdracht.id, 'gaat gewoon naar de boekhouding');
+  assert.deepEqual(r.j.nogbetalen, { niet: 'SEL betaal je zelf' });
+  assert.equal(t.rij(s), undefined);
+  // betaallijst: geen knop, wel de reden
+  const { rij } = betaalRij(t, s);
+  assert.ok(rij, 'staat op Davids eigen betaallijst');
+  assert.deepEqual([rij.cynthia.status, rij.cynthia.knop, rij.cynthia.niet], ['geen', null, 'SEL betaal je zelf']);
+  // knop Naar Cynthia: geweigerd
+  r = t.call('POST', 'naar-cynthia', { id: s });
+  assert.equal(r.status, 409, JSON.stringify(r.j));
+  assert.match(r.j.fout, /SEL betaal je zelf/);
+  // "Laat Cynthia kiezen": geweigerd, niets bevestigd
+  const k = nieuweFactuur(t, { entiteit: 'sel', betaalwijze: 'onbekend' }).id;
+  r = bevestig(t, k, { betaalwijze: 'zelf', cynthia_kiest: true });
+  assert.equal(r.status, 409, JSON.stringify(r.j));
+  assert.match(r.j.fout, /SEL betaal je zelf/);
+  assert.equal(t.fac(k).status, 'te_beoordelen');
+  // de database zelf: ook een rechtstreekse rij wordt geweigerd (trigger uit M35)
+  const w = new Date(NU).toISOString();
+  assert.throws(() => D.voegToe(t.fdb, 'betaal_verzending', { id: D.nieuwId(), factuur: s, aanleiding: 'knop', volgnummer: 1, entiteit: 'sel', aan: 'nogbetalen@huisartsentolgaarde.nl', status: 'wacht',
+    verstuur_na: w, aangemaakt_door: 'proef', aangemaakt_op: w, bijgewerkt_op: w }), /niet een administratie die David zelf betaalt/);
+  // detail: de app weet dat SEL zelf betaald wordt (geen knop "Laat Cynthia kiezen")
+  const d = t.call('GET', 'factuur/' + k);
+  assert.equal(d.status, 200, JSON.stringify(d.j));
+  assert.equal(d.j.entiteiten.find((e) => e.sleutel === 'sel').zelf_betalen, true);
+  assert.equal(d.j.entiteiten.find((e) => e.sleutel === 'tolgaarde').zelf_betalen, undefined);
+  // een andere zakelijke administratie gaat nog wel naar Cynthia
+  const g = nieuweFactuur(t, { entiteit: 'groenhouten' }).id;
+  assert.equal(bevestig(t, g).j.nogbetalen.status, 'wacht');
+  assert.equal(t.rij(g).entiteit, 'groenhouten');
+});
+
+test('wv4660 M35: kolom zelf_betalen erbij met SEL aan, de rest uit; herhaalbaar; een latere keuze blijft staan', () => {
+  const t = opzet();
+  const ent = () => Object.fromEntries(t.fdb.db.prepare('SELECT sleutel, zelf_betalen FROM entiteit').all().map((e) => [e.sleutel, e.zelf_betalen]));
+  // terug naar schema 34 (zonder kolom en met de oude trigger), dan opnieuw openen: M35 zet SEL aan
+  t.fdb.db.exec('DROP TRIGGER betaal_verzending_nieuw; ALTER TABLE entiteit DROP COLUMN zelf_betalen; DELETE FROM schema_migratie WHERE versie = 35');
+  const dir = t.fdb.dir;
+  D.sluit(t.fdb);
+  let f = D.open(dir);
+  assert.deepEqual(f.toegepast, [35]);
+  t.fdb = f;
+  const e1 = ent();
+  assert.equal(e1.sel, 1);
+  assert.ok(Object.entries(e1).every(([s, v]) => s === 'sel' || v === 0), JSON.stringify(e1));
+  assert.ok(f.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'betaal_verzending_nieuw'").get().sql.includes('zelf_betalen = 0'));
+  assert.throws(() => f.db.prepare("UPDATE entiteit SET zelf_betalen = 2 WHERE sleutel = 'sel'").run(), /CHECK/);
+  // David zet SEL later uit; opnieuw migreren laat dat staan
+  f.db.prepare("UPDATE entiteit SET zelf_betalen = 0 WHERE sleutel = 'sel'").run();
+  f.db.exec('DELETE FROM schema_migratie WHERE versie = 35');
+  D.sluit(f);
+  f = D.open(dir);
+  assert.deepEqual(f.toegepast, [35]);
+  t.fdb = f;
+  assert.equal(ent().sel, 0);
+  assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  D.sluit(f);
+});

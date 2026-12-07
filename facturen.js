@@ -421,7 +421,7 @@ function detail(fdb, r, id, nu, nogBetalen) {
   };
   const lev = magLeverancier(r, poort.leverancier) ? poort.leverancier : null;
   const ents = entiteitenRijen(fdb).filter((e) => e.actief === 1 && magEntiteit(r, e.sleutel))
-    .map((e) => ({ sleutel: e.sleutel, naam: e.naam_kort || e.naam, bestemming: bestemming(e) }));
+    .map((e) => ({ sleutel: e.sleutel, naam: e.naam_kort || e.naam, bestemming: bestemming(e), zelf_betalen: e.zelf_betalen === 1 || undefined }));   // wv4660
   const [kf0, kp] = eigenaarFilter(r, 'k', 't.entiteit');
   const kf = isEig(r) ? kf0 : kf0 + ' AND t.alleen_eigenaar = 0';
   return {
@@ -2507,6 +2507,10 @@ function kaartTochBetalen(fdb, r, d, nu) {
 function nbNiet(fdb, f) {
   if (!f) return 'factuur ontbreekt';
   if (!f.entiteit || f.entiteit === 'prive') return 'Privé gaat niet naar Cynthia';
+  // wv4660 (David 7-12-2026 13:39): een administratie die David zelf betaalt (entiteit.zelf_betalen, SEL) gaat nooit naar Cynthia; ook geen herinnering
+  const ez = fdb.db.prepare('SELECT naam, naam_kort, zelf_betalen FROM entiteit WHERE sleutel = ?').get(f.entiteit);
+  if (!ez) return 'administratie onbekend';
+  if (ez.zelf_betalen !== 0) return (ez.naam_kort || ez.naam) + ' betaal je zelf';
   if (f.alleen_eigenaar) return 'alleen voor de eigenaar';
   if (K.isCreditnota(f)) return 'creditnota: niets te betalen';
   if (!ONDERWEG.includes(f.status) || !f.bevestigd_op) return 'niet (meer) bevestigd';
