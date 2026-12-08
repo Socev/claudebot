@@ -185,6 +185,63 @@ function nepRonde(extra) {
     assert.ok(per['20261127-070000-aaaa'].includes('1. Opening'));
   });
 
+  // ---- sleutelmasker (wv4682): toetsdata uit stukjes, nooit een echt lijkende sleutel ----
+  const SK = 'sk-' + 'proj-' + 'Ab12Cd34' + 'Ef56Gh78' + 'Ij90';
+  const GHP = 'gh' + 'p_' + 'a1B2c3D4' + 'e5F6g7H8' + 'i9J0k1L2';
+  const LOS = 'Zx9Qw8' + 'Er7Ty6' + 'Ui5Op4' + 'As3Df2Gh';
+  const JWT = 'ey' + 'Jhb' + 'GciOiJI' + '.' + 'eyJzdWIi' + 'OiIxMjM0' + '.' + 'SflKxwRJ' + 'SMeKKF2Q';
+  const PEM = '-----BEGIN ' + 'PRIVATE KEY-----\nMIIEv' + 'QIBADAN\nabc\n-----END ' + 'PRIVATE KEY-----';
+  const waarde = (t) => O.sleutels(t).map((s) => t.substr(s[0], s[1]));
+  await toets('sleutelmasker: herkent voorvoegsels, label + waarde, pincode, webadres en los lang woord', async () => {
+    assert.deepStrictEqual(waarde('OpenAI key: ' + SK), [SK]);
+    assert.deepStrictEqual(waarde('github ' + GHP + ' werk'), [GHP]);
+    assert.deepStrictEqual(waarde('wachtwoord: ' + 'Zomer' + '2026!x'), ['Zomer2026!x']);
+    assert.deepStrictEqual(waarde('Pincode: 4821 bank'), ['4821']);
+    assert.deepStrictEqual(waarde('https://jan:' + 'geheim' + 'pw99@example.org/x'), ['geheimpw99']);
+    assert.deepStrictEqual(waarde('https://example.org/api?x=1&token=' + 'abc123' + 'def456&y=2'), ['abc123def456']);
+    assert.deepStrictEqual(waarde('los ' + LOS + ' eind'), [LOS]);
+    assert.deepStrictEqual(waarde('Authorization: Bearer ' + 'Qa1Ws2Ed3Rf4' + 'Tg5Yh6'), ['Qa1Ws2Ed3Rf4Tg5Yh6']);
+    assert.deepStrictEqual(waarde('jwt ' + JWT), [JWT]);
+    assert.strictEqual(waarde('x\n' + PEM + '\ny')[0], PEM);
+  });
+  await toets('sleutelmasker: geen sleutel in gewone tekst, webadressen, paden, namen met streepjes, blad-id, korte waarde', async () => {
+    for (const t of ['Overleg maatschap: vakantierooster vastgesteld, offerte telefooncentrale.', 'https://github.com/Socev/ovis-tabula/pull/12345abcdef67890',
+      'zie /opt/data/AI_SecondBrain/00_Systeem/Notulen2026x', '2026-12-08-overleg-maatschap-notulen', 'tabula-0.15.0-release-2026-notes-def',
+      'pass: kort', 'bel 06-12345678 of mail jan@example.org', 'NL91 ABNA 0417 1643 00', 'blad overleg-20261127-0123abcd', 'www.voorbeeld.nl/pagina-met-een-lange-naam-2026']) {
+      assert.deepStrictEqual(O.sleutels(t), [], t);
+    }
+  });
+  await toets('sleutelmasker: de hele alinea met een sleutel valt weg, de rest blijft letterlijk', async () => {
+    const rest = 'Boodschappen voor het weekend: brood, kaas, appels en koffie. '.repeat(4).trim();
+    const t = '# Werk\n\n' + rest + '\n\nOpenAI\nkey: ' + SK + '\nnog een regel\n\nslot ' + rest + '\n';
+    const z = O.zonderSleutels(t);
+    assert.strictEqual(z.weg, 1);
+    assert.ok(z.tekst.indexOf(SK) < 0 && z.tekst.indexOf('OpenAI') < 0 && z.tekst.indexOf('nog een regel') < 0, z.tekst);
+    assert.strictEqual(z.tekst, '# Werk\n\n' + rest + '\n\nslot ' + rest + '\n');
+    assert.ok(z.wegRegels.has('OpenAI') && z.wegRegels.has('nog een regel'));
+    assert.strictEqual(O.zonderSleutels('geen sleutel hier').weg, 0);
+  });
+  await toets('dagoogst + sleutelmasker: sleutel gaat niet naar het model; blad met alleen inloggegevens gaat helemaal niet mee', async () => {
+    const extra = '- notitie: de zomerplanning gaat volgende week rond, iedereen levert zijn wensen in bij de praktijkmanager.\n'.repeat(2);
+    const lang = Object.assign({}, BLAD_OVERLEG, { tekst: BLAD_OVERLEG.tekst + extra + '\nNieuwe portal\nwachtwoord: ' + 'Pr0ef' + 'Waarde77\n', nieuw: BLAD_OVERLEG.nieuw.concat(['Nieuwe portal', 'wachtwoord: ' + 'Pr0efWaarde77']) });
+    const inlog = { id: '20261127-170000-dddd', titel: 'Inloggegevens', gesloten: false, tekst: 'Inloggegevens\nGitHub ' + GHP + '\nOpenAI ' + SK + '\n', nieuw: ['Inloggegevens', 'GitHub ' + GHP, 'OpenAI ' + SK] };
+    const { st, o } = nepRonde({ vandaag: async () => ({ bladen: [lang, BLAD_MAIL, inlog] }) });
+    const r = await O.ronde(o);
+    assert.strictEqual(r.uitkomst, 'kaart');
+    assert.ok(st.invoer.indexOf('Pr0efWaarde77') < 0 && st.invoer.indexOf(GHP) < 0 && st.invoer.indexOf(SK) < 0, 'sleutel in de modelinvoer');
+    assert.ok(st.invoer.indexOf('Nieuwe portal') < 0 && st.invoer.indexOf('Inloggegevens') < 0 && st.invoer.indexOf('vakantierooster') > 0);
+    assert.strictEqual(r.afgeschermd, 2); assert.strictEqual(r.blad_weg, 1); assert.strictEqual(r.bladen, 2);
+    assert.ok(st.log.join('\n').indexOf('Pr0ef') < 0 && JSON.stringify(st.s).indexOf('Pr0ef') < 0, 'geen tekst in log of staat');
+    const x = nepRonde({ vandaag: async () => ({ bladen: [inlog] }) });
+    const r2 = await O.ronde(x.o);
+    assert.strictEqual(r2.uitkomst, 'geen_bladen'); assert.strictEqual(x.st.modelvragen, 0); assert.strictEqual(r2.blad_weg, 1);
+  });
+  await toets('dagoogst zonder sleutels: invoer precies zoals vóór het masker', async () => {
+    const { st, o } = nepRonde();
+    await O.ronde(o);
+    assert.strictEqual(st.invoer, O.invoer([BLAD_OVERLEG, BLAD_MAIL, BLAD_LOS], MAPPEN));
+  });
+
   console.log('goed ' + goed + ', fout ' + fouten);
   process.exit(fouten ? 1 : 0);
 })();

@@ -42,6 +42,95 @@ const SYSTEEM = [
   'Hooguit ' + MAX_VOORSTELLEN + ' voorstellen. Niets te oogsten: {"voorstellen": []}.'
 ].join('\n');
 
+// Sleutelmasker (wv4682, David Ja 8-12-2026 10:59 op kaart wv4682 regel 2: "sleutels en wachtwoorden niet meer meesturen naar het
+// taalmodel"). Dezelfde patronen als Tabula zelf (ovis-tabula Finds.cs, Secrets): verander ze samen. Een alinea (blok tussen lege
+// regels) waarin een sleutel herkend wordt gaat niet naar het model; blijft er van een blad dan minder dan 200 tekens over, dan gaat
+// dat blad helemaal niet mee. Nieuwe regels uit zo'n alinea vallen ook weg. Dit is geen inhoudsfilter ("nooit filteren" blijft):
+// alleen sleutelwaarden; David ziet in Tabula en op zijn telefoon alles zoals het was.
+const SLEUTEL_PATRONEN = [
+  [/(?<![A-Za-z0-9_\-])(?:sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}|xox[abposr]-[A-Za-z0-9\-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_\-]{30,}|hf_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})/g, 0],
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, 0],
+  [/(?<![A-Za-z])Bearer\s+([A-Za-z0-9._~+/=\-]{16,})/gi, 1],
+  [/(?<![A-Za-z?&])(?:wachtwoord|ww|password|passwd|pass|pwd|token|sleutel|key|api[-_ ]?key|secret|geheim|inlogcode)[ \t]*[:=][ \t]*([^\s]{6,})/gi, 1],
+  [/(?<![A-Za-z])(?:pin|pincode)[ \t]*[:=][ \t]*(\d{4,8})(?!\d)/gi, 1],
+  [/:\/\/[^/\s:@]+:([^/\s@]+)@/g, 1],
+  [/[?&](?:token|key|api_?key|sig|secret|access_token|password|pwd)=([^&\s#]+)/gi, 1]
+];
+const SLEUTEL_LOS = /(?<![A-Za-z0-9_\-+/=.:@])[A-Za-z0-9_\-+/=.]{24,}(?![A-Za-z0-9_\-+/=.@])/g;
+const SLEUTEL_URL = /(?:https?:\/\/|www\.)[^\s<>()[\]"'`]+/gi;
+const SLEUTEL_MIN_REST = 200;
+function lijktSleutel(w) {
+  if (w[0] === '/' || w[0] === '.' || w[0] === '~') return false;
+  if (/^overleg-\d{8}-[0-9a-f]{8}$/.test(w)) return false;   // blad-id van een overlegblad
+  const letters = (w.match(/\p{L}/gu) || []).length, cijfers = (w.match(/\d/g) || []).length;
+  if (letters < 2 || cijfers < 2) return false;
+  const delen = w.split(/[-_.]/).filter(Boolean);
+  if (delen.length >= 3 && delen.every(function (p) { return (/^\p{L}+$/u.test(p) && p.length >= 2) || /^\d+$/.test(p); })) return false;
+  return true;
+}
+// [[begin, lengte]] van sleutelwaarden, gesorteerd en samengevoegd
+function sleutels(tekst) {
+  const t = String(tekst || ''), ruw = [];
+  if (!t) return ruw;
+  for (const [re, g] of SLEUTEL_PATRONEN) {
+    re.lastIndex = 0; let m;
+    while ((m = re.exec(t))) {
+      if (m[0].length === 0) { re.lastIndex++; continue; }
+      if (g === 0) ruw.push([m.index, m[0].length]);
+      else { const at = m.index + m[0].lastIndexOf(m[g]); ruw.push([at, m[g].length]); }
+    }
+  }
+  const urls = []; SLEUTEL_URL.lastIndex = 0; let u;
+  while ((u = SLEUTEL_URL.exec(t))) urls.push([u.index, u.index + u[0].length]);
+  SLEUTEL_LOS.lastIndex = 0; let m;
+  while ((m = SLEUTEL_LOS.exec(t))) {
+    if (urls.some(function (x) { return m.index >= x[0] && m.index < x[1]; })) continue;
+    if (lijktSleutel(m[0])) ruw.push([m.index, m[0].length]);
+  }
+  ruw.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
+  const uit = [];
+  for (const s of ruw) {
+    if (s[1] <= 0) continue;
+    const l = uit[uit.length - 1];
+    if (l && s[0] <= l[0] + l[1]) { l[1] = Math.max(l[1], s[0] + s[1] - l[0]); continue; }
+    uit.push([s[0], s[1]]);
+  }
+  return uit;
+}
+// De tekst zonder de alinea's met een sleutel. { tekst, weg: aantal alinea's, wegRegels: Set van genormaliseerde regels die wegvielen }
+function zonderSleutels(tekst) {
+  const t = String(tekst || ''), sp = sleutels(t), wegRegels = new Set();
+  if (!sp.length) return { tekst: t, weg: 0, wegRegels: wegRegels };
+  let uit = '', i = 0, weg = 0;
+  while (i < t.length) {
+    const start = i; let eind = i, inhoud = false;
+    while (eind < t.length) {
+      const e = t.indexOf('\n', eind), stop = e < 0 ? t.length : e + 1;
+      const leeg = t.slice(eind, stop).trim().length === 0;
+      if (leeg && inhoud) {
+        while (eind < t.length) { const e2 = t.indexOf('\n', eind), s2 = e2 < 0 ? t.length : e2 + 1; if (t.slice(eind, s2).trim().length) break; eind = s2; }
+        break;
+      }
+      if (!leeg) inhoud = true;
+      eind = stop;
+    }
+    const raak = sp.some(function (s) { return s[0] < eind && s[0] + s[1] > start; });
+    if (raak) { weg++; t.slice(start, eind).split('\n').forEach(function (r) { const n = norm(r); if (n) wegRegels.add(n); }); }
+    else uit += t.slice(start, eind);
+    i = eind;
+  }
+  return { tekst: uit, weg: weg, wegRegels: wegRegels };
+}
+// Eén dagblad zonder sleutels, of null als er dan te weinig overblijft (het blad gaat dan niet mee).
+function bladZonderSleutels(b) {
+  const z = zonderSleutels(b.tekst);
+  const nieuw = (b.nieuw || []).filter(function (r) { return !z.wegRegels.has(norm(r)) && sleutels(r).length === 0; });
+  const titelSleutel = sleutels(b.titel).length > 0;
+  if (!z.weg && nieuw.length === (b.nieuw || []).length && !titelSleutel) return { blad: b, weg: 0 };
+  if (z.tekst.trim().length < SLEUTEL_MIN_REST || !nieuw.length) return { blad: null, weg: z.weg || 1 };
+  return { blad: Object.assign({}, b, { tekst: z.tekst, nieuw: nieuw, titel: titelSleutel ? 'blad' : b.titel }), weg: z.weg || 1 };
+}
+
 // Modelinvoer. bladen: [{ id, titel, tekst, nieuw: [regel] }], mappen: ['10_Zakelijk/Tolgaarde/Notulen', …]
 function invoer(bladen, mappen) {
   let t = '<mappen>\n' + mappen.map(omhul).join('\n') + '\n</mappen>\n';
@@ -212,25 +301,31 @@ async function ronde(o) {
     if (!o.aan()) return klaar('uit');
     const code = await o.code();
     if (!code) return klaar('niet_gekoppeld');
-    const bl = (await o.vandaag(code, o.dag)).bladen || [];
-    if (!bl.length) return klaar('geen_bladen');
+    const bl0 = (await o.vandaag(code, o.dag)).bladen || [];
+    if (!bl0.length) return klaar('geen_bladen');
+    // sleutelmasker (wv4682): vóór de modelvraag; telt alleen aantallen, nooit tekst
+    let afgeschermd = 0, bladWeg = 0;
+    const bl = [];
+    for (const b of bl0) { const z = bladZonderSleutels(b); afgeschermd += z.weg; if (z.blad) bl.push(z.blad); else bladWeg++; }
+    const masker = afgeschermd ? { afgeschermd: afgeschermd, blad_weg: bladWeg } : {};
+    if (!bl.length) return klaar('geen_bladen', masker);
     const mappen = o.mappen();
     const m = await o.model(SYSTEEM, invoer(bl, mappen));
     const tokens = m && m.u ? m.u : undefined;
-    if (!m || !m.ok) return klaar('fout', { bladen: bl.length, reden: (m && m.reden) || 'model', tokens: tokens });
+    if (!m || !m.ok) return klaar('fout', Object.assign({ bladen: bl.length, reden: (m && m.reden) || 'model', tokens: tokens }, masker));
     const j = leesJson(m.tekst);
-    if (!j) return klaar('fout', { bladen: bl.length, reden: 'geen_json', tokens: tokens });
+    if (!j) return klaar('fout', Object.assign({ bladen: bl.length, reden: 'geen_json', tokens: tokens }, masker));
     const c = controleer(j, bl, mappen, s0.hashes);
     const p = kaart(o.dag, c.voorstellen);
-    if (!p) return klaar('niets', { bladen: bl.length, voorstellen: 0, weg: c.weg, tokens: tokens });
+    if (!p) return klaar('niets', Object.assign({ bladen: bl.length, voorstellen: 0, weg: c.weg, tokens: tokens }, masker));
     const r = await o.zet(p);
-    if (!r || !r.sleutel) return klaar('fout', { bladen: bl.length, reden: 'kaart', tokens: tokens });
+    if (!r || !r.sleutel) return klaar('fout', Object.assign({ bladen: bl.length, reden: 'kaart', tokens: tokens }, masker));
     const soorten = {};
     c.voorstellen.forEach(function (v) { soorten[v.soort] = (soorten[v.soort] || 0) + 1; });
-    return klaar('kaart', { bladen: bl.length, voorstellen: c.voorstellen.length, soorten: soorten, weg: c.weg, tokens: tokens, hashes: c.voorstellen.map(function (v) { return v.hash; }) });
+    return klaar('kaart', Object.assign({ bladen: bl.length, voorstellen: c.voorstellen.length, soorten: soorten, weg: c.weg, tokens: tokens, hashes: c.voorstellen.map(function (v) { return v.hash; }) }, masker));
   } catch (e) {
     return klaar('fout', { reden: String((e && e.code) || 'uitzondering').slice(0, 40) });
   }
 }
 
-module.exports = { ronde, SYSTEEM, invoer, leesJson, controleer, kaart, context, uitKaart, vraagVan, mapNaam, staatSchoon, moment, fnv, MAX_VOORSTELLEN };
+module.exports = { sleutels, zonderSleutels, bladZonderSleutels, ronde, SYSTEEM, invoer, leesJson, controleer, kaart, context, uitKaart, vraagVan, mapNaam, staatSchoon, moment, fnv, MAX_VOORSTELLEN };
