@@ -77,6 +77,7 @@ let klok = NU;
 
   e = io(); u = await e.actie({ opdracht: 'verloop' });
   toets('verloop vandaag stap 5: twee blokken + 08:15', u.ok && u.stap_min === 5 && u.rijen.length === 3 && u.rijen[0][0] === '08:15' && u.rijen[1][0] === '22:00' && u.rijen[2][0] === '22:05', u.rijen);
+  toets('verloop: toelichting minuutpieken', /geen kWh/.test(u.toelichting) && u.kolommen[2] === 'gem_minuutpiek_w', u.kolommen);
   toets('verloop: max/gem vermogen per blok, fase grootst, laadpaal max, minuten', JSON.stringify(u.rijen[1]) === JSON.stringify(['22:00', 1300, 1100, 1, 2, -7, 0, 5]) && u.rijen[2][6] === 7000, u.rijen);
   toets('verloop: rommelsleutel genegeerd', u.minuten_gemeten === 11 && !JSON.stringify(u.rijen).includes('99999'), u.minuten_gemeten);
   toets('verloop: uurrondes gesorteerd, NL-tijd, kWh exact', u.uurrondes.length === 1 && u.uurrondes[0].van === '20:10' && u.uurrondes[0].tot === '21:10' && u.uurrondes[0].afname_kwh === 1.5 && u.uurrondes[0].teruglevering_kwh === 0.5, u.uurrondes);
@@ -105,22 +106,37 @@ let klok = NU;
   toets('verloop vers alleen met true', u.vers === null && leesTel === 2, u.vers);
 
   u = await io().actie({ opdracht: 'uren', van: '2026-06-09' });
-  toets('uren per uur één dag: 24 rijen, NL-tijd, totaal', u.ok && u.rijen.length === 24 && u.rijen[0][0] === '2026-06-09 00:00' && u.rijen[23][1] === 3.3 && u.uren_gevuld === 24 && u.totaal_kwh === 51.6 && !u.uitleg, u);
+  toets('uren per uur één dag: 24 rijen, NL-tijd, totaal', u.ok && u.rijen.length === 24 && u.rijen[0][0] === '2026-06-09 00:00+02:00' && u.rijen[23][1] === 3.3 && u.uren_gevuld === 24 && u.totaal_kwh === 51.6 && !u.uitleg, u);
   u = await io().actie({ opdracht: 'uren', van: '2026-06-10', tot: '2026-06-10' });
-  toets('uren vandaag: lege uren null + uitleg + laatste gevuld', u.uren_leeg === 10 && u.rijen[20][1] === null && u.laatste_gevuld_uur === '2026-06-10 13:00' && /Tibber/.test(u.uitleg), u);
+  toets('uren vandaag: lege uren null + uitleg + laatste gevuld', u.uren_leeg === 10 && u.rijen[20][1] === null && u.laatste_gevuld_uur === '2026-06-10 13:00+02:00' && u.totaal_kosten_eur === 4.2 && u.uren_zonder_kosten === 0 && /Tibber/.test(u.uitleg), u);
   u = await io().actie({ opdracht: 'uren', van: '2026-06-08', tot: '2026-06-10', per: 'dag' });
   toets('uren per dag: drie dagen met kWh en uren', u.ok && u.rijen.length === 3 && u.rijen[0][3] === 24 && u.rijen[2][3] === 14 && u.rijen[0][1] === 51.6 && u.rijen[0][2] === 7.2, u.rijen);
   for (const [d, re] of [[{ van: '2026-05-01', tot: '2026-06-10' }, /31 dagen/], [{ van: '2025-01-01', tot: '2026-06-10', per: 'dag' }, /400 dagen/], [{ van: 'x' }, /JJJJ/], [{ van: '2026-06-10', tot: '2026-06-01' }, /tot niet/], [{ van: '2026-06-10', per: 'week' }, /per/]]) {
     u = await io().actie(Object.assign({ opdracht: 'uren' }, d));
     toets('uren weigert ' + JSON.stringify(d), u.ok === false && re.test(u.fout), u);
   }
+  // Codex MOET 1: dag met alleen lege uren → null, niet 0; ontbrekende kosten tellen niet als € 0
+  const w2 = new DatabaseSync(db); w2.prepare('insert into verbruik values (?,?,?,?,?,?,?,?)').run('H', '2026-06-07T10:00:00.000+02:00', 'x', null, null, 0.2, 0, 'EUR');
+  w2.prepare('insert into verbruik values (?,?,?,?,?,?,?,?)').run('H', '2026-06-06T10:00:00.000+02:00', 'x', 2, null, 0.2, 0, 'EUR'); w2.close();
+  u = await io().actie({ opdracht: 'uren', van: '2026-06-06', tot: '2026-06-07', per: 'dag' });
+  toets('uren per dag: leeg = null, kosten zonder bedrag = null', u.ok && JSON.stringify(u.rijen) === JSON.stringify([['2026-06-06', 2, null, 1], ['2026-06-07', null, null, 0]]) && u.totaal_kwh === 2 && u.totaal_kosten_eur === null && u.uren_zonder_kosten === 1, u);
+  u = await io().actie({ opdracht: 'uren', van: '2026-06-07' });
+  toets('uren: alleen lege uren → totaal null', u.ok && u.totaal_kwh === null && u.totaal_kosten_eur === null, u);
   u = await io({ tibberDb: path.join(tmp, 'nee.sqlite') }).actie({ opdracht: 'uren', van: '2026-06-09' });
   toets('uren zonder tabel: nette fout', u.ok === false && /niet gevonden/.test(u.fout), u);
 
   u = await io().actie({ opdracht: 'prijzen' });
   toets('prijzen vandaag + morgen (morgen leeg met uitleg)', u.ok && u.dagen['2026-06-10'].length === 24 && u.dagen['2026-06-11'].length === 0 && /13:00/.test(u.uitleg) && u.dagen['2026-06-10'][0].niveau === 'CHEAP', u);
   u = await io().actie({ opdracht: 'prijzen', dag: '2026-06-09' });
-  toets('prijzen één dag', u.ok && Object.keys(u.dagen).length === 1 && u.dagen['2026-06-09'][23].prijs_kwh === 0.43, u.dagen);
+  toets('prijzen één dag', u.ok && Object.keys(u.dagen).length === 1 && u.dagen['2026-06-09'][23].prijs_kwh === 0.43 && u.dagen['2026-06-09'][23].van === '2026-06-09 23:00+02:00' && u.dagen['2026-06-09'][23].t === undefined, u.dagen);
+  // Codex MOET 2: wintertijdwissel — 02:00 bestaat twee keer; de prijs van nu volgt het echte tijdstip
+  const w3 = new DatabaseSync(db); const ip3 = w3.prepare('insert into prijs values (?,?,?,?,?,?)');
+  ip3.run('H', '2026-10-25T02:00:00.000+02:00', 0.11, 0, 0, 'CHEAP'); ip3.run('H', '2026-10-25T02:00:00.000+01:00', 0.22, 0, 0, 'CHEAP'); w3.close();
+  klok = Date.parse('2026-10-25T01:30:00Z'); u = await io().actie({ opdracht: 'nu' });
+  toets('wintertijd: tweede 02:00 (+01:00) krijgt zijn eigen prijs', u.prijs_nu_kwh === 0.22, u.prijs_nu_kwh);
+  klok = Date.parse('2026-10-25T00:30:00Z'); u = await io().actie({ opdracht: 'nu' });
+  toets('wintertijd: eerste 02:00 (+02:00) krijgt zijn eigen prijs', u.prijs_nu_kwh === 0.11, u.prijs_nu_kwh);
+  klok = NU;
   u = await io().actie({ opdracht: 'schakel' });
   toets('onbekende opdracht geweigerd', u.ok === false && /opdracht/.test(u.fout), u);
   u = await io().actie(null);

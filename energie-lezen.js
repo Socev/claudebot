@@ -35,6 +35,8 @@ function dagPlus(dag, n) { return new Date(Date.parse(dag + 'T12:00:00Z') + n * 
 function dagVerschil(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000); }
 function minuut(hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)); }
 function hhmm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
+// Tibber geeft tijden met de Nederlandse offset ('…T02:00:00.000+02:00'); met offset blijft het dubbele uur bij de wintertijdwissel eenduidig.
+function metOffset(van) { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/.exec(String(van || '')); return m ? m[1] + ' ' + m[2] + (m[3] === 'Z' ? '+00:00' : m[3]) : null; }
 function grootst(a, b) { return a == null ? b : b == null ? a : Math.abs(b) > Math.abs(a) ? b : a; }
 function hoogst(a, b) { return a == null ? b : b == null ? a : Math.max(a, b); }
 function leesJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } }
@@ -66,7 +68,7 @@ function maak(io) {
     if (!h) return [];
     return db.prepare('select van, totaal, niveau from prijs where home_id = ? and substr(van, 1, 10) = ? and totaal is not null order by van').all(h.home_id, dag)
       .filter(function (r) { const t = Date.parse(r.van); return Number.isFinite(t) && nlDag(t) === dag && typeof r.totaal === 'number'; })
-      .map(function (r) { return { uur: nlTijd(Date.parse(r.van)).slice(11, 16), prijs_kwh: rond(r.totaal, 4), niveau: typeof r.niveau === 'string' ? r.niveau.replace(/[^A-Z_]/g, '').slice(0, 20) : null }; });
+      .map(function (r) { return { uur: nlTijd(Date.parse(r.van)).slice(11, 16), van: metOffset(r.van), t: Date.parse(r.van), prijs_kwh: rond(r.totaal, 4), niveau: typeof r.niveau === 'string' ? r.niveau.replace(/[^A-Z_]/g, '').slice(0, 20) : null }; });
   }
 
   async function nu() {
@@ -88,8 +90,8 @@ function maak(io) {
       meting: { ok: r.ok === true, reden: r.reden || null }
     };
     try {
-      const uur = nlTijd(nuMs()).slice(11, 13) + ':00';
-      const p = metTibber(function (db) { return prijzenDag(db, nlDag(nuMs())); }, []).find(function (x) { return x.uur === uur; });
+      // op het echte tijdstip (Codex MOET 2): bij de wintertijdwissel bestaat 02:00 twee keer
+      const t0 = nuMs(), p = metTibber(function (db) { return prijzenDag(db, nlDag(t0)); }, []).find(function (x) { return x.t <= t0 && t0 < x.t + 3600000; });
       u.prijs_nu_kwh = p ? p.prijs_kwh : null;
     } catch (e) { u.prijs_nu_kwh = null; }
     if (oud > 120) u.uitleg = 'verse meting lukte niet (' + (r.reden || 'onbekend') + '); dit is de stand van ' + u.gemeten.slice(11, 16) + ', ' + Math.round(oud / 60) + ' min oud';
@@ -141,7 +143,8 @@ function maak(io) {
         teruglevering_kwh: getal(a.export_kwh) != null && getal(b.export_kwh) != null ? rond(b.export_kwh - a.export_kwh, 3) : null });
     }
     const u = { ok: true, opdracht: 'verloop', dag: dag, van: van, tot: tot, stap_min: stap,
-      kolommen: ['tijd', 'vermogen_max_w', 'vermogen_gem_w', 'fase1_a', 'fase2_a', 'fase3_a', 'laadpaal_max_w', 'minuten_gemeten'],
+      kolommen: ['tijd', 'vermogen_max_w', 'gem_minuutpiek_w', 'fase1_a', 'fase2_a', 'fase3_a', 'laadpaal_max_w', 'minuten_gemeten'],
+      toelichting: 'per minuut is de hoogste 5-s-waarde bewaard; vermogen_max_w = hoogste daarvan in het blok, gem_minuutpiek_w = gemiddelde van die minuutpieken (ligt boven het echte gemiddelde; reken er geen kWh mee). kWh exact: uurrondes (meterstanden) of opdracht nu (afname vandaag).',
       rijen: rijen, minuten_gemeten: gezien, minuten_gevraagd: span, laatste_minuut: laatste, uurrondes: tussen, vers: vers };
     if (dag === vandaag) {
       const nuHm = nlTijd(nuMs()).slice(11, 16);
@@ -165,19 +168,22 @@ function maak(io) {
       const gevuld = rij.filter(function (r) { return getal(r.kwh) != null; });
       const laatste = gevuld.length ? gevuld[gevuld.length - 1].van : null;
       const u = { ok: true, opdracht: 'uren', van: van, tot: tot, per: per, uren_gevuld: gevuld.length, uren_leeg: rij.length - gevuld.length,
-        laatste_gevuld_uur: laatste ? nlTijd(Date.parse(laatste)).slice(0, 16) : null,
-        totaal_kwh: rond(gevuld.reduce(function (s, r) { return s + r.kwh; }, 0), 3), totaal_kosten_eur: rond(gevuld.reduce(function (s, r) { return s + (getal(r.kosten) || 0); }, 0), 2) };
+        laatste_gevuld_uur: laatste ? metOffset(laatste) || nlTijd(Date.parse(laatste)).slice(0, 16) : null,
+        // Codex MOET 1: ontbrekend is null, nooit 0; kosten alleen over uren met kosten, en zeggen hoeveel er ontbreken
+        totaal_kwh: gevuld.length ? rond(gevuld.reduce(function (s, r) { return s + r.kwh; }, 0), 3) : null,
+        totaal_kosten_eur: gevuld.some(function (r) { return getal(r.kosten) != null; }) ? rond(gevuld.reduce(function (s, r) { return s + (getal(r.kosten) || 0); }, 0), 2) : null,
+        uren_zonder_kosten: gevuld.filter(function (r) { return getal(r.kosten) == null; }).length };
       if (per === 'uur') {
         u.kolommen = ['uur', 'kwh', 'kosten_eur', 'prijs_kwh'];
-        u.rijen = rij.map(function (r) { return [nlTijd(Date.parse(r.van)).slice(0, 16), rond(r.kwh, 3), rond(r.kosten, 4), rond(r.eenheidsprijs, 4)]; });
+        u.rijen = rij.map(function (r) { return [metOffset(r.van) || nlTijd(Date.parse(r.van)).slice(0, 16), rond(r.kwh, 3), rond(r.kosten, 4), rond(r.eenheidsprijs, 4)]; });
       } else {
         const dagen = {};
         rij.forEach(function (r) {
-          const k = nlDag(Date.parse(r.van)), o = dagen[k] || (dagen[k] = [k, 0, 0, 0]);
-          if (getal(r.kwh) != null) { o[1] += r.kwh; o[2] += getal(r.kosten) || 0; o[3]++; }
+          const k = nlDag(Date.parse(r.van)), o = dagen[k] || (dagen[k] = [k, 0, 0, 0, 0]);
+          if (getal(r.kwh) != null) { o[1] += r.kwh; o[3]++; if (getal(r.kosten) != null) { o[2] += r.kosten; o[4]++; } }
         });
         u.kolommen = ['dag', 'kwh', 'kosten_eur', 'uren_gevuld'];
-        u.rijen = Object.keys(dagen).sort().map(function (k) { const o = dagen[k]; return [o[0], rond(o[1], 3), rond(o[2], 2), o[3]]; });
+        u.rijen = Object.keys(dagen).sort().map(function (k) { const o = dagen[k]; return [o[0], o[3] ? rond(o[1], 3) : null, o[4] ? rond(o[2], 2) : null, o[3]]; });
       }
       if (u.uren_leeg) u.uitleg = 'lege uren = nog niet binnen bij Tibber (loopt ± 8 uur achter; de pod haalt de uren 1× per dag op). Voor vandaag: opdracht verloop (Homey).';
       return u;
@@ -190,7 +196,7 @@ function maak(io) {
     const dagen = d.dag ? [String(d.dag)] : [vandaag, dagPlus(vandaag, 1)];
     return metTibber(function (db) {
       const u = { ok: true, opdracht: 'prijzen', eenheid: 'euro per kWh, alles-in (incl. btw en energiebelasting)', dagen: {} };
-      dagen.forEach(function (k) { u.dagen[k] = prijzenDag(db, k); });
+      dagen.forEach(function (k) { u.dagen[k] = prijzenDag(db, k).map(function (x) { return { uur: x.uur, van: x.van, prijs_kwh: x.prijs_kwh, niveau: x.niveau }; }); });
       if (!d.dag && !u.dagen[dagen[1]].length) u.uitleg = 'prijzen voor morgen komen ± 13:00 bij Tibber binnen';
       return u;
     }, { ok: false, fout: 'Tibber-tabel niet gevonden' });
