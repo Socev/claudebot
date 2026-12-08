@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# wv4691: stroom lezen vanuit het gesprek (energie-lezen.js + /smal/energie). Verzonnen meting en Tibber-tabel in een wegwerpmap.
+# Toetst: geen netwerk/schrijven in de module, nu (vers, oud met uitleg, geen bestand, prijs van nu, teruglevering), verloop (stap 5/60/1,
+# van/tot, grenzen, uurrondes uit meterstanden, vers alleen vandaag en ≤ 1 per 5 min, geen bestand), uren (per uur/dag, leeg = null,
+# grenzen, NL-dag), prijzen (dag, vandaag+morgen), onbekende opdracht; de koppeling in server.js (grens, niet alleen-pas, release);
+# en op de pod een leesproef op de echte data (alleen of het draait, geen getallen in de uitvoer). Gebruik: bash test/energie-lezen.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if grep -nE "fetch\(|require\('(https?|net|tls|dns|child_process)'\)" energie-lezen.js; then echo "ROOD  energie-lezen.js gaat het netwerk op of start processen"; exit 1; fi
+echo "GROEN geen netwerk of kindproces in energie-lezen.js"
+if grep -nE "writeFile|renameSync|unlinkSync|appendFile|mkdirSync" energie-lezen.js; then echo "ROOD  energie-lezen.js schrijft"; exit 1; fi
+echo "GROEN energie-lezen.js schrijft niets"
+if grep -niE "\b(insert|update|delete|drop|alter|create)\b" energie-lezen.js | grep -v '^\s*[0-9]*:\s*//' | grep -iv 'createHash'; then echo "ROOD  schrijvende SQL"; exit 1; fi
+echo "GROEN geen schrijvende SQL"
+grep -q "energie: 120 }" server.js && echo "GROEN SMAL_GRENS energie" || { echo "ROOD  SMAL_GRENS energie ontbreekt"; exit 1; }
+grep -q "if (actie === 'energie')" server.js && echo "GROEN smalActie energie" || { echo "ROOD  smalActie energie ontbreekt"; exit 1; }
+if grep -n "const SMAL_ALLEEN_PAS" server.js | grep -q "'energie'"; then echo "ROOD  energie staat in SMAL_ALLEEN_PAS (Socev kan er dan niet bij)"; exit 1; fi
+echo "GROEN energie opent met de Socev-sleutel"
+grep -q "energie-lezen.js\"" uitrol.sh && echo "GROEN energie-lezen.js in RELEASE_OPTIONEEL" || { echo "ROOD  energie-lezen.js niet in RELEASE_OPTIONEEL"; exit 1; }
+node - <<'JS'
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path');
+const M = require('./energie-lezen.js');
+let goed = 0, fouten = 0;
+function toets(naam, ok, info) { if (ok) { goed++; console.log('GROEN ' + naam); } else { fouten++; console.log('ROOD  ' + naam + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } }
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'energie-lezen-'));
+const hd = path.join(tmp, 'homey'); fs.mkdirSync(path.join(hd, 'meting'), { recursive: true });
+const NU = Date.parse('2026-06-10T20:30:00Z');   // 22:30 NL (zomertijd)
+// verzonnen meting: 22:00-22:09 NL, kolommen [A1,A2,A3,W1,W2,W3,Wtot,Wlaad]
+const m = {};
+for (let i = 0; i < 10; i++) m['22:0' + i] = [1, 2, -3 - i, 200, 400, 300, 900 + i * 100, i === 5 ? 7000 : 0];
+m['08:15'] = [1, 1, 1, 100, 100, 100, 300, 0];
+m['rommel'] = [9, 9, 9, 9, 9, 9, 99999, 0];
+fs.writeFileSync(path.join(hd, 'meting', '2026-06-10.json'), JSON.stringify({ dag: '2026-06-10', m: m, standen: [
+  { t: '2026-06-10T19:10:00Z', import_kwh: 1000.5, export_kwh: 50 }, { t: '2026-06-10T18:10:00Z', import_kwh: 999.0, export_kwh: 49.5 }, { t: 'x', import_kwh: 1 }] }));
+const nuJ = { t: '2026-06-10T20:29:50Z', stand: { import_kwh: 1001.25, export_kwh: 50, import_vandaag_kwh: 12.3456, export_vandaag_kwh: 1.5, tarief: 2, w: 2345, a: [3, 9, 1], w3: [700, 1300, 345] },
+  laadpaal: { laden: true, w: 7100, a_instelling: 15, kwh: null, toestand: 'charging' } };
+fs.writeFileSync(path.join(hd, 'nu.json'), JSON.stringify(nuJ));
+// verzonnen Tibber-tabel
+const db = path.join(tmp, 'tibber.sqlite');
+const { DatabaseSync } = require('node:sqlite');
+const w = new DatabaseSync(db);
+w.exec('create table verbruik(home_id text, van text, tot text, kwh real, kosten real, eenheidsprijs real, eenheidsprijs_btw real, valuta text, primary key(home_id, van))');
+w.exec('create table prijs(home_id text, van text, totaal real, energie real, belasting real, niveau text, primary key(home_id, van))');
+const iv = w.prepare('insert into verbruik values (?,?,?,?,?,?,?,?)'), ip = w.prepare('insert into prijs values (?,?,?,?,?,?)');
+for (let d = 8; d <= 10; d++) for (let h = 0; h < 24; h++) {
+  const van = '2026-06-' + String(d).padStart(2, '0') + 'T' + String(h).padStart(2, '0') + ':00:00.000+02:00';
+  const leeg = d === 10 && h >= 14;
+  iv.run('H', van, van, leeg ? null : 1 + h / 10, leeg ? null : 0.3, 0.25, 0.05, 'EUR');
+  ip.run('H', van, 0.2 + h / 100, 0.1, 0.1, h < 6 ? 'CHEAP' : 'NORMAL');
+}
+w.close();
+let nuTel = 0, leesTel = 0;
+function io(extra) {
+  return M.maak(Object.assign({ homeyDir: hd, tibberDb: db, nuMs: function () { return klok; },
+    nuDraai: async function () { nuTel++; return { ok: true }; }, leesDraai: async function () { leesTel++; return { ok: true }; } }, extra || {}));
+}
+let klok = NU;
+(async function () {
+  let e = io(), u = await e.actie({});
+  toets('nu standaard: vermogen, fasen, vandaag, laadpaal', u.ok && u.opdracht === 'nu' && u.vermogen_w === 2345 && u.richting === 'afname' && u.fase_w[1] === 1300 && u.fase_a[1] === 9 && u.afname_vandaag_kwh === 12.346 && u.laadpaal.laden === true && u.laadpaal.vermogen_w === 7100, u);
+  toets('nu: gemeten NL-tijd, 10 s oud, geen uitleg', u.gemeten === '2026-06-10 22:29:50' && u.seconden_oud === 10 && !u.uitleg && nuTel === 1, u);
+  toets('nu: prijs van het lopende uur (22:00)', u.prijs_nu_kwh === 0.42, u.prijs_nu_kwh);
+  toets('nu: geen namen of zones in de uitvoer', !/"(naam|name|zone|zones|apparaat|devices?)"/i.test(JSON.stringify(u)), Object.keys(u));
+  klok = NU + 600000; e = io({ nuDraai: async function () { return { ok: false, reden: 'bezig' }; } }); u = await e.actie({ opdracht: 'nu' });
+  toets('nu: mislukte verse meting → oude stand met uitleg', u.ok && u.meting.ok === false && /bezig/.test(u.uitleg) && /10 min oud/.test(u.uitleg), u);
+  klok = NU; e = io({ nuDraai: function () { return new Promise(function () {}); }, wachtMs: 50 }); u = await e.actie({ opdracht: 'nu' });
+  toets('nu: hangende momentopname → na wachttijd toch antwoord', u.ok && u.meting.reden === 'traag', u.meting);
+  e = io({ nuDraai: async function () { throw new Error('x'); } }); u = await e.actie({ opdracht: 'nu' });
+  toets('nu: gooiende momentopname breekt niets', u.ok && u.meting.reden === 'fout', u.meting);
+  e = io({ homeyDir: path.join(tmp, 'leeg') }); u = await e.actie({ opdracht: 'nu' });
+  toets('nu: geen nu.json → ok false met fout', u.ok === false && /geen momentopname/.test(u.fout), u);
+  fs.writeFileSync(path.join(hd, 'nu.json'), JSON.stringify(Object.assign({}, nuJ, { stand: Object.assign({}, nuJ.stand, { w: -800 }) })));
+  u = await io().actie({ opdracht: 'nu' });
+  toets('nu: negatief = teruglevering', u.richting === 'teruglevering' && u.vermogen_w === -800, u);
+  fs.writeFileSync(path.join(hd, 'nu.json'), JSON.stringify(nuJ));
+
+  e = io(); u = await e.actie({ opdracht: 'verloop' });
+  toets('verloop vandaag stap 5: twee blokken + 08:15', u.ok && u.stap_min === 5 && u.rijen.length === 3 && u.rijen[0][0] === '08:15' && u.rijen[1][0] === '22:00' && u.rijen[2][0] === '22:05', u.rijen);
+  toets('verloop: max/gem vermogen per blok, fase grootst, laadpaal max, minuten', JSON.stringify(u.rijen[1]) === JSON.stringify(['22:00', 1300, 1100, 1, 2, -7, 0, 5]) && u.rijen[2][6] === 7000, u.rijen);
+  toets('verloop: rommelsleutel genegeerd', u.minuten_gemeten === 11 && !JSON.stringify(u.rijen).includes('99999'), u.minuten_gemeten);
+  toets('verloop: uurrondes gesorteerd, NL-tijd, kWh exact', u.uurrondes.length === 1 && u.uurrondes[0].van === '20:10' && u.uurrondes[0].tot === '21:10' && u.uurrondes[0].afname_kwh === 1.5 && u.uurrondes[0].teruglevering_kwh === 0.5, u.uurrondes);
+  toets('verloop vandaag, laatste minuut 21 min oud: uitleg met vers-hint', /na 22:09 nog niets/.test(u.uitleg || '') && /vers:true/.test(u.uitleg), u.uitleg);
+  u = await e.actie({ opdracht: 'verloop', van: '22:00', tot: '22:09', stap: 1 });
+  toets('verloop stap 1 binnen van–tot', u.ok && u.rijen.length === 10 && u.rijen[9][0] === '22:09' && u.rijen[9][1] === 1800, u.rijen.slice(-1));
+  u = await e.actie({ opdracht: 'verloop', stap: 60 });
+  toets('verloop stap 60', u.ok && u.rijen.length === 2 && u.rijen[1][0] === '22:00' && u.rijen[1][7] === 10, u.rijen);
+  u = await e.actie({ opdracht: 'verloop', stap: 1 });
+  toets('verloop stap 1 over hele dag geweigerd', u.ok === false && /hooguit 360/.test(u.fout), u);
+  for (const [d, re] of [[{ stap: 7 }, /stap/], [{ dag: '2026-06-11' }, /toekomst/], [{ dag: '2026-02-30' }, /JJJJ/], [{ van: '23:00', tot: '22:00' }, /van\/tot/], [{ van: '25:00' }, /van\/tot/], [{ dag: "2026-06-10' or 1=1" }, /JJJJ/], [{ dag: '../x' }, /JJJJ/]]) {
+    u = await e.actie(Object.assign({ opdracht: 'verloop' }, d));
+    toets('verloop weigert ' + JSON.stringify(d), u.ok === false && re.test(u.fout), u);
+  }
+  u = await e.actie({ opdracht: 'verloop', dag: '2026-06-01' });
+  toets('verloop dag zonder meting: lege rijen + uitleg', u.ok && u.rijen.length === 0 && /geen Homey-meting/.test(u.uitleg), u);
+  leesTel = 0; e = io(); u = await e.actie({ opdracht: 'verloop', vers: true });
+  toets('verloop vers vandaag: één leesronde', u.vers && u.vers.ok === true && leesTel === 1, u.vers);
+  u = await e.actie({ opdracht: 'verloop', vers: true });
+  toets('verloop vers binnen 5 min: geen tweede ronde', u.vers.reden === 'kort' && leesTel === 1 && u.vers.weer_na === '22:35', u.vers);
+  klok = NU + 5 * 60000 + 1; u = await e.actie({ opdracht: 'verloop', vers: true }); klok = NU;
+  toets('verloop vers na 5 min weer', leesTel === 2, leesTel);
+  u = await io().actie({ opdracht: 'verloop', vers: true, dag: '2026-06-09' });
+  toets('verloop vers alleen vandaag', u.vers.reden === 'alleen vandaag' && leesTel === 2, u.vers);
+  u = await io().actie({ opdracht: 'verloop', vers: 'ja' });
+  toets('verloop vers alleen met true', u.vers === null && leesTel === 2, u.vers);
+
+  u = await io().actie({ opdracht: 'uren', van: '2026-06-09' });
+  toets('uren per uur één dag: 24 rijen, NL-tijd, totaal', u.ok && u.rijen.length === 24 && u.rijen[0][0] === '2026-06-09 00:00' && u.rijen[23][1] === 3.3 && u.uren_gevuld === 24 && u.totaal_kwh === 51.6 && !u.uitleg, u);
+  u = await io().actie({ opdracht: 'uren', van: '2026-06-10', tot: '2026-06-10' });
+  toets('uren vandaag: lege uren null + uitleg + laatste gevuld', u.uren_leeg === 10 && u.rijen[20][1] === null && u.laatste_gevuld_uur === '2026-06-10 13:00' && /Tibber/.test(u.uitleg), u);
+  u = await io().actie({ opdracht: 'uren', van: '2026-06-08', tot: '2026-06-10', per: 'dag' });
+  toets('uren per dag: drie dagen met kWh en uren', u.ok && u.rijen.length === 3 && u.rijen[0][3] === 24 && u.rijen[2][3] === 14 && u.rijen[0][1] === 51.6 && u.rijen[0][2] === 7.2, u.rijen);
+  for (const [d, re] of [[{ van: '2026-05-01', tot: '2026-06-10' }, /31 dagen/], [{ van: '2025-01-01', tot: '2026-06-10', per: 'dag' }, /400 dagen/], [{ van: 'x' }, /JJJJ/], [{ van: '2026-06-10', tot: '2026-06-01' }, /tot niet/], [{ van: '2026-06-10', per: 'week' }, /per/]]) {
+    u = await io().actie(Object.assign({ opdracht: 'uren' }, d));
+    toets('uren weigert ' + JSON.stringify(d), u.ok === false && re.test(u.fout), u);
+  }
+  u = await io({ tibberDb: path.join(tmp, 'nee.sqlite') }).actie({ opdracht: 'uren', van: '2026-06-09' });
+  toets('uren zonder tabel: nette fout', u.ok === false && /niet gevonden/.test(u.fout), u);
+
+  u = await io().actie({ opdracht: 'prijzen' });
+  toets('prijzen vandaag + morgen (morgen leeg met uitleg)', u.ok && u.dagen['2026-06-10'].length === 24 && u.dagen['2026-06-11'].length === 0 && /13:00/.test(u.uitleg) && u.dagen['2026-06-10'][0].niveau === 'CHEAP', u);
+  u = await io().actie({ opdracht: 'prijzen', dag: '2026-06-09' });
+  toets('prijzen één dag', u.ok && Object.keys(u.dagen).length === 1 && u.dagen['2026-06-09'][23].prijs_kwh === 0.43, u.dagen);
+  u = await io().actie({ opdracht: 'schakel' });
+  toets('onbekende opdracht geweigerd', u.ok === false && /opdracht/.test(u.fout), u);
+  u = await io().actie(null);
+  toets('lege body = nu', u.ok && u.opdracht === 'nu', u);
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  // Leesproef op de pod (echte data, read only; alleen vorm en tellingen, geen getallen in de uitvoer)
+  const echtH = '/opt/data/homey', echtT = '/opt/data/tibber/tibber.sqlite';
+  let leesbaar = false; try { fs.accessSync(path.join(echtH, 'nu.json'), fs.constants.R_OK); fs.accessSync(echtT, fs.constants.R_OK); leesbaar = true; } catch (e) {}
+  if (leesbaar) {
+    const echt = M.maak({ homeyDir: echtH, tibberDb: echtT, nuDraai: null, leesDraai: null });
+    const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+    const gisteren = new Date(Date.now() - 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+    let x = await echt.actie({ opdracht: 'nu' });
+    toets('pod: nu leest nu.json', x.ok && typeof x.vermogen_w === 'number', { ok: x.ok, fout: x.fout });
+    x = await echt.actie({ opdracht: 'verloop', dag: gisteren, stap: 60 });
+    toets('pod: verloop gisteren per uur (' + (x.rijen || []).length + ' rijen, ' + (x.uurrondes || []).length + ' uurrondes)', x.ok && x.rijen.length >= 20, { ok: x.ok, n: (x.rijen || []).length });
+    x = await echt.actie({ opdracht: 'uren', van: gisteren });
+    toets('pod: Tibber-uren gisteren (' + x.uren_gevuld + ' gevuld)', x.ok && x.rijen.length >= 23, { ok: x.ok, fout: x.fout });
+    x = await echt.actie({ opdracht: 'uren', van: '2025-11-01', tot: '2026-11-30', per: 'dag' });
+    toets('pod: Tibber per dag over 13 maanden (' + (x.rijen || []).length + ' dagen)', x.ok && x.rijen.length > 300, { ok: x.ok, fout: x.fout });
+    x = await echt.actie({ opdracht: 'prijzen' });
+    toets('pod: prijzen vandaag (' + (x.dagen && x.dagen[vandaag] || []).length + ' uren)', x.ok && x.dagen[vandaag].length >= 23, { ok: x.ok });
+  } else console.log('(leesproef pod overgeslagen: geen leesrechten op de echte data)');
+  console.log('energie-lezen: ' + goed + ' groen, ' + fouten + ' rood');
+  process.exit(fouten ? 1 : 0);
+})().catch(function (e) { console.log('ROOD  uitzondering ' + (e && e.stack)); process.exit(1); });
+JS

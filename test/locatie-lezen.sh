@@ -81,7 +81,7 @@ const rij = { klasse: 'overig', status: 'Autorijden', plek: null, gemeten: '2026
   toets('onbekende opdracht → fout zonder query', u.ok === false && t.log.q.length === 0, u);
 
   const src = fs.readFileSync('server.js', 'utf8');
-  toets('grens locatie in SMAL_GRENS', /signal: 60, locatie: 120 \};/.test(src));
+  toets('grens locatie in SMAL_GRENS', /signal: 60, locatie: 120[ ,]/.test(src));
   toets('niet alleen met beurtpas', !/SMAL_ALLEEN_PAS = new Set\([^)]*'locatie'/.test(src));
   const a = src.indexOf("  if (actie === 'locatie') {"), b = src.indexOf("  if (actie === 'rooster') {", a);
   toets('blok in smalActie', a > 0 && b > a);

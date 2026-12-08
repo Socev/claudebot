@@ -37823,6 +37823,7 @@ function socevSmalOpts(runOpts, chatId) {
 //   POST /smal/signal          {opdracht: gesprekken | lees (gesprek, dagen ≤ 14, max ≤ 200) | zoek (zoek, dagen)} -> Signal alleen lezen uit de
 //                              eigen databank (wv4535; signal-lezen.js); Socev-sleutel en API_SECRET.
 //   POST /smal/locatie         {opdracht: nu | verloop (dag?)} -> Davids locatie alleen lezen (wv4603; zie locatie-lezen.js)
+//   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
 //   POST /smal/mk-noodknop     {vraag_id? | opdracht: 'stand'} -> stopt de lopende machinekamerbeurt (wv3083; zie mkNoodknop): Socev alleen met Davids verse Ja.
 //   POST /smal/manager-ronde   {naam, reden?} -> ronde op afroep van een manager (wv895; zie managers.js): sinds wv4128 (C64) alleen
 //                              API_SECRET (machinekamer); de Socev-sleutel krijgt 403. Rapport in de machinekamer.
@@ -37832,7 +37833,7 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60, locatie: 120 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60, locatie: 120, energie: 120 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -38172,6 +38173,14 @@ async function smalActie(actie, d, wie) {
     if (!locatieLezen) return { status: 404, j: { ok: false, fout: 'locatie-lezen.js zit niet in deze release' } };
     const u = await locatieLezen.actie(d);
     schrijfLog(nu() + ' locatie-lezen ' + velden({ opdracht: String(d.opdracht || 'nu').slice(0, 20), ok: u.ok, wie: wie.mk ? 'mk' : 'socev' }));
+    return { status: u.ok ? 200 : 400, j: u };
+  }
+  if (actie === 'energie') {
+    // wv4691: stroomverbruik lezen vanuit het gesprek (Homey live + minutenverloop, Tibber-uren en -prijzen; logica en grenzen in energie-lezen.js).
+    // Leeslog zonder getallen.
+    if (!energieLezen) return { status: 404, j: { ok: false, fout: 'energie-lezen.js zit niet in deze release' } };
+    const u = await energieLezen.actie(d);
+    schrijfLog(nu() + ' energie-lezen ' + velden({ opdracht: String(d.opdracht || 'nu').slice(0, 20), ok: u.ok, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.ok ? 200 : 400, j: u };
   }
   if (actie === 'rooster') {
@@ -40131,6 +40140,22 @@ async function appEnergie(req, res, a, route, d) {
   return appStuur(res, 200, Object.assign({ ok: true }, body));
 }
 // ── einde OVIS Energie ──
+// wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
+// API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),
+// Tibber read-only. Zonder homey.js werken uren en prijzen nog.
+const energieLezen = (function () {
+  const p = path.join(__dirname, 'energie-lezen.js');
+  if (!fs.existsSync(p)) return null;
+  try {
+    return require(p).maak({ homeyDir: HOMEY_DIR, tibberDb: path.join(TIBBER_DIR, 'tibber.sqlite'),
+      nuDraai: HOMEY_POD ? function () { return HOMEY_POD.homeyNuDraai(); } : null,
+      leesDraai: HOMEY_POD ? function () {
+        if (!rolPrimair()) return Promise.resolve({ ok: false, reden: 'reserve' });
+        if (!fs.existsSync(path.join(HOMEY_DIR, 'gekoppeld.json'))) return Promise.resolve({ ok: false, reden: 'toestemming' });
+        return HOMEY_POD.homeyRondeDraai('socev', 'lees');
+      } : null });
+  } catch (e) { logError('energie-lezen', e); return null; }
+})();
 // ── wv3588 (David 20-11-2026 23:57): Besluitenpagina — App Besluiten, alle voorstellen uit de reviews stap voor stap Ja / Nee / toelichting ──
 // WAAROM en werking in besluiten.js. GET /app/besluiten = scherm (voorstellen + antwoorden), POST /app/besluiten/antwoord = één antwoord
 // (zetten, wijzigen, wissen). Een Ja op een gevoelig voorstel (geld, versturen, verwijderen) eist een verse vingerafdruk (zoals een gevoelige

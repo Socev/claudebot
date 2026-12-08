@@ -480,7 +480,7 @@ async function toetsBank(n404) {
     ['GET', '/nmbrs/terug', 'nmbrs-terugkeer zonder state 404'], ['GET', neppeNm, 'nmbrs-terugkeer met onbekende state 404'], ['POST', neppeNm, 'POST op nmbrs-terugkeer 404'],
     ['GET', '/nmbrs/terug/x', 'nmbrs-subpad dicht'], ['POST', '/smal/nmbrs', 'smalle nmbrs-route niet via bank'],
     ['GET', '/homey/terug', 'homey-terugkeer zonder state 404'], ['GET', neppeHm, 'homey-terugkeer met onbekende state 404'], ['POST', neppeHm, 'POST op homey-terugkeer zonder formulier 404'],
-    ['GET', '/homey/terug/x', 'homey-subpad dicht'], ['POST', '/smal/homey', 'smalle homey-route niet via bank'],
+    ['GET', '/homey/terug/x', 'homey-subpad dicht'], ['POST', '/smal/homey', 'smalle homey-route niet via bank'], ['POST', '/smal/energie', 'smalle energie-route niet via bank'],
     ['GET', '/aireport/terug', 'aireport-terugkeer zonder state 404'], ['GET', neppeAr, 'aireport-terugkeer met onbekende state 404'], ['POST', neppeAr, 'POST op aireport-terugkeer 404'],
     ['GET', '/aireport/terug/x', 'aireport-subpad dicht'], ['POST', '/smal/aireport', 'smalle aireport-route niet via bank']]) {
     const r = await http(m, 'https://' + BANK + p);
