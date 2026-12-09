@@ -228,7 +228,7 @@ test('kwijtingsverklaring bij een kwijtschelding (op proef) als stuk; de stand v
 });
 
 test('server.js en Vastgoed: routes, Socev-luik en de woninglening uit HoldingLener', () => {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require('./server-bron.js')();   // wv4733: server.js + server-delen/
   assert.ok(s.includes("route === 'POST /app/holdinglener/wat-als' || route === 'POST /app/holdinglener/kwijting'"));
   assert.ok(/async function holdinglenerKwijting\(id, taal\) \{[\s\S]{0,600}return holdinglenerBestanden\(n, \['pdf', 'docx'\], 'contract'\);/.test(s));
   assert.ok(s.includes("['opdracht', 'positie', 'lening', 'soort', 'bedrag', 'op'].forEach"));

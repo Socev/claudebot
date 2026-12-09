@@ -296,7 +296,7 @@ test('normvoorstel → kaart; na Ja dicht. ECB-storing en een gestopte reeks →
 // ── de pod-tik in server.js (geknipt en in een vm gedraaid, met nep-onderdelen; zoals de bank-toets van fase 2) ──
 test('pod-tik: ECB eens per dag, alles of niets; rente-ronde na de bankronde; mislukte zet komt terug zonder de bankronde te herhalen; box één keer', async () => {
   const vm = require('vm');
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require('./server-bron.js')();   // wv4733: server.js + server-delen/
   const a = s.indexOf('const holdinglenerTikStand'), b = s.indexOf('if (holdinglenerApp && SERVER_ECHT) {', a);
   assert.ok(a > 0 && b > a);
   const log = [];

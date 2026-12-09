@@ -422,6 +422,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
   // '// ── OVIS …' t/m '// ── einde OVIS … ──' generiek weg; elk heeft een eigen toets
   // wv3884: idem '// ── Apps › …' (Gambia, wv3950: serverPad) t/m '// ── einde Apps › … ──'
   // wv3167: idem het Promedico-blok (wv3143, appStaat; eigen toets test/promedico-*.sh) — brak dit knipsel sinds d9b2364
+  // wv4733 (C1g): idem de drie laadregels van een blok dat naar server-delen/ verhuisde (HoldingLener; laadDeel bestaat niet in dit knipsel)
   const hb = src.indexOf('// ── Second Brain (wv832'), he = src.indexOf('// ── einde secondbrain');
   const db0 = src.indexOf('// ── OVIS Docs › Delen (wv1382'), de = src.indexOf('// ── einde docs delen');
   const gestuurd = [];
@@ -436,7 +437,8 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
     AbortSignal, encodeURIComponent, fetch: async (url, o) => { fetchLog.push({ url, o }); return { status: 200, json: async () => fetchAntw(url, o) }; } });
   vm.runInContext((/^const APP_VAST_BEHEER_DICHT = [^\n]*\n/m.exec(src)[0] + /^function appVastBeheerDicht\(a\) \{[^\n]*\n/m.exec(src)[0]) + src.slice(hb, he) + '\n' + src.slice(db0, de).replace(/\/\/ ── MemoryLane (?:delen )?\(wv2114[\s\S]*?\/\/ ── einde MemoryLane delen ──\n/, '')
     .replace(/^\/\/ ── (?:OVIS (?!Docs)|Apps › )[^\n]*\n[\s\S]*?^\/\/ ── einde (?:OVIS|Apps ›) [^\n]*──\n/gm, '')
-    .replace(/^\/\/ ── Promedico-laag in Calendar \(wv3143\) ──\n[\s\S]*?^\/\/ ── einde Promedico-laag ──\n/m, '') + ';globalThis.__dd = { docsDelen, appDocs, docsDelenInfo, docsCf, docsAccess, docsAccessBodyOk };', ctx, { filename: 'server.js#docs' });
+    .replace(/^\/\/ ── Promedico-laag in Calendar \(wv3143\) ──\n[\s\S]*?^\/\/ ── einde Promedico-laag ──\n/m, '')
+    .replace(/^\/\/ ── [^\n]*verhuisd naar server-delen\/[^\n]*\nconst \w+Deel = laadDeel\([^\n]*\n(?:const \{[^\n]*\} = \w+Deel;|\/\/ \(server\.js gebruikt niets terug\))\n/gm, '') + ';globalThis.__dd = { docsDelen, appDocs, docsDelenInfo, docsCf, docsAccess, docsAccessBodyOk };', ctx, { filename: 'server.js#docs' });
   toets('5 koppeling laadt (docsDelen aan)', !!ctx.__dd.docsDelen && ctx.__dd.docsDelenInfo().aan === true, ctx.__dd.docsDelenInfo());
   let res = { _app: {} };
   await ctx.__dd.appDocs({}, res, { soort: 'meereizend' }, { vers: false }, { pad: '01_Ontwikkeling/Reis.md', soort: 'openbaar', sha: 'a'.repeat(64) }, 'POST /app/docs/delen');

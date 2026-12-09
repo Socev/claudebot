@@ -1,0 +1,306 @@
+#!/usr/bin/env node
+'use strict';
+// ── wv4733 (systeemreview 8-12, punt C1g): server.js opdelen, één vast patroon ──
+// Waarom: server.js is ± 43.700 regels; elke klus leest en wijzigt hetzelfde bestand. Een App-blok (route, smal, tik, hulpfuncties) gaat
+// daarom als geheel naar server-delen/<naam>.js. Het knipsel blijft regel voor regel gelijk (git diff --color-moved ziet het als verhuizing);
+// alleen de kop (wat het uit server.js gebruikt) en de staart (wat server.js ervan gebruikt) zijn nieuw. Zie server-delen/LEESMIJ.md.
+// Hoe: ESLint no-undef (standaardtoets, geen eigen parser) vindt de vrije namen van het knipsel en daarna de namen die server.js mist.
+//   - kop: functies uit server.js en constanten die vóór het knipsel al bestaan gaan als waarde mee (const { a, b } = S);
+//     al het andere (let/var, een const van verderop) als getter; het knipsel leest die dan als S.<naam> (de enige herschrijving).
+//   - staart: de namen die server.js nodig heeft gaan terug; server.js pakt ze op dezelfde plek uit (const { … } = laadDeel(…)),
+//     zodat de laadvolgorde gelijk blijft. Een let die het knipsel zelf verandert en die server.js leest: niet ondersteund (stopt met uitleg).
+// Gebruik:
+//   node tools/knip-deel.js --knip <naam> --van <regel> --tot <regel> [--schrijf]   (zonder --schrijf: droog, toont kop en staart)
+//   node tools/knip-deel.js --toets [--halen]   no-undef op server.js en server-delen/*.js, kop = gebruik, één laadDeel per deel
+//   node tools/knip-deel.js --lijst              delen met regels, en server.js
+// ESLint: KNIP_ESLINT=<map met node_modules/eslint>, anders de npx-cache van de pod, anders /tmp/knip-eslint (--halen installeert daar 10.16.0).
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+
+const WORTEL = process.env.KNIP_WORTEL || path.join(__dirname, '..');   // KNIP_WORTEL: alleen voor test/knip-deel.test.js
+const DELEN = 'server-delen';
+const NAAM_RE = /^[a-z][a-z0-9-]{1,40}$/;
+
+function vindEslint(halen) {
+  const kandidaten = [];
+  if (process.env.KNIP_ESLINT) kandidaten.push(path.join(process.env.KNIP_ESLINT, 'node_modules'));
+  try {
+    const npx = '/opt/data/.npm/_npx';
+    for (const d of fs.readdirSync(npx)) kandidaten.push(path.join(npx, d, 'node_modules'));
+  } catch (e) { /* geen npx-cache */ }
+  kandidaten.push('/tmp/knip-eslint/node_modules');
+  const goed = function (nm) {
+    try { const v = require(path.join(nm, 'eslint', 'package.json')).version; return parseInt(v, 10) >= 9 && fs.existsSync(path.join(nm, 'espree')) ? v : null; }
+    catch (e) { return null; }
+  };
+  for (const nm of kandidaten) if (goed(nm)) return nm;
+  if (halen) {
+    cp.execFileSync('npm', ['i', '--no-save', '--no-audit', '--no-fund', '--prefix', '/tmp/knip-eslint', 'eslint@10.16.0'], { stdio: 'inherit' });
+    if (goed('/tmp/knip-eslint/node_modules')) return '/tmp/knip-eslint/node_modules';
+  }
+  throw new Error('geen ESLint >= 9 gevonden (zet KNIP_ESLINT of draai met --halen)');
+}
+let ES = null;
+function es(halen) {
+  if (ES) return ES;
+  const nm = vindEslint(halen);
+  ES = { Linter: require(path.join(nm, 'eslint')).Linter, espree: require(path.join(nm, 'espree')) };
+  return ES;
+}
+// De echte globale namen van deze node + de CommonJS-wrapper (require, module, …): geen lijst om bij te houden.
+// Een naam die server.js zelf top-level declareert (crypto = require('crypto'), niet de WebCrypto-global) telt niet als global: een deel
+// moet hem dan uit S halen, anders verwijst hij stil naar iets anders.
+function globalen(zonder) {
+  const g = {};
+  for (const k of Object.getOwnPropertyNames(globalThis)) g[k] = 'readonly';
+  for (const k of ['require', 'module', 'exports', '__dirname', '__filename']) g[k] = 'readonly';
+  for (const k of Object.keys(zonder || {})) delete g[k];
+  return g;
+}
+// no-undef → [{ naam, line, column }] (column 1-gebaseerd, zoals ESLint)
+function onbekend(code, halen, zonder) {
+  const l = new (es(halen).Linter)({ configType: 'flat' });
+  const m = l.verify(code, { languageOptions: { ecmaVersion: 'latest', sourceType: 'commonjs', globals: globalen(zonder) }, rules: { 'no-undef': [2, { typeof: true }] } });
+  const uit = [];
+  for (const x of m) {
+    if (x.fatal) throw new Error('parse: ' + x.message + ' (regel ' + x.line + ')');
+    const n = /^'(.+)' is not defined\.$/.exec(x.message);
+    if (n) uit.push({ naam: n[1], line: x.line, column: x.column });
+  }
+  return uit;
+}
+function parse(code) { return es().espree.parse(code, { ecmaVersion: 'latest', sourceType: 'script', loc: true, range: true }); }
+// Alle Identifier-knopen met hun ouder (voor: wordt er naar geschreven? is het een korte eigenschap { x }?)
+function knopen(ast) {
+  const uit = new Map();
+  (function loop(n, ouder, sleutel) {
+    if (!n || typeof n.type !== 'string') return;
+    if (n.type === 'Identifier') uit.set(n.loc.start.line + ':' + (n.loc.start.column + 1), { n, ouder, sleutel });
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'range' || k === 'parent') continue;
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach(function (c) { loop(c, n, k); });
+      else if (v && typeof v.type === 'string') loop(v, n, k);
+    }
+  })(ast, null, null);
+  return uit;
+}
+function patroonNamen(p, uit) {
+  if (!p) return uit;
+  if (p.type === 'Identifier') uit.push(p.name);
+  else if (p.type === 'ObjectPattern') p.properties.forEach(function (q) { patroonNamen(q.type === 'RestElement' ? q.argument : q.value, uit); });
+  else if (p.type === 'ArrayPattern') p.elements.forEach(function (q) { patroonNamen(q && q.type === 'RestElement' ? q.argument : q, uit); });
+  else if (p.type === 'AssignmentPattern') patroonNamen(p.left, uit);
+  return uit;
+}
+// Top-level declaraties: naam → { soort: function|const|let|var|class, regel }
+function declaraties(ast) {
+  const uit = {};
+  for (const s of ast.body) {
+    if (s.type === 'FunctionDeclaration' && s.id) uit[s.id.name] = { soort: 'function', regel: s.loc.start.line };
+    else if (s.type === 'ClassDeclaration' && s.id) uit[s.id.name] = { soort: 'class', regel: s.loc.start.line };
+    else if (s.type === 'VariableDeclaration') s.declarations.forEach(function (d) { patroonNamen(d.id, []).forEach(function (n) { uit[n] = { soort: s.kind, regel: s.loc.start.line }; }); });
+  }
+  return uit;
+}
+// Wordt naam ergens in ast beschreven (x = …, x++, x += …)? (grof: elke Identifier met die naam als doel)
+function beschreven(ast, naam) {
+  let ja = false;
+  (function loop(n) {
+    if (ja || !n || typeof n.type !== 'string') return;
+    if ((n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && n.left.name === naam) ||
+        (n.type === 'UpdateExpression' && n.argument.type === 'Identifier' && n.argument.name === naam)) { ja = true; return; }
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'range') continue;
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach(loop); else if (v && typeof v.type === 'string') loop(v);
+    }
+  })(ast);
+  return ja;
+}
+
+// ── knippen ──
+function kop(naam, van, tot, sha) {
+  return "'use strict';\n" +
+    '// server-delen/' + naam + '.js — uit server.js geknipt (regels ' + van + '–' + tot + (sha ? ' van ' + sha : '') + ') met tools/knip-deel.js (wv4733, C1g).\n' +
+    '// Het knipsel hieronder is ongewijzigd; alleen kop en staart zijn nieuw. Werkt dit deel met iets nieuws uit server.js, zet de naam dan in\n' +
+    '// de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.\n';
+}
+function knip(o) {
+  const naam = o.naam, van = o.van, tot = o.tot;
+  if (!NAAM_RE.test(naam || '')) throw new Error('--knip <naam>: kleine letters, cijfers en -');
+  const doel = path.join(WORTEL, DELEN, naam + '.js');
+  if (fs.existsSync(doel)) throw new Error(DELEN + '/' + naam + '.js bestaat al');
+  const serverPadBestand = path.join(WORTEL, 'server.js');
+  const bron = fs.readFileSync(serverPadBestand, 'utf8');
+  const regels = bron.split('\n');
+  if (!(van >= 1 && tot >= van && tot <= regels.length)) throw new Error('--van/--tot buiten server.js');
+  const ast = parse(bron);
+  // grenzen: geen top-level statement mag over --van of --tot heen lopen
+  for (const s of ast.body) {
+    const a = s.loc.start.line, b = s.loc.end.line;
+    if ((a < van && b >= van) || (a <= tot && b > tot)) throw new Error('statement regels ' + a + '–' + b + ' loopt over de knipgrens heen');
+  }
+  const binnen = ast.body.filter(function (s) { return s.loc.start.line >= van && s.loc.end.line <= tot; });
+  if (!binnen.length) throw new Error('geen code tussen --van en --tot');
+  const decl = declaraties(ast);
+  const eigen = {};
+  binnen.forEach(function (s) { Object.assign(eigen, declaraties({ body: [s] })); });
+  const knipsel = regels.slice(van - 1, tot);
+  // 1. wat het knipsel uit server.js nodig heeft
+  const WIK = 2;   // regels kop in de wikkel hieronder
+  const wikkel = "'use strict';\nfunction __knip__() {\n" + knipsel.join('\n') + '\n}\n';
+  const vrij = onbekend(wikkel, false, decl);
+  const wast = parse(wikkel);
+  const idx = knopen(wast);
+  const nodig = {};
+  for (const v of vrij) {
+    const d = decl[v.naam];
+    if (!d) throw new Error("'" + v.naam + "' (knipselregel " + (v.line - WIK) + ') staat niet top-level in server.js');
+    const k = idx.get(v.line + ':' + v.column);
+    if (!k) throw new Error('positie van ' + v.naam + ' niet gevonden');
+    (nodig[v.naam] = nodig[v.naam] || { d, plekken: [] }).plekken.push(k);
+  }
+  const waarde = [], getter = [];
+  for (const n of Object.keys(nodig).sort()) {
+    const d = nodig[n].d;
+    const vast = (d.soort === 'function' && !beschreven(ast, n)) || ((d.soort === 'const' || d.soort === 'class') && d.regel < van);
+    const schrijft = nodig[n].plekken.some(function (k) { return (k.ouder.type === 'AssignmentExpression' && k.sleutel === 'left') || k.ouder.type === 'UpdateExpression'; });
+    if (vast && !schrijft) waarde.push(n); else getter.push({ naam: n, schrijft });
+  }
+  // herschrijf de getter-namen in het knipsel tot S.<naam> (van achter naar voren per regel)
+  const perRegel = {};
+  for (const g of getter) for (const k of nodig[g.naam].plekken) {
+    const r = k.n.loc.start.line - WIK - 1, c = k.n.loc.start.column;
+    const kort = k.ouder.type === 'Property' && k.ouder.shorthand;
+    (perRegel[r] = perRegel[r] || []).push({ c, len: g.naam.length, tekst: kort ? g.naam + ': S.' + g.naam : 'S.' + g.naam });
+  }
+  for (const r of Object.keys(perRegel)) {
+    let t = knipsel[r];
+    perRegel[r].sort(function (a, b) { return b.c - a.c; }).forEach(function (p) { t = t.slice(0, p.c) + p.tekst + t.slice(p.c + p.len); });
+    knipsel[r] = t;
+  }
+  // 2. wat server.js van het knipsel nodig heeft: no-undef op server.js zonder het knipsel
+  const rest = regels.slice(0, van - 1).concat(['/* knip */'], regels.slice(tot)).join('\n');
+  const terug = {};
+  for (const v of onbekend(rest, false, decl)) {   // Codex MOET 1: ook hier zonder de serverdeclaraties (crypto ≠ WebCrypto)
+    if (!eigen[v.naam]) throw new Error("server.js mist '" + v.naam + "' na het knippen, maar het knipsel declareert hem niet top-level");
+    terug[v.naam] = 1;
+  }
+  const staart = Object.keys(terug).sort();
+  // Codex MOET 2: een staartnaam die ergens (ook binnen een functie in een initializer) beschreven wordt, is geen vaste momentopname.
+  // De declaratie zelf (let x = 0) is geen AssignmentExpression en telt dus niet.
+  const restAst = parse(rest);
+  for (const n of staart) {
+    if (eigen[n].soort === 'const' || eigen[n].soort === 'class') continue;
+    if (binnen.some(function (s) { return beschreven(s, n); }) || beschreven(restAst, n))
+      throw new Error("'" + n + "' is een " + eigen[n].soort + ' die verandert en die server.js leest: niet ondersteund (maak er een object van, of laat hem in server.js)');
+  }
+  const varNaam = naam.replace(/-([a-z0-9])/g, function (_, x) { return x.toUpperCase(); }) + 'Deel';
+  const sObj = waarde.concat(getter.map(function (g) {
+    return 'get ' + g.naam + '() { return ' + g.naam + '; }' + (g.schrijft ? ', set ' + g.naam + '(v) { ' + g.naam + ' = v; }' : '');
+  })).join(', ');
+  const modTekst = kop(naam, van, tot, o.sha) +
+    'module.exports = function maak(S) {\n' +
+    '  const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js\n' +
+    (waarde.length ? '  const { ' + waarde.join(', ') + ' } = S;\n' : '') +
+    (getter.length ? '  // via S.<naam> (verandert of bestaat pas later in server.js): ' + getter.map(function (g) { return g.naam; }).join(', ') + '\n' : '') +
+    knipsel.join('\n') + '\n' +
+    '  return { ' + staart.join(', ') + ' };\n' +
+    '};\n';
+  const vervang = [
+    '// ── ' + naam + ': verhuisd naar ' + DELEN + '/' + naam + '.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──',
+    'const ' + varNaam + " = laadDeel('" + naam + "', { " + (sObj ? sObj + ', ' : '') + 'require, podMap: __dirname });',
+    staart.length ? 'const { ' + staart.join(', ') + ' } = ' + varNaam + ';' : '// (server.js gebruikt niets terug)'
+  ];
+  const nieuw = regels.slice(0, van - 1).concat(vervang, regels.slice(tot)).join('\n');
+  return { naam, doel, modTekst, nieuw, waarde, getter, staart, regelsVoor: regels.length, regelsNa: nieuw.split('\n').length, knipRegels: tot - van + 1 };
+}
+
+// ── toets ──
+function delen() {
+  const d = path.join(WORTEL, DELEN);
+  if (!fs.existsSync(d)) return [];
+  return fs.readdirSync(d).filter(function (f) { return /^[a-z][a-z0-9-]*\.js$/.test(f); }).sort();
+}
+function toets(halen) {
+  es(halen);
+  const fouten = [];
+  const server = fs.readFileSync(path.join(WORTEL, 'server.js'), 'utf8');
+  const decl = declaraties(parse(server));
+  // Wat een deel top-level declareert, telt voor server.js niet als global (anders ziet no-undef een verdwenen crypto niet).
+  const deelDecl = {};
+  for (const f of delen()) {
+    try {
+      const a = parse(fs.readFileSync(path.join(WORTEL, DELEN, f), 'utf8'));
+      const m = a.body.find(function (x) { return x.type === 'ExpressionStatement' && x.expression.type === 'AssignmentExpression' && x.expression.right.type === 'FunctionExpression'; });
+      if (m) Object.assign(deelDecl, declaraties({ body: m.expression.right.body.body }));
+    } catch (e) { /* parsefout meldt de deeltoets hieronder */ }
+  }
+  ['require', 'module', 'exports', '__dirname', '__filename'].forEach(function (k) { delete deelDecl[k]; });   // de kop van elk deel schaduwt die bewust
+  onbekend(server, false, deelDecl).forEach(function (v) { fouten.push('server.js:' + v.line + ": '" + v.naam + "' bestaat niet (no-undef)"); });
+  if (!/^function laadDeel\(/m.test(server) && delen().length) fouten.push('server.js heeft geen function laadDeel');
+  for (const f of delen()) {
+    const naam = f.replace(/\.js$/, '');
+    const t = fs.readFileSync(path.join(WORTEL, DELEN, f), 'utf8');
+    onbekend(t, false, decl).forEach(function (v) { fouten.push(DELEN + '/' + f + ':' + v.line + ": '" + v.naam + "' bestaat niet: zet hem in de kop (const { … } = S) en in het S-object in server.js"); });
+    if (!/^module\.exports = function maak\(S\) \{$/m.test(t)) fouten.push(DELEN + '/' + f + ': begint niet met module.exports = function maak(S) {');
+    const n = server.split("laadDeel('" + naam + "',").length - 1;
+    if (n !== 1) fouten.push(DELEN + '/' + f + ': server.js laadt hem ' + n + ' keer (moet 1)');
+    // elke naam in de kop moet het S-object in server.js ook geven
+    const k = /^ {2}const \{ ([^}]*) \} = S;$/m.exec(t);
+    const sRegel = (server.split('\n').find(function (r) { return r.indexOf("laadDeel('" + naam + "',") >= 0; }) || '');
+    if (k) k[1].split(',').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (x) {
+      if (!new RegExp('[{,] ' + x.replace(/\$/g, '\\$') + '(,| \\})').test(sRegel)) fouten.push(DELEN + '/' + f + ": kop vraagt '" + x + "' maar server.js geeft hem niet mee");
+    });
+    (t.match(/\bS\.([A-Za-z_$][\w$]*)/g) || []).map(function (x) { return x.slice(2); }).filter(function (x, i, a) { return a.indexOf(x) === i; }).forEach(function (x) {
+      if (x === 'podMap' || x === 'require') return;
+      if (sRegel.indexOf('get ' + x + '()') < 0 && !new RegExp('[{,] ' + x + '(,| \\})').test(sRegel)) fouten.push(DELEN + '/' + f + ": gebruikt S." + x + ' maar server.js geeft hem niet mee');
+    });
+    // Codex MOET 3: wat server.js uitpakt, moet het deel ook teruggeven (anders krijgt server.js stil undefined)
+    const varNaam = naam.replace(/-([a-z0-9])/g, function (_, x) { return x.toUpperCase(); }) + 'Deel';
+    const lijstUit = function (x) { return x ? x.split(',').map(function (y) { return y.trim(); }).filter(Boolean) : []; };
+    const uitgepakt = lijstUit((new RegExp('^const \\{ ([^}]*) \\} = ' + varNaam + ';$', 'm').exec(server) || [])[1]);
+    const ret = /\n {2}return \{ ([^}]*) \};\n\};\s*$/.exec(t);
+    if (!ret) fouten.push(DELEN + '/' + f + ': eindigt niet met "  return { … };" en "};"');
+    else uitgepakt.forEach(function (x) { if (lijstUit(ret[1]).indexOf(x) < 0) fouten.push(DELEN + '/' + f + ": server.js pakt '" + x + "' uit maar het deel geeft hem niet terug"); });
+    try { const m = require(path.join(WORTEL, DELEN, f)); if (typeof m !== 'function') fouten.push(DELEN + '/' + f + ': export is geen functie'); }
+    catch (e) { fouten.push(DELEN + '/' + f + ': laden faalt: ' + e.message); }
+  }
+  return fouten;
+}
+
+function arg(n) { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; }
+if (require.main === module) {
+  try {
+    if (process.argv.includes('--toets')) {
+      const f = toets(process.argv.includes('--halen'));
+      f.forEach(function (x) { console.log('ROOD  ' + x); });
+      console.log(f.length ? '\n' + f.length + ' rood' : 'GROEN server.js en ' + delen().length + ' delen: geen onbekende namen, kop = gebruik, elk deel één keer geladen\n\nALLES GROEN');
+      process.exit(f.length ? 1 : 0);
+    } else if (process.argv.includes('--lijst')) {
+      const tel = function (p) { return fs.readFileSync(p, 'utf8').split('\n').length; };
+      console.log('server.js ' + tel(path.join(WORTEL, 'server.js')) + ' regels');
+      for (const f of delen()) console.log(DELEN + '/' + f + ' ' + tel(path.join(WORTEL, DELEN, f)) + ' regels');
+    } else if (arg('--knip')) {
+      let sha = '';
+      try { sha = cp.execFileSync('git', ['-C', WORTEL, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (e) { /* geen git */ }
+      const r = knip({ naam: arg('--knip'), van: parseInt(arg('--van'), 10), tot: parseInt(arg('--tot'), 10), sha });
+      console.log('kop als waarde (' + r.waarde.length + '): ' + r.waarde.join(', '));
+      console.log('kop als getter S.<naam> (' + r.getter.length + '): ' + r.getter.map(function (g) { return g.naam + (g.schrijft ? ' (schrijft)' : ''); }).join(', '));
+      console.log('staart terug naar server.js (' + r.staart.length + '): ' + r.staart.join(', '));
+      console.log('server.js ' + r.regelsVoor + ' → ' + r.regelsNa + ' regels (knipsel ' + r.knipRegels + ')');
+      if (process.argv.includes('--schrijf')) {
+        fs.mkdirSync(path.dirname(r.doel), { recursive: true });
+        fs.writeFileSync(r.doel, r.modTekst);
+        fs.writeFileSync(path.join(WORTEL, 'server.js'), r.nieuw);
+        console.log('geschreven: ' + DELEN + '/' + r.naam + '.js en server.js; nu: node tools/knip-deel.js --toets');
+      } else console.log('(droog; --schrijf om te schrijven)');
+    } else {
+      console.log('gebruik: --knip <naam> --van <regel> --tot <regel> [--schrijf] | --toets [--halen] | --lijst');
+      process.exit(2);
+    }
+  } catch (e) { console.error('FOUT ' + e.message); process.exit(1); }
+}
+module.exports = { knip, toets, onbekend };

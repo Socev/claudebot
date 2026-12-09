@@ -24,6 +24,8 @@ UITZONDERING = {
 }
 R = [re.compile(r"path\.join\(\s*__dirname\s*,\s*'([^'/]+\.(?:js|mjs|json|py))'\s*\)"), re.compile(r"require\(\s*'\./([^'/]+?)'\s*\)")]
 todo, gezien, mist, gevolgd = ['server.js'], set(), {}, 0
+# wv4733 (C1g): de delen van server.js (server-delen/, geladen met laadDeel) volgen we ook; hun __dirname is de podmap (kop van elk deel).
+if os.path.isdir('server-delen'): todo += ['server-delen/' + f for f in sorted(os.listdir('server-delen')) if f.endswith('.js')]
 while todo:
     f = todo.pop()
     if f in gezien or not os.path.isfile(f): continue
@@ -38,6 +40,8 @@ while todo:
             if n in UITZONDERING: continue
             mist.setdefault(n, set()).add(f)
 goed = 1 if gevolgd > 50 else 0
+if os.path.isdir('server-delen') and any(f.endswith('.js') for f in os.listdir('server-delen')) and 'server-delen' not in mappen:
+    mist['server-delen/'] = {'server.js (laadDeel)'}   # wv4733: zonder de map start de pod zonder die Apps
 print(('GROEN ' if goed else 'ROOD  ') + 'scan volgde %d bestanden vanaf server.js (verwacht > 50)' % gevolgd)
 for n, v in sorted(mist.items()):
     print('ROOD  %s wordt geladen door %s maar staat niet in de releaselijsten van %s' % (n, ', '.join(sorted(v)), sys.argv[1]))

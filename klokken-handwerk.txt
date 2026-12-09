@@ -26,7 +26,6 @@ server.js:ghawaDeelTik
 server.js:hartslagAlarmTik
 server.js:herinneringenTik
 server.js:herinneringenVerhaalTik
-server.js:holdinglenerTik
 server.js:huTik
 server.js:imagineNachtSluit
 server.js:intakeTik

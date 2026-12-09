@@ -269,7 +269,7 @@ test('info() en gesprek(): info zonder namen of bedragen; gesprek dezelfde cijfe
 
 // server.js: route achter de app-sessie, grens in SMAL_GRENS, smalActie, /health, alleen bekende velden door, module in de uitrol
 test('server.js en uitrol: HoldingLener is gekoppeld', () => {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require('./server-bron.js')();   // wv4733: server.js + server-delen/
   assert.ok(s.includes("if (route === 'GET /app/holdinglener' || /^GET \\/app\\/holdinglener\\/lening\\/[a-z0-9-]{1,60}$/.test(route) || route === 'POST /app/holdinglener/gezien' || route === 'POST /app/holdinglener/gebeurtenis' || route === 'POST /app/holdinglener/notitie-pdf' || route === 'POST /app/holdinglener/nieuw' || route === 'POST /app/holdinglener/adresboek' || route === 'POST /app/holdinglener/contract' || route === 'POST /app/holdinglener/agenda' || route === 'POST /app/holdinglener/norm' || route === 'POST /app/holdinglener/rapport' || route === 'POST /app/holdinglener/wat-als' || route === 'POST /app/holdinglener/kwijting' || route === 'POST /app/holdinglener/peil') return typeof appHoldinglener === 'function'"));   // wv4448: + wat-als, kwijting   // wv4441: + gezien; wv4442: + gebeurtenis, notitie-pdf; wv4443: + nieuw, adresboek, contract, agenda; wv4445: + norm
   assert.ok(s.includes("get vault() { return VAULT; }"), 'wv4442: stuk = bestand in de vault');
   // wv4443: de notitie (pdf) en het contract (pdf + Word) gaan samen door holdinglenerBestanden (één appBewaar-plek)

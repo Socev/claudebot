@@ -212,7 +212,9 @@ RELEASE_BESTANDEN="server.js telegram-reader.js koppel-telegram.js package.json"
 #   tik alleen zijn eigen plek (zoals vóór wv4038) en /voorwerk/deadlines geeft koppels null.
 # herinnering-kaart.js (wv3905, 3C56): herinnering als Voor jou-kaart (POST /herinnering/kaart + tik terug in het register); ontbreekt
 #   hij, dan 503 op die route en de heartbeat stuurt de herinnering als gewone tekst. Heeft deadline-lijstje.js nodig.
-RELEASE_MAPPEN="intake ovis-pot"
+# server-delen/ (wv4733, C1g): App-blokken die uit server.js geknipt zijn (tools/knip-deel.js); server.js laadt ze met laadDeel. Verplicht
+#   mee: zonder de map start de pod zonder die Apps (/health.server_delen.<naam>.aan=false).
+RELEASE_MAPPEN="intake ovis-pot server-delen"
 # tabula-bladen.js (wv4238): Apps › Tabula, /app/tabula; ontbreekt hij, dan 404.
 # holdinglener.js (wv4440): Apps › HoldingLener, /app/holdinglener en /smal/holdinglener; ontbreekt hij, dan 404.
 # holdinglener-contract.js (wv4443): contracttekst nieuwe lening (Davids sjablonen); ontbreekt hij, dan geen contract (de rest van HoldingLener werkt).
@@ -377,13 +379,14 @@ else
   # en die wel in de commit staat maar niet in de release, laat dat onderdeel live stil uitvallen (Cannot find module): 5x gebeurd, laatst
   # storing-gevolg.js (wv4120, 26-11: storingsdienst ruim 3 uur uit). test/release-lijst.sh vangt het, maar draaide nergens verplicht.
   # Dit is het vangnet op de gebouwde release zelf (de poort vooraf zit in mk-scripts/uitrol-na-agents.sh): weigeren, box-rij, exit 1.
-  # Alleen bovenste .js/.mjs; browser-mcp.js komt uit het image. Nood: UITROL_MODULEPOORT=0.
+  # Alleen bovenste .js/.mjs en server-delen/ (wv4733: hun __dirname is de podmap); browser-mcp.js komt uit het image. Nood: UITROL_MODULEPOORT=0.
   if [ "${UITROL_MODULEPOORT:-1}" = "0" ]; then log "modulepoort UIT (UITROL_MODULEPOORT=0)"
   else
     MODMIST="$(git -C "$BRON_REPO" ls-tree --name-only "$SHA" 2>/dev/null | python3 -I -c 'import os,re,sys
 d=sys.argv[1]; incommit=set(sys.stdin.read().split()); mist={}
 R=[re.compile(r"path\.join\(\s*__dirname\s*,\s*'"'"'([^'"'"'/]+\.(?:js|mjs|json|py))'"'"'\s*\)"), re.compile(r"require\(\s*'"'"'\./([^'"'"'/]+?)'"'"'\s*\)")]
-for f in sorted(os.listdir(d)):
+sd=os.path.join(d,"server-delen")
+for f in sorted(os.listdir(d))+(["server-delen/"+x for x in sorted(os.listdir(sd))] if os.path.isdir(sd) else []):
   if not f.endswith((".js",".mjs")) or not os.path.isfile(os.path.join(d,f)): continue
   t=open(os.path.join(d,f),encoding="utf-8",errors="ignore").read()
   for r in R:

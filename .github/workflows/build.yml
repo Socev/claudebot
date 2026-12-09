@@ -565,6 +565,16 @@ jobs:
         run: |
           node tools/klokken.js --toets
           node --test test/klokken.test.js
+      # server.js opdelen (wv4733, systeemreview C1g): App-blokken in server-delen/<naam>.js (tools/knip-deel.js). ESLint no-undef op server.js en
+      # elk deel (een naam die een deel uit server.js gebruikt moet in zijn kop staan), elk deel één keer geladen, staart = wat server.js uitpakt.
+      # --halen installeert ESLint 10.16.0 in /tmp/knip-eslint als hij er niet is (op de pod staat hij in de npx-cache). Plus de toetsen van het
+      # eerste deel (HoldingLener), die de tekst van server.js + server-delen/ lezen (test/server-bron.js).
+      - name: "server-delen (wv4733, server.js opdelen)"
+        if: ${{ !cancelled() }}
+        run: |
+          node tools/knip-deel.js --toets --halen
+          node --test test/knip-deel.test.js
+          node --test test/holdinglener.test.js test/holdinglener-bank.test.js test/holdinglener-rente.test.js test/holdinglener-fase7.test.js test/holdinglener-leven.test.js test/holdinglener-nieuw.test.js test/holdinglener-rapport.test.js
       # Promedico-agenda-ontvanger (wv3132): geheim (401), strikte vorm (400), grootte, volgorde per datum, tekstzeef, pagina, plus 6 kruisproeven.
       - name: "promedico-agenda (wv3132, ontvanger Chrome-extensie)"
         if: ${{ !cancelled() }}
