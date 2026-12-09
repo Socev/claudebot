@@ -12,8 +12,16 @@ export LC_ALL=C.UTF-8   # wv4722: zonder LANG (de pod) ziet grep de ë in pati[e
 cd "$(dirname "$0")/.." || exit 1
 PATROON='masker|maskeer|redact|anonimis|anonymis|pseudonim|afscherm|pati[eë]nt.?filter|patient.?filter|privacy.?filter'
 BASIS=test/filterwacht-basis.txt
-tel() { git ls-files '*.js' '*.mjs' '*.cjs' '*.py' '*.sh' | grep -v '^test/' | while read -r f; do
-  [ -f "$f" ] || continue; n=$(grep -ciE "$PATROON" "$f" 2>/dev/null); [ "${n:-0}" -gt 0 ] && echo "$n $f"; done | sort -k2; }
+PLAT=$(node -e "process.stdout.write(require('./test/server-bron.js').plat())") || { echo "ROOD  filterwacht: server.js + server-delen/ niet terug te vouwen (test/server-bron.js)"; exit 1; }
+PLAT_N=$(printf '%s\n' "$PLAT" | grep -ciE "$PATROON")
+tel() { git ls-files '*.js' '*.mjs' '*.cjs' '*.py' '*.sh' | grep -v '^test/' | grep -v '^server-delen/' | while read -r f; do
+  [ -f "$f" ] || continue
+  if [ "$f" = server.js ]; then n=$PLAT_N
+  else n=$(grep -ciE "$PATROON" "$f" 2>/dev/null); fi
+  [ "${n:-0}" -gt 0 ] && echo "$n $f"; done | sort -k2; }
+# wv4735 (C1g-2): server-delen/*.js is uit server.js geknipt (regel voor regel). server.js telt daarom als de teruggevouwen tekst
+# (test/server-bron.js plat(): elk deel op zijn laadplek, zonder de nieuwe kop- en laadregels): verhuizen is niet rood, een nieuwe
+# filterregel in een deel telt wél tegen de basis van server.js.
 if [ "${1:-}" = "--schrijf-basis" ]; then
   { echo "# Filterwacht-basis (test/filterwacht.sh): <regels met filtertaal> <bestand> [# reden]. Alleen met reden ophogen."; tel; } > "$BASIS"
   echo "basis geschreven: $(grep -vc '^#' "$BASIS") bestanden"; exit 0
