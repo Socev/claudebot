@@ -18,10 +18,27 @@ const APP_DEEL_MAX = 8 * 1024;         // wat /app/uitslag hooguit meegeeft
 // aantallen, nooit inhoud: init (CLI opgestart, system/init), model (eerste message_start van de hoofdagent), denk (eerste thinking-blok),
 // werk (eerste tool_use), tekst (eerste tekstblok), antwoord (begin van het LAATSTE tekstblok), result; stappen = message_starts en tools =
 // tool_use-blokken van de hoofdagent; sub = er liep een subagent.
+// wv4703 (systeemreview A3b): o.herkomst(blok, onvolledig) → 'eigen'|'derden' (beurt-stappen.herkomstVoor). Dan telt de lezer per tool_use-blok
+// van de hoofdagent (naam + invoer uit input_json_delta, hooguit HERKOMST_INVOER_MAX) of de beurt iets van derden las; herkomst() geeft
+// {tools, derden, onzeker} (geen inhoud). Onzeker = een blok zonder einde, een subagent of een telverschil met fasen.tools: de pod stelt dan de oude vraag.
+const HERKOMST_INVOER_MAX = 256 * 1024;
 function maakLezer(o) {
   o = o || {};
   let rest = '', weg = false, result = null, tekst = '', deel = '', blokTekst = false;
   const f = { stappen: 0, tools: 0 };
+  const h = { tools: 0, derden: false, onzeker: false };
+  let hOpen = {};   // index → {name, json, over} van het lopende bericht
+  function hSluit(i) {
+    const b = hOpen[i];
+    if (!b) return;
+    delete hOpen[i];
+    let inp = null;
+    if (!b.over) { try { inp = b.json ? JSON.parse(b.json) : {}; } catch (e) { inp = null; } }
+    let k = 'derden';
+    try { k = o.herkomst({ name: b.name, input: inp || {} }, inp === null); } catch (e) { k = 'derden'; }
+    h.tools++;
+    if (k !== 'eigen') h.derden = true;
+  }
   function eerst(naam) { if (f[naam] == null) f[naam] = Date.now(); }
   // Codex ZOU 1: de KOP bewaren (boven MAX_DEEL groeit deel niet meer), zodat een eerdere VRAAG AAN DAVID- of [-regel nooit wegvalt
   // en de tekst erna in deelVoorApp dus verborgen blijft; herlees (vervang-uit) bouwt dezelfde kop opnieuw op.
@@ -44,10 +61,18 @@ function maakLezer(o) {
     const ev = j.event || {};
     if (ev.type === 'ping') return;
     if (o.opLeven) o.opLeven();
-    if (j.parent_tool_use_id) { f.sub = true; return; }   // subagent
-    if (ev.type === 'message_start') { eerst('model'); f.stappen++; return; }
+    if (j.parent_tool_use_id) { f.sub = true; h.derden = true; return; }   // subagent (wv4703: wat hij las is niet te zien)
+    if (ev.type === 'message_start') { eerst('model'); f.stappen++; if (o.herkomst) { if (Object.keys(hOpen).length) h.onzeker = true; hOpen = {}; } return; }
+    if (o.herkomst && ev.type === 'content_block_stop') { hSluit(String(ev.index)); return; }
+    if (o.herkomst && ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'input_json_delta') {
+      const b = hOpen[String(ev.index)];
+      if (b && !b.over) { b.json += typeof ev.delta.partial_json === 'string' ? ev.delta.partial_json : ''; if (b.json.length > HERKOMST_INVOER_MAX) { b.over = true; b.json = ''; } }
+      return;
+    }
     if (ev.type === 'content_block_start') {
       const t = ev.content_block && ev.content_block.type;
+      if (o.herkomst && t === 'tool_use') hOpen[String(ev.index)] = { name: String(ev.content_block.name || ''), json: '', over: false };
+      if (o.herkomst && t === 'server_tool_use') { h.tools++; h.derden = true; }   // zoeken op internet aan de kant van de API
       if (t === 'thinking' || t === 'redacted_thinking') eerst('denk');
       else if (t === 'tool_use' || t === 'server_tool_use') { eerst('werk'); f.tools++; }
       else if (t === 'text') { eerst('tekst'); f.antwoord = Date.now(); f.blokken = (f.blokken || 0) + 1; }
@@ -79,6 +104,11 @@ function maakLezer(o) {
     heeftResult: function () { return result != null; },
     deel: function () { return deel; },
     fasen: function () { return Object.assign({}, f); },
+    // wv4703: alleen met o.herkomst; anders null (dan weet de pod het niet = oude vraag)
+    herkomst: function () {
+      if (!o.herkomst) return null;
+      return { tools: h.tools, derden: h.derden || !!f.sub, onzeker: h.onzeker || Object.keys(hOpen).length > 0 || h.tools !== f.tools };
+    },
     // herlees: tijden van de vorige lezer winnen (deze lezer las alles opnieuw in één keer), aantallen komen van de volledige buffer
     // Codex ZOU 1: antwoord alleen van de oude lezer als er sindsdien geen nieuw tekstblok begon (anders wijst het naar een eerder blok)
     neemFasen: function (oud) {
@@ -97,6 +127,9 @@ function herlees(oud, buf, o) {
   const n = maakLezer(o);
   n.voeg(buf); n.sluit();
   if (oud && oud.fasen) n.neemFasen(oud.fasen());   // wv4180
+  // wv4703: de herlezing zag alles opnieuw; wat de oude lezer als derden of onzeker zag, blijft staan
+  const oh = oud && oud.herkomst ? oud.herkomst() : null, nh = n.herkomst;
+  if (oh && nh) n.herkomst = function () { const x = nh(); return x ? { tools: x.tools, derden: x.derden || oh.derden, onzeker: x.onzeker || (oh.onzeker && x.tools < oh.tools) } : null; };
   if (!n.heeftResult() && oud && oud.heeftResult()) {
     const r = oud.slot();
     return Object.assign({}, n, { slot: function () { return r; }, heeftResult: function () { return true; } });
@@ -112,12 +145,12 @@ function deelVoorApp(d) {
   let eind = regels.length;
   for (let i = 0; i < regels.length; i++) {
     const kaal = regels[i].replace(/^[\s*_>#-]+/, '');
-    if (/^VRAAG AAN DAVID/i.test(kaal) || /^\[/.test(kaal)) { eind = i; break; }
+    if (/^VRAAG AAN DAVID/i.test(kaal) || /^\[/.test(kaal) || /^mk-werklijst/i.test(kaal)) { eind = i; break; }   // wv4703: de pod maakt van die regel een zin
   }
   // Onvolledige laatste regel die nog een vraagregel of marker kan worden ("VRAAG AA", "[")
   if (eind === regels.length && eind > 0) {
     const kaal = regels[eind - 1].replace(/^[\s*_>#-]+/, '');
-    if (kaal && VRAAG.toLowerCase().indexOf(kaal.toLowerCase()) === 0) eind--;
+    if (kaal && (VRAAG.toLowerCase().indexOf(kaal.toLowerCase()) === 0 || (/^\s*#/.test(regels[eind - 1]) && 'mk-werklijst'.indexOf(kaal.toLowerCase()) === 0))) eind--;
   }
   let t = regels.slice(0, eind).join('\n').replace(/\s+$/, '');
   if (t.length > APP_DEEL_MAX) {

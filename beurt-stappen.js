@@ -125,6 +125,73 @@ function stapVoor(blok) {
   return STAP_ONBEKEND;
 }
 
+// wv4703 (systeemreview 8-12, A3b; ontwerp mk-scripts/systeemreview-0812/bouw/a3/ontwerp.md § 3): HERKOMST van een beurt voor het
+// doorgeefluik zonder vraag. De pod zet een wens over Socev zelf alleen meteen op de werklijst als de beurt niets van derden las (mail,
+// bijlage, WhatsApp, Signal, Telegram, SMS, web, gespreksdumps, raw_input). Deze functie zegt per tool-aanroep 'eigen' of 'derden';
+// ONBEKEND = 'derden' (dicht: dan stelt de pod de oude werklijstvraag). Geen inhoud naar buiten: alleen het oordeel.
+// onvolledig = de invoer van de tool kon niet gelezen worden (te groot, kapot): dan telt alleen een tool die geen invoer nodig heeft.
+const HERKOMST_VAULT = '/opt/data/AI_SecondBrain/';
+// Paden met inhoud van derden (ook binnen de vault): bijlagen (io/<job>/in), ruwe bronnen, gespreksdumps, archief van bronnen, de tijdelijke map.
+// Alleen PADEN: een woord als "mail" in de tekst van een box-rij is geen lezen (kruisproef 25-11 t/m 8-12).
+const HERKOMST_DERDEN_PAD = /(^|[\/\s"'=(])(raw_input|_INBOX|30_Conversaties|Bronnen)(\/|["'\s)]|$)|\/io\/[^\/\s"']+\/in(?![A-Za-z0-9_.-])|(^|[\s"'=(<>])\/tmp\/|(^|[\s"'=(<>])\$\{?TMPDIR/;
+// Bash-stappen (beurt-stappen-tabel) die alleen in Socevs eigen Brain of de werklijst werken.
+const HERKOMST_BASH_EIGEN = { 'zoekt in je Brain': true, 'legt iets vast in je Brain': true, 'zet iets op de lijst': true, 'zet een klus klaar': true };
+// Eigen scripts buiten de beurt-stappen-tabel (kaarten en herinneringen van Socev zelf).
+const HERKOMST_SCRIPT_EIGEN = { 'herinnering.py': true, 'socev-besloot.py': true };
+// Een python-stukje in een heredoc (python3 - <<'EOF' … EOF) telt als eigen als het geen net, proces of databank aanraakt en elk absoluut pad
+// erin in de vault of een geheugenmap ligt (zo schrijft Socev zijn box-rij). Anders derden.
+const HERKOMST_PY_VREEMD = /\b(urllib|requests|http\.client|httpx|socket|subprocess|sqlite3|smtplib|imaplib|psycopg|pg8000|os\.system|os\.popen|os\.exec|pty|ctypes|__import__|exec\s*\(|eval\s*\()/;
+function herkomstPadEigen(p) {
+  const s = String(p == null ? '' : p);
+  if (HERKOMST_DERDEN_PAD.test(s)) return false;
+  if (!s || s.charAt(0) !== '/') return true;   // relatief = in de werkmap (vault)
+  return s.indexOf(HERKOMST_VAULT) === 0 || /\/\.claude\/projects\/[^\/]+\/memory(\/|$)/.test(s);
+}
+function herkomstPyEigen(body) {
+  if (HERKOMST_PY_VREEMD.test(body) || HERKOMST_DERDEN_PAD.test(body)) return false;
+  const abs = body.match(/["'](\/[^"'\n]*)["']/g) || [];
+  return abs.every(function (q) { return herkomstPadEigen(q.slice(1, -1)); });
+}
+function herkomstBash(c) {
+  // heredocs apart: de body van een python-heredoc toetsen, die van cat/tee is tekst (geen lezen)
+  const docs = [];
+  const kaal = c.replace(/(\S+)([^\n]*?)<<-?\s*(['"]?)([A-Za-z_]+)\3([^\n]*)\n([\s\S]*?)\n\s*\4(?=\n|$)/g, function (m, voor, tussen, q, naam, rest, body) {
+    docs.push({ cmd: (voor + tussen).trim(), body: body });
+    return voor + tussen + ' ' + rest;
+  });
+  if (HERKOMST_DERDEN_PAD.test(kaal.replace(/'[^']*'/g, function (q) { return /^'\//.test(q) ? q : "''"; }))) return 'derden';
+  for (const d of docs) {
+    if (/(^|[\s;&|(])(python3?|python3?\.\d+)(\s+-I)?\s+-(\s|$)/.test(d.cmd + ' ') || /(^|[\s;&|(])(python3?)\s*$/.test(d.cmd)) { if (!herkomstPyEigen(d.body)) return 'derden'; }
+    else if (!/(^|[\s;&|(])(cat|tee)\b/.test(d.cmd)) return 'derden';   // een heredoc naar iets anders (node, bash, sh): onbekend
+  }
+  // elk absoluut pad buiten de heredocs moet in de vault, een geheugenmap of een systeemmap (/dev/null, /usr, /bin) liggen
+  const paden = (kaal.match(/(?:^|[\s"'=(<>:])(\/[^\s"'|;&)<>]+)/g) || []).map(function (x) { return x.replace(/^[\s"'=(<>:]/, ''); })
+    .filter(function (x) { return !/^\/(dev\/(null|stdin|stdout|stderr)|usr\/|bin\/)/.test(x) && !/^\/\//.test(x); });
+  if (paden.some(function (x) { return !herkomstPadEigen(x); })) return 'derden';
+  const scripts = kaal.match(/[A-Za-z0-9_.-]+\.(?:py|js|mjs|sh)\b/g) || [];
+  if (scripts.some(function (x) { return Object.hasOwn(HERKOMST_SCRIPT_EIGEN, x); }) && scripts.every(function (x) { return Object.hasOwn(HERKOMST_SCRIPT_EIGEN, x) || HERKOMST_BASH_EIGEN[SCRIPT[x]] === true; })) return 'eigen';
+  if (/\bcurl\b/.test(kaal) && !/\bcurl\b(?![^;&|\n]*\b(?:127\.0\.0\.1|localhost):8080\/(health|agent)\b)/.test(kaal)) {
+    // alleen de eigen gezondheid of het starten van een klus van de pod
+    const rest = kaal.replace(/'[^']*'/g, 'Q').replace(/"(?:\\.|[^"\\])*"/g, 'Q').replace(/\bcurl\b[^;&|\n]*/g, ' ').replace(/\|\s*python3?(\s+-I)?\s+-c\s+Q/g, ' ');
+    const s2 = stapVoorBash(rest);
+    return s2 === null || HERKOMST_BASH_EIGEN[s2] === true ? 'eigen' : 'derden';
+  }
+  // python3 - (heredoc, al getoetst) telt als stil; de rest via de stap-tabel
+  const zonderPy = kaal.replace(/(^|[\s;&|(])python3?(\s+-I)?\s+-(?=\s|$)/g, '$1true');
+  const s = stapVoorBash(zonderPy);
+  return s === null || HERKOMST_BASH_EIGEN[s] === true ? 'eigen' : 'derden';
+}
+function herkomstVoor(blok, onvolledig) {
+  if (!blok || typeof blok !== 'object') return 'derden';
+  const n = String(blok.name || ''), inp = (blok.input && typeof blok.input === 'object') ? blok.input : {};
+  if (/^(Write|Edit|MultiEdit|NotebookEdit|TodoWrite|ToolSearch|Skill|ExitPlanMode|EnterPlanMode)$/.test(n)) return 'eigen';   // schrijven / instructies laden
+  if (onvolledig) return 'derden';
+  if (n === 'Read') return herkomstPadEigen(inp.file_path) ? 'eigen' : 'derden';
+  if (n === 'Grep' || n === 'Glob') return herkomstPadEigen(inp.path || '') && !HERKOMST_DERDEN_PAD.test(String(inp.glob || '')) ? 'eigen' : 'derden';
+  if (n === 'Bash') { try { return herkomstBash(String(inp.command || '')); } catch (e) { return 'derden'; } }
+  return 'derden';   // web, playwright, MCP (Todoist, databank, n8n), Agent/Task, onbekend
+}
+
 // Eén logboekregel (JSON) verwerken in de staat. Alleen regels met tijdstempel >= vanafMs (de start van deze beurt).
 function verwerkRegel(st, regel, vanafMs, nu) {
   let o; try { o = JSON.parse(regel); } catch (e) { return; }
@@ -225,4 +292,4 @@ function fsLezer(fs) {
   };
 }
 
-module.exports = { stapVoor, stappenUitslag, verwerkRegel, volg, fsLezer, STAP_ONBEKEND, STAP_ANTWOORD, SKILL, SCRIPT };
+module.exports = { stapVoor, stappenUitslag, verwerkRegel, volg, fsLezer, herkomstVoor, STAP_ONBEKEND, STAP_ANTWOORD, SKILL, SCRIPT };
