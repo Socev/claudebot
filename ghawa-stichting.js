@@ -22,6 +22,7 @@ const BRONNEN = {
   notulen: path.join(GH, 'Notulen'),
   personen: path.join('20_Prive', 'Gambia', 'Personen'),
   anbi: path.join(GH, 'Bronnen', 'Stichting GHAWA - ANBI-stukken van ghawa.org'),
+  stukken: path.join(GH, 'Bronnen', 'Stichting GHAWA - stukken'),   // wv2887: stukken die alleen in de vault staan (akte, jaarrekeningen …)
 };
 const MAANDEN = { januari: 1, februari: 2, maart: 3, april: 4, mei: 5, juni: 6, juli: 7, augustus: 8, september: 9, oktober: 10, november: 11, december: 12 };
 const IBAN = /\b[A-Z]{2}\d{2}\s?[A-Z]{4}(?:\s?\d){6,}\b/g;
@@ -306,26 +307,83 @@ function basisGhawa(ghawaMd) {
 }
 
 // ── 2. statuten en ANBI: stukken ──
-function anbiStukken(site, vault) {
+// wv2887: naast de site ook de vaultmap "Stichting GHAWA - stukken". Een stuk dat alleen daar staat telt als "er" (met tekstlink),
+// met site: false ("op de site: nee"). Herkenning op de bestandsnaam (pdf/docx; tekst = zelfde naam .md):
+//   akte · kvk · jaarrekening|jaarverslag JJJJ (concept als "concept" in de naam) · beleidsplan JJJJ · pubplicht|publicatieplicht JJJJ
+//   notulen … jaarrekening JJJJ → alleen een regel bij dat jaar.
+function vaultStukken(vault) {
+  let namen = [];
+  try { namen = fs.readdirSync(path.join(vault || '', BRONNEN.stukken)); } catch (e) { return []; }
+  const uit = [];
+  for (const n of namen.sort()) {
+    if (!/\.(pdf|docx?)$/i.test(n)) continue;
+    const p = path.join(BRONNEN.stukken, n);
+    try { if (!fs.lstatSync(path.join(vault, p)).isFile()) continue; } catch (e) { continue; }
+    const md = p.replace(/\.[a-z]+$/i, '.md');
+    let tekst = null; try { if (fs.lstatSync(path.join(vault, md)).isFile()) tekst = md.replace(/\.md$/, ''); } catch (e) { /* geen tekstversie */ }
+    const l = n.toLowerCase(), datum = isoDatum(n);
+    const concept = /concept/.test(l);
+    let m;
+    if (/notulen/.test(l)) { m = /(?:jaarrekening|jaarverslag)\D{0,3}(\d{4})/.exec(l); uit.push({ soort: 'notulen', jaar: m ? Number(m[1]) : null, concept, vault: p, tekst, datum }); continue; }
+    if (/\bakte\b/.test(l)) { uit.push({ soort: 'akte', concept, vault: p, tekst, datum }); continue; }
+    if (/\bkvk/.test(l)) { uit.push({ soort: 'kvk', concept, vault: p, tekst, datum }); continue; }
+    if ((m = /(?:jaarrekening|jaarverslag)\D{0,3}(\d{4})/.exec(l))) { uit.push({ soort: 'jaarstuk', jaar: Number(m[1]), concept, vault: p, tekst, datum }); continue; }
+    if ((m = /beleidsplan\D{0,3}(\d{4})/.exec(l))) { uit.push({ soort: 'beleidsplan', jaar: Number(m[1]), concept, vault: p, tekst, datum }); continue; }
+    if ((m = /(?:pubplicht|publicatieplicht)\D{0,3}(\d{4})/.exec(l))) { uit.push({ soort: 'publicatieplicht', jaar: Number(m[1]), concept, vault: p, tekst, datum }); continue; }
+  }
+  return uit;
+}
+const datumNl = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? Number(m[3]) + '-' + Number(m[2]) + '-' + m[1] : ''; };
+function anbiStukken(site, vault, vandaag) {
   const best = new Map((site && site.anbiBestanden) || []);   // 'public/anbi/x.pdf' → blob
+  const siteGelezen = !!site;
   const er = (n) => best.has('public/anbi/' + n);
   const inVault = (n) => { const p = path.join(BRONNEN.anbi, n); try { return fs.lstatSync(path.join(vault, p)).isFile() ? p : null; } catch (e) { return null; } };
   const url = (n) => 'https://www.ghawa.org/anbi/' + n;
   const meta = (pag) => { const m = /<p class="document-meta">([\s\S]*?)<\/p>/.exec((site && site.anbi && site.anbi[pag]) || ''); return m ? platte(m[1]) : ''; };
+  const vs = vaultStukken(vault);
+  const vEen = (soort, jaar) => vs.filter((x) => x.soort === soort && (jaar == null || x.jaar === jaar));
   const stukken = [];
   const zet = (soort, titel, n, extra) => stukken.push(Object.assign({ soort, titel, status: n && er(n) ? 'er' : 'ontbreekt', url: n && er(n) ? url(n) : null, vault: n ? inVault(n) : null,
-    tekst: n ? (inVault(n.replace(/\.pdf$/, '.md')) || '').replace(/\.md$/, '') || null : null }, extra || {}));
-  zet('statuten', 'Statuten', 'statuten.pdf', { toelichting: (meta('statuten') || '') + (er('statuten.pdf') ? ' · Word-versie op ghawa.org; de getekende akte van de notaris staat niet in de Second Brain' : '') });
+    tekst: n ? (inVault(n.replace(/\.pdf$/, '.md')) || '').replace(/\.md$/, '') || null : null, site: siteGelezen ? !!(n && er(n)) : null }, extra || {}));
+  const uitVault = (soort, titel, x, toelichting, status) => stukken.push({ soort, titel, status: status || (x.concept ? 'concept' : 'er'), url: null, vault: x.vault, tekst: x.tekst,
+    site: siteGelezen ? false : null, toelichting });
+  const akte = vEen('akte')[0];
+  zet('statuten', 'Statuten', 'statuten.pdf', { toelichting: (meta('statuten') || '') + (er('statuten.pdf') ? ' · Word-versie op ghawa.org' + (akte ? '' : '; de getekende akte van de notaris staat niet in de Second Brain') : '') });
+  if (akte) uitVault('akte', 'Akte van oprichting met statuten', akte, ['getekend afschrift van de notaris', datumNl(akte.datum)].filter(Boolean).join(', '));
+  for (const k of vEen('kvk')) uitVault('kvk', 'KvK-uittreksel', k, ['uittreksel', datumNl(k.datum)].filter(Boolean).join(' van '));
+  // beleidsplan: site (2023 = verouderd), tenzij de vault een nieuwer plan heeft
   zet('beleidsplan', 'Beleidsplan', 'beleidsplan.pdf', { toelichting: (meta('beleidsplan') || '') });
   const bp = stukken[stukken.length - 1];
-  if (bp.status === 'er' && /2023/.test(bp.toelichting)) { bp.status = 'verouderd'; bp.toelichting += ' · het beleidsplan is van 2023; een actueel plan staat niet in de Second Brain'; }
-  const jaren = [...best.keys()].map((k) => /^public\/anbi\/pubplicht-(\d{4})\.pdf$/.exec(k)).filter(Boolean).map((m) => Number(m[1])).sort();
+  const bpSiteJaar = Number((/(20\d{2})/.exec(bp.toelichting) || [])[1]) || null;
+  const bpVault = vEen('beleidsplan').filter((x) => !x.concept).sort((a, b) => b.jaar - a.jaar)[0];
+  if (bpVault && (!bpSiteJaar || bpVault.jaar > bpSiteJaar || bp.status !== 'er')) {
+    stukken.pop();
+    uitVault('beleidsplan', 'Beleidsplan ' + bpVault.jaar, bpVault, bp.status === 'er' ? 'op ghawa.org staat nog het plan van ' + (bpSiteJaar || 'eerder') : 'staat alleen in de Second Brain');
+  } else if (bp.status === 'er' && /2023/.test(bp.toelichting)) { bp.status = 'verouderd'; bp.toelichting += ' · het beleidsplan is van 2023; een actueel plan staat niet in de Second Brain'; }
+  // publicatieplicht per jaar: site, aangevuld of gecorrigeerd uit de vault
+  const pubV = new Map(vEen('publicatieplicht').filter((x) => !x.concept).map((x) => [x.jaar, x]));
+  const jaren = [...new Set([...best.keys()].map((k) => /^public\/anbi\/pubplicht-(\d{4})\.pdf$/.exec(k)).filter(Boolean).map((m) => Number(m[1])).concat([...pubV.keys()]))].sort();
   for (const j of jaren) {
     const n = 'pubplicht-' + j + '.pdf', vorig = 'public/anbi/pubplicht-' + (j - 1) + '.pdf';
-    const zelfde = best.has(vorig) && best.get(vorig) === best.get('public/anbi/' + n);
+    const zelfde = er(n) && best.has(vorig) && best.get(vorig) === best.get('public/anbi/' + n);
+    const v = pubV.get(j);
+    if (v && (!er(n) || zelfde)) { uitVault('publicatieplicht', 'Publicatieplicht ' + j, v, 'standaardformulier ANBI over ' + j + (zelfde ? '; op ghawa.org staat onder ' + j + ' nog het formulier van ' + (j - 1) : '')); continue; }
     zet('publicatieplicht', 'Publicatieplicht ' + j, n, zelfde ? { status: 'twijfel', toelichting: 'hetzelfde bestand als ' + (j - 1) + ' (byte voor byte); het formulier over ' + j + ' lijkt nog niet geplaatst' } : { toelichting: 'standaardformulier ANBI over ' + j });
   }
-  zet('jaarverslag', 'Jaarverslag 2025', null, { toelichting: 'concept van André (maart 2026) staat alleen als mail in de Second Brain; of het op 25-3-2026 is vastgesteld is niet vast te stellen' });
+  // jaarrekeningen uit de vault; het vorige jaar moet er altijd een regel hebben (ANBI: verantwoording vóór 1 juli)
+  const jr = vEen('jaarstuk');
+  const vorigJaar = Number(String(vandaag || new Date().toISOString()).slice(0, 4)) - 1;
+  const jrJaren = [...new Set(jr.map((x) => x.jaar).concat([vorigJaar]))].sort();
+  for (const j of jrJaren) {
+    const vast = jr.filter((x) => x.jaar === j && !x.concept).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0];
+    const con = jr.filter((x) => x.jaar === j && x.concept).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0];
+    const not = vEen('notulen', j)[0];
+    const notR = not ? (not.concept ? 'notulen van de vaststelling alleen als concept' : 'notulen van de vaststelling er') : null;
+    if (vast) uitVault('jaarstuk', 'Jaarrekening ' + j, vast, [datumNl(vast.datum) ? 'van ' + datumNl(vast.datum) : '', notR].filter(Boolean).join(' · '));
+    else if (con) uitVault('jaarstuk', 'Jaarrekening ' + j, con, ['alleen een concept' + (datumNl(con.datum) ? ' (' + datumNl(con.datum) + ')' : ''), 'een vastgestelde versie staat niet in de Second Brain', notR].filter(Boolean).join(' · '), 'concept');
+    else stukken.push({ soort: 'jaarstuk', titel: 'Jaarrekening ' + j, status: 'ontbreekt', url: null, vault: null, tekst: null, site: siteGelezen ? false : null, toelichting: 'staat niet in de Second Brain' });
+  }
   return stukken;
 }
 
@@ -394,7 +452,7 @@ function route(scherm, v) {
       mijlpalen: mijlpalenMet(d.mijlpalen, v.vandaag), mijlpalen_bron: pad(BRONNEN.project) };   // wv3965: einde + loopt_uit
   }
   if (scherm === 'stichting') {
-    const stukken = anbiStukken(site, v.vault);
+    const stukken = anbiStukken(site, v.vault, v.vandaag);
     return { basis: Object.assign({}, d.basis, kvkRsin(site)), stukken, site_gelezen: !!site,
       ontbreekt: stukken.filter((s) => s.status !== 'er').length,
       bestuur: { ghawa: d.ghawaBestuur.filter((p) => /^(voorzitter|penningmeester|secretaris)$/.test(p.rol)), ecg: d.ecgBestuur.filter((p) => p.organisatie === 'ECG Foundation'), ecg_uitvoerend: d.ecgBestuur.filter((p) => p.organisatie !== 'ECG Foundation') },
@@ -432,4 +490,4 @@ function route(scherm, v) {
   return null;
 }
 
-module.exports = { leesVault, route, bewaar, leesDb, SCHEMA, BRONNEN, isoDatum, tabellen, sectie, ontlink, eigenaren, donatiedoelen, statutenDoel, mijlpalen, mijlpaalEinde, mijlpalenMet, volgendeMijlpalen, mijlpalenUitVault, bewakerKoppel, anbiStukken, bestuurEcg, bestuurGhawa };
+module.exports = { leesVault, route, bewaar, leesDb, SCHEMA, BRONNEN, isoDatum, tabellen, sectie, ontlink, eigenaren, donatiedoelen, statutenDoel, mijlpalen, mijlpaalEinde, mijlpalenMet, volgendeMijlpalen, mijlpalenUitVault, bewakerKoppel, anbiStukken, vaultStukken, bestuurEcg, bestuurGhawa };

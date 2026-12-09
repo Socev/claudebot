@@ -98,9 +98,10 @@ test('Actie-Bewaker: alleen GHAWA, nooit privé; gekoppeld op bron en tekst, de 
 
 test('statuten en ANBI: stukken (er, verouderd, byte-gelijk jaarformulier, ontbreekt), KvK, bestuur; geen rekeningnummer', () => {
   const v = vault(); const d = S.leesVault(v);
-  const r = S.route('stichting', { data: d, site: SITE, vault: v });
+  const r = S.route('stichting', { vandaag: '2026-06-01', data: d, site: SITE, vault: v });
   const st = Object.fromEntries(r.stukken.map((x) => [x.titel, x.status]));
-  assert.deepStrictEqual(st, { Statuten: 'er', Beleidsplan: 'verouderd', 'Publicatieplicht 2023': 'er', 'Publicatieplicht 2024': 'twijfel', 'Jaarverslag 2025': 'ontbreekt' });
+  assert.deepStrictEqual(st, { Statuten: 'er', Beleidsplan: 'verouderd', 'Publicatieplicht 2023': 'er', 'Publicatieplicht 2024': 'twijfel', 'Jaarrekening 2025': 'ontbreekt' });
+  assert.match(r.stukken[0].toelichting, /getekende akte van de notaris staat niet/);
   const s0 = r.stukken[0];
   assert.match(s0.vault, /ANBI-stukken van ghawa\.org\/statuten\.pdf$/);
   assert.match(s0.tekst, /statuten$/);
@@ -115,6 +116,43 @@ test('statuten en ANBI: stukken (er, verouderd, byte-gelijk jaarformulier, ontbr
   const z = S.route('stichting', { data: d, site: null, vault: v });
   assert.strictEqual(z.site_gelezen, false);
   assert.ok(z.stukken.every((x) => x.status === 'ontbreekt'));
+});
+
+// wv2887: stukken die alleen in de vault staan (map "Stichting GHAWA - stukken") tellen als er, met tekstlink en site: false
+test('statuten en ANBI: stukken uit de vault (akte, kvk, jaarrekening vast/concept, nieuwer beleidsplan, jaarformulier dat op de site fout staat)', () => {
+  const v = vault(); const d = S.leesVault(v);
+  const M = '10_Zakelijk/GHAWA-ECG/Bronnen/Stichting GHAWA - stukken/';
+  const zet = (n, t) => { fs.mkdirSync(path.join(v, M), { recursive: true }); fs.writeFileSync(path.join(v, M, n), t); };
+  zet('Stichting GHAWA - 2020-01-01 - Akte van oprichting met statuten (proefnotaris).pdf', '%PDF'); zet('Stichting GHAWA - 2020-01-01 - Akte van oprichting met statuten (proefnotaris).md', '# t');
+  zet('Stichting GHAWA - 2020-01-02 - KvK-uittreksel 12345678.pdf', '%PDF');
+  zet('Stichting GHAWA - 2025-04-01 - Jaarrekening 2024 (proef).pdf', '%PDF'); zet('Stichting GHAWA - 2025-04-01 - Jaarrekening 2024 (proef).md', '# t');
+  zet('Stichting GHAWA - 2026-03-24 - Jaarrekening 2025 CONCEPT (proef).pdf', '%PDF'); zet('Stichting GHAWA - 2026-03-24 - Jaarrekening 2025 CONCEPT (proef).md', '# t');
+  zet('Stichting GHAWA - 2026-03-18 - Notulen vaststelling jaarrekening 2025 (concept).pdf', '%PDF');
+  zet('beleidsplan-2026.pdf', '%PDF'); zet('beleidsplan-2026.md', '# t');
+  zet('pubplicht-2024.pdf', '%PDF');
+  zet('Losse notitie.md', '# alleen tekst, geen stuk');
+  fs.symlinkSync('/etc/hostname', path.join(v, M, 'jaarrekening-2019.pdf'));   // symlink telt niet
+  const r = S.route('stichting', { vandaag: '2026-06-01', data: d, site: SITE, vault: v });
+  const st = Object.fromEntries(r.stukken.map((x) => [x.titel, [x.status, x.site]]));
+  assert.deepStrictEqual(st, { Statuten: ['er', true], 'Akte van oprichting met statuten': ['er', false], 'KvK-uittreksel': ['er', false], 'Beleidsplan 2026': ['er', false],
+    'Publicatieplicht 2023': ['er', true], 'Publicatieplicht 2024': ['er', false], 'Jaarrekening 2024': ['er', false], 'Jaarrekening 2025': ['concept', false] });
+  const by = Object.fromEntries(r.stukken.map((x) => [x.titel, x]));
+  assert.ok(!/staat niet in de Second Brain/.test(by.Statuten.toelichting), 'akte er: geen "staat niet" meer');
+  assert.strictEqual(by['Akte van oprichting met statuten'].tekst, M + 'Stichting GHAWA - 2020-01-01 - Akte van oprichting met statuten (proefnotaris)');
+  assert.strictEqual(by['KvK-uittreksel'].tekst, null);
+  assert.strictEqual(by['Akte van oprichting met statuten'].url, null);
+  assert.match(by['Beleidsplan 2026'].toelichting, /nog het plan van 2023/);
+  assert.match(by['Publicatieplicht 2024'].toelichting, /nog het formulier van 2023/);
+  assert.match(by['Jaarrekening 2025'].toelichting, /alleen een concept.*notulen van de vaststelling alleen als concept/);
+  assert.strictEqual(r.ontbreekt, 1);
+  // zonder site: vaultstukken blijven er, site onbekend (null)
+  const z = S.route('stichting', { vandaag: '2026-06-01', data: d, site: null, vault: v });
+  assert.deepStrictEqual(z.stukken.filter((x) => x.status === 'er').map((x) => [x.titel, x.site]), [['Akte van oprichting met statuten', null], ['KvK-uittreksel', null], ['Beleidsplan 2026', null], ['Publicatieplicht 2024', null], ['Jaarrekening 2024', null]]);
+  // een vastgestelde jaarrekening 2025 erbij: concept telt niet meer
+  zet('Stichting GHAWA - 2026-05-01 - Jaarrekening 2025 (vastgesteld).pdf', '%PDF');
+  const r2 = S.route('stichting', { vandaag: '2026-06-01', data: d, site: SITE, vault: v });
+  assert.strictEqual(r2.stukken.find((x) => x.titel === 'Jaarrekening 2025').status, 'er');
+  assert.strictEqual(r2.ontbreekt, 0);
 });
 
 test('mensen: naam + rol + pagina, nooit tekst van een persoonspagina; fondsen alleen echte gevers', () => {
