@@ -551,6 +551,13 @@ jobs:
         run: |
           sudo apt-get install -y -qq acl >/dev/null 2>&1 || true
           bash test/ovis-code.sh
+      # Eén kaartje per App (wv4727, systeemreview C1c): apps/<id>.json is de bron van de registerregel (code-apps.js), APP_IDS (app-vast.js),
+      # RELEASE_OPTIONEEL (uitrol.sh) en de Voor jou-groep (vj-groep.js). Rood als handwerk afwijkt van een kaartje of een nieuwe App geen kaartje heeft.
+      - name: "apps-manifest (wv4727, één kaartje per App)"
+        if: ${{ !cancelled() }}
+        run: |
+          node tools/apps-manifest.js --toets
+          node --test test/apps-manifest.test.js
       # Promedico-agenda-ontvanger (wv3132): geheim (401), strikte vorm (400), grootte, volgorde per datum, tekstzeef, pagina, plus 6 kruisproeven.
       - name: "promedico-agenda (wv3132, ontvanger Chrome-extensie)"
         if: ${{ !cancelled() }}

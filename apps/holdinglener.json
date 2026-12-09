@@ -1,0 +1,44 @@
+{
+  "id": "holdinglener",
+  "naam": "HoldingLener",
+  "opmerking": "Proefkaartje C1c (wv4727, 9-12-2026). Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js, en draai node tools/apps-manifest.js --schrijf.",
+  "code_apps": {
+    "groep": "app",
+    "wat": "Al Davids leningen op één plek, vanuit elke positie (privé, Holding, BV's, Groep): saldo, schema, beide kanten",
+    "waar": "app › Apps (tab holdinglener); data pod `/opt/data/holdinglener`",
+    "adressen": [],
+    "inlog": false,
+    "repos": [
+      "socev-app",
+      "claudebot",
+      "Ovis-HoldingLener"
+    ],
+    "pages": [],
+    "workers": [],
+    "code": "`holdinglener.js`",
+    "voorvoegsels": [
+      "holdinglener",
+      "ovis-holdinglener"
+    ],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "holdinglener"
+  },
+  "app_ids": true,
+  "release": [
+    "holdinglener.js",
+    "holdinglener-contract.js",
+    "holdinglener-rapport.js"
+  ],
+  "uitleg_release": {
+    "holdinglener.js": "wv4440: Apps › HoldingLener, /app/holdinglener en /smal/holdinglener; ontbreekt hij, dan 404.",
+    "holdinglener-contract.js": "wv4443: contracttekst nieuwe lening (Davids sjablonen); ontbreekt hij, dan geen contract (de rest van HoldingLener werkt).",
+    "holdinglener-rapport.js": "wv4446: rapporten voor de boekhouder (markdown → pdf/Word/Excel via omzet.js); ontbreekt hij, dan geen rapporten (de rest werkt)."
+  },
+  "vj_groep": "geld",
+  "app": {
+    "tegel": "holdinglener",
+    "skill": "holdinglener-lezen",
+    "plek": "apps"
+  }
+}
