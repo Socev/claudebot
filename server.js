@@ -378,10 +378,14 @@ function mkTekstHealth() {
     mkTekstStand.drift_t = Date.now();
     try { mkTekstStand.drift = MK_TEKST.grondwetDrift(path.join(VAULT, '00_Systeem', 'Grondwet-kern.md'), SERVER_ECHT ? '/opt/data/mk-scripts/grondwet-blok.txt' : ''); }
     catch (e) { mkTekstStand.drift = { drift: true, fout: 'niet te meten' }; }
+    // wv4708: Davids lijnen letterlijk in de kopie, het grondwet-blok (rijen, subagents) en bovenaan de vault-CLAUDE.md (Socev)
+    try { mkTekstStand.lijnen = typeof MK_TEKST.lijnenDrift === 'function' ? MK_TEKST.lijnenDrift({ claudeMd: path.join(VAULT, 'CLAUDE.md'),
+      kopie: SERVER_ECHT ? '/opt/data/mk-scripts/davids-lijnen.txt' : '', grondwetblok: SERVER_ECHT ? '/opt/data/mk-scripts/grondwet-blok.txt' : '' }) : null; }
+    catch (e) { mkTekstStand.lijnen = { drift: true, fout: 'niet te meten' }; }
   }
   return { module: !!MK_TEKST, geheugen_pad: MK_GEHEUGEN, geheugen: mkTekstStand.geheugen, geheugen_t: mkTekstStand.geheugen_t, mk_runs: mkTekstStand.mk_runs,
     smal_runs: mkTekstStand.smal_runs, zonder_geheugen: mkTekstStand.zonder_geheugen, grondwet_drift: mkTekstStand.drift ? !!mkTekstStand.drift.drift : null,
-    grondwet: mkTekstStand.drift };
+    grondwet: mkTekstStand.drift, lijnen: mkTekstStand.lijnen || null };
 }
 const managersPoortBoxDag = {};
 async function managersPoortToets(chatId) {
@@ -8289,6 +8293,9 @@ async function appApparaatOpen(req, res, reg, a, s, d) {
 
 // ── fase 3: gesprek (bouwplan § 4.5, § 4.7, § 4.8) ──
 function appOmlijsting() {
+  // wv4708 (systeemreview B2): de vaste omlijsting komt uit de release (mk-tekst.js OMLIJSTING: geen debug-bot, geen "hoort op het
+  // hoofdkanaal"); het oude bestand alleen als de module ontbreekt.
+  if (typeof MK_TEKST !== 'undefined' && MK_TEKST && typeof MK_TEKST.OMLIJSTING === 'string' && MK_TEKST.OMLIJSTING.length > 100) return MK_TEKST.OMLIJSTING;
   try { const t = fs.readFileSync(APP_OMLIJSTING, 'utf8').replace(/\s+$/, ''); return t.length > 100 ? t : ''; } catch (e) { return ''; }
 }
 // Zelfde herkenning als de hoofdbot (n8n "Claude via Telegram" > Opmaak): precies één regel VRAAG AAN DAVID:, niet
@@ -8768,7 +8775,7 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
 }
 function appStartFout(res, st) {
   if (st.fout === 'noodstop') return appWeiger(res, 503, 'de app staat uit (noodstop)', 'app-uit (tijdens het verzoek)');
-  if (st.fout === 'omlijsting') return appWeiger(res, 503, 'de machinekamer-omlijsting ontbreekt op de pod; gebruik de debug-bot', 'omlijsting ontbreekt');
+  if (st.fout === 'omlijsting') return appWeiger(res, 503, 'de machinekamer-omlijsting ontbreekt op de pod', 'omlijsting ontbreekt');
   if (st.fout === 'werkbestanden') { res._app.reden = 'werkbestanden afgekeurd'; return appStuur(res, 409, { ok: false, fout: CODE_POD.CODE_WERK_TEKST, werkbestanden: true }); }   // wv3227
   if (st.fout === 'draad dicht') return appWeiger(res, 409, 'deze draad is gesloten; heropen hem eerst', 'code draad dicht');   // wv3243
   if (st.fout === 'bestanden') return appWeiger(res, 500, 'de bestanden konden op de pod niet klaargezet worden; probeer het opnieuw', 'bestanden klaarzetten');

@@ -101,6 +101,27 @@ if (fs.existsSync('/opt/data/AI_SecondBrain/00_Systeem/Grondwet-kern.md') && fs.
   r = M.grondwetDrift('/opt/data/AI_SecondBrain/00_Systeem/Grondwet-kern.md', '/opt/data/mk-scripts/grondwet-blok.txt');
   toets('pod: vaste kopie gelijk aan vault en mk-scripts/grondwet-blok.txt', r.drift === false, r);
 }
+// ── wv4708 (systeemreview B2): Davids lijnen vooraan bij elke partij, omlijsting uit de release ──
+{
+  const ins = M.args('mk', { vault: V, geheugen: G, geheugenOk: true })[3];
+  toets('wv4708: LIJNEN begint met DAVIDS LIJNEN v1, 8 genummerde regels, geen BSN/filterregel (wacht op Davids kaart)',
+    M.LIJNEN.indexOf('DAVIDS LIJNEN v1') === 0 && (M.LIJNEN.match(/^\d+\. /gm) || []).length === 8 && !(M.LIJNEN.match(/^\d+\. .*$/gm) || []).some(function (r) { return /filter|masker|BSN/i.test(r); }), M.LIJNEN.slice(0, 80));
+  toets('wv4708: mk-instructie bevat de lijnen ná de grondwet, zonder @@', ins.indexOf(M.LIJNEN) > ins.indexOf(M.GRONDWET) && ins.indexOf('@@') < 0);
+  toets('wv4708: subagentregel noemt grondwet-blok én Davids lijnen', /het grondwet-blok en Davids lijnen hieronder/.test(ins));
+  toets('wv4708: regel stroom-naar-david.py vóór oplevering', /stroom-naar-david\.py/.test(ins) && /wat erbij komt en wat ervoor weggaat/.test(ins));
+  toets('wv4708: OMLIJSTING zonder debug-bot, CLAUDE.md of terugsturen naar het hoofdkanaal; wel box en doorzetten',
+    /^\[MACHINEKAMER\]/.test(M.OMLIJSTING) && !/debug-bot|CLAUDE\.md|hoofdkanaal thuishoort|beantwoord hem niet hier/i.test(M.OMLIJSTING) &&
+    /Meldingen\/machinekamer\.md/.test(M.OMLIJSTING) && /stuur hem niet naar het andere gesprek/.test(M.OMLIJSTING) && /De vraag van David:$/.test(M.OMLIJSTING));
+  const L = path.join(D, 'lijnen.txt'), B = path.join(D, 'blok.txt'), C = path.join(D, 'CLAUDE.md');
+  fs.writeFileSync(L, M.LIJNEN + '\n'); fs.writeFileSync(B, '```\nGRONDWET\n```\n\n```\n' + M.LIJNEN + '\n```\n'); fs.writeFileSync(C, '# x\n\n```\n' + M.LIJNEN + '\n```\n');
+  r = M.lijnenDrift({ kopie: L, grondwetblok: B, claudeMd: C }); toets('lijnenDrift: drie kopieën gelijk', r.drift === false && r.kopie === 'gelijk' && r.grondwetblok === 'gelijk' && r.claude_md === 'gelijk', r);
+  fs.writeFileSync(C, '# x\n'); r = M.lijnenDrift({ kopie: L, grondwetblok: B, claudeMd: C }); toets('lijnenDrift: blok weg uit CLAUDE.md = drift', r.drift === true && r.claude_md === 'wijkt af', r);
+  r = M.lijnenDrift({ claudeMd: path.join(D, 'weg.md') }); toets('lijnenDrift: onleesbaar = drift; leeg pad = niet gemeten', r.drift === true && r.claude_md === 'onleesbaar' && r.kopie === undefined, r);
+  if (fs.existsSync('/opt/data/mk-scripts/davids-lijnen.txt')) {
+    r = M.lijnenDrift({ kopie: '/opt/data/mk-scripts/davids-lijnen.txt', grondwetblok: '/opt/data/mk-scripts/grondwet-blok.txt' });
+    toets('pod: LIJNEN gelijk aan mk-scripts/davids-lijnen.txt en het grondwet-blok', r.drift === false, r);
+  }
+}
 
 // ── server.js ──
 const src = fs.readFileSync('server.js', 'utf8');

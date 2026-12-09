@@ -51,7 +51,8 @@ fs.symlinkSync('/opt/data/socev-app-data/vendor', path.join(DATA, 'vendor'));   
 const UIT = path.join(W, 'app-uit');
 const TEAM = 'https://huisdokter.cloudflareaccess.com', AUD = 'a'.repeat(64), CLIENT = 'proefclient.access', POORT = 'p'.repeat(64);
 fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ access_team: TEAM, access_aud: AUD, servicetoken_client_id: CLIENT }));
-const OMLIJST = fs.readFileSync('/opt/data/socev-app-data/machinekamer-omlijsting.txt', 'utf8');
+// wv4708: de omlijsting komt uit de release (mk-tekst.js OMLIJSTING); het bestand is alleen nog de terugval zonder module
+const OMLIJST = require(path.join(process.cwd(), 'mk-tekst.js')).OMLIJSTING + '\n';
 fs.writeFileSync(path.join(DATA, 'machinekamer-omlijsting.txt'), OMLIJST);
 const LOGDIR = path.join(W, 'app-log');
 // Broedstoof (wv92): echte ideeënbus als kopie; databank nagebootst
@@ -1620,6 +1621,7 @@ async function bewijs(o) {
     fs.renameSync(path.join(DATA, 'machinekamer-omlijsting.txt'), path.join(DATA, 'omlijsting.weg'));
     r = await vraag('POST', '/app/beurt', { beurt_id: bid(), kanaal: 'machinekamer', tekst: 'x' }, { pot: M.jar });
     fs.renameSync(path.join(DATA, 'omlijsting.weg'), path.join(DATA, 'machinekamer-omlijsting.txt'));
+    // wv4708: in productie komt de omlijsting uit de release (MK_TEKST.OMLIJSTING); dit knipsel heeft geen MK_TEKST, dus de terugval op het bestand
     toets('9 omlijsting ontbreekt -> machinekamer 503 (nooit zonder omlijsting)', r.status === 503 && /omlijsting/.test(r.j.fout), JSON.stringify(r.j));
     // app-log onschrijfbaar: beurt werkt door, niets crasht
     fs.chmodSync(path.join(LOGDIR, 'hoofd.jsonl'), 0o400); fs.chmodSync(LOGDIR, 0o500);

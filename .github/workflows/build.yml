@@ -539,6 +539,11 @@ jobs:
         run: |
           sudo apt-get install -y -qq acl >/dev/null 2>&1 || true
           bash test/mk-tekst.sh
+      # wv4708 (systeemreview B2): filterwacht — meer regels met filtertaal (masker, redact, afscherm, patiëntfilter ...) dan de basis = rood.
+      # Davids lijn: naar hem toe nooit filteren; naar derden mag, met reden in test/filterwacht-basis.txt.
+      - name: "filterwacht (wv4708, Davids lijn: voor hem nooit filteren)"
+        if: ${{ !cancelled() }}
+        run: bash test/filterwacht.sh
       # wv3227: OVIS Code fase 1 — register (prefix-vrij, Pages/Workers bij één app), werkbestanden (symlink/rechten/eigenaar = beurt start niet),
       # machinekamer-klasse alleen voor een app-beurt op code-<id> uit het register (kruisproeven), 2 tegelijk, /run en /agent geweigerd.
       - name: "ovis-code (wv3227, OVIS Code fase 1)"
