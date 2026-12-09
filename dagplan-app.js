@@ -27,7 +27,8 @@ const ERBIJ_TEKST_MAX = 300;
 const ERBIJ_OPEN_MAX = 30;
 const ERBIJ_BEWAAR_MS = 7 * 24 * 60 * MIN;
 const ERBIJ_TE_LAAT_MS = 2 * 60 * MIN;     // daarna "(te laat, gepland HH:MM)" erbij
-const ERBIJ_BOX_MS = 30 * MIN;             // zo lang mislukt = één box-rij
+const ERBIJ_BOX_MS = 30 * MIN;
+const ERBIJ_OP_MAX_MS = 61 * 24 * 60 * MIN;   // wv4714: getimed seintje bij een kaart hooguit ± 60 dagen vooruit             // zo lang mislukt = één box-rij
 const WAKKER_VAN = 7 * 60, WAKKER_TOT = 22 * 60 + 59;   // een uur zonder dagdeel valt hierin (minuten)
 // Tikvensters van de heartbeat (minuten na middernacht): [begin, einde, tik-uren die die tik uitvoert]
 const TIKKEN = [[7 * 60 + 5, 7 * 60 + 20, 7 * 60 + 5], [8 * 60, 8 * 60 + 20, 8 * 60], [12 * 60, 12 * 60 + 20, 12 * 60],
@@ -213,8 +214,10 @@ function maak(o) {
   }
   function opruim(st, nu) { st.items = st.items.filter(function (x) { return x.status === 'open' || nu - Date.parse(x.wanneer) < ERBIJ_BEWAAR_MS; }); }
   function zichtbaar(nu) {
-    const v = ams(nu).ymd;
-    return leesStaat().items.filter(function (x) { return x.status === 'open' || (x.status === 'verstuurd' && ams(Date.parse(x.wanneer)).ymd === v); })
+    const v = ams(nu).ymd, morgen = ymdPlus(v, 1);
+    // B4b (wv4714): een herinnering bij een Voor jou-kaart (x.kaart) staat al als kaart in beeld: hier niet nog eens; en alleen vandaag/morgen
+    return leesStaat().items.filter(function (x) { return !x.kaart && ams(Date.parse(x.wanneer)).ymd <= morgen; })
+      .filter(function (x) { return x.status === 'open' || (x.status === 'verstuurd' && ams(Date.parse(x.wanneer)).ymd === v); })
       .map(function (x) { const a = ams(Date.parse(x.wanneer)); return { id: x.id, tijd: hhmm(a.h, a.m), dag: a.ymd === v ? 'vandaag' : 'morgen', tekst: x.tekst, open: x.status === 'open', zelf: true }; });
   }
   function erbij(zin) {
@@ -233,6 +236,30 @@ function maak(o) {
     const a = ams(t.wanneer);
     log({ erbij: item.id, om: hhmm(a.h, a.m) });
     return { ok: true, id: item.id, tijd: hhmm(a.h, a.m), dag: a.ymd === ams(nu).ymd ? 'vandaag' : 'morgen', tekst: item.tekst };
+  }
+  // B4b (wv4714, systeemreview 8-12 voorstel 4c "herinneren op het moment zelf"): Socev zet bij een Voor jou-herinnering met een tijdstip
+  // (POST /herinnering/kaart met om) een getimed seintje met de zaak. Eén per kaart: dezelfde kaart opnieuw = hetzelfde item (ander tijdstip
+  // = verschoven, zolang hij nog niet verstuurd is). Vóór het versturen vraagt tik() o.nogNodig(item): is de kaart al dicht, dan niets.
+  function erbijOp(v) {
+    const nu = nuF();
+    const wanneer = Number(v && v.wanneer), kaart = String(v && v.kaart || '').slice(0, 200), tekst = String(v && v.tekst || '').replace(/\s+/g, ' ').trim().slice(0, ERBIJ_TEKST_MAX);
+    if (!kaart || tekst.length < 2) return { ok: false, status: 400, fout: 'kaart en tekst nodig' };
+    if (!Number.isFinite(wanneer) || wanneer <= nu) return { ok: false, status: 400, fout: 'dat tijdstip is al voorbij' };
+    if (wanneer > nu + ERBIJ_OP_MAX_MS) return { ok: false, status: 400, fout: 'dat tijdstip ligt te ver weg (hooguit 60 dagen)' };
+    const st = leesStaat();
+    opruim(st, nu);
+    const a = ams(wanneer), iso = new Date(wanneer).toISOString();
+    const al = st.items.find(function (x) { return x.kaart === kaart && (x.status === 'open' || (x.status === 'verstuurd' && x.wanneer === iso)); });
+    if (al) {
+      if (al.status === 'open' && al.wanneer !== iso) { al.wanneer = iso; al.tekst = tekst; schrijf(st); log({ erbij_op: al.id, verschoven: hhmm(a.h, a.m) }); return { ok: true, id: al.id, verschoven: true, wanneer: iso }; }
+      return { ok: true, id: al.id, al: al.status, wanneer: al.wanneer };
+    }
+    if (st.items.filter(function (x) { return x.status === 'open'; }).length >= ERBIJ_OPEN_MAX) return { ok: false, status: 429, fout: 'er staan al ' + ERBIJ_OPEN_MAX + ' herinneringen open' };
+    const item = { id: crypto.randomBytes(6).toString('hex'), wanneer: iso, tekst: tekst, kaart: kaart, gemaakt: new Date(nu).toISOString(), status: 'open', pogingen: 0 };
+    st.items.push(item);
+    schrijf(st);
+    log({ erbij_op: item.id, om: a.ymd + ' ' + hhmm(a.h, a.m) });
+    return { ok: true, id: item.id, nieuw: true, wanneer: iso };
   }
   function weg(id) {
     const st = leesStaat();
@@ -253,6 +280,11 @@ function maak(o) {
       let n = 0;
       for (const x of rijp) {
         const a = ams(Date.parse(x.wanneer));
+        if (x.kaart && o.nogNodig) {   // wv4714: kaart al Gedaan / Niet meer nodig = geen seintje; twijfel (fout) = wel versturen
+          let nodig = true;
+          try { nodig = (await o.nogNodig(x)) !== false; } catch (e) { nodig = true; }
+          if (!nodig) { x.status = 'vervallen'; x.vervallen = new Date(nuF()).toISOString(); log({ vervallen: x.id }); continue; }
+        }
         const laat = nu - Date.parse(x.wanneer) > ERBIJ_TE_LAAT_MS ? ' (te laat: gepland ' + hhmm(a.h, a.m) + ')' : '';
         try {
           await o.melden('Herinnering' + laat + ': ' + x.tekst, 'herinnering-david-' + x.id);
@@ -271,7 +303,7 @@ function maak(o) {
     try { const it = leesStaat().items; return { open: it.filter(function (x) { return x.status === 'open'; }).length, verstuurd: it.filter(function (x) { return x.status === 'verstuurd'; }).length }; }
     catch (e) { return { fout: true }; }
   }
-  return { erbij: erbij, weg: weg, tik: tik, zichtbaar: zichtbaar, info: info };
+  return { erbij: erbij, erbijOp: erbijOp, weg: weg, tik: tik, zichtbaar: zichtbaar, info: info };
 }
 
 module.exports = { lees, veeg, tikBezig, tijdUit, opschoon, maak, ams, msVan, sleutelVan, TIKKEN };

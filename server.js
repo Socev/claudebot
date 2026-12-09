@@ -13385,6 +13385,23 @@ const hkKaart = HK_MOD && HK_MOD.maak({
 function hkVerwerkStil(waar) { if (!hkKaart || !rolPrimair()) return Promise.resolve(null); return hkKaart.verwerk().catch(function (e) { logError('herinnering-kaart ' + waar, e); return null; }); }
 function hkNaKeuze(sleutel) { if (hkKaart && HK_MOD.SLEUTEL_RE.test(String(sleutel || ''))) setTimeout(function () { hkVerwerkStil('tik'); }, HK_MOD.RUST_MS + 10000).unref(); }
 function herinneringKaartIsPad(req) { return reqPath(req) === '/herinnering/kaart'; }
+// B4b (wv4714, systeemreview 8-12 voorstel 4c): "herinner me om …" = de Voor jou-kaart plus een seintje met de zaak op dat moment, via de
+// klok van dagplan-app.js (bron herinnering-david, soort dag). Niet bij een kaart die al dicht is; het seintje vervalt als David de kaart
+// vóór het moment Gedaan/Niet meer nodig tikt (nogNodig). Uit: bestand /opt/data/herinnering-om-uit (dan alleen de kaart, seintje null).
+const HERINNERING_OM_UIT = process.env.HERINNERING_OM_UIT || '/opt/data/herinnering-om-uit';
+function herinneringOm(u, datum, om, titel) {
+  try {
+    if (fs.existsSync(HERINNERING_OM_UIT)) return { ok: false, fout: 'seintje op tijd staat uit' };
+    if (!dagplanErbij || !DAGPLAN_MOD) return { ok: false, fout: 'dagplan-klok ontbreekt in deze pod' };
+    if (u.al === 'dicht') return { ok: false, fout: 'kaart is al dicht' };
+    const [h, m] = om.split(':').map(Number);
+    const wanneer = DAGPLAN_MOD.msVan(datum, h, m);
+    const r = dagplanErbij.erbijOp({ wanneer: wanneer, kaart: u.kaart, tekst: String(u.titel || titel || '').trim() || String(titel || '') });
+    if (!r.ok) return { ok: false, fout: r.fout };
+    const a = DAGPLAN_MOD.ams(wanneer);
+    return { ok: true, op: appVjDag(a.ymd) + ' ' + om.padStart(5, '0'), nieuw: r.nieuw === true, verschoven: r.verschoven === true };
+  } catch (e) { logError('herinnering-om', e); return { ok: false, fout: 'seintje niet gezet: ' + String(e && e.message || e).slice(0, 120) }; }
+}
 function herinneringKaartRoute(req, res) {
   if (req.method !== 'POST') { req.resume(); return berichtStuur(res, 405, { ok: false, fout: 'alleen POST' }); }
   berichtBody(req, 16 * 1024, function (fout, d) {
@@ -13396,10 +13413,13 @@ function herinneringKaartRoute(req, res) {
     const v = { sleutel: typeof d.sleutel === 'string' ? d.sleutel : '', datum: typeof d.datum === 'string' ? d.datum : '', titel: typeof d.titel === 'string' ? d.titel : '',
       wat: typeof d.wat === 'string' ? d.wat : '', entiteit: typeof d.entiteit === 'string' ? d.entiteit : '', vrij: d.vrij === true, afspraak: d.afspraak === true,   // wv4471: afspraak
       toon_vanaf: typeof d.toon_vanaf === 'string' ? d.toon_vanaf.trim().slice(0, 10) : '' };   // wv4518: vanaf welke dag in Voor jou (JJJJ-MM-DD)
+    const om = typeof d.om === 'string' ? d.om.trim() : '';   // B4b (wv4714): HH:MM = seintje op dat moment (samen met datum)
+    if (om && (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(om) || !/^\d{4}-\d{2}-\d{2}$/.test(v.datum))) return berichtStuur(res, 400, { ok: false, fout: 'om moet HH:MM zijn, samen met datum (JJJJ-MM-DD)' });
     appRolOk().then(async function (primair) {
       if (!primair) return berichtStuur(res, 409, { ok: false, fout: 'passief' });
       await hkVerwerkStil('route');
       const u = await hkKaart.kaartVoor(v);
+      if (om && u.ok) u.seintje = herinneringOm(u, v.datum, om, v.titel);
       reqLogExtra(res, { reden: 'herinnering ' + (u.ok ? (u.nieuw ? 'nieuw' : u.al) : 'fout') });   // geen titels in het log
       berichtStuur(res, u.ok ? 200 : 400, u);
     }).catch(function (e) { logError('herinnering-kaart', e); berichtStuur(res, 500, { ok: false, fout: 'kaart niet gezet: ' + String(e && e.message || e).slice(0, 160) }); });
@@ -28877,6 +28897,12 @@ const dagplanErbij = DAGPLAN_MOD && DAGPLAN_MOD.maak({
     if (!r || r.status !== 200) throw new Error('bericht niet bezorgd (' + (r && r.status) + ')');
   },
   boxRij: function (t) { return ovisBoxRij(t); },
+  // wv4714: een getimed seintje bij een Voor jou-kaart alleen als die kaart nog open of later staat (lijst = open/later + 7 dagen dicht)
+  nogNodig: async function (x) {
+    const j = await appSbRpc('mk_voor_jou_lijst', { p_alles: false });
+    const p = ((j && j.punten) || []).find(function (q) { return q && q.sleutel === x.kaart; });
+    return !!p && (p.status === 'open' || p.status === 'later');
+  },
   log: function (o) { schrijfLog(nu() + ' dagplan ' + velden(o)); },
 });
 function dagplanPad() { return path.join(appProjVault(), 'heartbeat.md'); }

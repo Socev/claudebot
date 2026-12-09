@@ -94,3 +94,32 @@ test('routes: vandaag-stand, veeg schrijft in heartbeat.md, erbij + weg, fout = 
   assert.ok(!o.log.some(function (t) { return /Proefherinnering|proefpunt/.test(t); }), 'geen tekst in het log');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('wv4714: herinneringOm (route /herinnering/kaart met om) zet één getimed seintje bij de kaart; nogNodig leest de Voor jou-lijst', async function () {
+  const s = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+  const a = s.indexOf('const HERINNERING_OM_UIT'), e = s.indexOf('function herinneringKaartRoute(');
+  assert.ok(a > 0 && e > a, 'knipsel herinneringOm gevonden');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-om-'));
+  const o = { fouten: [], log: [], berichten: [], box: [], staatDir: dir, vault: dir };
+  const T = laad(o);
+  const uit = path.join(dir, 'uit');
+  const ctx = { fs: fs, process: { env: { HERINNERING_OM_UIT: uit } }, dagplanErbij: T.dagplanErbij, DAGPLAN_MOD: D, String: String, Number: Number,
+    logError: function (w, x) { o.fouten.push(w + ': ' + (x && x.message)); },
+    appVjDag: function (ymd) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return Number(m[3]) + '-' + Number(m[2]); } };
+  vm.createContext(ctx);
+  vm.runInContext(s.slice(a, e) + '\nthis.F = herinneringOm;', ctx);
+  const morgen = D.ams(Date.now() + 86400000).ymd;
+  const r = ctx.F({ ok: true, kaart: 'hk:proef1', nieuw: true, titel: 'Proefgarage bellen' }, morgen, '9:30', 'Proefgarage bellen');
+  assert.strictEqual(r.ok, true, JSON.stringify(r)); assert.strictEqual(r.nieuw, true); assert.match(r.op, / 09:30$/);
+  const r2 = ctx.F({ ok: true, kaart: 'hk:proef1', al: 'open', titel: 'Proefgarage bellen' }, morgen, '09:30', 'x');
+  assert.strictEqual(r2.nieuw, false);
+  assert.strictEqual(ctx.F({ ok: true, kaart: 'hk:proef2', al: 'dicht', titel: 'x y' }, morgen, '09:30', 'x').ok, false);
+  const gisteren = D.ams(Date.now() - 86400000).ymd;
+  assert.strictEqual(ctx.F({ ok: true, kaart: 'hk:proef3', nieuw: true, titel: 'x y' }, gisteren, '09:30', 'x').ok, false);
+  fs.writeFileSync(uit, '');
+  assert.strictEqual(JSON.stringify(ctx.F({ ok: true, kaart: 'hk:proef4', nieuw: true, titel: 'x y' }, morgen, '10:00', 'x')), JSON.stringify({ ok: false, fout: 'seintje op tijd staat uit' }));
+  const st = JSON.parse(fs.readFileSync(path.join(dir, 'erbij.json'), 'utf8'));
+  assert.strictEqual(st.items.filter(function (x) { return x.kaart; }).length, 1);
+  assert.deepStrictEqual(o.fouten, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

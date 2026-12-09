@@ -139,3 +139,39 @@ test('klok: erbij, zichtbaar, tik stuurt één keer, weg stuurt niet, fout → o
   assert.strictEqual(k.weg(c.id).status, 409);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('erbijOp (wv4714): getimed seintje bij een Voor jou-kaart, één per kaart, vervalt als de kaart dicht is', async function () {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dagplan-op-'));
+  const T = function (ymd, hm) { const [h, m] = hm.split(':').map(Number); return D.msVan(ymd, h, m); };
+  let nu = T('2026-12-09', '09:00'); const gestuurd = []; let open = { 'hk:a': 'open', 'hk:b': 'open' }; let lijstFout = false;
+  const k = D.maak({ staatPad: path.join(dir, 'erbij.json'), nu: function () { return nu; },
+    melden: async function (t, sl) { gestuurd.push([t, sl]); },
+    nogNodig: async function (x) { if (lijstFout) throw new Error('lijst weg'); return open[x.kaart] === 'open' || open[x.kaart] === 'later'; } });
+  assert.strictEqual(k.erbijOp({ wanneer: T('2026-12-09', '08:00'), kaart: 'hk:a', tekst: 'Proefgarage bellen' }).ok, false);   // voorbij
+  assert.strictEqual(k.erbijOp({ wanneer: T('2027-03-01', '08:00'), kaart: 'hk:a', tekst: 'Proefgarage bellen' }).ok, false);   // te ver
+  assert.strictEqual(k.erbijOp({ wanneer: T('2026-12-10', '12:00'), kaart: '', tekst: 'x y' }).ok, false);
+  const a = k.erbijOp({ wanneer: T('2026-12-10', '12:00'), kaart: 'hk:a', tekst: 'Proefgarage bellen' });
+  assert.ok(a.ok && a.nieuw);
+  const a2 = k.erbijOp({ wanneer: T('2026-12-10', '12:00'), kaart: 'hk:a', tekst: 'Proefgarage bellen' });
+  assert.strictEqual(a2.id, a.id); assert.strictEqual(a2.al, 'open');
+  const a3 = k.erbijOp({ wanneer: T('2026-12-10', '12:30'), kaart: 'hk:a', tekst: 'Proefgarage bellen' });
+  assert.strictEqual(a3.id, a.id); assert.strictEqual(a3.verschoven, true);
+  const b = k.erbijOp({ wanneer: T('2026-12-10', '12:30'), kaart: 'hk:b', tekst: 'Proefpakket ophalen' });
+  assert.notStrictEqual(b.id, a.id);
+  assert.deepStrictEqual(k.zichtbaar(nu), []);   // staat al als kaart in Voor jou: niet nog eens in het dagplan
+  nu = T('2026-12-10', '12:29'); await k.tik(); assert.strictEqual(gestuurd.length, 0);
+  open['hk:b'] = 'gedaan';
+  nu = T('2026-12-10', '12:30'); await k.tik();
+  assert.deepStrictEqual(gestuurd, [['Herinnering: Proefgarage bellen', 'herinnering-david-' + a.id]]);
+  nu = T('2026-12-10', '12:31'); await k.tik(); assert.strictEqual(gestuurd.length, 1);   // b vervallen, a niet dubbel
+  // lijst niet te lezen = toch versturen
+  const c = k.erbijOp({ wanneer: T('2026-12-10', '13:00'), kaart: 'hk:c', tekst: 'Proefformulier invullen' });
+  lijstFout = true; nu = T('2026-12-10', '13:00'); await k.tik();
+  assert.deepStrictEqual(gestuurd[1], ['Herinnering: Proefformulier invullen', 'herinnering-david-' + c.id]);
+  // dezelfde kaart na versturen op hetzelfde tijdstip = geen tweede
+  nu = T('2026-12-10', '12:59');   // (klok even terug) dezelfde kaart + hetzelfde tijdstip na versturen = hetzelfde item, geen tweede
+  const c2 = k.erbijOp({ wanneer: T('2026-12-10', '13:00'), kaart: 'hk:c', tekst: 'Proefformulier invullen' });
+  assert.deepStrictEqual([c2.id, c2.al], [c.id, 'verstuurd']);
+  nu = T('2026-12-10', '13:05'); await k.tik(); assert.strictEqual(gestuurd.length, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
