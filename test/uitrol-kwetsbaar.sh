@@ -100,8 +100,11 @@ function uitrol(poort, extraEnv) {
     h = await req(POORT, 'GET', '/health');
     toets('2 na de jong-grens: lopend 1, kwetsbaar 0, gesprekken 0 (beurten telt de agent)', h.agents.lopend === 1 && h.agents.kwetsbaar === 0 && h.lopend.gesprekken === 0 && h.lopend.beurten === 1, JSON.stringify([h.agents, h.lopend]));
 
-    let t0 = Date.now(), u = uitrol(POORT); let c = await klaar(u.p);
-    toets('3 uitrol.sh (droog) wacht niet op een gewone lopende agent', c === 0 && !/wachten:/.test(u.log()) && /droog: gestopt/.test(u.log()) && Date.now() - t0 < 9000, (Date.now() - t0) + ' ms / ' + u.log().split('\n').slice(-3).join(' | '));
+    // wv4744: de tijd telt vanaf 'release … klaargezet' (het bouwen controleert sinds C1g-3 ± 230 delen, ± 4–8 s); daarna is wachten ≥ UITROL_WACHT_MAX (10 s)
+    let t0 = Date.now(), u = uitrol(POORT), t1 = 0; const kl = klaar(u.p), b0 = Date.now();
+    while (u.p.exitCode === null && Date.now() - b0 < 120000) { if (!t1 && /klaargezet/.test(u.log())) t1 = Date.now(); await slaap(100); }
+    let c = await kl; if (!t1) t1 = /klaargezet/.test(u.log()) ? Date.now() : t0;   // klaargezet vlak voor het einde: binnen één poll
+    toets('3 uitrol.sh (droog) wacht niet op een gewone lopende agent', c === 0 && !/wachten:/.test(u.log()) && /droog: gestopt/.test(u.log()) && Date.now() - t1 < 9000, (Date.now() - t1) + ' ms na klaargezet (' + (Date.now() - t0) + ' ms totaal) / ' + u.log().split('\n').slice(-3).join(' | '));
 
     u = uitrol(POORT, { UITROL_AGENTS: 'alle' }); c = await klaar(u.p);
     toets('4 UITROL_AGENTS=alle: wacht wel (oud gedrag)', c === 0 && /wachten: [12] /.test(u.log()) && /na 1\ds nog [12] lopend/.test(u.log()), u.log().split('\n').slice(-3).join(' | '));
