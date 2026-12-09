@@ -28,7 +28,17 @@ const VW_LOPEND = 2;          // tegelijk lopende voorwerk-agents
 const VW_START_TOT = '06:10'; // daarna start er niets meer (agent max 30 min, kaart 06:52)
 const VW_POGINGEN = 40;       // mislukte starts (geen plek) vóór 'verlopen'
 const VW_KWIJT_MS = 2 * 3600000;
-const VW_BEWAAR_DAGEN = 400;  // één keer per klus: het register blijft ruim een jaar
+const VW_BEWAAR_DAGEN = 400;
+// wv4711 (systeemreview 8-12, B4 "de eerste stap klaar"): naloop — punten die langer liggen krijgen vanzelf een ingang + voorwerk
+// (soort 'kies'), want een wachter vraagt voorwerk alleen bij zijn EERSTE melding en de punten van 57–97 dagen kregen het nooit.
+// Ontwerp + Codex-review: /opt/data/mk-scripts/systeemreview-0812/bouw/b4/ontwerp.md.
+const NL_VAN = '05:20', NL_TOT = '06:05'; // na de vier wachters, vóór VW_START_TOT
+const NL_PER_NACHT = 2;       // gewone naloop per nacht
+const NL_VOORRANG = 5;        // "Doen" uit de opruimzitting per nacht
+const VW_TOTAAL = 5;          // voorwerk per nacht, wachters + naloop samen ("hooguit vijf punten per dag")
+const NL_MIN_DAGEN = 14;
+const NL_WACHTERS = ['actie', 'correspondentie', 'personeel'];
+const OPRUIM = { gedaan: ['Is al gedaan', 'klaar'], vallen: ['Laat vallen', 'vallen'], door: ['Doorgegeven', 'rust', 14], doen: ['Doen: eerste stap volgt', 'rust', 7] };  // één keer per klus: het register blijft ruim een jaar
 
 const WACHTERS = ['actie', 'correspondentie', 'agenda', 'personeel'];
 const NAAM = { actie: 'Actie-Bewaker', correspondentie: 'Mail', agenda: 'Agenda', personeel: 'Personeel' };
@@ -44,6 +54,7 @@ const CATALOGUS = {
   personeel: { geregeld: ['Is geregeld', 'klaar'], ditjaar: ['Pak ik dit jaar op', 'rust', 14], volgendjaar: ['Naar volgend jaar', 'rust', 'jaar'],
     rust: ['Laat rusten tot', 'rust', 'tot'], vallen: ['Hoeft niet meer', 'vallen'] }
 };
+const WK_PORTIE_BRON_MOD = { actie: 'actie_state', correspondentie: 'correspondentie_state' };   // wv4711: bron in voorwerk_portie
 const PER_NACHT = 8;          // per wachter per nacht
 const PER_OCHTEND = 5;        // nieuwe kaarten per ochtend
 const BEWAAR_DAGEN = 2;       // een ingang zonder kaart schuift hooguit 2 dagen door
@@ -120,8 +131,8 @@ function toets(wachter, items, vandaag) {
 }
 
 // Wat er in de wachterrij verandert. merk = '[t:<tik_id>]' (herkenning bij hervatten).
-function rijData(wachter, rij, knop, vandaag, merk) {
-  const regel = ' ‖ ' + dm(vandaag) + ' David (app): ' + knop.tekst + (knop.effect === 'rust' ? ' (wachter kijkt weer ' + dm(knop.tot) + ')' : '') + ' ' + merk;
+function rijData(wachter, rij, knop, vandaag, merk, wie) {
+  const regel = ' ‖ ' + dm(vandaag) + ' ' + (wie || 'David (app)') + ': ' + knop.tekst + (knop.effect === 'rust' ? ' (wachter kijkt weer ' + dm(knop.tot) + ')' : '') + ' ' + merk;
   const d = { laatst_gecheckt: vandaag, bevinding: (String(rij.bevinding || '') + regel).slice(-4000) };
   if (knop.effect === 'rust') { d.volgende_check = knop.tot; d.geduld_tot = knop.tot; }
   else d.status = DICHT[knop.effect];
@@ -147,6 +158,32 @@ function kaartVoor(g, rij, dag, vw) {
   if (u && u >= dag) k.deadline = u;
   return k;
 }
+// wv4711: de naloopvelden van een open wachterrij → { rij, tekst, dagen, rust } (puur). Geen tekst = null.
+function naloopVan(wachter, r, vandaag) {
+  if (!r || !isOpen(wachter, r)) return null;
+  const sl = String(r[{ actie: 'actie_id', correspondentie: 'thread_id', personeel: 'item_id' }[wachter]] || '');
+  if (!sl) return null;
+  const weg = function (t) { return schoon(String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\/(opt|app)\/\S*/g, ' ').replace(/\bwv\d{2,}\b/gi, ' '), 300); };
+  let tekst = '';
+  if (wachter === 'actie') tekst = weg(r.actie);
+  else if (wachter === 'correspondentie') tekst = weg((/^belofte/.test(String(r.type || '')) ? 'Jouw toezegging aan ' : 'Antwoord van ') + (r.tegenpartij || 'de ander') + ': ' + (r.onderwerp || ''));
+  else tekst = weg((r.medewerker ? r.medewerker + ': ' : '') + (r.omschrijving || r.type || ''));
+  if (tekst.length < 6) return null;
+  const sinds = dagNr(String(r.createdAt || r.aangemaakt || '').slice(0, 10));
+  const rust = [r.geduld_tot, r.volgende_check].map(function (x) { return /^\d{4}-\d{2}-\d{2}/.test(String(x || '')) ? String(x).slice(0, 10) : ''; })
+    .filter(function (x) { return x > vandaag; }).sort().pop() || null;
+  return { rij: sl, tekst: tekst, sinds: sinds === null ? null : nrIso(sinds), dagen: sinds === null ? 0 : dagNr(vandaag) - sinds, rust: rust };
+}
+function naloopIngang(wachter, n, vandaag, door) {
+  const pre = { actie: 'Actie: ', correspondentie: 'Mail: ', personeel: 'Personeel: ' }[wachter];
+  const vraag = schoon(pre + n.tekst, 90);
+  const ids = { actie: ['gedaan', 'week', 'vallen'], correspondentie: ['binnen', 'herinnering', 'vallen'], personeel: ['geregeld', 'ditjaar', 'vallen'] }[wachter];
+  const knoppen = ids.map(function (id) { return knopVan(wachter, { id: id }, vandaag); });
+  const waarom = (door === 'opruim' ? 'Je koos Doen in je opruimzitting. ' : '') + (n.sinds ? 'Ligt sinds ' + dm(n.sinds) + ' (' + n.dagen + ' dagen). ' : '') + 'Socev zette de eerste stap alvast klaar.';
+  return { wachter: wachter, rij: n.rij, vraag: vraag.length >= 10 ? vraag : schoon(NAAM[wachter] + ': ' + n.tekst, 90), waarom: schoon(waarom, 300), concept: null, knoppen: knoppen,
+    dag: vandaag, door: door };
+}
+
 // volgorde voor de ochtend: uiterlijk eerst (geen uiterlijk achteraan), dan de oudste melding
 function rangschik(lijst) {
   return lijst.slice().sort(function (a, b) {
@@ -164,6 +201,9 @@ function rangschik(lijst) {
  *   werk(wachter, sleutel, gelezen, data) → { n }                                       optimistisch: sleutel + gelezen status + bevinding
  *   inLijstje(wachter, sleutel, datum) → bool                                          voorwerk_portie van vandaag
  *   rpc(naam, args) → json                                                             mk_voor_jou_zet / _status / _lijst
+ *   lijst(wachter) → [rij]  (wv4711, alle open rijen van die wachter)                  naloop
+ *   lijstje(datum) → ['bron|sleutel']  (wv4711, voorwerk_portie van die dag)           naloop: wat in zijn lijstje stond eerst
+ *   naloopAan() → bool (wv4711, schakelaar voorwerk-stand.json "naloop")
  *   log(o)
  * }
  */
@@ -427,14 +467,113 @@ function maak(io) {
     });
   }
 
+  // wv4711: naloop — één keer per nacht (05:00–06:05) ingang + voorwerk 'kies' voor punten die ≥ 14 dagen liggen. Voorrang (Doen uit de
+  // opruimzitting) eerst en ook als de rij rust heeft (Codex MOET 1: Doen zet zelf 7 dagen rust); daarna wat gisteren in zijn lijstje stond,
+  // dan de oudste. Nooit een tweede ingang of kaart naast een open ingang; gewone naloop nooit als de rij al eens voorwerk kreeg.
+  async function naloopStap() { return metSlot(naloopStapBinnen); }
+  async function naloopStapBinnen() {
+    const vandaag = io.datum(), klok = io.klok();
+    if (!VW || !io.startAgent || !io.lijst || klok < NL_VAN || klok >= NL_TOT) return { buiten: true };
+    if (io.naloopAan && !io.naloopAan()) return { uit: true };
+    const s = staat();
+    if (s.naloopdag === vandaag) return { al_gedaan: true };
+    if (!s.naloop_voorrang || typeof s.naloop_voorrang !== 'object') s.naloop_voorrang = {};
+    const uit = { datum: vandaag, gezet: 0, voorrang: 0, kandidaten: 0, fouten: 0 };
+    let ruimte = VW_TOTAAL - Object.keys(s.voorwerk).filter(function (x) { return s.voorwerk[x].dag === vandaag; }).length;
+    let lijstje = {};
+    try { (await io.lijstje(plus(vandaag, -1)) || []).forEach(function (x) { lijstje[x] = true; }); } catch (e) { lijstje = {}; }
+    const bezet = function (k) { const g = s.ingangen[k]; return !!(g && (g.status === 'kaart' || g.status === 'klaar' || (g.tik && g.tik.stap !== 'klaar'))); };
+    const vwLoopt = function (k) { const v = s.voorwerk[k]; return !!(v && (v.status === 'wacht' || v.status === 'loopt')); };
+    const zetEen = function (w, n, door) {
+      const k = sleutelVan(w, n.rij), g = naloopIngang(w, n, vandaag, door);
+      const t = VW.toetsVraag(w, { soort: VW.KIES, wat: n.tekst.slice(0, 200).padEnd(10, '.') }, n.r);
+      if (t.fout) { uit.fouten++; io.log({ stap: 'naloop-fout', wachter: w, fout: t.fout }); return false; }
+      s.ingangen[k] = Object.assign(g, { status: 'klaar', gezet_op: io.nu() });
+      s.voorwerk[k] = { status: 'wacht', wachter: w, rij: n.rij, soort: t.soort, wat: t.wat, draad: t.draad, vraag: g.vraag, waarom: g.waarom,
+        dag: vandaag, gezet_op: io.nu(), pogingen: 0, door: door };
+      ruimte--; return true;
+    };
+    // 1. voorrang (Doen)
+    const vr = Object.keys(s.naloop_voorrang).sort(function (a, b) { return s.naloop_voorrang[a].op - s.naloop_voorrang[b].op; });
+    for (const k of vr) {
+      if (ruimte <= 0 || uit.voorrang >= NL_VOORRANG) break;
+      const p = s.naloop_voorrang[k];
+      delete s.naloop_voorrang[k];
+      if (bezet(k) || vwLoopt(k)) continue;
+      let r = null;
+      try { r = await io.rij(p.wachter, p.rij); } catch (e) { uit.fouten++; s.naloop_voorrang[k] = p; continue; }
+      const n = naloopVan(p.wachter, r, vandaag);
+      if (!n) continue;
+      n.r = r;
+      if (zetEen(p.wachter, n, 'opruim')) { uit.voorrang++; uit.gezet++; }
+    }
+    // 2. gewone naloop
+    const kand = [];
+    for (const w of NL_WACHTERS) {
+      let rs = [];
+      try { rs = await io.lijst(w) || []; } catch (e) { uit.fouten++; io.log({ stap: 'naloop-fout', wachter: w, fout: 'tabel niet te lezen' }); continue; }
+      rs.forEach(function (r) {
+        const n = naloopVan(w, r, vandaag);
+        if (!n || n.rust || n.dagen < NL_MIN_DAGEN) return;
+        const k = sleutelVan(w, n.rij);
+        if (bezet(k) || s.voorwerk[k]) return;
+        n.r = r; n.w = w; n.lijst = !!lijstje[(WK_PORTIE_BRON_MOD[w] || '-') + '|' + n.rij];
+        kand.push(n);
+      });
+    }
+    uit.kandidaten = kand.length;
+    kand.sort(function (a, b) { return (b.lijst - a.lijst) || (b.dagen - a.dagen) || (a.rij < b.rij ? -1 : 1); });
+    let gewoon = 0;
+    const gewoonMax = Math.max(0, NL_PER_NACHT - uit.voorrang);   // voorrang telt mee in de 2 per nacht (maar gaat altijd door, tot 5)
+    for (const n of kand) {
+      if (ruimte <= 0 || gewoon >= gewoonMax) break;
+      if (zetEen(n.w, n, 'naloop')) { gewoon++; uit.gezet++; }
+    }
+    s.naloopdag = vandaag;
+    io.schrijf(s);
+    io.log(Object.assign({ stap: 'naloop' }, uit));
+    return uit;
+  }
+
+  // wv4711: opruimzitting — Davids keuze per regel (gedaan | vallen | door | doen) op een wachterrij, zelfde optimistische schrijf als een knop.
+  // Doen = 7 dagen rust + voorrang in de naloop van vannacht. Geeft { ok, effect, tot? } of { ok:false, fout, status }.
+  async function opruim(wachter, rij, keuze) { return metSlot(function () { return opruimBinnen(wachter, rij, keuze); }); }
+  async function opruimBinnen(wachter, rij, keuze) {
+    if (NL_WACHTERS.indexOf(wachter) < 0) return { ok: false, status: 400, fout: 'onbekende wachter' };
+    if (!Object.hasOwn(OPRUIM, keuze)) return { ok: false, status: 400, fout: 'keuze moet gedaan, vallen, door of doen zijn' };
+    rij = String(rij || '');
+    if (!rij || rij.length > 200) return { ok: false, status: 400, fout: 'rij ontbreekt' };
+    const vandaag = io.datum(), c = OPRUIM[keuze];
+    const knop = { id: 'opruim-' + keuze, tekst: c[0], effect: c[1] };
+    if (c[1] === 'rust') knop.tot = plus(vandaag, c[2]);
+    let r;
+    try { r = await io.rij(wachter, rij); } catch (e) { return { ok: false, status: 503, fout: 'wachtertabel niet te lezen' }; }
+    if (!r) return { ok: false, status: 404, fout: 'rij bestaat niet' };
+    if (!isOpen(wachter, r)) return { ok: true, effect: 'al dicht', status_rij: schoon(r.status, 20) };
+    const merk = '[o:' + crypto.randomBytes(3).toString('hex') + ']';
+    let w;
+    try { w = await io.werk(wachter, rij, r, rijData(wachter, r, knop, vandaag, merk, 'David (opruimzitting)')); } catch (e) { return { ok: false, status: 503, fout: 'opslaan bij de wachter lukte niet' }; }
+    if (!w || !(w.n > 0)) return { ok: false, status: 409, fout: 'de wachter werkte deze zaak net bij; probeer het opnieuw' };
+    if (keuze === 'doen') {
+      const s = staat();
+      if (!s.naloop_voorrang || typeof s.naloop_voorrang !== 'object') s.naloop_voorrang = {};
+      s.naloop_voorrang[sleutelVan(wachter, rij)] = { wachter: wachter, rij: rij, op: io.nu() };
+      io.schrijf(s);
+    }
+    io.log({ stap: 'opruim', wachter: wachter, keuze: keuze });
+    return { ok: true, effect: c[1], tot: knop.tot || null };
+  }
+
   function info() {
     const s = staat(), tel = {}, vw = {};
     Object.keys(s.ingangen).forEach(function (k) { const g = s.ingangen[k]; tel[g.status] = (tel[g.status] || 0) + 1; });
     Object.keys(s.voorwerk).forEach(function (k) { const v = s.voorwerk[k]; vw[v.status] = (vw[v.status] || 0) + 1; });
-    return { aan: true, kaartdag: s.kaartdag || null, ingangen: tel, voorwerk: vw };
+    return { aan: true, kaartdag: s.kaartdag || null, ingangen: tel, voorwerk: vw, naloopdag: s.naloopdag || null,
+      voorrang: s.naloop_voorrang ? Object.keys(s.naloop_voorrang).length : 0 };
   }
-  return { zet: zet, kaartStap: kaartStap, tik: tik, ronde: ronde, detail: detail, info: info, voorwerkStap: voorwerkStap, voorwerkAfloop: voorwerkAfloop };
+  return { zet: zet, kaartStap: kaartStap, tik: tik, ronde: ronde, detail: detail, info: info, voorwerkStap: voorwerkStap, voorwerkAfloop: voorwerkAfloop,
+    naloopStap: naloopStap, opruim: opruim };
 }
 
 module.exports = { maak: maak, toets: toets, knopVan: knopVan, rijData: rijData, kaartVoor: kaartVoor, rangschik: rangschik, sleutelVoor: sleutelVoor,
-  CATALOGUS: CATALOGUS, WACHTERS: WACHTERS, SLEUTEL_RE: SLEUTEL_RE, RONDE_MS: RONDE_MS, KAART_UUR: KAART_UUR };
+  CATALOGUS: CATALOGUS, WACHTERS: WACHTERS, OPEN: OPEN, SLEUTEL_RE: SLEUTEL_RE, RONDE_MS: RONDE_MS, KAART_UUR: KAART_UUR, naloopVan: naloopVan, naloopIngang: naloopIngang };

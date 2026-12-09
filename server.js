@@ -15128,6 +15128,25 @@ const WK_DIR = process.env.WK_DIR || '/opt/data/wachter-kaarten';
 // wv4189: voorwerk aan/uit zonder uitrol: WK_DIR/voorwerk-stand.json {"aan": false} = uit (ontbreekt = aan); model vast Sonnet
 const WK_VOORWERK_AAN = true;
 const WK_VOORWERK_MODEL = process.env.WK_VOORWERK_MODEL || 'claude-sonnet-5-5';
+// wv4711: voorwerk-stand.json {"naloop": false} zet alleen de naloop (B4) uit; ontbreekt het veld of het bestand = aan
+function wkNaloopAan() { try { const j = JSON.parse(fs.readFileSync(path.join(WK_DIR, 'voorwerk-stand.json'), 'utf8')); return !(j && (j.aan === false || j.naloop === false)); } catch (e) { return !(e && e.code !== 'ENOENT'); } }
+// wv4711: een voorwerkconcept telt ook als voorwerk.py (script, na de webhook met concept-id) het in deze draad op klaar zette na de start.
+// 8-12 zette de agent het concept wél, maar schreef geen registerregel: de kaart kwam zonder stap ("niets doorstond de toets").
+function wkVoorwerkLogKlaar(draad, sinds) {
+  try {
+    const f = path.join(VAULT, '01_Ontwikkeling', 'Voorwerk', 'voorwerk-ochtend.jsonl');
+    const st = fs.statSync(f), len = Math.min(st.size, 262144), buf = Buffer.alloc(len), fd = fs.openSync(f, 'r');
+    try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
+    const grens = Date.parse(sinds) - 60000, res = {};
+    buf.toString('utf8').split('\n').forEach(function (r) {
+      let j = null; try { j = JSON.parse(r); } catch (e) { return; }
+      if (!j || !j.reservering) return;
+      if (j.status === 'gereserveerd' && j.draad === draad && Date.parse(j.tijd) >= grens) res[j.reservering] = 1;
+      else if (j.status === 'klaar' && res[j.reservering] === 1 && /^r-?\d{6,}$/.test(String(j.concept_id || ''))) res[j.reservering] = 2;
+    });
+    return Object.keys(res).some(function (k) { return res[k] === 2; });
+  } catch (e) { return false; }
+}
 function wkVoorwerkAan() { try { const j = JSON.parse(fs.readFileSync(path.join(WK_DIR, 'voorwerk-stand.json'), 'utf8')); return !(j && j.aan === false); } catch (e) { return !(e && e.code !== 'ENOENT'); } }
 const WK_SESSIE = { 'actie-bewaker': 'actie', 'correspondentie-wachter': 'correspondentie', 'agenda-wachter': 'agenda', 'personeels-wachter': 'personeel' };
 const WK_TABEL = { actie: { n8n: process.env.WK_ACTIE_TABEL || 'vNAY2dVRpSx1l3Ri', sleutel: 'actie_id' },
@@ -15216,8 +15235,22 @@ const wachterKaarten = WK_MOD ? WK_MOD.maak({
     if (j.fouten && (Array.isArray(j.fouten) ? j.fouten.length : true)) throw new Error('niet alle agenda\'s te lezen');
     return j.events.filter(function (e) { return e && e.status !== 'cancelled'; }).map(function (e) { return { start: e.start, einde: e.einde }; });
   },
-  conceptNa: function (draad, sinds) { return typeof gmailOpdrachtConceptNa === 'function' ? gmailOpdrachtConceptNa(draad, sinds) : false; },
-  masker: function (t) { return typeof appSleutelMasker === 'function' ? appSleutelMasker(String(t)) : String(t); }
+  conceptNa: function (draad, sinds) { return (typeof gmailOpdrachtConceptNa === 'function' && gmailOpdrachtConceptNa(draad, sinds)) || wkVoorwerkLogKlaar(draad, sinds); },
+  masker: function (t) { return typeof appSleutelMasker === 'function' ? appSleutelMasker(String(t)) : String(t); },
+  // wv4711 (B4 naloop): alle open rijen van een wachter, en wat er op een dag in zijn lijstje stond (bron|sleutel)
+  lijst: async function (w) {
+    const T = WK_TABEL[w], open = WK_MOD.OPEN[w];
+    if (T.pg) {
+      const r = await wkSql('select row_to_json(t) as r from ' + T.pg + ' t where t.status in (' + open.map(function (x) { return smalDollar(x); }).join(',') + ') limit 500');
+      return r.map(function (x) { return x.r; });
+    }
+    return appN8nRijen(T.n8n, { type: 'or', filters: open.map(function (x) { return { columnName: 'status', condition: 'eq', value: x }; }) }, 500);
+  },
+  lijstje: async function (datum) {
+    const rijen = await appN8nRijen(APP_PORTIE_TABEL, { type: 'and', filters: [{ columnName: 'datum', condition: 'eq', value: datum }] }, 300);
+    return rijen.filter(function (r) { return r && r.bron && r.sleutel; }).map(function (r) { return r.bron + '|' + r.sleutel; });
+  },
+  naloopAan: function () { return wkNaloopAan(); }
 }) : null;
 // wv4189: afloop van een voorwerk-agent (processAgent en de wees-afloop), vóór de jobmap wordt opgeruimd. Leest voorwerk.json (jobmap of
 // OUTDIR, ≤ 20 kB), leegt OUTDIR (niets naar app-bestanden) en geeft de inhoud aan wachter-kaarten.js. Gooit nooit; nooit n8n of chat.
@@ -15240,6 +15273,7 @@ async function wachterKaartenTik() {
   if (!wachterKaarten || wkBezig || !rolPrimair()) return;
   wkBezig = true;
   try {
+    if (wkVoorwerkAan() && typeof wachterKaarten.naloopStap === 'function') { try { await wachterKaarten.naloopStap(); } catch (e) { logError('wachter-naloop', e); } }   // wv4711
     if (wkVoorwerkAan()) { try { await wachterKaarten.voorwerkStap(); } catch (e) { logError('wachter-voorwerk', e); } }   // wv4189
     try { await wachterKaarten.kaartStap(); } catch (e) { logError('wachter-kaarten-kaart', e); }
     if (Date.now() - wkRondeOp >= WK_MOD.RONDE_MS) { wkRondeOp = Date.now(); try { await wachterKaarten.ronde(); } catch (e) { logError('wachter-kaarten-ronde', e); } }
@@ -38380,9 +38414,9 @@ function socevSmalOpts(runOpts, chatId) {
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60, locatie: 120, energie: 120 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-opruim': 30, 'wachter-correcties': 20, 'briefing-acties': 6, rooster: 60, signal: 60, locatie: 120, energie: 120 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
-const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
+const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-opruim', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
 const SMAL_CF_ACCOUNT = '23df9b0607bb70f6d7f15a63ec843d6d';
 const SMAL_CF_BASIS = process.env.SMAL_CF_BASIS || 'https://api.cloudflare.com';   // alleen de toets wijst elders heen
@@ -38688,6 +38722,14 @@ async function smalActie(actie, d, wie) {
     const w = wie && wie.pas ? WK_SESSIE[wie.pas.sessie] : (wie && wie.mk ? String(d.wachter || '') : '');
     if (!w || WK_MOD.WACHTERS.indexOf(w) < 0) return { status: 403, j: { ok: false, fout: 'onbekende wachter voor deze beurt' } };
     return { status: 200, j: await wachterKaarten.zet(w, d.meldingen) };
+  }
+  // wv4711 (systeemreview B4b): opruimzitting — Davids keuze per regel, alleen de machinekamer (API_SECRET) die zijn antwoord verwerkt
+  if (actie === 'wachter-opruim') {
+    if (!wachterKaarten || typeof wachterKaarten.opruim !== 'function') return { status: 404, j: { ok: false, fout: 'wachter-kaarten.js zonder opruim in deze release' } };
+    if (!(wie && wie.mk)) return { status: 403, j: { ok: false, fout: 'alleen de machinekamer' } };
+    if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant' } };
+    const u = await wachterKaarten.opruim(String(d.wachter || ''), d.rij, String(d.keuze || ''));
+    return { status: u.ok ? 200 : (u.status || 409), j: u };
   }
   if (actie === 'eindjes' || actie === 'eindjes/oordeel') {
     if (!openEindjes) return { status: 404, j: { ok: false, fout: 'open-eindjes.js zit niet in deze release' } };
