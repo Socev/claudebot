@@ -6258,7 +6258,32 @@ function appDagdeelEinde(t) {
   }
   return utc;
 }
+// wv4738 (systeemreview K1, David Ja 9-12-2026: "ontgrendelen op mijn eigen apparaten hooguit één keer per dag"): een vingerafdruk opent de
+// sessie tot middernacht (Europe/Amsterdam) van die dag, meereizend én vaste plek; wie bezig is glijdt hooguit 30 min (vast 5 min) over
+// middernacht. Geen 6-uursgrens en geen 60-min stiltegrens meer. Handelingen blijven per keer een verse vingerafdruk vragen (vers_tot,
+// APP_VERS_MS), nieuwe apparaten blijven langs de Pixel. Codex-review ZOU 1: een kalenderdag kan 25 u duren (wintertijd), dus de grens is de
+// echte volgende middernacht, niet start + 24 u. false = het oude dagdeelgedrag (terugrol).
+const APP_SESSIE_DAG = true;
+const APP_SESSIE_DAG_MAX_MS = 25 * 60 * 60 * 1000 + APP_SESSIE_MS;   // bovengrens bij het laden na een herstart (langste dag + glijden)
+function appDagEinde(t) {
+  const d = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(t)).forEach(function (p) { d[p.type] = Number(p.value); });
+  const lokaal = Date.UTC(d.year, d.month - 1, d.day + 1, 0);   // volgende dag 00:00 lokaal (Date.UTC rolt de maand zelf door)
+  let utc = lokaal - 2 * 3600000;
+  for (let i = 0; i < 2; i++) {   // verschuiving van Amsterdam op dat moment (1 of 2 u); middernacht is nooit een wisseluur
+    const q = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(utc)).forEach(function (p) { q[p.type] = Number(p.value); });
+    utc = lokaal - (Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute) - utc);
+  }
+  return utc;
+}
 function appSessieTot(start, apparaat, nu) {
+  if (APP_SESSIE_DAG) {
+    const einde = appDagEinde(start), glijd = apparaat.soort === 'vast' ? APP_SESSIE_VAST_MS : APP_SESSIE_MS;
+    return Math.min(einde + glijd, Math.max(einde, nu + glijd));
+  }
   // Minder dan 30 min van het dagdeel over (23:50): dan telt het volgende dagdeel mee, anders twee keer vragen in een half uur
   // (Fable-review wv205 K2); de 6 u blijft de grens.
   let einde = appDagdeelEinde(start);
@@ -6284,7 +6309,7 @@ function appNieuweSessie(apparaat, credentialId, sleutel) {
   appStaat.sessies[appSha(id)] = { apparaat: apparaat.id, credential: String(credentialId || ''), start: nu, vers_tot: nu + APP_VERS_MS,
     tot: appSessieTot(nu, apparaat, nu), binding: sleutel ? { x: sleutel.x, y: sleutel.y } : null };   // wv316: publieke apparaatsleutel (§ 4.4f)
   appSessiesBewaar();
-  return { w: id, s: Math.floor(APP_SESSIE_REIST_MAX_MS / 1000) };
+  return { w: id, s: Math.floor((APP_SESSIE_DAG ? APP_SESSIE_DAG_MAX_MS : APP_SESSIE_REIST_MAX_MS) / 1000) };   // wv4738: cookie tot na middernacht
 }
 function appSessiesWeg(apparaatId) {
   Object.keys(appStaat.sessies).forEach(function (h) { if (appStaat.sessies[h].apparaat === apparaatId) delete appStaat.sessies[h]; });
@@ -6342,7 +6367,7 @@ function appSessiesLaad() {
     const x = /^[a-f0-9]{64}$/.test(h) && typeof s.apparaat === 'string' && typeof s.credential === 'string' && s.credential
       ? reg.apparaten.find(function (y) { return y && y.id === s.apparaat && y.actief; }) : null;
     // wv488: vaste plek en meereizend dezelfde bovengrens (hooguit 6 u vanaf de vingerafdruk); tot zelf al met de stiltegrens
-    const max = !x ? 0 : s.start + APP_SESSIE_REIST_MAX_MS;
+    const max = !x ? 0 : s.start + (APP_SESSIE_DAG ? APP_SESSIE_DAG_MAX_MS : APP_SESSIE_REIST_MAX_MS);   // wv4738: dagsessie
     if (!x || !x.credential || !appGelijk(s.credential, String(x.credential.id || '')) || !Number.isFinite(s.start) || !Number.isFinite(s.tot) ||
         s.start > nu || s.tot > max || nu > s.tot) { uit.vervallen++; return; }
     // wv316: sleutel ontbreekt = ongebonden sessie van vóór de binding (fase B: één nette heropening); kapotte vorm = vervalt
@@ -7605,7 +7630,7 @@ function appKnopDatumOk(d, nu) {
 // gevoelig op de samengevoegde tekst (fail-closed: Ja met vingerafdruk).
 function appVraagRij(vraag, raw, kanaal, t, extra) {
   const kn = appVraagKnoppen(raw);
-  const gev = appGevoelig(vraag.tekst + (kn ? '\n' + kn.join('\n') : ''));
+  const gev = appVraagHandeling(raw) || appGevoelig(vraag.tekst + (kn ? '\n' + kn.join('\n') : ''));   // wv4738: HANDELING-regel wint
   const rij = Object.assign({ kanaal: kanaal, t: t, antwoord: null, gevoelig: !!gev, gevoelig_reden: gev || undefined }, extra || {});
   if (kn && !gev && !/#mk-werklijst/i.test(String(raw || ''))) rij.knoppen = kn;
   return rij;
@@ -7652,22 +7677,29 @@ const APP_BERICHT = String.raw`(?:mail|bericht|antwoord|reactie|concept|\bbrief|
 const APP_GEVOELIG = [
   // Stammen zonder \b ervoor (versturen, toesturen, leeggemaakt; Fable-review diff wv135 #1). Tekst is vooraf in kleine letters en
   // zonder accenten (ë -> e).
+  ['publiceren', new RegExp(String.raw`publice|\bpost(?:en|t)\b(?!\s+van\b)|\bgepost\b|\bpost\b[^.?!]*\bop\b|\bonline\b|\bop (?:de |je |een |het )?(?:site|website|forum|linkedin|facebook|instagram|deel)\b|(?:forum|site|linkedin|facebook|instagram|blog|nieuwsbrief|werkkamer)[^.?!]*\bplaats(?:en|t)?\b|\bplaats(?:en|t)?\b[^.?!]*\b(?:forum|site|website|linkedin|facebook|instagram|blog|nieuwsbrief|werkkamer)`)],   // wv4738: eigen reden (was versturen); plaatsen alleen op een site/forum
   ['versturen', new RegExp([
     String.raw`(?<!be|aan|bij)stuur|(?<!aan|bij)sturen|\b(?:ver|door|toe|op|uit|terug|mee)?zend`,
     String.raw`\b(?:e-?)?mail(?:en|t|de|den)\b|\bsms(?:en|t|te|ten)\b|\bapp(?:en|je|jes|t)\b|whatsapp(?:en|t)\b`,
-    String.raw`publice|\bpost(?:en|t)\b(?!\s+van\b)|\bgepost\b|\bpost\b[^.?!]*\bop\b|\bonline\b|\bop (?:de |je |een |het )?(?:site|website|forum|linkedin|facebook|instagram|deel)\b`,
-    String.raw`\bplaats(?:en|t)\b|\bdelen\b|\bdeel\b[^.?!]*\b(?:met|aan)\b|\bgedeeld|doorge(?:ef|ven)(?!luik)|\bgeef\b[^.?!]*\bdoor\b`,
+    // wv4738 (K1): publiceren is een eigen reden (hieronder, vóór versturen); 'plaatsen' telt niet meer (in Todoist of de vault plaatsen is
+    // intern; op een site/forum vangt het publiceren-patroon); doorgeven alleen met een ontvanger buiten David/Socev/machinekamer.
+    String.raw`\bdelen\b|\bdeel\b[^.?!]*\b(?:met|aan)\b|\bgedeeld|doorge(?:ef|ven)(?!luik)[^.?!]*` + APP_ONTVANGER + String.raw`|\bgeef\b[^.?!]*\bdoor\b[^.?!]*` + APP_ONTVANGER,
+    String.raw`declareer|declareren|gedeclareerd`,
     String.raw`laten weten|laat\b[^.?!]*\bweten\b|informe|\breageren\b|\breageer\b[^.?!]*\bop\b|beantwoord|uitnodig|nodig\b[^.?!]*\buit\b`,
     String.raw`aanmeld|afmeld|\bmeld\b[^.?!]*\b(?:aan|af)\b|\bmeld(?:en|t)?\b[^?!\n]*\bbij\b(?!\s+(?:jou|mij|david|socev)\b)|inschrijv|uitschrijv|schrijf (?:je|jou|hem|haar|ons|hen|me|mij)\b[^.?!]*\b(?:in|uit)\b`,
     String.raw`toezeg|zeg\b[^.?!]*\btoe\b|namens|\b(?:onder)?teken(?:en|t)?\b|\bbel(?:len|t)?\b|terugbel|accept|indien|dien\b[^.?!]*\bin\b|aanvra`,
-    String.raw`vraag\b[^.?!]*` + APP_ONTVANGER, APP_BERICHT + String.raw`[^.?!]*` + APP_ONTVANGER, APP_ONTVANGER + String.raw`[^.?!]*` + APP_BERICHT,
   ].join('|'))],
+  // wv4738 (K1): de ontvanger-patronen (bericht/concept/antwoord aan X, iets vragen aan X) tellen niet bij een voorbereiding (concept
+  // klaarzetten, opstellen, voorbereiden) zonder hard verzendwerkwoord: dan gaat er niets weg; het versturen zelf vraagt later zijn eigen Ja.
+  ['versturen', new RegExp([String.raw`vraag\b[^.?!]*` + APP_ONTVANGER, APP_BERICHT + String.raw`[^.?!]*` + APP_ONTVANGER, APP_ONTVANGER + String.raw`[^.?!]*` + APP_BERICHT].join('|')), 'voorbereid'],
   ['verwijderen', /verwijder|\bwis(?:sen|t)?\b|schrap|weggooi|gooi\b[^.?!]*\bweg\b|vernietig|archive|leeg(?!lo[o]?p)|opruim|ruim\b[^.?!]*\bop\b|opschon|schoon\b[^.?!]*\bop\b|weghal|haal\b[^.?!]*\bweg\b|\bweg\b|\beruit\b|afhal|\bhaal\b[^.?!]*\baf\b|\b(?:haal|halen)\b[^.?!]*\buit\b|\buit\b[^.?!]*\b(?:halen|haal|gehaald)\b|overschrijf|overschrijv|formatte|inkort|\bkort\b[^.?!]*\bin\b|annule|\bzeg\b[^.?!]*\b(?:af|op)\b|afzeg|opzeg|intrek|trek\b[^.?!]*\bin\b|beeindig/, 'intern'],
   // Vervangen, stoppen, uitzetten, afsluiten en ontkoppelen alleen als er iets van David in de vraag staat (APP_DAVID_RE): dan raakt het
   // zijn gegevens (back-ups, mail, Todoist); anders is het een technische handeling.
   ['verwijderen', /vervang|\bstop(?:pen|t)?\b|uitzet|zet\b[^.?!]*\buit\b|afsluit|sluit\b[^.?!]*\baf\b|ontkoppel/, 'david'],
   ['agenda', /agenda|afspra|inplan|plan\b[^.?!]*\bin\b|verzet|verplaats|reserve|\bboek|verschuif|schuif\b[^.?!]*\bop\b/, 'naam'],
-  ['geld', /betaal|betalen|overmaak|overmaken|maak\b[^.?!]*\bover\b|bestel|\bkoop|kopen|aanschaf|factur|declar|incass|\bgeld\b|€|euro|bedrag|voldoe|abonnement|contract/, 'naam'],
+  // wv4738 (K1, David 9-12-2026: vingerafdruk alleen bij betalen, niet bij elk geldwoord): alleen betaalwerkwoorden. Weg: factuur,
+  // declaratie, geld, €, euro, bedrag, abonnement, contract (een vraag óver geld of de Facturen-app voert niets uit); declareren = versturen.
+  ['geld', /betaal|betalen|overmaak|overmaken|maak\b[^.?!]*\bover\b|bestel|\bkoop|kopen|aanschaf|incass|voldoe|kwijtschel/, 'naam'],
   // wv2347: een Ja die de grondregels wijzigt (grondwet, bevoegdheden, privacy- of patiëntregels) vraagt altijd een vingerafdruk, ook als de
   // vraag geen woord over versturen/verwijderen/agenda/geld bevat (3-11: Ja op "Grondwet 3 — mag Intake een vermoeden van patiëntgegevens
   // zonder vraag doorlaten?" kwam zonder). Als laatste, zodat de reden van bestaande vragen niet verandert. Tweede slot: herkomst.grondwet.
@@ -7707,18 +7739,49 @@ function appGevoeligZonderNaam(n, t, re) {
   if (n2 === n) return false;
   return !re.test(n2.toLowerCase());
 }
+// wv4738 (K1): voorbereiden zonder verzenden, en de vorm van het doorgeefluik (wv1267: die Ja zet alleen één werkvoorraadrij met een vaste
+// opdrachttekst van de pod; wat die klus daarna verstuurt, betaalt of verwijdert vraagt een eigen kaart of vraag met vingerafdruk).
+const APP_VOORBEREID_RE = /concept|klaarzet|klaar te zetten|\bzet\b[^.?!]*\bklaar\b|opstel|\bstel\b[^.?!]*\bop\b|voorbereid|\bbereid\b[^.?!]*\bvoor\b/;
+const APP_HARD_VERZEND_RE = /(?<!be|aan|bij)stuur|(?<!aan|bij)sturen|\b(?:ver|door|toe|op|uit|terug|mee)?zend|\b(?:e-?)?mail(?:en|t|de|den)\b|\bsms(?:en|t|te|ten)\b|\bapp(?:en|t)\b|whatsapp(?:en|t)\b|publice/;
+const APP_DOORGEEF_VRAAG_RE = /^[*_\s]*zal ik dit op de werklijst van de machinekamer zetten\s*:/;
 function appGevoelig(tekst) {
   const n = String(tekst || '').normalize('NFKD').replace(/[̀-ͯ]/g, '');
   const t = n.toLowerCase();
   if (!t.trim()) return 'onleesbaar';   // fail-closed
+  if (APP_DOORGEEF_VRAAG_RE.test(t)) return null;   // wv4738: doorgeefvraag = op de werklijst, geen handeling
   for (const [reden, re, uitz] of APP_GEVOELIG) {
     if (!re.test(t)) continue;
+    if (uitz === 'voorbereid' && APP_VOORBEREID_RE.test(t) && !APP_HARD_VERZEND_RE.test(t)) continue;   // wv4738
     if (uitz === 'intern' && APP_INTERN_RE.test(t) && !APP_DAVID_RE.test(t) && !APP_JIJ_RE.test(t)) continue;   // review MOET 2: 'je'/'jou' = van David, fail-closed
     if (uitz === 'david' && !APP_DAVID_RE.test(t)) continue;
     if (uitz === 'naam' && appGevoeligZonderNaam(n, t, re)) continue;   // wv2907
     return reden;
   }
   return null;
+}
+// wv4738 (systeemreview K1, David Ja 9-12-2026): de vingerafdruk hoort bij de handeling, niet bij een woord. De pod kent de handeling uit
+// een veld: kaartveld herkomst.handeling (werkvoorraad.py --voor-jou "handeling", databank mk_voor_jou_van_wv), de regel "HANDELING: <klasse>"
+// onder Socevs vraagregel, voorstel.handeling op de Besluitenpagina (besluiten.js) en de routes zelf (appVersOk). Een expliciete klasse kan
+// alleen strenger maken; zonder klasse blijft appGevoelig hierboven het (smalle) vangnet. Onbekende waarde = 'onleesbaar' (fail-closed).
+// Reden-namen blijven het bestaande vocabulaire waar dat er al was (betalen -> geld, toestemmingenregister -> grondwet). Ontwerp + review:
+// mk-scripts/systeemreview-0812/bouw/k1/.
+const APP_HANDELINGEN = { versturen: 'versturen', betalen: 'geld', verwijderen: 'verwijderen', publiceren: 'publiceren', sleutel: 'sleutel', toestemmingenregister: 'grondwet', agenda: 'agenda' };
+function appHandelingReden(v) {
+  if (v === undefined || v === null) return null;
+  const k = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return Object.prototype.hasOwnProperty.call(APP_HANDELINGEN, k) ? APP_HANDELINGEN[k] : 'onleesbaar';
+}
+const APP_HANDELING_REGEL_RE = /^[^\S\n]*[*_]*HANDELING:[*_]*[^\S\n]*([^\n]*)$/gim;
+// Alle HANDELING-regels in Socevs bericht; geen = null; één onbekende of twee verschillende = de strengste (onbekend = onleesbaar).
+function appVraagHandeling(raw) {
+  let uit = null, m;
+  const rang = { agenda: 1, versturen: 2, verwijderen: 2, publiceren: 2, geld: 3, sleutel: 3, grondwet: 4, onleesbaar: 4 };
+  APP_HANDELING_REGEL_RE.lastIndex = 0;
+  while ((m = APP_HANDELING_REGEL_RE.exec(String(raw || '')))) {
+    const r = appHandelingReden(m[1].replace(/[*_`.]+/g, ' ').trim());
+    if (!uit || (rang[r] || 4) > (rang[uit] || 4)) uit = r;
+  }
+  return uit;
 }
 // Getypte tekst mag geen knopdruk of andere herkomstmarkering nabootsen: Socev herkent een bevestigde knop aan een beurt die
 // begint met "[APP] [KNOP] David drukte JA" (Fable-ontwerpreview wv135 #2). Regels die met zo'n markering beginnen krijgen
@@ -13943,7 +14006,8 @@ function appVjKnopStand(p, rv, afgeleid) {
   const tekst = q ? q.tekst : appVjGewoon(appVjOpmaakWeg(p.titel)).trim();   // wv646: zoals de lijst hem toont; Socev krijgt dezelfde tekst
   const voorstel = q ? q.voorstel : null;
   const kanaal = appVjKanaal(p, rv, gekRij);
-  let gev = appGevoelig(tekst + (voorstel ? '\n' + voorstel : ''));
+  // wv4738 (K1): kaartveld herkomst.handeling (pod-bekende klasse) wint; anders het smalle vangnet op de tekst
+  let gev = appHandelingReden(p.herkomst && typeof p.herkomst === 'object' ? p.herkomst.handeling : null) || appGevoelig(tekst + (voorstel ? '\n' + voorstel : ''));
   // wv861 (Fable #4): de bundelkaart van de Ideeënbeurs is altijd gevoelig (Ja · vingerafdruk), welke woorden Socev ook koos
   if (gev === null) { try { if (typeof ideeen !== 'undefined' && ideeen && ideeen.isBundel && ideeen.isBundel(p.sleutel)) gev = 'versturen'; } catch (e) {} }
   // wv1253: OVIS-kaart met een rekeningnummer of adres waarnaar verstuurd wordt (de databank eist zelf een verse vingerafdruk per regel)
@@ -14532,7 +14596,7 @@ function appVjVraagRegels(p) {   // wv4194: hernoemd; appVjRegels(s, n) bestaat 
     const op = Array.isArray(x.opties) && x.opties.length >= 2 && x.opties.length <= 4 && x.opties.every(function (o) { return typeof o === 'string' && o.trim(); })
       ? x.opties.map(function (o) { return appKort(appSleutelMasker(o.replace(/\s+/g, ' ').trim()), 40); }) : null;
     const keuzes = op ? op.map(function (t, j) { return { id: 'o' + j, tekst: t }; }) : [{ id: 'ja', tekst: 'Ja' }, { id: 'nee', tekst: 'Nee' }];
-    const gev = x.gevoelig === true ? 'gevoelig' : h.grondwet === true ? 'grondwet' : appGevoelig(vraag + (op ? '\n' + op.join('\n') : ''));
+    const gev = x.gevoelig === true ? 'gevoelig' : h.grondwet === true ? 'grondwet' : (appHandelingReden(h.handeling) || appGevoelig(vraag + (op ? '\n' + op.join('\n') : '')));   // wv4738: kaartveld handeling geldt voor elke regel
     uit.push({ id: appVjFnv('regel:' + i + ':' + vraag + '\n' + (op || []).join('\n')), nr: i + 1, vraag: vraag, keuzes: keuzes, gevoelig: gev !== null });
   }
   return uit;

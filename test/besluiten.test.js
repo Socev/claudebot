@@ -13,7 +13,7 @@ function map(voorstellen) {
 }
 const PROEF = [
   { nr: 1, id: 'C01', tranche: 1, soort: 'review', onderwerp: 'proef', titel: 'Proef: knop sneller', vraag: 'Mag de knop sneller?', raakt: [], gevoelig: false },
-  { nr: 2, id: 'C02', tranche: 1, soort: 'review', onderwerp: 'proef', titel: 'Proef: oude bestanden wissen', vraag: 'Mag het oude weg?', raakt: ['verwijderen'], gevoelig: true },
+  { nr: 2, id: 'C02', tranche: 1, soort: 'review', onderwerp: 'proef', titel: 'Proef: oude bestanden wissen', vraag: 'Mag het oude weg?', raakt: ['verwijderen'], gevoelig: true, handeling: 'verwijderen' },
   { nr: 6, id: 'C05', tranche: 1, soort: 'review', onderwerp: 'proef', titel: 'Proef: doorgestreept', vraag: 'x', raakt: [], gevoelig: false, vervallen: 'doorgestreept' },
   { nr: 901, id: 'L01', tranche: 2, soort: 'een9', onderwerp: 'Imagine', titel: 'Imagine: nog een', vraag: 'Wil je dit?', raakt: [], gevoelig: false, later_idee: true },
 ];
@@ -70,6 +70,17 @@ test('vraagtVingerafdruk: alleen Ja op een gevoelig voorstel', function () {
   assert.strictEqual(B.vraagtVingerafdruk(d, 2, 'ja'), true);
   assert.strictEqual(B.vraagtVingerafdruk(d, 2, 'nee'), false);
   assert.strictEqual(B.vraagtVingerafdruk(d, 1, 'ja'), false);
+});
+
+// wv4738 (K1): alleen het veld handeling telt; raakt/gevoelig ("gaat over geld") niet meer. Kruisproef: op de oude code is nr 3 true.
+test('wv4738 vraagtVingerafdruk: handeling telt, gevoelig zonder handeling niet; scherm zegt hetzelfde', function () {
+  const d = map([
+    { nr: 1, id: 'K1', tranche: 1, soort: 'review', titel: 'zonder woord', vraag: 'Zo doen?', raakt: [], gevoelig: false, handeling: 'betalen' },
+    { nr: 3, id: 'K3', tranche: 1, soort: 'review', titel: 'over geld', vraag: 'De facturenronde ombouwen?', raakt: ['geld', 'versturen'], gevoelig: true },
+    { nr: 4, id: 'K4', tranche: 1, soort: 'review', titel: 'onbekend', vraag: 'Zo?', raakt: [], gevoelig: false, handeling: 'iets-anders' },
+  ]);
+  assert.deepStrictEqual([1, 3, 4].map((n) => B.vraagtVingerafdruk(d, n, 'ja')), [true, false, true]);
+  assert.deepStrictEqual(B.scherm(d).voorstellen.map((v) => v.gevoelig), [true, false, true]);
 });
 
 test('ronde: wacht RUST_MS, één rij per bundel, markeert, biedt gewijzigd en ingetrokken opnieuw aan; toelichting letterlijk tussen markeringen', async function () {

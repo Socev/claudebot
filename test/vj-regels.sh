@@ -52,6 +52,7 @@ const fn = function (n) { return pak(new RegExp('\\n(?:async )?function ' + n + 
   toets('A2 ids uniek, ook bij twee gelijke vragen (Codex MOET 1)', new Set(rg.map(r => r.id)).size === 10 && (function () { const x = R.appVjVraagRegels({ soort: 'besluit', herkomst: { regels: [{ vraag: 'Zelfde?' }, { vraag: 'Zelfde?' }] } }); return x[0].id !== x[1].id; })());
   toets('A3 verstuurvraag is gevoelig, de rest niet', rg[3].gevoelig === true && rg.filter(r => r.gevoelig).length === 1, rg.map(r => r.gevoelig));
   toets('A4 geen besluit / één regel / kapotte regel = geen regels', R.appVjVraagRegels(Object.assign({}, kaart, { soort: 'doen' })) === null && R.appVjVraagRegels({ soort: 'besluit', herkomst: { regels: [{ vraag: 'Een?' }] } }) === null && R.appVjVraagRegels({ soort: 'besluit', herkomst: { regels: [{ vraag: 'Een?' }, { v: 1 }] } }) === null);
+  toets('A5b wv4738: kaartveld handeling geldt voor elke regel (ook zonder trefwoord)', R.appVjVraagRegels({ soort: 'besluit', herkomst: { handeling: 'publiceren', regels: [{ vraag: 'Een?' }, { vraag: 'Twee?' }] } }).every(r => r.gevoelig));
   toets('A5 grondwet-kaart: elke regel gevoelig', R.appVjVraagRegels({ soort: 'besluit', herkomst: { grondwet: true, regels: [{ vraag: 'Een?' }, { vraag: 'Twee?' }] } }).every(r => r.gevoelig));
   const tid = R.appVjRegelsTekstId(rg, 'machinekamer');
   // (B) proefkaart

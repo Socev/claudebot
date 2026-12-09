@@ -21,7 +21,7 @@ module.exports = function maak(S) {
 //    alleen voor een NIET-gevoelige vraag of kaart (gevoelig = 409: agenda met de vingerafdruk-JA, de rest in de Socev-app). Een gesproken
 //    ja is nooit een knopdruk: dat blijft een [AUTO]-beurt (en Onderweg zegt dan "tik op JA").
 const BRIEFING_VJ_RE = /^briefing-(\d{4}-\d{2}-\d{2})-([1-9])$/;
-const APP_GEV_RANG = { agenda: 1, versturen: 2, verwijderen: 2, geld: 3, grondwet: 4, onleesbaar: 4 };
+const APP_GEV_RANG = { agenda: 1, versturen: 2, verwijderen: 2, publiceren: 2, geld: 3, sleutel: 3, grondwet: 4, onleesbaar: 4 };   // wv4738: publiceren, sleutel
 function appGevStrengst(a, b) {
   if (!b) return a || null;
   if (!a) return b;

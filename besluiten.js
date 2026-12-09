@@ -6,7 +6,7 @@
 // besluitenbestanden; alleen 2 × 10 stonden als kaart in Voor jou. Dit is de App Besluiten: één voorstel per scherm met Ja / Nee / Toelichting.
 // HOE. De machinekamer vult DIR/voorstellen.json (mk-scripts/besluiten/maak.py, opnieuw te draaien; de pod leest het alleen). Davids antwoorden
 // staan in DIR/antwoorden.json (atomair, herstart-vast) en elke wijziging ook als regel in DIR/antwoorden.jsonl (journaal). Een Ja op een
-// gevoelig voorstel (geld, versturen, verwijderen) eist in server.js een verse vingerafdruk. Elk kwartier biedt ronde() de antwoorden die
+// voorstel met een handeling (veld handeling, wv4738; was: gevoelig = geld, versturen, verwijderen) eist in server.js een verse vingerafdruk. Elk kwartier biedt ronde() de antwoorden die
 // minstens RUST_MS oud zijn en nog niet (of gewijzigd sinds) aangeboden, als één werkvoorraadrij aan de machinekamer aan (hooguit BUNDEL_MAX per
 // rij); die zet Ja om in uitvoerrijen (met review vóór de uitrol), markeert Nee in het actieplan en vraagt bij een toelichting zo nodig terug.
 // Grenzen: de pod voert zelf niets uit; een antwoord is geen opdracht aan de pod. Wat David typt gaat letterlijk (tussen markeringen, als zijn
@@ -67,6 +67,7 @@ function scherm(dir) {
   const lijst = v.voorstellen.map(function (x) {
     const ant = a[String(x.nr)];
     const uit = Object.assign({}, x);
+    uit.gevoelig = vingerNodig(x);   // wv4738: de app toont "Ja · vingerafdruk" alleen als de pod hem ook eist
     if (ant && KEUZES.indexOf(ant.keuze) >= 0) uit.antwoord = { keuze: ant.keuze, toelichting: ant.toelichting || '', op: ant.op,
       aangeboden: !!(ant.aangeboden && ant.aangeboden.voor === ant.op), eerder: Array.isArray(ant.eerder) ? ant.eerder.length : 0 };
     return uit;
@@ -113,11 +114,16 @@ function antwoord(dir, inv, nuIso, apparaat) {
   journaal(dir, { t: nuIso, nr: Number(k), keuze: keuze, toelichting: toel, apparaat: apparaat });
   return { ok: true, voorstel: k, antwoord: nieuw && nieuw.keuze ? { keuze: nieuw.keuze, toelichting: nieuw.toelichting, op: nieuw.op, aangeboden: false } : null };
 }
+// wv4738 (systeemreview K1, David Ja 9-12-2026): een Ja op de Besluitenpagina zet het voorstel op de bouwlijst; de handeling zelf (geld,
+// versturen, verwijderen) vraagt bij de bouw een eigen kaart. De vingerafdruk alleen nog als het voorstel zelf een handeling uitvoert:
+// veld "handeling" (versturen, betalen, verwijderen, publiceren, sleutel, toestemmingenregister, agenda; elke andere niet-lege waarde telt
+// ook = fail-closed). Het oude veld gevoelig (maak.py: raakt geld/versturen/verwijderen = "gaat over") telt niet meer.
+function vingerNodig(v) { return !!(v && typeof v.handeling === 'string' && v.handeling.trim()); }
 function vraagtVingerafdruk(dir, nr, keuze) {
   if (keuze !== 'ja') return false;
   const k = nrSleutel(nr); if (!k) return false;
   const v = leesVoorstellen(dir).voorstellen.find(function (x) { return String(x.nr) === k; });
-  return !!(v && v.gevoelig);
+  return vingerNodig(v);
 }
 
 // Welke antwoorden zijn klaar om aan te bieden: gewijzigd sinds de vorige aanbieding en RUST_MS stil.
@@ -183,7 +189,7 @@ function opdrachtTekst(items) {
     if (v.bron) r.push('- bron: ' + plat(v.bron, 200) + (v.rapport ? ' (rapport: ' + plat(v.rapport, 200) + ')' : ''));
     if (!it.v) r.push('- LET OP: dit nummer staat niet meer in voorstellen.json: niet uitvoeren; alleen vastleggen en zo nodig David vragen wat hij bedoelde.');
     else if (v.vervallen || v.al_beantwoord) r.push('- LET OP: dit voorstel is intussen ' + (v.vervallen ? 'vervallen (' + plat(v.vervallen, 200) + ')' : 'elders beantwoord (' + plat(v.al_beantwoord, 200) + ')') + ': niet uitvoeren; alleen vastleggen.');
-    if (v.gevoelig && x.keuze === 'ja') r.push('- gevoelig (' + (v.raakt || []).join(', ') + '): Ja gegeven met verse vingerafdruk');
+    if (vingerNodig(v) && x.keuze === 'ja') r.push('- handeling ' + v.handeling + ': Ja gegeven met verse vingerafdruk');   // wv4738
     r.push('- beantwoord: ' + x.op);
     if (x.toelichting) r.push('- toelichting: [DAVID] ' + x.toelichting.replace(/\[\/?DAVID\]/g, '') + ' [/DAVID]');
     const e = (x.eerder || []).slice(-3);
