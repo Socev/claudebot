@@ -995,6 +995,23 @@ function stapBetaalwijze(tekst, velden, ctx, opties) {
     const h = lev.bankhistorie, top = ['incasso', 'zelf'].sort((a, b) => (h[b] || 0) - (h[a] || 0))[0];
     if ((h[top] || 0) >= 2 && (h[top] || 0) > (h[top === 'incasso' ? 'zelf' : 'incasso'] || 0)) { wijze = top; bron = 'bank'; reden = 'bankhistorie van de leverancier'; }
   }
+  // wv4712 (systeemreview B5): de beller levert de historie per rekening (ctx.betaalHistorie, facturen.js); vóór B5 vulde niemand
+  // lev.bankhistorie. Alleen bij een bekende leverancier, alleen incasso (≥ 2) of overboeking (≥ 3) en dan ≥ 80 % van álle afschrijvingen aan
+  // zijn rekeningen (iDEAL/pas tellen in het totaal); nooit "betaald" uit historie. Terugtoets 23-10..8-12: 6 van 24 goed, 0 fout.
+  if (!wijze && lev && lev.id && !lev.bankhistorie && ctx && typeof ctx.betaalHistorie === 'function') {
+    const eigen = new Set([].concat(...((ctx.entiteiten || []).map((e) => e.ibans || []))).map(ibanNorm));   // nooit eigen rekeningen (interne factuur)
+    const ibans = (Array.isArray(lev.ibans) ? lev.ibans : []).concat(velden && velden.iban ? [velden.iban] : []).filter((i) => ibanNorm(i) && !eigen.has(ibanNorm(i)));
+    const h = ibans.length ? ctx.betaalHistorie(ibans) : null;
+    if (h) {
+      const inc = Number(h.incasso) || 0, zelf = Number(h.zelf) || 0, tot = inc + zelf + (Number(h.anders) || 0);
+      const kies = inc >= 2 && inc >= 0.8 * tot ? 'incasso' : zelf >= 3 && zelf >= 0.8 * tot ? 'zelf' : null;
+      if (kies) {
+        const n = kies === 'incasso' ? inc : zelf;
+        wijze = kies; bron = 'bank';
+        reden = 'bank: ' + n + ' van de ' + tot + ' eerdere betalingen aan deze rekening waren ' + (kies === 'incasso' ? 'incasso\'s' : 'overboekingen');
+      }
+    }
+  }
   if (!wijze) { wijze = 'onbekend'; bron = 'regel'; reden = 'geen aanwijzing: kies met de hand'; }
   if (!BETAALWIJZEN.includes(wijze)) throw new KernFout('betaalwijze', 'onbekende betaalwijze');
   return { betaalwijze: wijze, reden, besluiten: [besluit('betaalwijze', 'betaalwijze', wijze, bron, reden)] };

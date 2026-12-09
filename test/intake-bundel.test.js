@@ -323,7 +323,14 @@ test('review MOET 3: een groep groter dan 25 wordt verdeeld in uitvoerbare bunde
   assert.deepEqual(Array.from(per.values()).map((l) => l.length).sort(), [13, 14]);
   const r = await E.r.appBundel({ bundel: k2, stukken: lijstVan(E, per.get(k2)), lens: 'geen' }, 'app:x');
   assert.equal(r.status, 200, JSON.stringify(r.j)); assert.equal(r.j.n, per.get(k2).length);
-  assert.equal((await E.r.appBundel({ bundel: k1, stukken: lijstVan(E, per.get(k1)), lens: 'geen' }, 'app:x')).status, 200);
+  // wv4712 (B5): na Davids keuze voor het eerste deel krijgt de rest van dit adres zijn keuze als voorstel (Niet bewaren); de oude sleutel
+  // past dan niet meer: 409 zonder iets te kiezen, de ververste lijst toont één bundel met het nieuwe voorstel
+  assert.equal((await E.r.appBundel({ bundel: k1, stukken: lijstVan(E, per.get(k1)), lens: 'geen' }, 'app:x')).status, 409);
+  assert.ok(per.get(k1).every((id) => staat(E, id).keuze !== 'geen:'));
+  const rest = (await E.r.appOverzicht(200)).stukken.filter((s) => per.get(k1).includes(s.stuk_id));
+  assert.equal(new Set(rest.map((s) => s.bundel)).size, 1); assert.ok(rest[0].bundel);
+  assert.ok(rest.every((s) => s.voorstel && s.voorstel.lens === 'geen' && /^Vorige keer koos je bij deze afzender Niet bewaren$/.test(s.reden)));
+  assert.equal((await E.r.appBundel({ bundel: rest[0].bundel, stukken: lijstVan(E, per.get(k1)), lens: 'geen' }, 'app:x')).status, 200);
   assert.ok(ids.every((id) => staat(E, id).keuze === 'geen:'));
   E.r.sluit();
 });

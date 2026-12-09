@@ -151,7 +151,29 @@ function kernCtx(fdb, nu) {
     drempelCenten: Number.isSafeInteger(drempel) && drempel > 0 ? drempel : undefined,
     eerdereBetalingen: (q) => eerdereBetalingen(fdb, q),   // wv2143: de € 2.500-waarschuwing zwijgt bij een gebruikelijk bedrag (kern)
     ibanHistorie: (iban) => ibanHistorie(fdb, iban),        // wv2356: IBAN bekend uit eigen betalingen of het archief (kern ibanPoort)
+    betaalHistorie: fs.existsSync(BETAALHISTORIE_UIT) ? undefined : (ibans) => betaalHistorie(fdb, ibans),   // wv4712 (B5): kern stapBetaalwijze
   };
+}
+/*
+ * wv4712 (systeemreview B5, "betaalwijze uit de bankhistorie"): hoe betaalden de eigen rekeningen eerder aan deze rekeningen? Telt
+ * afschrijvingen (niet verwijderd) als incasso, overboeking (zelf) of anders (iDEAL, betaalpas, betaalautomaat: al betaald bij de bestelling;
+ * die telt alleen mee in het totaal, de kern stelt nooit "betaald" voor uit historie). Alleen aantallen, geen namen of bedragen.
+ * Terugtoets 23-10..8-12 (mk-scripts/systeemreview-0812/bouw/b5/sim_betaalwijze.py): 6 van 24 "onbekend" goed ingevuld, 0 fout.
+ * Uit: bestand /opt/data/facturen/betaalhistorie-uit (dan geeft kernCtx geen betaalHistorie en blijft het voorstel zoals voorheen).
+ */
+const BETAALHISTORIE_UIT = '/opt/data/facturen/betaalhistorie-uit';
+const BETAAL_ANDERS_RE = /ideal|betaalpas|\bbea\b|betaalautomaat/i;
+function betaalHistorie(fdb, ibans) {
+  const lijst = Array.from(new Set((Array.isArray(ibans) ? ibans : []).map((i) => K.ibanNorm(i)).filter(Boolean))).slice(0, 20);
+  const uit = { incasso: 0, zelf: 0, anders: 0 };
+  if (!lijst.length) return uit;
+  const q = fdb.db.prepare('SELECT is_incasso, transactietype, count(*) AS n FROM bank_transactie WHERE verwijderd_op IS NULL AND bedrag_centen < 0 ' +
+    'AND tegenpartij_iban IN (' + lijst.map(() => '?').join(',') + ') GROUP BY is_incasso, transactietype');
+  for (const r of q.all(...lijst)) {
+    const n = Number(r.n) || 0;
+    if (r.is_incasso) uit.incasso += n; else if (BETAAL_ANDERS_RE.test(String(r.transactietype || ''))) uit.anders += n; else uit.zelf += n;
+  }
+  return uit;
 }
 /*
  * wv2356: onder welke namen betaalde een eigen rekening al eens aan dit IBAN (afschrijvingen, niet verwijderd), en onder welke

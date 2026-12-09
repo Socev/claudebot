@@ -3007,6 +3007,25 @@ function maak(o) {
     }
     return uit;
   }
+  // wv4712 (systeemreview B5, "Intake-voorstellen met Davids eerdere keuzes als meetlat"): afzenderadres → zijn LAATSTE keuze voor dat adres
+  // (90 dagen; Verplaats/kies of Klopt; alleen een Brain-plek of Niet bewaren, geen Facturen/keten). Davids eigen adressen tellen niet (daar
+  // gaat alles door elkaar; plus-varianten ook). Terugtoets 25-11..8-12: voorstel = keuze 41 % → 48 %; 15-10..10-12 38 % → 46 %
+  // (mk-scripts/systeemreview-0812/bouw/b5/sim_intake2.py). Uit: bestand <intake>/voorstel-afzender-uit.
+  function zonderPlus(a) { return String(a || '').toLowerCase().replace(/\+[^@]*@/, '@'); }
+  function laatsteKeuzePerAdres() {
+    const uit = new Map();
+    try { if (fs.existsSync(path.join(o.dir, 'voorstel-afzender-uit'))) return uit; } catch (e) { return uit; }
+    const eigen = new Set((o.eigenAdressen ? o.eigenAdressen() : []).map(zonderPlus));
+    for (const c of db.prepare("SELECT c.wat, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? ORDER BY c.tijd, c.id").all(nuIso(nu() - 90 * DAG))) {
+      const w = safeJson(c.wat) || {}, m = safeJson(c.meta) || {};
+      if (w.keuze !== 'bestemming' && w.keuze !== 'klopt') continue;
+      if (!(w.lens === 'geen' || (w.lens === 'kennis' && w.entiteit && KENNIS_MAP[w.entiteit]))) continue;
+      const van = adresVan(m.van || '');
+      if (!van || eigen.has(zonderPlus(van))) continue;
+      uit.set(van, { lens: w.lens, entiteit: w.lens === 'kennis' ? w.entiteit : null });
+    }
+    return uit;
+  }
   // wv4100 (3C93b): bron (postvak) → plekken die David daar de laatste 90 dagen het vaakst koos (alleen Brain-plekken; Niet bewaren heeft een eigen knop)
   function keuzesPerPostvak() {
     const uit = new Map();
@@ -3018,7 +3037,7 @@ function maak(o) {
     return uit;
   }
   const KANDIDAAT_VAST = ['PRIVE', 'TG', 'GH'];   // wv4100 review ZOU 1: zonder (genoeg) keuzes toch drie plekken
-  function binnenbak(row, sam, ls, meta, namen, perAfzender, perPostvak) {
+  function binnenbak(row, sam, ls, meta, namen, perAfzender, perPostvak, laatstePerAdres) {
     const uit = { versie: ls ? ls.versie : row.versie, voorstel: null, kandidaten: [], reden: redenTekst(sam, ls),
       mogelijk_medisch: !!(sam.mogelijk_medisch || sam.na_keuze), buiten_brain: !!(ls && ls.staat === 'bewaard' && ls.keuze === 'hard') };
     if (!ls || ls.staat !== 'twijfel' || row.status !== 'beoordeeld') return uit;
@@ -3044,6 +3063,23 @@ function maak(o) {
     // wv3683: zegt het model "niet bewaren", dan is dat het voorstel op de kaart (Klopt = Davids tik); nooit vanzelf. Niet bij geld (facturen/keten)
     if (vnb.niet_bewaren && lenzenLive().indexOf('geen') >= 0 && (!uit.voorstel || uit.voorstel.lens === 'kennis')) { uit.voorstel = { lens: 'geen', entiteit: null }; uit.reden = 'Intake denkt: niet bewaren'; }
     else if (vnb.vermoeden && uit.voorstel && uit.voorstel.entiteit === vnb.vermoeden) uit.reden = 'Intake denkt ' + (namen.get(vnb.vermoeden) || vnb.vermoeden) + ', maar weet het niet zeker';
+    // wv4712: Davids vorige keuze voor precies dit afzenderadres wordt het voorstel (blijft een voorstel: Klopt is zijn tik). Alleen waar het
+    // voorstel kennis of niet bewaren is (nooit bij geld: facturen/keten/deadlines), niet bij mogelijk medisch, niet bij door David
+    // doorgestuurde of aangeleverde stukken (afzender = David zelf).
+    const lk = laatstePerAdres && !uit.mogelijk_medisch && !sam.aangeleverd_door ? laatstePerAdres.get(adresVan(meta.van || '')) : null;
+    if (lk && (!uit.voorstel || uit.voorstel.lens === 'kennis' || uit.voorstel.lens === 'geen') && !(tw.length && ['kennis', 'geen', 'vragen'].indexOf(tw[0].lens) < 0)
+      && lenzenLive().indexOf(lk.lens) >= 0
+      // een eigen plek-signaal van het stuk (regel of model wijst een andere Brain-plek aan) wint van de historie: terugtoets 1 goed / 1 mis,
+      // en anders zou zo'n stuk in een adresbundel belanden (wv4205 ZOU 1). Wel kennis ↔ niet bewaren en een voorstel zonder plek.
+      && !(uit.voorstel && uit.voorstel.lens === 'kennis' && uit.voorstel.entiteit && lk.lens === 'kennis' && lk.entiteit !== uit.voorstel.entiteit)) {
+      const zelfde = uit.voorstel && uit.voorstel.lens === lk.lens && (uit.voorstel.entiteit || null) === lk.entiteit;
+      if (lk.lens === 'kennis') voeg(lk.entiteit);
+      if (!zelfde) {
+        uit.voorstel = { lens: lk.lens, entiteit: lk.entiteit };
+        if (lk.lens === 'kennis' && uit.kandidaten.every(function (x) { return x.id !== lk.entiteit; })) uit.kandidaten = [{ id: lk.entiteit, naam: namen.get(lk.entiteit) || lk.entiteit }].concat(uit.kandidaten).slice(0, 3);
+        uit.reden = 'Vorige keer koos je bij deze afzender ' + (lk.lens === 'geen' ? 'Niet bewaren' : (namen.get(lk.entiteit) || lk.entiteit));
+      }
+    }
     const bs = bundelSleutel(row, sam, uit, meta);
     uit._b = bs ? bs.sleutel : null; uit._bAdres = !!(bs && bs.adres);
     // wv4100 (besluitenpagina nr 393 / 3C93, David Ja 25-11 21:50): altijd drie plekken om uit te kiezen. Pas NA voorstel en bundelsleutel: een
@@ -3137,9 +3173,10 @@ function maak(o) {
       ctx = ctx || { namen: entNamen(r), perAfzender: null };
       if (ls.staat === 'twijfel' && !ctx.perAfzender) ctx.perAfzender = keuzesPerAfzender();
       if (ls.staat === 'twijfel' && !ctx.perPostvak) ctx.perPostvak = keuzesPerPostvak();
+      if (ls.staat === 'twijfel' && !ctx.laatstePerAdres) ctx.laatstePerAdres = laatsteKeuzePerAdres();   // wv4712
       const sb = row.status === 'beoordeeld' ? stukBasis(row) : null;
       const mt = sb ? (safeJson(sb.meta) || {}) : {};
-      Object.assign(basis, binnenbak(row, sam, ls, mt, ctx.namen, ctx.perAfzender || new Map(), ctx.perPostvak || new Map()));
+      Object.assign(basis, binnenbak(row, sam, ls, mt, ctx.namen, ctx.perAfzender || new Map(), ctx.perPostvak || new Map(), ctx.laatstePerAdres || null));
       // wv4100 (besluitenpagina nr 394 / 3C94, David Ja 25-11 21:51): de ene zin die het lerende model al gaf over waar het stuk over gaat, op
       // de kaart en in de Geschiedenis. Geen extra modelronde: een stuk dat het model niet las (regel, register, Jev) heeft geen zin.
       // Alleen bij een beoordeeld stuk (een vastgehouden stuk heeft geen model gezien en blijft zonder inhoud).

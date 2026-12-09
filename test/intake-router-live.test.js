@@ -1235,6 +1235,39 @@ test('wv4100 review ZOU 1: zonder enige keuze van David toch drie plekken (vaste
   E.r.sluit();
 });
 
+// ── wv4712 (systeemreview B5): Davids vorige keuze voor dit afzenderadres is het voorstel ──
+test('wv4712 B5: vorige keuze voor hetzelfde adres wordt het voorstel met reden; ander adres, eigen adres en schakelaar uit niet', async () => {
+  const E = nkOmgeving([ONB, ONB, ONB, ONB, ONB, ONB, ONB]);
+  const a = E.mail('a@ander.example', 'Een'); await E.r.ronde();
+  await E.volgende(); const n = E.mail('n@reclame.example', 'Aanbieding'); await E.r.ronde();
+  await E.volgende(); const z = E.mail('David@Voorbeeld.example', 'Eigen'); await E.r.ronde();
+  assert.equal((await E.r.appKeuze({ stuk_id: a, keuze: 'bestemming', lens: 'kennis', entiteit: 'GH' }, 'app:proef')).status, 200);
+  assert.equal((await E.r.appKeuze({ stuk_id: n, keuze: 'bestemming', lens: 'geen' }, 'app:proef')).status, 200);
+  assert.equal((await E.r.appKeuze({ stuk_id: z, keuze: 'bestemming', lens: 'kennis', entiteit: 'HAGRO' }, 'app:proef')).status, 200);
+  await E.volgende(); const a2 = E.mail('a@ander.example', 'Nog een'); await E.r.ronde();
+  await E.volgende(); const n2 = E.mail('n@reclame.example', 'Weer een aanbieding'); await E.r.ronde();
+  await E.volgende(); const z2 = E.mail('david@voorbeeld.example', 'Eigen twee'); await E.r.ronde();
+  await E.volgende(); const x = E.mail('x@weer-ander.example', 'Vreemd'); await E.r.ronde();
+  for (const id of [a2, n2, z2, x]) assert.equal(E.ls(id).staat, 'twijfel');
+  let ov = await E.r.appOverzicht(50);
+  const s = (id) => ov.stukken.find((y) => y.stuk_id === id);
+  assert.deepEqual(s(a2).voorstel, { lens: 'kennis', entiteit: 'GH' });
+  assert.equal(s(a2).kandidaten[0].id, 'GH');
+  // (GH stond al voor via keuzesPerAfzender: voorstel gelijk, de reden blijft die van Intake)
+  assert.deepEqual(s(n2).voorstel, { lens: 'geen', entiteit: null });
+  assert.equal(s(n2).reden, 'Vorige keer koos je bij deze afzender Niet bewaren');
+  assert.ok(!/Vorige keer/.test(s(z2).reden || ''), 'eigen adres heeft geen afzenderhistorie');
+  assert.ok(!/Vorige keer/.test(s(x).reden || ''));
+  // na 90 dagen telt een keuze niet meer
+  const t0 = E.klok.t; E.klok.t += 91 * 864e5;
+  ov = await E.r.appOverzicht(50); assert.ok(!/Vorige keer/.test(s(n2).reden || '')); E.klok.t = t0;
+  // schakelaar uit = oude voorstel
+  fs.writeFileSync(path.join(E.dir, 'voorstel-afzender-uit'), '');
+  ov = await E.r.appOverzicht(50);
+  assert.ok(!/Vorige keer/.test(s(n2).reden || '')); assert.notDeepEqual(s(n2).voorstel, { lens: 'geen', entiteit: null });
+  E.r.sluit();
+});
+
 test('wv4133: een plek-keuze gaat door naar MailMan (naKeuze met bron, bron_id, lens) en staat in mailKeuzes; een fout daar raakt de keuze niet', async () => {
   const gezien = [];
   const E = omgeving({ naKeuze: function (x) { gezien.push(x); throw new Error('mailman stuk'); } });

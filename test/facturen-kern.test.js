@@ -458,6 +458,33 @@ test('betaalwijze: tekst → leverancierstandaard → bankhistorie → onbekend'
   assert.ok(f.bevestigen.redenen.includes('geen entiteit'));
 });
 
+test('wv4712 betaalwijze uit ctx.betaalHistorie: alleen bekende leverancier, incasso ≥ 2 / zelf ≥ 3 bij ≥ 80 %, nooit betaald, nooit eigen rekening', () => {
+  const IB = 'NL91ABNA0417164300', EIGEN = 'NL02ABNA0123456789';
+  const gevraagd = [];
+  const ctxH = (h) => ({ entiteiten: [{ sleutel: 'tg', ibans: [EIGEN] }], betaalHistorie: (ib) => { gevraagd.push(ib); return h; } });
+  const lev = { id: 'l1', ibans: [IB] };
+  const r1 = K.stapBetaalwijze('', {}, ctxH({ incasso: 2, zelf: 0, anders: 0 }), { leverancier: lev });
+  assert.deepEqual([r1.betaalwijze, r1.besluiten[0].bron], ['incasso', 'bank']);
+  assert.match(r1.reden, /2 van de 2 eerdere betalingen aan deze rekening waren incasso's/);
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 0, zelf: 2, anders: 0 }), { leverancier: lev }).betaalwijze, 'onbekend', 'zelf pas vanaf 3');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 0, zelf: 5, anders: 0 }), { leverancier: lev }).betaalwijze, 'zelf');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 8, zelf: 3, anders: 0 }), { leverancier: lev }).betaalwijze, 'onbekend', '73 % is te gemengd');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 0, zelf: 3, anders: 2 }), { leverancier: lev }).betaalwijze, 'onbekend', 'iDEAL/pas telt in het totaal');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 0, zelf: 0, anders: 9 }), { leverancier: lev }).betaalwijze, 'onbekend', 'nooit betaald uit historie');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 9 }), {}).betaalwijze, 'onbekend', 'zonder leverancier niets');
+  // tekst en leveranciersstandaard gaan voor
+  assert.equal(K.stapBetaalwijze('Gelieve binnen 30 dagen te voldoen', {}, ctxH({ incasso: 9, zelf: 0, anders: 0 }), { leverancier: lev }).betaalwijze, 'zelf');
+  assert.equal(K.stapBetaalwijze('', {}, ctxH({ incasso: 0, zelf: 9, anders: 0 }), { leverancier: Object.assign({ standaard_betaalwijze: 'incasso' }, lev) }).betaalwijze, 'incasso');
+  // eigen rekening op het stuk (interne factuur) gaat niet naar de historie
+  gevraagd.length = 0;
+  K.stapBetaalwijze('', { iban: EIGEN }, ctxH({ incasso: 0, zelf: 0, anders: 0 }), { leverancier: { id: 'l2', ibans: [] } });
+  assert.equal(gevraagd.length, 0);
+  K.stapBetaalwijze('', { iban: 'NL20INGB0001234567' }, ctxH({ incasso: 0, zelf: 0, anders: 0 }), { leverancier: lev });
+  assert.deepEqual(gevraagd[0], [IB, 'NL20INGB0001234567']);
+  // zonder beller (schakelaar uit) het oude gedrag
+  assert.equal(K.stapBetaalwijze('', {}, { entiteiten: [] }, { leverancier: lev }).betaalwijze, 'onbekend');
+});
+
 test('wv2143: € 2.500-waarschuwing stil bij > 3 eerdere betalingen binnen de band; anders blijft hij', () => {
   const basis = { soort: 'factuur', excl: 330579, btw: 69421, incl: 400000, factuurdatum: '2026-10-01', vervaldatum: '2026-10-31', valuta: 'EUR', entiteit: 'tolgaarde', betaalwijze: 'zelf', iban: IBAN.A };
   const tx = (bedragen) => bedragen.map((b, i) => ({ id: 't' + i, boekdatum: '2026-0' + (i + 1) + '-15', bedrag_centen: -b }));
