@@ -69,6 +69,15 @@ function maakServer(bron, naam, poort) {
   ];
   vervang.forEach(([x, y]) => { s = s.split(x).join(y); });
   fs.writeFileSync(path.join(d, 'server.js'), s);
+  // wv4744 (C1g-3): de kerndelen (server-delen/) gaan mee, met dezelfde vervangingen (een deel laadt verplicht; zonder start de pod niet)
+  if (fs.existsSync('server-delen')) {
+    fs.mkdirSync(path.join(d, 'server-delen'), { recursive: true });
+    for (const f of fs.readdirSync('server-delen').filter((x) => /\.js$/.test(x))) {
+      let t = fs.readFileSync(path.join('server-delen', f), 'utf8');
+      vervang.forEach(([x, y]) => { t = t.split(x).join(y); });
+      fs.writeFileSync(path.join(d, 'server-delen', f), t);
+    }
+  }
   const env = Object.assign({}, process.env, {
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
     JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),

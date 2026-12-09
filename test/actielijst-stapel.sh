@@ -7,7 +7,8 @@
 # Gebruik: bash test/actielijst-stapel.sh [pad/naar/server.js]
 set -u
 cd "$(dirname "$0")/.." || exit 1
-BRON="${1:-server.js}" node - <<'JS'
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4744: server.js met de delen teruggevouwen (server-delen/)
+BRON="${1:-$SERVER_PLAT}" node - <<'JS'
 const fs = require('fs'), vm = require('vm');
 const s = fs.readFileSync(process.env.BRON, 'utf8');
 const kop = fs.readFileSync('test/actielijst-kop.sh', 'utf8');

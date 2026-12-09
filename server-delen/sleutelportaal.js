@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { VAULT, VV, appKlok, appSbRpc, appVjDag, appYmd, boxGeenGrendel, crypto, fs, logError, path, reqPath, rolPrimair, schrijfLog, serverPad, serverProefDeel, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_KLUIS_RE, APP_SLEUTEL_PORTAAL_KLUIS, appSleutelTekst, appStaat, nu, werkerBoxRij
+  const { VAULT, VV, appSbRpc, boxGeenGrendel, crypto, fs, logError, path, reqPath, rolPrimair, schrijfLog, serverPad, serverProefDeel, velden } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_KLUIS_RE, APP_SLEUTEL_PORTAAL_KLUIS, appSleutelTekst, appStaat, nu, werkerBoxRij, appVjDag, appYmd, appKlok
 // ── Sleutelportaal (4-10-2026, opdracht David: "een portaal waar ik alle sleutels gemaskeerd zie, en er zo een
 // nieuwe in kan voeren, multi indien gewenst") ─────────────────────────────────────────────────────────────────
 // Ontwerp + review: vault 01_Ontwikkeling/Beveiliging/Sleutelportaal (ontwerp).md. Kern:
@@ -709,7 +709,7 @@ function sleutelNaSchrijven(t, u, wie, via) {
 // het geleverd-merk in het register staan en probeert de pod het opnieuw (bij GET /app/sleutels en na de start); pas na ok weg.
 // Nooit een waarde: alleen naam, tijd en soort. Ontwerp + Codex-review: mk-scripts/wv4184/ontwerp.md.
 const SLEUTEL_BESTEL_MAX = 20;
-const sleutelWanneer = function (tMs) { return appVjDag(appYmd(tMs)) + ' ' + appKlok(new Date(tMs).toISOString()); };
+const sleutelWanneer = function (tMs) { return S.appVjDag(S.appYmd(tMs)) + ' ' + S.appKlok(new Date(tMs).toISOString()); };
 const sleutelLevBezig = new Set();
 // Bewijs en aanvulling: vaste vormen (de databank toetst het bewijs letterlijk)
 function sleutelLevTekst(lev) {

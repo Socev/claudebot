@@ -4,7 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, APP_MELD_DAGEN, APP_PUSH_MELD_MS, APP_PUSH_MELD_TIK_MS, APP_PUSH_PER_UUR, APP_PUSH_PROEF_PER_UUR, APP_SEINTJE_TAB_MS, APP_UIT, appApparaat, appDagKlok, appGoedkeurder, appLeesStreng, appMeldKaartenOpen, appMeldingen, appNoodApparaat, appPushEndpointOk, appPushLees, appPushStuur, appPushWijzig, appRegister, appRolOk, appSchrijfJson, appSeintjeSoortHaal, appSha, appSlot, appStaat, appStuur, appTeller, appVapid, appWeiger, berichtGezienDoorDavid, berichtNieuwLaatst, fs, logError, path, vjGroep } = S;
+  const { APP_DATA, APP_MELD_DAGEN, APP_PUSH_MELD_MS, APP_PUSH_MELD_TIK_MS, APP_PUSH_PER_UUR, APP_PUSH_PROEF_PER_UUR, APP_SEINTJE_TAB_MS, APP_UIT, appApparaat, appDagKlok, appGoedkeurder, appLeesStreng, appMeldKaartenOpen, appMeldingen, appNoodApparaat, appPushEndpointOk, appPushLees, appPushStuur, appPushWijzig, appRegister, appRolOk, appSchrijfJson, appSeintjeSoortHaal, appSha, appSlot, appStaat, appStuur, appTeller, appVapid, appWeiger, fs, logError, path, vjGroep } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): berichtGezienDoorDavid, berichtNieuwLaatst
 // ── wv804: één meldingenkanaal fase 3 (bouwplan § 4.2–4.4, ontwerp § 2–5, Fable-review § 11) ──
 // Alleen-Pixel (ontwerp § 3): een antwoord-seintje gaat naar de goedkeurder, of naar een apparaat met soort zoem in push.json.
 function appPushMag(id, reg, s) {
@@ -77,7 +78,7 @@ function appSeintjeToon(id, s) {
   return ks.some(function (k) {
     const op = Date.parse((lp[k] || {}).op);
     if (!isFinite(op)) return true;   // diffreview #5: kapotte tijd = tonen
-    return Date.now() - op < APP_SEINTJE_TAB_MS && !berichtGezienDoorDavid(k, op);
+    return Date.now() - op < APP_SEINTJE_TAB_MS && !S.berichtGezienDoorDavid(k, op);
   });
 }
 // GET /app/seintje-stand (proef 3a, ontwerp § 4): alleen het apparaatcookie (de SW heeft geen sessie); antwoord alleen {ok, toon}.
@@ -129,7 +130,7 @@ async function appPoetsBeslis() {
   if (!s || s.verlopen || !s.endpoint || !s.sw_vraagt) return;
   const lp = s.laatst_per || {};
   const jongste = Math.max.apply(null, [0].concat(Object.keys(lp).map(function (k) { return Date.parse((lp[k] || {}).op) || 0; })));
-  if (!(jongste > (berichtNieuwLaatst()[px.id] || 0))) return;
+  if (!(jongste > (S.berichtNieuwLaatst()[px.id] || 0))) return;
   const voor = new Date(jongste).toISOString();
   if (s.poets && s.poets.voor === voor) return;
   if (appSeintjeToon(px.id, s)) return;

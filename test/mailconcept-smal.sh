@@ -13,6 +13,7 @@ function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam 
 const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
 ['server.js', 'mail-ontvangers.js', 'voorwerk-poort.js', 'concept-leer.js', 'vault-veilig.js'].forEach((f) => fs.copyFileSync(f, path.join(d, f)));
+fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4744 (C1g-3): kerndelen verplicht
 const poort = vrijePoort(), sbPoort = vrijePoort();
 // nep-Supabase: alleen de rolstand (actieve kant = olares), anders blijft de pod passief en weigert /smal
 const sb = http.createServer((req, res) => { res.setHeader('content-type', 'application/json');

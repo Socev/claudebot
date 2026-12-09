@@ -7,8 +7,8 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
-const SJS = process.env.SERVER_JS || path.join(__dirname, '..', 'server.js');
-const s = fs.readFileSync(SJS, 'utf8');
+const SJS = process.env.SERVER_JS;   // wv4744: zonder SERVER_JS server.js met de delen teruggevouwen (server-delen/)
+const s = SJS ? fs.readFileSync(SJS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat();
 const b = s.indexOf('// ── wv4127 (besluitenpagina nr 179'), e = s.indexOf('function appInfo() {', b);
 const vb = s.indexOf('async function appVoorlees(req, res, a, d) {'), ve = s.indexOf('\n}\n', vb) + 3;
 function laad() {

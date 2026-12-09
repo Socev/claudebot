@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, berichtGeheimOk, facturenOpen, fs, intakeProces, intakeRouterHaal, intakeRouterStand, logError, mailAppPasToets, path, reqPath, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): gmailOpdracht, mailVoorwerk
+  const { INTAKE_DIR, berichtGeheimOk, facturenOpen, fs, intakeProces, intakeRouterHaal, intakeRouterStand, logError, path, reqPath, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): gmailOpdracht, mailVoorwerk, mailAppPasToets
 // ── OVIS MailMan: de mailrouter vóór OVIS Intake, in de schaduw (wv1856, 28-10-2026; bouwplan vault "01_Ontwikkeling/OVIS MailMan -
 // mailrouter vóór OVIS Intake (bouwplan 27-10-2026).md" § O.2–O.10) ──
 // mailman.js beslist per binnengekomen Gmail-mail (Altijd in → Filter Weg → Filter In → Jev) naar welke stroom hij gaat en welke labels
@@ -231,8 +231,8 @@ function mailmanRoute(req, res) {
     delete d.secret;
     // wv3090: de pas van een tik in de Mail-App terugtoetsen; alleen met het pod-geheim (n8n), nooit met een MailMan-sleutel
     if (reqPath(req) === '/mailman/mail-wijzig-pas') {
-      if (bearer || typeof mailAppPasToets !== 'function') return mailmanStuur(res, 401, { ok: false, fout: 'sleutel' });
-      const pr = mailAppPasToets(d);
+      if (bearer || typeof S.mailAppPasToets !== 'function') return mailmanStuur(res, 401, { ok: false, fout: 'sleutel' });
+      const pr = S.mailAppPasToets(d);
       res._log = Object.assign(res._log || {}, { mailman: 'mail-wijzig-pas ' + (pr.j.ok ? 'ja' : 'nee') });
       return mailmanStuur(res, pr.status, pr.j);
     }

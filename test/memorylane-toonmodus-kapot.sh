@@ -5,7 +5,8 @@
 # Gebruik: bash test/memorylane-toonmodus-kapot.sh [server.js]
 set -u
 cd "$(dirname "$0")/.." || exit 1
-SRC="${1:-server.js}" node --no-warnings - <<'JS'
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4744: server.js met de delen teruggevouwen (server-delen/)
+SRC="${1:-$SERVER_PLAT}" node --no-warnings - <<'JS'
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert');
 const s = fs.readFileSync(process.env.SRC, 'utf8');
 const knip = (van, tot) => { const a = s.indexOf(van), b = s.indexOf(tot, a); assert(a > 0 && b > a, 'knipsel ' + van); return s.slice(a, b); };

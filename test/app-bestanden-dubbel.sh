@@ -15,7 +15,8 @@
 # Gebruik: bash test/app-bestanden-dubbel.sh [server.js]   (kruisproef: met de server.js van main hoort het rood te zijn)
 set -u
 cd "$(dirname "$0")/.." || exit 1
-SERVER="${1:-server.js}" node - <<'JS'
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4744: server.js met de delen teruggevouwen (server-delen/)
+SERVER="${1:-$SERVER_PLAT}" node - <<'JS'
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm'), crypto = require('crypto');
 const src = fs.readFileSync(process.env.SERVER, 'utf8');
 let goed = 0, fout = 0;

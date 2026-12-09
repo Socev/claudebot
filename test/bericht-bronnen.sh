@@ -9,7 +9,8 @@
 # Gebruik: bash test/bericht-bronnen.sh [pad/naar/server.js]   (standaard server.js van deze werkboom)
 set -u
 cd "$(dirname "$0")/.." || exit 1
-BRON="${1:-server.js}" node - <<'JS'
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4744: server.js met de delen teruggevouwen (server-delen/)
+BRON="${1:-$SERVER_PLAT}" node - <<'JS'
 const fs = require('fs'), vm = require('vm');
 let fout = 0;
 function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra ? '  [' + extra + ']' : '')); if (!ok) fout++; }

@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { MAILMAN_DIR, SERVER_ECHT, appAgendaApi, crPost, foutOfKapot, fs, logError, mailman, ochtendBufferZet, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): CR_CONTACTEN_WF, nu
+  const { MAILMAN_DIR, SERVER_ECHT, appAgendaApi, foutOfKapot, fs, logError, mailman, ochtendBufferZet, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): CR_CONTACTEN_WF, nu, crPost
 // ── wv3091: OVIS Mail fase 2 — de nachtelijke sluitcontrole en de lijst "Niet in je inbox gekomen" (mail-sluit.js; plan § 3.2–3.3). Eén keer
 // per nacht (00:30–06:30, primaire kant, hooguit 3 pogingen) sluit de pod gisteren en herziet de twee dagen ervoor: elk binnengekomen gesprek
 // is door David afgehandeld, door Socev weggezet, in de inbox, of staat op de lijst (met waarom). Alleen lezen via het leesluik (mail_dag).
@@ -15,7 +15,7 @@ module.exports = function maak(S) {
 const MAIL_SLUIT_PAD = path.join(MAILMAN_DIR, 'sluit.json');
 async function mailSluitBekend(adres) {
   try { if (mailman.mailVerzondenAan(adres)) return true; } catch (e) { logError('mail-sluit-verzonden', e); }
-  const j = await crPost(S.CR_CONTACTEN_WF, 'Webhook zoek', 'crContactenUrl', process.env.SUPABASE_RPC_CONTACTEN, { q: adres, limiet: 5 });
+  const j = await S.crPost(S.CR_CONTACTEN_WF, 'Webhook zoek', 'crContactenUrl', process.env.SUPABASE_RPC_CONTACTEN, { q: adres, limiet: 5 });
   if (!j || j.ok === false || !Array.isArray(j.treffers)) throw new Error('contacten gaven geen antwoord');
   return j.treffers.some(function (t) {
     const alle = (JSON.stringify([t && t.emails_plat, t && t.email_primair]).toLowerCase().match(/[^\s"',;<>\[\]{}]+@[^\s"',;<>\[\]{}]+/g) || []);

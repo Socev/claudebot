@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, APP_VJ_DOORZET_MS, APP_VJ_REGISTER, appAntwoord, appGeschiedenisRuw, appKort, appLeesEcht, appLeesStreng, appLogLees, appLogPad, appSbRpc, appSchrijfJson, appSha, appSleutelMasker, appStaat, appStuur, appTeller, appVjEigenVerouderd, appVjGewoon, appVraagLeeg, appWeiger, crypto, fs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_GEZIEN_DAVID, APP_VJ_KNOP_BEWIJS_RE, agentsReg, appGezienDavid
+  const { APP_DATA, APP_VJ_DOORZET_MS, APP_VJ_REGISTER, appAntwoord, appGeschiedenisRuw, appKort, appLeesEcht, appLeesStreng, appLogLees, appLogPad, appSbRpc, appSchrijfJson, appSha, appSleutelMasker, appStaat, appStuur, appTeller, appVraagLeeg, appWeiger, crypto, fs, logError, path } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_GEZIEN_DAVID, APP_VJ_KNOP_BEWIJS_RE, agentsReg, appGezienDavid, appVjEigenVerouderd, appVjGewoon
 // ── wv2245: Te lezen (bouwplan "Eén meldingenkanaal" § 4.8; David 2-11-2026 10:19, Ja 10:20 vraag-id d5f22ee1) ──
 // Berichten die voor David zijn maar niets vragen: rapporten van klussen die rechtstreeks uit zijn opdracht kwamen, antwoorden op zijn
 // eigen beurt die hij nog niet zag, en wat hij zelf bewaarde. Logica puur in te-lezen.js; hier het hele app-log (30 dagen, op mtime +
@@ -192,7 +192,7 @@ function appVjBeantwoordKort(p, vr, afgeleid) {
   if (b && p.status === 'gedaan') return { keuze: b[1].toLowerCase(), t: p.gesloten_op || null };
   const ks = appVjKaartSleutel(p), gek = appVjGekoppeld(p, afgeleid);
   const eigen = vr[ks.job + ':' + ks.hash];
-  const x = (appVjEigenVerouderd(p, eigen) ? null : appAntwoord(eigen)) || (gek ? appAntwoord(vr[gek]) : null);
+  const x = (S.appVjEigenVerouderd(p, eigen) ? null : appAntwoord(eigen)) || (gek ? appAntwoord(vr[gek]) : null);
   return x ? { keuze: x.keuze, t: x.t } : null;
 }
 // Registerrijen (Open vragen aan David.md), op mtime bewaard. Kolommen: gesteld | kanaal | vraag | aanname | status | bewijs
@@ -221,9 +221,9 @@ function appVjOpmaakWeg(t) { return String(t || '').replace(/\*\*|__|`/g, '').re
 function appVjStap(s) {
   s = appKort(s, 400);
   const bt = /`([^`]{2,300})`/.exec(s);
-  if (bt) return { tekst: appVjGewoon(s.replace(/`/g, '')), commando: bt[1].trim() };   // wv646: commando ongemoeid
+  if (bt) return { tekst: S.appVjGewoon(s.replace(/`/g, '')), commando: bt[1].trim() };   // wv646: commando ongemoeid
   const ty = /^(?:Typ|Voer uit|Commando)\s*:\s*(.+?)(?:\s+\([^)]*\))?\s*$/i.exec(s);
-  return ty ? { tekst: appVjGewoon(s), commando: ty[1].trim() } : { tekst: appVjGewoon(s), commando: null };
+  return ty ? { tekst: S.appVjGewoon(s), commando: ty[1].trim() } : { tekst: S.appVjGewoon(s), commando: null };
 }
 // wv404: de vraag van een besluit uit het register (zoals de details hem tonen) plus de herkomstregels. vraag.tekst/voorstel
 // zijn VOLLEDIG (geen afkapping): wat David boven de knoppen ziet, gaat letterlijk naar Socev. regOpen = de registerrij staat nog

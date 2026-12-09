@@ -115,7 +115,7 @@ const klaar = (p) => new Promise((r) => { if (p.exitCode !== null) return r(p.ex
     await slaap(2500);
     const u = uitrol();
     let gezien = false;
-    for (let i = 0; i < 40 && !gezien; i++) { await slaap(250); gezien = fs.existsSync(MARKER); }
+    for (let i = 0; i < 240 && !gezien; i++) { await slaap(250); gezien = fs.existsSync(MARKER); }   // wv4744: syntaxcontrole van ± 230 delen vóór de marker (± 10–20 s)
     toets('5 uitrol wacht: marker staat er', gezien);
     const mk = JSON.parse(fs.readFileSync(MARKER, 'utf8'));
     toets('5 uitrol wacht: marker heeft sha, start_iso en pid van uitrol.sh', /^[0-9a-f]{12}$/.test(mk.sha) && !!mk.start_iso && mk.pid === u.pid, JSON.stringify(mk));
@@ -140,7 +140,7 @@ const klaar = (p) => new Promise((r) => { if (p.exitCode !== null) return r(p.ex
     // 6. Afgebroken uitrol (SIGTERM tijdens het wachten): marker weg
     const u2 = uitrol({ UITROL_WACHT_MAX: '300' });
     gezien = false;
-    for (let i = 0; i < 40 && !gezien; i++) { await slaap(250); gezien = fs.existsSync(MARKER); }
+    for (let i = 0; i < 240 && !gezien; i++) { await slaap(250); gezien = fs.existsSync(MARKER); }   // wv4744: syntaxcontrole van ± 230 delen vóór de marker (± 10–20 s)
     u2.kill('SIGTERM');
     const c2 = await klaar(u2);
     toets('6 afgebroken: marker stond er en is weg', gezien && !fs.existsSync(MARKER), 'exit ' + c2);
@@ -148,7 +148,7 @@ const klaar = (p) => new Promise((r) => { if (p.exitCode !== null) return r(p.ex
 
     // 7. Twee uitrols tegelijk: stopt de eerste, dan blijft de tweede beschermd; stopt die ook, dan is de marker weg
     const ua = uitrol({ UITROL_WACHT_MAX: '300' });
-    for (let i = 0; i < 40 && !fs.existsSync(MARKER); i++) await slaap(250);
+    for (let i = 0; i < 240 && !fs.existsSync(MARKER); i++) await slaap(250);   // wv4744: zie hierboven
     const ub = uitrol({ UITROL_WACHT_MAX: '300' });
     await slaap(3000);
     ua.kill('SIGTERM'); await klaar(ua);

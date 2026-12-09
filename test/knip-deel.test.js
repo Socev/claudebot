@@ -127,3 +127,26 @@ test('echte repo: server.js en de delen zijn groen', () => {
   const t = draai(path.join(__dirname, '..'), ['--toets']);
   assert.strictEqual(t.rc, 0, t.uit);
 });
+
+test('wv4744 (C1g-3): KERN_DELEN — knip zet een nieuw deel erbij, --optioneel niet; --toets rood op een naam zonder deel', () => {
+  const metKern = SERVER.replace(/\n$/, '') + '\nconst KERN_DELEN = new Set([\n]);\n';
+  const w = maakRepo(metKern);
+  assert.strictEqual(draai(w, ['--knip', 'blok', '--van', '7', '--tot', '13', '--schrijf']).rc, 0);
+  const K = require(TOOL);
+  assert.deepStrictEqual(K.kernNamen(fs.readFileSync(path.join(w, 'server.js'), 'utf8')), ['blok']);
+  assert.strictEqual(draai(w, ['--toets']).rc, 0);
+  const w2 = maakRepo(metKern);
+  assert.strictEqual(draai(w2, ['--knip', 'blok', '--van', '7', '--tot', '13', '--schrijf', '--optioneel']).rc, 0);
+  assert.deepStrictEqual(K.kernNamen(fs.readFileSync(path.join(w2, 'server.js'), 'utf8')), []);
+  // kruisproef: een kernnaam waarvan het deel weg is = rood (de echte start zou falen op MODULE_NOT_FOUND)
+  const ps = path.join(w, 'server.js');
+  fs.writeFileSync(ps, K.kernErbij(fs.readFileSync(ps, 'utf8'), 'weg'));
+  const t = draai(w, ['--toets']);
+  assert.notStrictEqual(t.rc, 0);
+  assert.match(t.uit, /KERN_DELEN noemt 'weg' maar server-delen\/weg\.js bestaat niet/);
+  // kernErbij houdt de lijst alfabetisch en breekt lange regels
+  let x = 'const KERN_DELEN = new Set([\n]);';
+  for (let i = 0; i < 40; i++) x = K.kernErbij(x, 'deel-' + String(i).padStart(2, '0'));
+  assert.strictEqual(K.kernNamen(x).length, 40);
+  assert.ok(x.split('\n').every((r) => r.length <= 150));
+});

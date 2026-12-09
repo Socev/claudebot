@@ -109,10 +109,10 @@ const POD = [
   { id: 'sb2-linter', klokken: ['server.js:sb2NachtTik'], naam: 'SB2 frontmatter-linter', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:00–02:29',
     model: 'geen', hartslag: ['sb2_linter'], uitkomst: 'vault-manifest + box bij fouten', bron: 'sb2-nacht.js → socev-scripts linter.py' },
   // wv2177 (DM12): de nachtketen zelf (één slotstempel) en de zoekstappen erin stempelden zonder werker
-  { id: 'sb2-nachtketen', klokken: ['server.js:nachtketenTik'], naam: 'SB2-nachtketen (nachtstappen in volgorde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht tot 07:40',
+  { id: 'sb2-nachtketen', klokken: ['server-delen/nachtketen.js:nachtketenTik'], naam: 'SB2-nachtketen (nachtstappen in volgorde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht tot 07:40',
     model: 'geen', hartslag: ['sb2_nachtketen'], uitkomst: 'slotstempel + box-rij bij een mislukte of onvolledige stap', uitzetbaar: false, bron: 'nachtketen.js, server.js NK_MOD' },
   // wv3190 (DM12): sb2-datumcontrole (wv2839) is een vierde sb2ZoekKlok in dezelfde nachtketen
-  { id: 'sb2-zoeken', klokken: ['server.js:sb2ZoekKlokTik'], naam: 'SB2 zoeken (feitenlijst, zoekindex, zoekleer, datumcontrole)', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke nacht 05:00–07:00 (in de nachtketen)',
+  { id: 'sb2-zoeken', klokken: ['server-delen/zoek-snel-overdag-vers.js:sb2ZoekKlokTik'], naam: 'SB2 zoeken (feitenlijst, zoekindex, zoekleer, datumcontrole)', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke nacht 05:00–07:00 (in de nachtketen)',
     model: 'geen', hartslag: ['sb2-feitenlijst', 'sb2-zoekindex', 'sb2-zoekleer', 'sb2-datumcontrole'], uitkomst: 'secondbrain.identifier + zoekindex voor Zoek snel; datumkandidaten op de tijdlijn + meetstandregel in Meldingen',
     bron: 'server.js sb2ZoekKlok → socev-scripts feitenlijst.py, zoekindex.py, zoekleer.py, datumcontrole.py' },
   { id: 'socev-run-veeg', klokken: ['server.js:scriptsVeegTik'], naam: 'Opruimronde crash-vangnet', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:50–04:49',
@@ -123,10 +123,10 @@ const POD = [
     model: 'geen', hartslag: ['ovis-agenda'], uitkomst: 'agenda\'s alleen-lezen in de tijdlijn', bron: 'sb2-nacht.js → kalender_spiegel.py' },
   { id: 'ovis-deadlines', klokken: ['server.js:ovisDeadlinesTik'], naam: 'OVIS Calendar (deadline-register op de tijdlijn)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:45–03:59',
     model: 'geen', hartslag: ['ovis-deadlines'], uitkomst: 'deadlines in de databank + tijdlijn-momentopname voor de agenda-wachter', bron: 'sb2-nacht.js → kalender_deadlines.py' },
-  { id: 'offsite', klokken: ['server.js:offsiteTik'], naam: 'Offsite-back-ups (podstaat, health-pod, Supabase)', soort: 'routine', trigger: 'pod', rooster: 'elke nacht, eerste wekkertik na middernacht / 02:40 / 03:00',
+  { id: 'offsite', klokken: ['server-delen/wekker-offsite-backup.js:offsiteTik'], naam: 'Offsite-back-ups (podstaat, health-pod, Supabase)', soort: 'routine', trigger: 'pod', rooster: 'elke nacht, eerste wekkertik na middernacht / 02:40 / 03:00',
     model: 'geen', hartslag: ['podstaat_offsite', 'healthpod_offsite', 'supabase_offsite', 'pg_dump_offsite'], uitkomst: 'versleuteld op Drive', uitzetbaar: false,
     bron: 'bin/vault-offsite.sh (sinds 16-11 ook bin/pgdump-offsite.sh: pg_dump van de eigen databank, wv3187; in het register sinds wv3871)' },
-  { id: 'vaultzoek', klokken: ['server.js:vaultzoekTik'], naam: 'Zoeken op betekenis (eigen index)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:10–04:49',
+  { id: 'vaultzoek', klokken: ['server-delen/zoeken-betekenis-eigen-databank.js:vaultzoekTik'], naam: 'Zoeken op betekenis (eigen index)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:10–04:49',
     model: 'geen (embeddings bge-m3 via Workers AI, gratis dagtegoed)', hartslag: ['vaultzoek'], uitkomst: 'brokken + vectoren in de eigen databank (schema vaultzoek) voor vault-rag en Brain op betekenis',
     bron: 'server.js vaultzoekTik → vaultzoek-index.py (wv3295)' },
   // wv4164 (28-11-2026, besluitenpagina nr 26 / C13, David Ja 25-11): 'vault-r2' (sync-naar-r2.sh vanuit de droomronde) is gestopt; AI Search
@@ -135,16 +135,16 @@ const POD = [
   { id: 'uitwijk', naam: 'Uitwijk-sync en R230-nachtronde', soort: 'routine', trigger: 'pod', rooster: 'elke nacht',
     model: 'geen', hartslag: ['uitwijk_sync', 'r230_nachtcheck', 'uitwijk_cred', 'uitwijk_sleutelkopie'], uitkomst: 'uitwijkserver bij (ook de versleutelde n8n-credentials, 03:10); versleutelde uitwijksleutels ook op Drive en de NAS thuis (03:15)', uitzetbaar: false,
     bron: 'bouwplan uitwijk § 4.3 en § 13.7; uitwijk-cred.js en uitwijk-sleutelkopie.js (nachtketen)' },
-  { id: 'syncthing', klokken: ['server.js:stMeet'], naam: 'Syncthing (vault ↔ thuis, laptop, werk-pc)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 30 min',
+  { id: 'syncthing', klokken: ['server-delen/syncthing.js:stMeet'], naam: 'Syncthing (vault ↔ thuis, laptop, werk-pc)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 30 min',
     model: 'geen', hartslag: ['syncthing'], uitkomst: 'vault op de apparaten', uitzetbaar: false, bron: 'server.js (wv1277)' },
   { id: 'pot-verzending', klokken: ['server.js:potVzTik'], naam: 'POT-verzending (SLOEL-nota\'s)', soort: 'routine', trigger: 'pod', rooster: 'op de verzenddatum die David koos',
     model: 'geen', hartslag: [], uitkomst: 'één mail per nota naar het factuuradres (grondwet 1, uitzondering)', bron: 'server.js potVzTik' },
   { id: 'app-meldingen', klokken: ['server-delen/meldingen-fase3.js:appPushMeldTik'], naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',
     model: 'geen', hartslag: [], uitkomst: 'seintje op de telefoon', uitzetbaar: false, bron: 'server.js appPushMeldTik' },
   // wv3190 (DM12, 16-11-2026): pod-klokken en weekreeksen in de werkvoorraad die al stempelden zonder werker
-  { id: 'beleggen-nieuws', klokken: ['server.js:beleggenNieuwsTik'], naam: 'OVIS Beleggen (nieuws ophalen + weekbericht)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke dag 06:40 (ophalen), zondag 09:00 (weekronde)',
+  { id: 'beleggen-nieuws', klokken: ['server-delen/ovis-beleggen-fase-weekbericht.js:beleggenNieuwsTik'], naam: 'OVIS Beleggen (nieuws ophalen + weekbericht)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke dag 06:40 (ophalen), zondag 09:00 (weekronde)',
     model: 'claude-sonnet-5-5', hartslag: ['beleggen-ophaal'], uitkomst: 'weekbericht aan David (hoofd) + box-rij bij een bron die drie dagen faalt', bron: 'server.js beleggenNieuwsTik → beleggen-nieuws.js (wv2993)' },
-  { id: 'beleggen-mail', klokken: ['server.js:beleggenMailTik'], naam: 'OVIS Beleggen (aankopen uit de DEGIRO-mail + ochtendvraag)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elk uur 07–23 (mail lezen), 08–21 één ochtendvraag per dag na een aankoop',
+  { id: 'beleggen-mail', klokken: ['server-delen/ovis-beleggen-fase-weekbericht.js:beleggenMailTik'], naam: 'OVIS Beleggen (aankopen uit de DEGIRO-mail + ochtendvraag)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elk uur 07–23 (mail lezen), 08–21 één ochtendvraag per dag na een aankoop',
     model: 'geen', hartslag: [], uitkomst: 'transactie in Beleggen; vraag "waarom?" aan David (hoofd)', bron: 'server.js beleggenMailTik → beleggen-mail.js (wv3758)' },
   // wv4735 (systeemreview C1g-2): klokken die met hun App-blok naar server-delen/ verhuisden; vroeger op klokken-handwerk.txt (server.js:<naam>)
   { id: 'besluiten-tik', klokken: ['server-delen/besluiten.js:besluitenTik'], naam: 'Besluitenpagina (open besluiten naar de werkvoorraad)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 15 min (eerste na 4 min)',
@@ -177,10 +177,73 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'intake-routerstand bij', bron: 'server-delen/intake-facturen.js intakeTik' },
   { id: 'lessen-box', klokken: ['server-delen/intake-facturen.js:lessenBoxTik'], naam: 'Werklessen naar de box', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 15 min (eerste na 2,5 min)',
     model: 'geen', hartslag: [], uitkomst: 'box-rij bij een nieuwe werkles', bron: 'server-delen/intake-facturen.js lessenBoxTik' },
+  // wv4744 (systeemreview C1g-3): klokken die met hun sectie naar server-delen/ verhuisden; vroeger op klokken-handwerk.txt (server.js:<naam>)
+  { id: 'ai-projects-sync', klokken: ['server-delen/ai-projects-sync.js:aipRonde'], naam: 'ai-projects-sync (code-map naar de pod)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (eerste na 6 min)",
+    model: 'geen', hartslag: [], uitkomst: "ai-projects bij op de pod", bron: "server-delen/ai-projects-sync.js aipRonde" },
+  { id: 'app-naast-telegram', klokken: ['server-delen/app-naast-telegram.js:appNaastTik'], naam: 'App naast Telegram (meetpunt 6)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elk uur (eerste na 3 min)",
+    model: 'geen', hartslag: [], uitkomst: "meting app naast Telegram", bron: "server-delen/app-naast-telegram.js appNaastTik" },
+  { id: 'dagplan-tik', klokken: ['server-delen/dagplan-vandaag-doen-zet.js:dagplanTik'], naam: 'Dagplan in Vandaag te doen', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut",
+    model: 'geen', hartslag: [], uitkomst: "dagplan bij in Vandaag", bron: "server-delen/dagplan-vandaag-doen-zet.js dagplanTik" },
+  { id: 'deadlines-lijstje', klokken: ['server-delen/deadlines-actielijstje.js:rolPrimair'], naam: 'Deadlines in het actielijstje (verwerken)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair)",
+    model: 'geen', hartslag: [], uitkomst: "deadline-lijstje bij; verlopen deadlines verwerkt", bron: "server-delen/deadlines-actielijstje.js rolPrimair" },
+  { id: 'raad-tik', klokken: ['server-delen/raad.js:raadTik'], naam: 'Raad / forum-teller (ronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 2 min (eerste na 1,5 min)",
+    model: 'geen', hartslag: [], uitkomst: "raadstand bij", bron: "server-delen/raad.js raadTik" },
+  { id: 'herinnering-kaart', klokken: ['server-delen/herinneringen-jou-kaart.js:rolPrimair'], naam: 'Herinneringen als Voor jou-kaart', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair)",
+    model: 'geen', hartslag: [], uitkomst: "herinnering als kaart in Voor jou", bron: "server-delen/herinneringen-jou-kaart.js rolPrimair" },
+  { id: 'weekinhaal', klokken: ['server-delen/inhaal-gemiste-weekrondes.js:weekinhaalTik'], naam: 'Inhaal gemiste weekrondes', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 15 min (eerste na 4 min)",
+    model: 'geen', hartslag: [], uitkomst: "gemiste weekronde ingehaald; box-rij bij een fout", bron: "server-delen/inhaal-gemiste-weekrondes.js weekinhaalTik" },
+  { id: 'agenda-potlood', klokken: ['server-delen/intake-kaart-zet-deadlines.js:agendaPotloodTik'], naam: 'Agenda-potlood (ronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 5 min",
+    model: 'geen', hartslag: [], uitkomst: "potloodafspraken bij", bron: "server-delen/intake-kaart-zet-deadlines.js agendaPotloodTik" },
+  { id: 'inlogverloop-koppelingen', klokken: ['server-delen/kanaalwachtrij-wees.js:S.koppelTik'], naam: 'Inlogverloop-wachter (rclone-Drive, Codex)', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elk kwartier (eerste na 3 min)",
+    model: 'geen', hartslag: [], uitkomst: "stand per koppeling; melding bij een verlopen inlog", bron: "server-delen/kanaalwachtrij-wees.js S.koppelTik" },
+  { id: 'hartslag-alarm', klokken: ['server-delen/klok-precies-n8n-keten.js:hartslagAlarmTik'], naam: 'Hartslag-alarm (gemiste rondes)', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 15 min (eerste na 5 min)",
+    model: 'geen', hartslag: [], uitkomst: "melding bij een gemiste hartslag", bron: "server-delen/klok-precies-n8n-keten.js hartslagAlarmTik" },
+  { id: 'storingsdienst', klokken: ['server-delen/klok-precies-n8n-keten.js:storingsdienstTik'], naam: 'Storingsdienst', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 5 min (eerste na 4 min)",
+    model: 'geen', hartslag: [], uitkomst: "storing opgepakt; melding machinekamer", bron: "server-delen/klok-precies-n8n-keten.js storingsdienstTik" },
+  { id: 'meld-opnieuw', klokken: ['server-delen/klok-precies-n8n-keten.js:meldOpnieuwTik'], naam: 'Melding opnieuw (open meldingen nalopen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut",
+    model: 'geen', hartslag: [], uitkomst: "open melding opnieuw aangeboden", bron: "server-delen/klok-precies-n8n-keten.js meldOpnieuwTik" },
+  { id: 'concept-leer', klokken: ['server-delen/leren-davids-aanpassingen-vervangen.js:toLocaleString'], naam: 'Leren van Davids aanpassingen (mailconcepten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elk uur 07–22 (rol primair)",
+    model: 'geen', hartslag: [], uitkomst: "leerstand bij; kaart \"vervangen?\"", bron: "server-delen/leren-davids-aanpassingen-vervangen.js toLocaleString" },
+  { id: 'sb2-herstelproef', klokken: ['server-delen/maandklok-herstelproef.js:sb2HerstelproefTik'], naam: 'Maandklok herstelproef (SB2)', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 5 min (één proef per maand)",
+    model: 'geen', hartslag: [], uitkomst: "herstelproef; box-rij bij een fout", bron: "server-delen/maandklok-herstelproef.js sb2HerstelproefTik" },
+  { id: 'memorylane-delen', klokken: ['server-delen/memorylane-logica-waarom-memorylane.js:memorylaneDelenTik'], naam: 'MemoryLane delen (memorylane.socev.dev)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut (eerste na 2 min)",
+    model: 'geen', hartslag: [], uitkomst: "gedeelde herinneringen bij", bron: "server-delen/memorylane-logica-waarom-memorylane.js memorylaneDelenTik" },
+  { id: 'herinneringen', klokken: ['server-delen/memorylane-r2-herinneringen-verhaal.js:herinneringenTik', 'server-delen/memorylane-r2-herinneringen-verhaal.js:herinneringenVerhaalTik', 'server-delen/memorylane-r2-herinneringen-verhaal.js:scansnapTik'], naam: 'MemoryLane herinneringen (opnames, verhaal, ScanSnap)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut (opnames, verhaal), elk kwartier (ScanSnap)",
+    model: 'geen', hartslag: [], uitkomst: "herinneringen en verhalen bij", bron: "server-delen/memorylane-r2-herinneringen-verhaal.js herinneringenTik" },
+  { id: 'nachtreset', klokken: ['server-delen/nachtreset-sessies-eigen-reset.js:nachtresetTik'], naam: 'Nachtreset van sessies zonder eigen reset', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (en 5 s na de start)",
+    model: 'geen', hartslag: [], uitkomst: "sessies 's nachts vers", bron: "server-delen/nachtreset-sessies-eigen-reset.js nachtresetTik" },
+  { id: 'wachter-kaarten', klokken: ['server-delen/nachtwachtermelding-kaart-passende-k.js:wachterKaartenTik'], naam: 'Nachtwachtermelding als kaart', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut",
+    model: 'geen', hartslag: [], uitkomst: "kaart met passende knoppen per nachtwachtermelding", bron: "server-delen/nachtwachtermelding-kaart-passende-k.js wachterKaartenTik" },
+  { id: 'aankomst-kaart', klokken: ['server-delen/ochtendbericht-drie-momenten-moment.js:aankomstTik'], naam: 'Ochtendbericht moment 3 (ter plekke)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 2 min",
+    model: 'geen', hartslag: [], uitkomst: "ochtendbericht bij aankomst", bron: "server-delen/ochtendbericht-drie-momenten-moment.js aankomstTik" },
+  { id: 'onderhoud-vault', klokken: ['server-delen/onderhoudsstand-vault.js:onderhoud.tik'], naam: 'Onderhoudsstand van de vault', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 30 s (eerste na 5 s)",
+    model: 'geen', hartslag: [], uitkomst: "onderhoudsstand bij; melding machinekamer bij een alarm", bron: "server-delen/onderhoudsstand-vault.js onderhoud.tik" },
+  { id: 'open-eindjes', klokken: ['server-delen/open-eindjes-wachter-david.js:eindjesTik'], naam: 'Open Eindjes-wachter (kaartstap)', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke minuut",
+    model: 'geen', hartslag: [], uitkomst: "kaart bij een open eindje", bron: "server-delen/open-eindjes-wachter-david.js eindjesTik" },
+  { id: 'openai-batch', klokken: ['server-delen/openai-hulp.js:openaiBatchTik'], naam: 'OpenAI-hulp (batches ophalen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min",
+    model: 'geen', hartslag: [], uitkomst: "batchuitkomst binnen", bron: "server-delen/openai-hulp.js openaiBatchTik" },
+  { id: 'ovis-code-stand', klokken: ['server-delen/ovis-code-fase.js:CODE_POD.codeStandTik', 'server-delen/ovis-code-fase.js:CODE_POD.codeDradenTik'], naam: 'OVIS Code (stand en draden)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elk uur (eerste na 3 en 4 min)",
+    model: 'geen', hartslag: [], uitkomst: "stand en draden van OVIS Code bij", bron: "server-delen/ovis-code-fase.js CODE_POD.codeStandTik" },
+  { id: 'ml-weekboek', klokken: ['server-delen/ovis-memorylane-weekboek.js:rolPrimair'], naam: 'MemoryLane Weekboek (koppelen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 5 min (rol primair)",
+    model: 'geen', hartslag: [], uitkomst: "weekboek gekoppeld en gedeeld", bron: "server-delen/ovis-memorylane-weekboek.js rolPrimair" },
+  { id: 'tabula-overleg', klokken: ['server-delen/ovis-tabula-opdrachtenloket.js:tabulaOverleg.ronde'], naam: 'Tabula-opdrachtenloket (overlegblad)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elk half uur (eerste na 1,5 min)",
+    model: 'geen', hartslag: [], uitkomst: "overlegblad bij", bron: "server-delen/ovis-tabula-opdrachtenloket.js tabulaOverleg.ronde" },
+  { id: 'loket-avond', klokken: ['server-delen/nieuws-uit-je-apps.js:loketAvondTik'], naam: 'Nieuws uit je Apps (avond)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 5 min (één avondronde)",
+    model: 'geen', hartslag: [], uitkomst: "nieuws uit de Apps klaar voor het ochtendbericht", bron: "server-delen/nieuws-uit-je-apps.js loketAvondTik" },
+  { id: 'koppel-klus', klokken: ['server-delen/tik-gedaan-sluit-dezelfde.js:rolPrimair'], naam: 'Eén tik Gedaan sluit dezelfde klus overal', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair)",
+    model: 'geen', hartslag: [], uitkomst: "gekoppelde klussen gesloten", bron: "server-delen/tik-gedaan-sluit-dezelfde.js rolPrimair" },
+  { id: 'vj-seintje', klokken: ['server-delen/voor-jou-tabel.js:appVjSeintTik'], naam: 'Voor jou-seintje', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut",
+    model: 'geen', hartslag: [], uitkomst: "één seintje op de vaste momenten", bron: "server-delen/voor-jou-tabel.js appVjSeintTik" },
+  { id: 'vj-moment', klokken: ['server-delen/voor-jou.js:appVjMomentTik', 'server-delen/voor-jou.js:appVjWeekTik'], naam: 'Voor jou (moment en weekmoment)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut (moment), elke 5 min (weekmoment)",
+    model: 'geen', hartslag: [], uitkomst: "kaarten op hun moment zichtbaar", bron: "server-delen/voor-jou.js appVjMomentTik" },
+  { id: 'weer-avond', klokken: ['server-delen/weer-ochtendbericht.js:weerAvondTik'], naam: 'Weer in het ochtendbericht (avond)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 5 min (één avondronde)",
+    model: 'geen', hartslag: [], uitkomst: "weer klaar voor het ochtendbericht", bron: "server-delen/weer-ochtendbericht.js weerAvondTik" },
+  { id: 'zoek-overdag', klokken: ['server-delen/zoek-snel-overdag-vers.js:zoekOverdagSinds'], naam: 'Zoek snel overdag vers', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 5 min (ronde als het langer dan een uur geleden is)",
+    model: 'geen', hartslag: [], uitkomst: "Zoek snel-index overdag bij", bron: "server-delen/zoek-snel-overdag-vers.js zoekOverdagSinds" },
   { id: 'holdinglener-tik', klokken: ['server-delen/holdinglener.js:holdinglenerTik'], naam: 'OVIS HoldingLener (bank-stip en rente)', soort: 'wachter', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke 15 min; één ronde per vak na 07:30 en na 18:30 (tot 22:00), ECB-rente eens per dag',
     model: 'geen', hartslag: [], uitkomst: 'Voor jou-kaart bij een gemiste termijn of rentewijziging (holdinglener-rood-, holdinglener-rente-), box-rij bij een verouderde ECB-reeks',
     bron: 'server-delen/holdinglener.js holdinglenerTik → holdinglener.js (wv4441, wv4445; klok geduid in wv4733)' },
-  { id: 'ovis-nza-wachter', klokken: ['server.js:nzaWachterTik'], naam: 'OVIS NZa-wachter', soort: 'wachter', trigger: 'pod-tijdklok', rooster: 'elke dag één ronde tussen 07:50 en 09:49',
+  { id: 'ovis-nza-wachter', klokken: ['server-delen/ovis-nza-fase-wachter.js:nzaWachterTik'], naam: 'OVIS NZa-wachter', soort: 'wachter', trigger: 'pod-tijdklok', rooster: 'elke dag één ronde tussen 07:50 en 09:49',
     model: 'geen', hartslag: ['ovis-nza-wachter'], uitkomst: 'NZa-bibliotheek + index, Nieuw op het scherm; bericht aan David alleen bij een nieuwe beschikking, beleidsregel, bezwaarbeslissing of CBb-uitspraak',
     bron: 'server.js nzaWachterTik → mk-scripts/ovis-nza/wachter.py ronde (wv3113)' },
   { id: 'cijfermeester-week', reeks: 'machinekamer:cijfermeester-week', naam: 'Cijfer-Meester weekronde', soort: 'routine', trigger: 'tikker', rooster: 'zondag 06:15 (werkvoorraadrij; het script zet zelf de rij van volgende week)',
@@ -259,6 +322,8 @@ const OVERIG = [
 // klokken-handwerk.txt (van vóór 9-12, mag alleen krimpen). Toets: node tools/klokken.js --toets (CI + snelle kern). Een klok die op een
 // tijdstip of rooster iets doet voor David of het systeem is een werker, geen huishouden.
 const KLOK_INTERN = {
+  'server-delen/kanaalwachtrij-wees.js:account2MeetRonde': 'verbruik van abonnement 2 meten voor /health en de tank (elke 10 min)',   // wv4744: was handwerk
+  'server-delen/voor-jou-tabel.js:VJ_KNOPLINK_MOD.tik': 'verlopen Voor jou-knoplinks van schijf opruimen (elk uur)',   // wv4744: was handwerk
   'server-delen/mailman.js:mailmanContactVers': 'contactenlijst van de MailMan-poort vers houden (elk uur, na een fout elke 5 min)',   // wv4735: was handwerk
   'bank-lezer.js:fs.utimesSync': 'slotbestand vers houden zolang een bankronde loopt',
   'beurt-stappen.js:tik': 'stappen van een lopende beurt volgen',
@@ -280,26 +345,27 @@ const KLOK_INTERN = {
   'tabula-loket.js:nu': 'verbinding met het loket levend houden (ping)',
   'tabula-loket.js:tik': 'vangnet van de loketverbinding',
   'server.js:proefOuderNu': 'proefserver stopt als de ouder weg is',
-  'server.js:transcriptMtime': 'wachthond van een lopende beurt',
-  'server.js:gespreksMtime': 'wachthond van een lopend gesprek',
-  'server.js:appLopendLeeft': 'wachthond van een lopende app-beurt',
+  'server-delen/loper-klant.js:transcriptMtime': 'wachthond van een lopende beurt',   // wv4744: was server.js:transcriptMtime
+  'server-delen/tweede-brein-codex.js:transcriptMtime': 'wachthond van een lopende beurt',   // wv4744: was server.js:transcriptMtime
+  'server-delen/derde-brein-gemini.js:gespreksMtime': 'wachthond van een lopend gesprek',   // wv4744: was server.js:gespreksMtime
+  'server-delen/kanaalwachtrij-wees.js:appLopendLeeft': 'wachthond van een lopende app-beurt',   // wv4744: was server.js:appLopendLeeft
   'server-delen/zoeksnel.js:h.huidig': 'eerste teken van een lopende voorpost meten',
   'server.js:ms': 'eventloop-meter voor /health',
   'server.js:schijfdrukVraag': 'schijfdruk meten voor /health',
   'server.js:dbVraag': 'databank meten voor /health',
-  'server.js:loperPing': 'loper meten voor /health en storing',
-  'server.js:Object.keys': 'verlopen sessies en uitdagingen uit het geheugen opruimen',
-  'server.js:telOpruim': 'telefoonkoppeling: verlopen codes en wachtende vragen opruimen',
-  'server.js:appBestandenOpruim': 'app-bestanden ouder dan de bewaartermijn opruimen',
-  'server.js:appLuisterOpruimen': 'luisterrij van de app opruimen',
-  'server.js:opruimJobs': 'afgeronde agent-taken uit het geheugen opruimen',
+  'server-delen/kanaalwachtrij-wees.js:loperPing': 'loper meten voor /health en storing',   // wv4744: was server.js:loperPing
+  'server-delen/noodstop.js:Object.keys': 'verlopen sessies en uitdagingen uit het geheugen opruimen',   // wv4744: was server.js:Object.keys
+  'server-delen/app-telefoon.js:telOpruim': 'telefoonkoppeling: verlopen codes en wachtende vragen opruimen',   // wv4744: was server.js:telOpruim
+  'server-delen/tabs-agents-fase5a.js:appBestandenOpruim': 'app-bestanden ouder dan de bewaartermijn opruimen',   // wv4744: was server.js:appBestandenOpruim
+  'server-delen/luisterrij.js:appLuisterOpruimen': 'luisterrij van de app opruimen',   // wv4744: was server.js:appLuisterOpruimen
+  'server-delen/verharding-opruimen-drie-lagen.js:opruimJobs': 'afgeronde agent-taken uit het geheugen opruimen',   // wv4744: was server.js:opruimJobs
   'server.js:berichtVeeg': 'oude berichtsporen opruimen',
-  'server.js:weesRonde': 'agents zonder ouder (na een herstart) herkennen',
-  'server.js:podKlok.tik': 'de pod-klok zelf; het rooster staat in pod-klok.js KLOKKEN (elke klok is een n8n-werker)',
-  'server.js:podKlok.opruimen': 'log van de pod-klok inkorten',
-  'server.js:podKlokMeetN8n': 'meten of de n8n-workflow van een pod-klok uit staat',
-  'server.js:argvDetTick': 'opdrachtregel van een kindproces volgen',
-  'server.js:tunnelWacht': 'tunnel meten voor /health',
+  'server-delen/kanaalwachtrij-wees.js:weesRonde': 'agents zonder ouder (na een herstart) herkennen',   // wv4744: was server.js:weesRonde
+  'server-delen/inhaal-gemiste-weekrondes.js:podKlok.tik': 'de pod-klok zelf; het rooster staat in pod-klok.js KLOKKEN (elke klok is een n8n-werker)',   // wv4744: was server.js:podKlok.tik
+  'server-delen/inhaal-gemiste-weekrondes.js:podKlok.opruimen': 'log van de pod-klok inkorten',   // wv4744: was server.js:podKlok.opruimen
+  'server-delen/inhaal-gemiste-weekrondes.js:S.podKlokMeetN8n': 'meten of de n8n-workflow van een pod-klok uit staat',   // wv4744: was server.js:podKlokMeetN8n
+  'server-delen/argv-detector.js:argvDetTick': 'opdrachtregel van een kindproces volgen',   // wv4744: was server.js:argvDetTick
+  'server-delen/tunnel-socev-olares.js:tunnelWacht': 'tunnel meten voor /health',   // wv4744: was server.js:tunnelWacht
   'server.js:autoWacht': 'wachtrij van automatische berichten afwerken',
   'server.js:autoWachtTik': 'wachtrij van automatische berichten afwerken',
 };

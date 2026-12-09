@@ -5,8 +5,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const SJS = process.env.SERVER_JS || path.join(__dirname, '..', 'server.js');
-const s = fs.readFileSync(SJS, 'utf8');
+const SJS = process.env.SERVER_JS;   // wv4744: zonder SERVER_JS server.js met de delen teruggevouwen (server-delen/)
+const MAP = SJS ? path.dirname(SJS) : path.join(__dirname, '..');
+const s = SJS ? fs.readFileSync(SJS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat();
 const b = s.indexOf('// ── wv4201 forum-teller'), e = s.indexOf('// ── einde wv4201 forum-teller ──');
 function laad(forum) {
   assert.ok(b > 0 && e > b, 'blok forum-teller niet gevonden in server.js');
@@ -56,6 +57,6 @@ test('grens per uur → 429 zonder aanroep', async () => {
 });
 test('koppeling: route in de app-poort, forum in APP_IDS en STUURBAAR', () => {
   assert.ok(s.includes("if (route === 'GET /app/forum/teller') return typeof appForumTellerRoute === 'function' ? appForumTellerRoute(req, res)"));
-  assert.ok(require(path.join(path.dirname(SJS), 'app-vast.js')).APP_IDS.includes('forum'));
-  assert.match(fs.readFileSync(path.join(path.dirname(SJS), 'app-open.js'), 'utf8'), /'pot', 'forum'\];/);
+  assert.ok(require(path.join(MAP, 'app-vast.js')).APP_IDS.includes('forum'));
+  assert.match(fs.readFileSync(path.join(MAP, 'app-open.js'), 'utf8'), /'pot', 'forum'\];/);
 });

@@ -132,8 +132,11 @@ sb.listen(0, '127.0.0.1', async () => {
   fs.writeFileSync(BOX, '# Box\n\n## [week] 2026-12-01 10:00 — oude rij\n- status: open\n');
   process.env.KLUSARCHIEF_UIT = path.join(d, 'klusarchief-uit');
   const KDP = path.join(DATA, 'klusdag.json');   // standaardpad (geen env): de pod moet zonder KLUSDAG_PAD starten
-  fs.writeFileSync(SRV, fs.readFileSync(BRON, 'utf8') + '\n;global.__proef = { appLogTijden: appLogTijden, klusDagRonde: klusDagRonde };\n');
-  { const sd = path.join(path.dirname(path.resolve(BRON)), 'server-delen'); if (fs.existsSync(sd)) fs.cpSync(sd, path.join(d, 'server-delen'), { recursive: true }); }   // wv4735: delen mee
+  // wv4744 (C1g-3): appLogTijden en klusDagRonde staan in een deel; de proefkopie is server.js met alle delen teruggevouwen (plat(), zoals
+  // test/beurt-stroom.sh), zodat de proefhaak ze bij naam ziet. KA_BRON=<oude server.js> blijft het bestand zelf (+ delen ernaast).
+  const BRON_TEKST = process.env.KA_BRON ? fs.readFileSync(BRON, 'utf8') : require(path.resolve('test/server-bron.js')).plat();
+  fs.writeFileSync(SRV, BRON_TEKST + '\n;global.__proef = { appLogTijden: appLogTijden, klusDagRonde: klusDagRonde };\n');
+  if (process.env.KA_BRON) { const sd = path.join(path.dirname(path.resolve(BRON)), 'server-delen'); if (fs.existsSync(sd)) fs.cpSync(sd, path.join(d, 'server-delen'), { recursive: true }); }   // wv4735: delen mee
   for (const m of fs.readdirSync('.')) if (/\.js$/.test(m) && !fs.existsSync(path.join(d, m))) { try { fs.symlinkSync(path.resolve(m), path.join(d, m)); } catch (e) {} }
   try { fs.symlinkSync(path.resolve('node_modules'), path.join(d, 'node_modules')); } catch (e) {}
   require(SRV);

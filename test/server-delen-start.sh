@@ -3,6 +3,9 @@
 # map). Zonder (een deel laadt niet, bv. een fout bij het laden): de pod blijft in de lucht — /health 200, elk deel aan:false, een
 # bank-terugkeer 404 i.p.v. 500 op elk verzoek. Vangt een nieuwe knip waarvan server.js een staartnaam ongewacht in /health of de verzoek-
 # router gebruikt. Draait server.js als kopie in een wegwerpmap (eigen HOME/VAULT/IO/poort; de rest van de repo via symlinks).
+# wv4744 (C1g-3): kerndelen (KERN_DELEN in server.js) zijn verplicht. "Zonder" = alleen de kerndelen (elk App-deel weg): /health 200, kern aan,
+# App-delen uit. En zonder één kerndeel: de start stopt met 'kerndeel <naam>' (geen halve pod). Vangt ook een kerndeel dat ten onrechte als
+# App-deel (optioneel) geknipt is: dan faalt de start met alleen de kerndelen.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 node - "$PWD" <<'JS'
@@ -11,10 +14,12 @@ const repo = process.argv[2];
 let fout = 0;
 const toets = (n, ok, x) => { console.log((ok ? 'GROEN ' : 'ROOD  ') + n + (!ok && x !== undefined ? '  [' + String(x).slice(0, 300) + ']' : '')); if (!ok) fout++; };
 const delen = fs.readdirSync(path.join(repo, 'server-delen')).filter((f) => /^[a-z][a-z0-9-]*\.js$/.test(f)).map((f) => f.replace(/\.js$/, '')).sort();
-function start(met) {
+const kern = require(path.join(repo, 'tools', 'knip-deel.js')).kernNamen(fs.readFileSync(path.join(repo, 'server.js'), 'utf8')) || [];
+const app = delen.filter((n) => kern.indexOf(n) < 0);
+function start(met) {   // met: lijst delen die meegaan (de rest ontbreekt)
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'delen-start-'));
   fs.copyFileSync(path.join(repo, 'server.js'), path.join(d, 'server.js'));
-  if (met) fs.cpSync(path.join(repo, 'server-delen'), path.join(d, 'server-delen'), { recursive: true });
+  if (met.length) { fs.mkdirSync(path.join(d, 'server-delen')); for (const n of met) fs.copyFileSync(path.join(repo, 'server-delen', n + '.js'), path.join(d, 'server-delen', n + '.js')); }
   for (const f of fs.readdirSync(repo)) if (!fs.existsSync(path.join(d, f)) && f !== 'server-delen' && f !== '.git') { try { fs.symlinkSync(path.join(repo, f), path.join(d, f)); } catch (e) {} }
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
   const poort = 20000 + Math.floor(Math.random() * 20000);
@@ -38,18 +43,30 @@ async function health(s) {
 }
 function stop(s) { try { process.kill(-s.p.pid, 'SIGKILL'); } catch (e) {} try { fs.rmSync(s.d, { recursive: true, force: true }); } catch (e) {} }
 (async function () {
-  for (const met of [true, false]) {
-    const s = start(met), w = met ? 'met' : 'zonder';
+  toets('KERN_DELEN gelezen (' + kern.length + ' kerndelen, ' + app.length + ' App-delen)', kern.length > 0 && kern.every((n) => delen.indexOf(n) >= 0), kern.filter((n) => delen.indexOf(n) < 0).join(','));
+  for (const [w, met] of [['met alle delen', delen], ['alleen kerndelen', kern]]) {
+    const s = start(met);
     try {
       const h = await health(s);
-      toets(w + ' server-delen: /health 200', h.status === 200, h.status + ' ' + h.body.slice(0, 200));
+      toets(w + ': /health 200', h.status === 200, h.status + ' ' + h.body.slice(0, 300));
       let j = {}; try { j = JSON.parse(h.body); } catch (e) {}
       const sd = j.server_delen || {};
-      toets(w + ' server-delen: /health.server_delen noemt precies de ' + delen.length + ' delen', JSON.stringify(Object.keys(sd).sort()) === JSON.stringify(delen), Object.keys(sd).length);
-      toets(w + ' server-delen: elk deel ' + (met ? 'aan' : 'uit'), Object.values(sd).length > 0 && Object.values(sd).every((v) => v && v.aan === met),
-        Object.entries(sd).filter(([, v]) => !v || v.aan !== met).map(([k]) => k).join(','));
-      if (!met) { const b = await get(s, '/bank/terug'); toets('zonder server-delen: /bank/terug 404 (niet 500)', b.status === 404, b.status); }
-    } catch (e) { toets(w + ' server-delen: onverwacht', false, e.message); } finally { stop(s); }
+      toets(w + ': /health.server_delen noemt precies de ' + delen.length + ' delen', JSON.stringify(Object.keys(sd).sort()) === JSON.stringify(delen), Object.keys(sd).length);
+      const mis = Object.entries(sd).filter(([k, v]) => !v || v.aan !== (met.indexOf(k) >= 0)).map(([k]) => k);
+      toets(w + ': elk meegegeven deel aan, de rest uit', Object.keys(sd).length > 0 && mis.length === 0, mis.join(','));
+      if (met !== delen) { const b = await get(s, '/bank/terug'); toets(w + ': /bank/terug 404 (niet 500)', b.status === 404, b.status); }
+    } catch (e) { toets(w + ': onverwacht', false, e.message); } finally { stop(s); }
+  }
+  // zonder één kerndeel: de start stopt (proces weg, geen /health) en zegt welk
+  if (kern.length) {
+    const weg = kern.indexOf('socev-app-poort') >= 0 ? 'socev-app-poort' : kern[0];
+    const s = start(delen.filter((n) => n !== weg));
+    try {
+      const dood = await new Promise((ok) => { s.p.on('exit', () => ok(true)); setTimeout(() => ok(false), 30000); });
+      const log = fs.readFileSync(path.join(s.d, 'stdout.log'), 'utf8');
+      toets('zonder kerndeel ' + weg + ': de start stopt', dood, log.slice(-300));
+      toets('zonder kerndeel ' + weg + ": de fout noemt 'kerndeel " + weg + "'", log.indexOf('kerndeel ' + weg + ' laadt niet') >= 0, log.slice(-300));
+    } catch (e) { toets('zonder kerndeel: onverwacht', false, e.message); } finally { stop(s); }
   }
   console.log(fout ? '\n' + fout + ' rood' : '\nALLES GROEN');
   process.exit(fout ? 1 : 0);

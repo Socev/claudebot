@@ -3,8 +3,8 @@
 const fs = require('fs'), path = require('path'), os = require('os'), { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 const ROOT = path.join(__dirname, '..');
-const SRV = process.env.SERVER || path.join(ROOT, 'server.js');
-const s = fs.readFileSync(SRV, 'utf8');
+const SRV = process.env.SERVER;   // wv4744: zonder SERVER server.js met de delen teruggevouwen (server-delen/)
+const s = SRV ? fs.readFileSync(SRV, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat();
 const a = s.indexOf('const BIJLAGE_FILTER_MAX'), b = s.indexOf('async function appMailman(');
 if (a < 0 || b < a) { console.log('FOUT route niet gevonden'); process.exit(1); }
 let fouten = 0, n = 0;

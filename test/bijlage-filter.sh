@@ -4,8 +4,9 @@ set -u
 HIER="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HIER")"
 node "$HIER/bijlage-filter.test.js" || { echo "bijlage-filter: toets rood"; exit 1; }
 KR="$(mktemp -d)"; trap 'rm -rf "$KR"' EXIT
+node -e 'process.stdout.write(require(process.argv[1]).plat())' "$HIER/server-bron.js" > "$KR/plat.js"   # wv4744: server.js met de delen teruggevouwen
 kruis() {   # naam, oud, nieuw (in server.js)
-  python3 - "$ROOT/server.js" "$KR/server.js" "$2" "$3" <<'PY'
+  python3 - "$KR/plat.js" "$KR/server.js" "$2" "$3" <<'PY'
 import sys
 s=open(sys.argv[1],encoding='utf-8').read(); a,b=sys.argv[3],sys.argv[4]
 assert s.count(a)==1, 'anker weg: '+a

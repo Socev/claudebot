@@ -11,6 +11,7 @@ PGB="${PG_BIN:-/usr/lib/postgresql/17/bin}"
 [ -x "$PGB/postgres" ] || { echo "SKIP: geen PostgreSQL 17 in $PGB"; exit 0; }
 umask 077   # wv3873: zoals de pod (rapport Olares-uitval fout 8/9)
 T="$(mktemp -d /tmp/db-terug.XXXXXX)"; chmod 700 "$T"
+SRC_PLAT="$T/server-plat.js"; node -e 'process.stdout.write(require(process.argv[1] + "/test/server-bron.js").plat(process.argv[1]))' "$SRC" > "$SRC_PLAT"   # wv4744: server.js met de delen teruggevouwen
 P=$((56000 + RANDOM % 900)); P2=$((P + 1))
 WPID=""
 groen=0; rood=0
@@ -147,7 +148,7 @@ stop_wacht
 rm -f "$T/pg/terug-bezig"; mv "$T/pg/17/data.bewaar" "$T/pg/17/data"; start_wacht
 for _ in $(seq 1 40); do [ "$(q 'select 1')" = 1 ] && break; sleep 0.5; done
 # ── S: de haak in server.js (statisch): alleen kant olares + verse stand vps + eigen databank, na elke rolronde ──
-ok "S rolwachter roept db-terug aan na elke ronde" 'grep -q "try { dbTerugRonde(); } catch (e) { logError(.dbterug., e); }" "$SRC/server.js"'
-ok "S alleen kant olares, verse lezing vps, met socket" 'sed -n "/^function dbTerugRonde/,/^}/p" "$SRC/server.js" | grep -q "ROL_KANT !== .olares." && sed -n "/^function dbTerugRonde/,/^}/p" "$SRC/server.js" | grep -q "rol.actieve_kant === .vps. && rol.gelezen && Date.now() - rol.gelezen < 30000" && sed -n "/^function dbTerugRonde/,/^}/p" "$SRC/server.js" | grep -q "s.PGSQL.5432"'
+ok "S rolwachter roept db-terug aan na elke ronde" 'grep -q "try { dbTerugRonde(); } catch (e) { logError(.dbterug., e); }" "$SRC_PLAT"'
+ok "S alleen kant olares, verse lezing vps, met socket" 'sed -n "/^function dbTerugRonde/,/^}/p" "$SRC_PLAT" | grep -q "ROL_KANT !== .olares." && sed -n "/^function dbTerugRonde/,/^}/p" "$SRC_PLAT" | grep -q "rol.actieve_kant === .vps. && rol.gelezen && Date.now() - rol.gelezen < 30000" && sed -n "/^function dbTerugRonde/,/^}/p" "$SRC_PLAT" | grep -q "s.PGSQL.5432"'
 echo "── $groen groen, $rood fout"
 [ "$rood" = 0 ]

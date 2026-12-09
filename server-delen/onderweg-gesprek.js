@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_CF_ACCOUNT, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appRolOk, appSpreektekst, appStaat, appTeller, appVandaag, appYmdPlus, crypto, jobs, logError, telBeurtStart, telNaSnel, telRij, telRijBewaar, telSessieOk, telSnelApparaat, telSnelKan, telSoort, telStaat, telStuur, telUit, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer
+  const { APP_CF_ACCOUNT, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appRolOk, appSpreektekst, appStaat, appTeller, appVandaag, appYmdPlus, crypto, jobs, logError, telBeurtStart, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telUit, telWeiger } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer, telNaSnel, telSnelApparaat, telSnelKan
 // ── wv3878 (opzet Fable "Onderweg — opzet door Fable" § 6 stap 2, David Ja 22-11 14:35; ontwerp + review: bouwplan Onderweg
 // § "Onderweg 6.2 — stap 2"). Toets: test/tel-poort.sh § 8w. Geen nieuw /tel-pad (tunnel en Access laten er maar vijf door).
 //
@@ -202,12 +202,12 @@ async function telAgendaStem(req, res, t) {
 // Eén microfoon: mag Zoek snel het eerst proberen? Nee = meteen de gewone beurt (geen fout voor David).
 function telKiesSnelMag(t, tekst) {
   const vraag = String(tekst).replace(/\s+/g, ' ').trim();
-  if (vraag.length > S.TEL_SNEL_VRAAG_MAX || telSnelKan(t)) return false;
+  if (vraag.length > S.TEL_SNEL_VRAAG_MAX || S.telSnelKan(t)) return false;
   return appTeller('tel-snel', S.TEL_SNEL_PER_UUR, 3600000) && appTeller('tel-sneldag', S.TEL_SNEL_PER_DAG, 86400000);
 }
 function telKiesStart(res, t, tekst, k) {
   const vraag = String(tekst).replace(/\s+/g, ' ').trim();
-  const a = telSnelApparaat(t), zs = appStaat.zoekSnel = appStaat.zoekSnel || { ids: {}, bezig: {} };
+  const a = S.telSnelApparaat(t), zs = appStaat.zoekSnel = appStaat.zoekSnel || { ids: {}, bezig: {} };
   let id;
   do { id = crypto.randomBytes(8).toString('hex'); } while ((typeof jobs !== 'undefined' && jobs[id]) || telRij().some(function (y) { return y.id === id; }));
   zs.bezig[a.id] = true;
@@ -220,20 +220,20 @@ function telKiesStart(res, t, tekst, k) {
   Promise.resolve().then(function () { return S.zoekSnelVoer(a, id, vraag, true, { stilBijMis: true }); })
     .then(function (r) {
       const j = r && r.status === 200 && r.j && r.j.ok ? r.j : null;
-      if (j && j.soort === 'antwoord') return telNaSnel(id, j);
+      if (j && j.soort === 'antwoord') return S.telNaSnel(id, j);
       return telKiesDoor(id, t, tekst, j ? String(j.soort || 'geen') : 'fout');
     }, function (e) { logError('tel-kies', e); return telKiesDoor(id, t, tekst, 'fout'); })
-    .catch(function (e) { logError('tel-kies', e); telNaSnel(id, null); })
+    .catch(function (e) { logError('tel-kies', e); S.telNaSnel(id, null); })
     .finally(function () { delete zs.bezig[a.id]; });
 }
 // Zoek snel had niets: dezelfde vraag als gewone Socev-beurt; het wachtende item krijgt de job-id (Onderweg merkt niets).
 async function telKiesDoor(id, t, tekst, waarom) {
   const x = telRij().find(function (y) { return y.id === id; });
   if (!x || x.soort !== 'bezig') return;   // al opgeruimd (90 s)
-  if (telUit() || !(await appRolOk())) return telNaSnel(id, null);
+  if (telUit() || !(await appRolOk())) return S.telNaSnel(id, null);
   const st = await telBeurtStart(t, tekst);
   const y = telRij().find(function (z) { return z.id === id; });
-  if (!st.job_id) { logError('tel-kies', new Error('start ' + st.fout)); return telNaSnel(id, null); }
+  if (!st.job_id) { logError('tel-kies', new Error('start ' + st.fout)); return S.telNaSnel(id, null); }
   if (!y || y.soort !== 'bezig') return;   // intussen opgeruimd; het antwoord staat dan alleen in de app
   y.id = st.job_id; y.snel = false;
   y.k = y.k || {}; y.k.kies = 'socev'; y.k.zoek = String(waarom).slice(0, 12);

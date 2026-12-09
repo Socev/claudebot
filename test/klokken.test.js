@@ -81,13 +81,16 @@ test('kruisproef: bevroren basis wijzigen = rood', () => {
 
 test('kruisproef: klok weg uit de code maar nog in het register = rood (dood register)', () => {
   const o = K.laad(WORTEL);
-  const code = Object.assign({}, o.code); delete code['server.js:vaultzoekTik'];
-  assert.ok(K.keur(Object.assign({}, o, { code: code })).fouten.some((f) => /server\.js:vaultzoekTik staat in het register maar niet/.test(f)));
+  // wv4744: de sleutel volgt de klok als zijn blok naar server-delen/ verhuist
+  const vz = Object.keys(o.code).find((k) => /:vaultzoekTik$/.test(k));
+  const code = Object.assign({}, o.code); delete code[vz];
+  assert.ok(K.keur(Object.assign({}, o, { code: code })).fouten.some((f) => f.indexOf(vz + ' staat in het register maar niet') >= 0));
 });
 
 test('kruisproef: geduid en toch op de handwerklijst = rood; pod-klok zonder n8n-werker = rood', () => {
   const o = K.laad(WORTEL);
-  assert.ok(K.keur(Object.assign({}, o, { handwerk: o.handwerk.concat(['server.js:vaultzoekTik']) })).fouten.some((f) => /haal hem uit de handwerklijst/.test(f)));
+  const vz = Object.keys(o.code).find((k) => /:vaultzoekTik$/.test(k));
+  assert.ok(K.keur(Object.assign({}, o, { handwerk: o.handwerk.concat([vz]) })).fouten.some((f) => /haal hem uit de handwerklijst/.test(f)));
   assert.ok(K.keur(Object.assign({}, o, { podKlok: o.podKlok.concat([{ klok: 'nep', id: 'Zzzzzzzzzzzzzzz9' }]) })).fouten.some((f) => /pod-klok nep/.test(f)));
   assert.ok(K.keur(Object.assign({}, o, { intern: Object.assign({}, o.intern, { 'server.js:x': 'kort' }) })).fouten.some((f) => /reden ontbreekt/.test(f)));
 });

@@ -60,11 +60,21 @@ function maakServer(bron, naam, poort) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
   let s = fs.readFileSync(bron, 'utf8');
-  [['const INACT_MS = 20 * 60 * 1000;', 'const INACT_MS = 4000;'], ['const WATCH_INTERVAL_MS = 30 * 1000;', 'const WATCH_INTERVAL_MS = 500;'],
+  const vervang = [['const INACT_MS = 20 * 60 * 1000;', 'const INACT_MS = 4000;'], ['const WATCH_INTERVAL_MS = 30 * 1000;', 'const WATCH_INTERVAL_MS = 500;'],
    ['const KILL_GRACE_MS = 10 * 1000;', 'const KILL_GRACE_MS = 1000;'], ['const AGENT_START_SPREIDING_MS = 20 * 1000;', 'const AGENT_START_SPREIDING_MS = 300;'],
    ['const VROEG_LEVEN_MS = 3 * 60 * 1000;', 'const VROEG_LEVEN_MS = 3000;'], ['const EIND_POLL_MS = 15 * 1000;', 'const EIND_POLL_MS = 300;'],
-   ['const EIND_BEZINK_MS = 5 * 1000;', 'const EIND_BEZINK_MS = 200;']].forEach(([x, y]) => { s = s.split(x).join(y); });
+   ['const EIND_BEZINK_MS = 5 * 1000;', 'const EIND_BEZINK_MS = 200;']];
+  vervang.forEach(([x, y]) => { s = s.split(x).join(y); });
   fs.writeFileSync(path.join(d, 'server.js'), s);
+  // wv4744 (C1g-3): de kerndelen (server-delen/) gaan mee, met dezelfde vervangingen (een deel laadt verplicht; zonder start de pod niet)
+  if (fs.existsSync('server-delen')) {
+    fs.mkdirSync(path.join(d, 'server-delen'), { recursive: true });
+    for (const f of fs.readdirSync('server-delen').filter((x) => /\.js$/.test(x))) {
+      let t = fs.readFileSync(path.join('server-delen', f), 'utf8');
+      vervang.forEach(([x, y]) => { t = t.split(x).join(y); });
+      fs.writeFileSync(path.join(d, 'server-delen', f), t);
+    }
+  }
   const env = Object.assign({}, process.env, {
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
     JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),
@@ -142,7 +152,7 @@ const stop = (srv) => { try { process.kill(-srv.p.pid, 'SIGKILL'); } catch (e) {
     toets('log: precies twee agent-stil-regels (S1, S2)', stilRegels.length === 2, stilRegels.length + '');
   } catch (e) { console.log('ROOD  uitzondering: ' + (e && e.stack || e)); fout++; }
   // W: wees-aflevering (statisch; de wees-toets zelf is test/wees-agent.sh)
-  const s = fs.readFileSync(BRON, 'utf8');
+  const s = process.env.AGENT_STIL_BRON ? fs.readFileSync(BRON, 'utf8') : require(path.join(process.cwd(), 'test', 'server-bron.js')).plat();   // wv4744: delen teruggevouwen
   const wb = s.indexOf('function weesAfleveren('), we = s.indexOf('\nfunction ', wb + 10);
   const wees = wb > 0 ? s.slice(wb, we) : '';
   toets('W wees-aflevering: agentStil vóór sendReport (wv3821: of een zoektocht van Zoek het uit)', /const stil = (?:[A-Za-z]+ \|\| )*agentStil\(a\.label, r, files\);\s*\n\s*if \(stil\) agentStilAf\(a, id\); else sendReport\(a, r\);/.test(wees));

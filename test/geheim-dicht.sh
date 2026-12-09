@@ -39,6 +39,15 @@ function maakServer(naam, geheim) {
     if (s.indexOf(r) >= 0) s = s.split(r).join('');
   }
   fs.writeFileSync(path.join(d, 'server.js'), s);
+  // wv4744 (C1g-3): de kerndelen (server-delen/) gaan mee, met dezelfde vervangingen (een deel laadt verplicht; zonder start de pod niet)
+  if (fs.existsSync('server-delen')) {
+    fs.mkdirSync(path.join(d, 'server-delen'), { recursive: true });
+    for (const f of fs.readdirSync('server-delen').filter((x) => /\.js$/.test(x))) {
+      let t = fs.readFileSync(path.join('server-delen', f), 'utf8');
+      if (!geheim) t = t.split('  if (geheim) env.API_SECRET = maakGeheim();\n').join('');
+      fs.writeFileSync(path.join(d, 'server-delen', f), t);
+    }
+  }
   const env = {
     PATH: path.join(W, 'bin') + ':' + process.env.PATH, LANG: process.env.LANG || 'C.UTF-8',
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),

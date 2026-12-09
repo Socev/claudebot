@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_CF_ACCOUNT, APP_FIN_DB, APP_MELD_TABEL, APP_POT_DB, POD_FAVICON, POT_AF_MAAND_RE, POT_AF_MELD, POT_AF_VANAF, POT_AF_VANAF_UUR, ROL_START_WACHT_MS, SECRET, VAULT, VV, appAgendaApi, appN8nBasis, appN8nZend, appSbRpc, crypto, docplanBezettingRonde, docplanControleRonde, facturenMaandspecRonde, facturenNaBankRonde, facturenPaypalRonde, fs, logError, mailman, metOomEerst, ochtendBufferZet, ovisBoxRij, path, podStijl, potAfAan, potAfFacKort, potAfFacLevend, potAfFacStand, potAfFacturen, potAfMaakKind, potAfMaandNaam, potAfModus, potAfStaat, potAfStaatKapot, potAfStaatZet, potAfVorigeMaand, potAfWanneer, reqPath, rol, rolEerste, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, stroomTabelNaBankRonde, tibberUurNaBankRonde, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): nmbrsNaBankRonde, nu, potAfBezig, ahNaBankRonde
+  const { APP_CF_ACCOUNT, APP_FIN_DB, APP_MELD_TABEL, APP_POT_DB, POD_FAVICON, POT_AF_MAAND_RE, POT_AF_MELD, POT_AF_VANAF, POT_AF_VANAF_UUR, ROL_START_WACHT_MS, SECRET, VAULT, VV, appAgendaApi, appN8nBasis, appN8nZend, appSbRpc, crypto, docplanBezettingRonde, docplanControleRonde, facturenMaandspecRonde, facturenNaBankRonde, facturenPaypalRonde, fs, logError, mailman, metOomEerst, ochtendBufferZet, ovisBoxRij, path, podStijl, potAfAan, potAfFacKort, potAfFacLevend, potAfFacStand, potAfFacturen, potAfMaakKind, potAfMaandNaam, potAfModus, potAfStaat, potAfStaatKapot, potAfStaatZet, potAfVorigeMaand, potAfWanneer, reqPath, rol, rolEerste, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, tibberUurNaBankRonde, velden } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): nmbrsNaBankRonde, nu, potAfBezig, ahNaBankRonde, stroomTabelNaBankRonde
 // ── wv680: bankluis (alleen lezen, Enable Banking) ───────────────────────────────────────────────────────────────────
 // WAAROM. David wil dat Socev zijn bankrekeningen kan lezen (idee 15; bouwplan: vault 01_Ontwikkeling/Bankkoppeling open
 // banking - verkenning en bouwplan (20-10-2026).md). Socev buiten de machinekamer heeft geen kluistoegang (wv424), dus doet
@@ -775,7 +775,7 @@ function bankRondeStart() {
     .finally(function () {
       bankRondeLaatste.eind = new Date().toISOString(); bankRondeBezig = false;
       if (!bankVerrijkBezig) bankVerrijkStart(5);   // wv687: nieuwe posten na de ronde indelen (hooguit 5 × 60 groepen)
-      try { stroomTabelNaBankRonde(); } catch (e) { logError('stroom-tabel', e); }   // wv2704: stroomtabel op de energiepagina, één keer per dag
+      try { S.stroomTabelNaBankRonde(); } catch (e) { logError('stroom-tabel', e); }   // wv2704: stroomtabel op de energiepagina, één keer per dag
       try { tibberUurNaBankRonde(); } catch (e) { logError('tibber-uur', e); }   // wv2707: Tibber-uurverbruik bij, één keer per dag
       try { S.nmbrsNaBankRonde(); } catch (e) { logError('nmbrs-ronde', e); }   // wv2797: Nmbrs (personeel, contracten, loonruns), één keer per dag
       try { if (typeof S.ahNaBankRonde === 'function') S.ahNaBankRonde(); } catch (e) { logError('ah-ronde', e); }   // wv2703: AH-kassabonnen, één keer per dag

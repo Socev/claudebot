@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, SERVER_ECHT, VAULT, VV, appSbRpc, appStaat, appStudioCtx, appStuur, appWeiger, boxGeenGrendel, datums, facturenOpen, facturenOpenRo, fs, intake, intakeDagTelling, intakeDatumErbij, intakeDocx, intakeIndeling, intakeJev, intakeMailmanJev, intakeOcr, intakeProces, intakeRouterStand, intakeSysteemBericht, intakeSysteemOordeel, logError, onderhoud, ovisAms, ovisBoxRij, path, pdfBatchTik, pdfLeesIntake, pdfSchaduw, rolPrimair, schrijfLog, tellerKaartenAan, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): intakeDatum, mailman, mkBlokVoor, nu
+  const { INTAKE_DIR, SERVER_ECHT, VAULT, VV, appSbRpc, appStaat, appStudioCtx, appStuur, appWeiger, boxGeenGrendel, datums, facturenOpen, facturenOpenRo, fs, intake, intakeDagTelling, intakeDocx, intakeIndeling, intakeJev, intakeMailmanJev, intakeOcr, intakeProces, intakeRouterStand, intakeSysteemBericht, intakeSysteemOordeel, logError, onderhoud, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog, tellerKaartenAan, velden } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): intakeDatum, mailman, mkBlokVoor, nu, intakeDatumErbij, pdfBatchTik, pdfLeesIntake, pdfSchaduw
 // ── OVIS Intake stap 3d (wv1919): wat de router van de Facturen-app wil weten (alleen lezen op facturen.sqlite) ──
 // facturenKent(sha256[]) → Set van de sha256's die als gelezen document in de app staan (dan hoeft David er niet over te beslissen).
 function intakeFacturenKent(shas) {
@@ -100,8 +100,8 @@ function intakeRouterHaal() {
       paginas: async function (pad) { const t = await intakeProces('pdfinfo', [pad], { ms: 15000 }); const m = t && /^Pages:\s+(\d+)/m.exec(t); return m ? Number(m[1]) : null; },
       // wv3403 (A29): xml-deel van een kantoorbestand (xlsx, pptx, odt/ods/odp); afgekapt op de 4e6 tekens van intakeProces = null (onleesbaar)
       zip: async function (pad, deel) { const t = await intakeProces('unzip', ['-p', '-C', pad, deel], { ms: 30000 }); return typeof t === 'string' && t.length < 4e6 ? t : null; },
-      ocr: intakeOcr, docx: intakeDocx, pdfSchaduw: pdfSchaduw,   // wv1431: schaduw PDF-lezer (alleen beoordeelde stukken)
-      pdfLees: pdfLeesIntake,   // wv1921: PDF-lezer live (markdown in het kennisbestand; lokale tekst als terugval)
+      ocr: intakeOcr, docx: intakeDocx, pdfSchaduw: S.pdfSchaduw,   // wv1431: schaduw PDF-lezer (alleen beoordeelde stukken)
+      pdfLees: S.pdfLeesIntake,   // wv1921: PDF-lezer live (markdown in het kennisbestand; lokale tekst als terugval)
       datums: datums ? function (d) { return datums.blok(d); } : null,   // wv1276: datumdetector → blok datums in de kop van het kennisbestand
       handvatten: function () { return appSbRpc('ovis_intake_handvatten', {}); },
       eigenAdressen: function () { const j = intakeRouterStand(); return j && Array.isArray(j.eigen_adressen) ? j.eigen_adressen : []; },
@@ -158,7 +158,7 @@ async function appIntakeRouter(req, res, a, s, d, route) {
       const ov = await ir.appOverzicht(80);
       // wv4133 (3C137): "Voortaan niet meer naar Intake?" — na twee gelijke keuzes voor één afzender (MailMan telt ze); een fout daar raakt Intake niet
       try { if (ov && S.mailman && typeof S.mailman.intakeVragen === 'function') ov.mailman_vragen = S.mailman.intakeVragen(3); } catch (e) { logError('intake-mailman-vragen', e); }
-      return appStuur(res, 200, await intakeDatumErbij(ov));   // wv4134: per beoordeeld stuk hooguit één afspraak of termijn (datum)
+      return appStuur(res, 200, await S.intakeDatumErbij(ov));   // wv4134: per beoordeeld stuk hooguit één afspraak of termijn (datum)
     }
     if (route === 'POST /app/intake/datum') {   // wv4134 (nr 442 = 3C142): Zet bij Deadlines? / Zet in agenda? / Nee op de kaart
       if (!rolPrimair()) return appWeiger(res, 503, 'niet de actieve kant', 'intake-datum niet primair');
@@ -179,7 +179,7 @@ async function appIntakeRouter(req, res, a, s, d, route) {
     else if (route === 'POST /app/intake/stuk') { res._app.stil = true; r = await ir.appStuk(d || {}); }   // het hele stuk (ook vastgehouden): alleen David, niet in het log
     else if (route === 'POST /app/intake/geschiedenis') {   // wv2618: Geschiedenis per dag (stap 5), zelfde privacygrens als het overzicht
       if (typeof ir.appGeschiedenis !== 'function') return appWeiger(res, 404, 'Geschiedenis zit niet in deze versie van de pod', 'intake-geschiedenis');
-      res._app.stil = true; return appStuur(res, 200, await intakeDatumErbij(await ir.appGeschiedenis(d || {})));
+      res._app.stil = true; return appStuur(res, 200, await S.intakeDatumErbij(await ir.appGeschiedenis(d || {})));
     } else if (route === 'POST /app/intake/verwijder') {   // wv2618: alleen een verzoek; de machinekamer volgt de verwijderroute (kaart met vingerafdruk)
       if (!rolPrimair()) return appWeiger(res, 503, 'niet de actieve kant', 'intake-verwijder niet primair');
       if (typeof ir.verwijderMag !== 'function') return appWeiger(res, 404, 'Verwijderen zit niet in deze versie van de pod', 'intake-verwijder');
@@ -244,7 +244,7 @@ async function intakeTik() {
   const ir = intakeRouterStand() ? intakeRouterHaal() : null;
   if (ir) { try { const u = await ir.ronde(); if (u && (u.verwerkt || u.fout)) schrijfLog(S.nu() + ' intake-router ' + velden({ verwerkt: u.verwerkt || 0, vastgehouden: u.vastgehouden || 0, fout: u.fout || 0 })); } catch (e) { logError('intake-router', e); } }
   try { intakeDagTelling(); } catch (e) { logError('intake-telling', e); }
-  await pdfBatchTik();   // wv1431: alleen als er een batch openstaat of wacht (anders geen API-aanroep)
+  await S.pdfBatchTik();   // wv1431: alleen als er een batch openstaat of wacht (anders geen API-aanroep)
 }
 if (intake && SERVER_ECHT) { setTimeout(function () { intakeTik(); }, 120000).unref(); setInterval(function () { intakeTik(); }, 5 * 60000).unref(); }
 

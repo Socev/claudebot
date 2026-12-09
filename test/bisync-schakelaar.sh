@@ -152,6 +152,8 @@ ok "schakelbestand standaard /opt/data/bisync.json, onderhoud /opt/data/onderhou
 
 echo "== /health.sync (server.js syncInfo) =="
 SJS="$(dirname "$RUNSH")/server.js"; [ -r "$SJS" ] || SJS="$HIER/server.js"
+# wv4744: server.js is opgedeeld (server-delen/); lees hem met de delen teruggevouwen
+SJS_W="$(dirname "$SJS")"; SJS_PLAT="$T/server-plat.js"; node -e 'process.stdout.write(require(process.argv[1] + "/test/server-bron.js").plat(process.argv[1]))' "$SJS_W" > "$SJS_PLAT" 2>/dev/null || node -e 'process.stdout.write(require(process.argv[1]).plat(process.argv[2]))' "$HIER/server-bron.js" "$SJS_W" > "$SJS_PLAT"; SJS="$SJS_PLAT"
 hs(){ BISYNC_SCHAKELAAR="$BISYNC_SCHAKELAAR" node -e '
 const fs=require("fs"),path=require("path"),vm=require("vm");
 const s=fs.readFileSync(process.argv[1],"utf8"),a=s.indexOf("function bisyncSchakelaar"),b=s.indexOf("function inboxInfo");

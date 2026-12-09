@@ -333,6 +333,15 @@ function toets(halen) {
   const fouten = [];
   const server = fs.readFileSync(path.join(WORTEL, 'server.js'), 'utf8');
   const decl = declaraties(parse(server));
+  // wv4744: elke naam in KERN_DELEN is een bestaand deel (een verdwenen deel in de lijst = start faalt op MODULE_NOT_FOUND), en niet dubbel
+  const kern = kernNamen(server);
+  if (kern) {
+    const bestaand = delen().map(function (f) { return f.replace(/\.js$/, ''); });
+    kern.forEach(function (n, i) {
+      if (bestaand.indexOf(n) < 0) fouten.push("server.js KERN_DELEN noemt '" + n + "' maar server-delen/" + n + '.js bestaat niet');
+      if (kern.indexOf(n) !== i) fouten.push("server.js KERN_DELEN noemt '" + n + "' dubbel");
+    });
+  }
   // Wat een deel top-level declareert, telt voor server.js niet als global (anders ziet no-undef een verdwenen crypto niet).
   const deelDecl = {};
   for (const f of delen()) {
@@ -401,6 +410,26 @@ function toets(halen) {
   return fouten;
 }
 
+// wv4744 (C1g-3): KERN_DELEN in server.js — kernsecties die server.js bij het opstarten gebruikt; laadt er één niet, dan stopt de start.
+// kernNamen(tekst) leest de lijst; kernErbij(tekst, naam) zet een naam erbij (alfabetisch, regels tot 150 tekens).
+const KERN_RE = /^const KERN_DELEN = new Set\(\[\n?([\s\S]*?)\n?\]\);$/m;
+function kernNamen(tekst) {
+  const m = KERN_RE.exec(tekst);
+  if (!m) return null;
+  return (m[1].match(/'([a-z][a-z0-9-]*)'/g) || []).map(function (x) { return x.slice(1, -1); });
+}
+function kernErbij(tekst, naam) {
+  const m = KERN_RE.exec(tekst);
+  if (!m) return tekst;   // geen lijst (oude server.js of een toetsrepo): niets bij te zetten; laadDeel leest hem dan ook niet
+  const namen = kernNamen(tekst);
+  if (namen.indexOf(naam) >= 0) return tekst;
+  namen.push(naam); namen.sort();
+  const regels = []; let cur = '  ';
+  for (const n of namen) { const t = "'" + n + "', "; if (cur.length + t.length > 150) { regels.push(cur.trimEnd()); cur = '  '; } cur += t; }
+  regels.push(cur.trimEnd().replace(/,$/, ''));
+  return tekst.slice(0, m.index) + 'const KERN_DELEN = new Set([\n' + regels.join('\n') + '\n]);' + tekst.slice(m.index + m[0].length);
+}
+
 function arg(n) { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; }
 if (require.main === module) {
   try {
@@ -429,13 +458,14 @@ if (require.main === module) {
       if (process.argv.includes('--schrijf')) {
         fs.mkdirSync(path.dirname(r.doel), { recursive: true });
         fs.writeFileSync(r.doel, r.modTekst);
-        fs.writeFileSync(path.join(WORTEL, 'server.js'), r.nieuw);
-        console.log('geschreven: ' + DELEN + '/' + r.naam + '.js en server.js; nu: node tools/knip-deel.js --toets');
+        const kern = !process.argv.includes('--optioneel') && kernNamen(r.nieuw) !== null;   // wv4744: standaard kerndeel (zoals vroeger in server.js); App-blok: --optioneel
+        fs.writeFileSync(path.join(WORTEL, 'server.js'), kern ? kernErbij(r.nieuw, r.naam) : r.nieuw);
+        console.log('geschreven: ' + DELEN + '/' + r.naam + '.js en server.js' + (kern ? ' (kerndeel: KERN_DELEN)' : ' (optioneel)') + '; nu: node tools/knip-deel.js --toets');
       } else console.log('(droog; --schrijf om te schrijven)');
     } else {
-      console.log('gebruik: --knip <naam> --van <regel> --tot <regel> [--schrijf] | --getter <deel> --naam <naam> [--schrijf] | --toets [--halen] | --lijst');
+      console.log('gebruik: --knip <naam> --van <regel> --tot <regel> [--schrijf] [--optioneel] | --getter <deel> --naam <naam> [--schrijf] | --toets [--halen] | --lijst');
       process.exit(2);
     }
   } catch (e) { console.error('FOUT ' + e.message); process.exit(1); }
 }
-module.exports = { knip, toets, onbekend, maakGetter };
+module.exports = { knip, toets, onbekend, maakGetter, kernNamen, kernErbij };

@@ -4,7 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_JOB_RE, appBestandPad, appBewaardVan, appStuur, appTeller, appWeiger, facturenOpen, facturenRoutes, fs, logError, mailApp, path, rolPrimair, tibberMgmt } = S;
+  const { APP_JOB_RE, appBestandPad, appBewaardVan, appStuur, appTeller, appWeiger, facturenOpen, facturenRoutes, fs, logError, mailApp, path, rolPrimair } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): tibberMgmt
 // ── OVIS OSINT (wv2694, 7-11-2026; ontwerp "OVIS OSINT - openbare bronnen over personen, adressen, bedrijven en nummers" § 4–5; David Ja 7-11 21:32) ──
 // osint.py (bronnenlaag, centrale poort vóór elke externe aanroep, osint.sqlite met cache 30 d en logboek 1 jaar) draait als los Python-proces
 // met de uv-venv /opt/data/venvs/osint (phonenumbers; OSINT_PYTHON overschrijft). Ontbreekt die, dan python3: de telefooningang meldt dan
@@ -50,8 +51,8 @@ async function osintSleutels() {
   if (osintSleutelCache.w && Date.now() - osintSleutelCache.t < 600000) return osintSleutelCache.w;
   const w = {};
   try {
-    if (typeof tibberMgmt !== 'function') return w;
-    const r = await tibberMgmt("select name, decrypted_secret as w from vault.decrypted_secrets where name in ('ep_online_sleutel', 'mapillary_token', 'google_streetview_sleutel')");
+    if (typeof S.tibberMgmt !== 'function') return w;
+    const r = await S.tibberMgmt("select name, decrypted_secret as w from vault.decrypted_secrets where name in ('ep_online_sleutel', 'mapillary_token', 'google_streetview_sleutel')");
     r.forEach(function (x) {
       const v = x && typeof x.w === 'string' ? x.w.trim() : '';
       if (v && x.name === 'ep_online_sleutel') w.ep_online = v;
