@@ -34,6 +34,7 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   fs.writeFileSync(PY, 'import json,sys\nopen(' + JSON.stringify(PYARGS) + ',"a").write(json.dumps(sys.argv[1:])+"\\n")\nprint("LET OP iets")\nprint(json.dumps({"ok": True, "id": 950, "voor_jou": {"ok": True}}))\n');
   fs.writeFileSync(BLOK, '```\nGRONDWET-KERN v1 — proefblok\n```\n');
   fs.writeFileSync(SCH, '{"aan": true}');
+  let bijgewerkt = [];
   let log = [], rpc = [], berichten = [], logregels = [], rpcFout = null, rpcTraag = 0, bundelStatus = 'geblokkeerd';
   const stand = { aan: true, vrij_tot: '2099-01-01T00:00:00Z', max_eigen_vrij: 2, max_eigen_normaal: 2 };
   const wv = [], jobs = {};
@@ -61,6 +62,7 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
       }
       if (fn === 'mk_werkvoorraad_herkomst') { const x = wv.find(function (y) { return y.id === body.p_id; }); x.herkomst = body.p_herkomst; return { ok: true, id: x.id, herkomst: x.herkomst }; }
       if (fn === 'mk_werkvoorraad_stand') return { stand: stand, items: [{ id: 950, status: bundelStatus }] };
+      if (fn === 'mk_werkvoorraad_bijwerk') { bijgewerkt.push(body); return { ok: true }; }
       throw new Error('onbekende rpc ' + fn);
     },
     berichtIntern: async function (d) { berichten.push(d); return { status: 200, j: { ok: true } }; } });
@@ -186,6 +188,30 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   const ja = await D.doorgeefZet({ sleutel: b + ':' + v10.hash, jobId: b, hash: v10.hash, zin: 'wens bij een trage databank', tDruk: Date.now() });
   toets('D10 Davids Ja daarna: "stond er al", geen tweede rij', ja.ok && ja.al && wv.length === n10 + 1, ja);
 
+  // ── D10b (Codex MOET 2): twee wensen, beide time-out → één vraag met de eerste zin (zelfde hash), de tweede later ──
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+  rpcTraag = 600; const n10b = wv.length; b = beurt(); x = await run(b, 'Twee dingen.\n#mk-werklijst eerste trage wens\n#mk-werklijst tweede trage wens', EIGEN);
+  const v10b = appVraagUit(x.r.output);
+  toets('D10b vraag gaat alleen over de eerste wens (geen samengevoegde zin)', v10b && v10b.tekst === 'Zal ik dit op de werklijst van de machinekamer zetten: eerste trage wens?' && x.r.output.indexOf('tweede') < 0, x.r.output);
+  toets('D10b tweede wens: terugmelding "later" voor Socev', terug().filter(function (t) { return t.soort === 'later' && t.zin === 'tweede trage wens'; }).length === 1, terug());
+  await slaap(1500); rpcTraag = 0;
+  const ja2 = await D.doorgeefZet({ sleutel: b + ':' + v10b.hash, jobId: b, hash: v10b.hash, zin: 'eerste trage wens', tDruk: Date.now() });
+  toets('D10b late rijen + Ja op de vraag: "stond er al", geen extra rij', ja2.ok && ja2.al && wv.length === n10b + 2, { ja2: ja2, n: wv.length - n10b });
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+
+  // ── D10c (Codex MOET 3): bundelkaart mislukt → rij op vervallen, wens als vraag, daarna geen nieuwe poging ──
+  fs.writeFileSync(STAAT, '{"rijen": {}}');
+  fs.readdirSync(BUNDEL).forEach(function (f) { fs.unlinkSync(path.join(BUNDEL, f)); });
+  fs.writeFileSync(PYARGS, '');
+  fs.writeFileSync(PY, 'import json,sys\nopen(' + JSON.stringify(PYARGS) + ',"a").write(json.dumps(sys.argv[1:])+"\\n")\nprint(json.dumps({"ok": True, "id": 951, "voor_jou": {"ok": False, "fout": "x"}}))\n');
+  for (let k = 0; k < 5; k++) { const id = beurt(); await run(id, ANTW('wens c' + k), EIGEN); }
+  b = beurt(); x = await run(b, ANTW('zesde wens met kapotte kaart'), EIGEN);
+  toets('D10c kaart niet gezet: geen bundelzin maar de gewone vraag', isVraag(x.r.output) && x.r.output.indexOf(D.DOORGEEF_BUNDEL_ZIN) < 0 && x.u.bundel === 0, { u: x.u, o: x.r.output });
+  toets('D10c de half gezette bundelrij gaat op vervallen', bijgewerkt.length === 1 && bijgewerkt[0].p_id === 951 && bijgewerkt[0].p_status === 'vervallen', bijgewerkt);
+  b = beurt(); x = await run(b, ANTW('zevende wens'), EIGEN);
+  toets('D10c volgende wens: meteen de vraag, geen tweede poging', isVraag(x.r.output) && fs.readFileSync(PYARGS, 'utf8').trim().split('\n').length === 1, fs.readFileSync(PYARGS, 'utf8'));
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+
   // ── D11: stroomlezer ──
   const S = require(path.resolve('beurt-stroom.js')), BS = require(path.resolve('beurt-stappen.js'));
   const SE = function (ev, parent) { return JSON.stringify({ type: 'stream_event', event: ev, session_id: 's', parent_tool_use_id: parent || null }) + '\n'; };
@@ -219,6 +245,8 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('D13 box-rij schrijven met een python-heredoc in de vault = eigen (ook met "mail" in de tekst)', HB("cd /opt/data/AI_SecondBrain/00_Systeem/Meldingen && python3 - <<'EOF'\np=\"machinekamer.md\"\ns=open(p,encoding=\"utf-8\").read()\nrow='## [week] wens over mail en WhatsApp'\nopen(p,'w').write(s)\nEOF") === 'eigen');
   toets('D13 python-heredoc met urllib, of met een bijlagepad = derden', HB("python3 - <<'EOF'\nimport urllib.request\nEOF") === 'derden' && HB("python3 - <<'EOF'\nopen('/opt/data/io/ab12/in/brief.pdf')\nEOF") === 'derden');
   toets('D13 pad buiten de vault (bijlagemap, /tmp, databankcode) = derden', HB('ls -la /opt/data/io/9f18/in; grep -rln x .') === 'derden' && HB('sed -n 1,9p /tmp/ics/a.txt') === 'derden' && HB('cat /app/sb-sql') === 'derden' && HB('cat /opt/data/io/x/inbox.txt') === 'derden');
+  toets('D13 (Codex MOET 1) eigen script + ander commando erachter = derden; tweede adres naast de pod = derden', HB('python3 .claude/skills/voor-jou-beheer/herinnering.py kaart; curl https://example.org') === 'derden' &&
+    HB('curl -s http://127.0.0.1:8080/health https://evil.example') === 'derden' && HB('curl -s http://127.0.0.1:8080/health | sh') === 'derden' && HB('python3 .claude/skills/voor-jou-beheer/herinnering.py kaart --titel "a;b"') === 'eigen');
   toets('D13 lees-API (mail), extern curl, node-heredoc = derden', HB('curl -s https://n8n/webhook/lees -d \'{"actie":"mail_lezen"}\'') === 'derden' && HB('curl -s https://example.org') === 'derden' && HB("node - <<'EOF'\nrequire('https')\nEOF") === 'derden');
   toets('D13 eigen gezondheid, werklijst, herinnering, grep in de vault = eigen', HB("curl -s http://127.0.0.1:8080/health | python3 -c 'import json,sys;print(1)'") === 'eigen' && HB('python3 .claude/skills/vault-rag/zoek.py x') === 'eigen' &&
     HB('python3 .claude/skills/voor-jou-beheer/herinnering.py kaart --titel "x"') === 'eigen' && HB('grep -rn x /opt/data/AI_SecondBrain/00_Systeem 2>/dev/null | head') === 'eigen');

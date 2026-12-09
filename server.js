@@ -36544,6 +36544,7 @@ async function doorgeefDirectNaRun(jobId, j, r, herk) {
           .catch(function (e) { logError('doorgeef-direct', e); return { ok: false }; }), DOORGEEF_BUNDEL_WACHT_MS);
         if (b && b.ok) { bundel.push({ w: w, b: b, hash: hash }); continue; }
       }
+      w.geprobeerd = true;   // Codex-diffreview MOET 2: er kan een late rij komen onder de sleutel job:hash van deze ene wens
       vraag.push(w);
     }
   } else if (!luikUit) wensen.forEach(function (w) { vraag.push(w); });
@@ -36557,13 +36558,17 @@ async function doorgeefDirectNaRun(jobId, j, r, herk) {
       nieuw.push(app1 ? 'Dat laat ik bouwen (bij OVIS Code › ' + app1 + '); je hoort het als het er is.' : DOORGEEF_DIRECT_ZIN);
     }
     if (bundel.length) nieuw.push(DOORGEEF_BUNDEL_ZIN);
-    let later = false;
+    let later = [];
     if (vraag.length) {
       const andere = regels.some(function (l, i) { return /^[^\S\n]*[*_]*VRAAG AAN DAVID:/.test(l) && !p.regels.some(function (x) { return x.i === i; }); });
-      if (andere) later = true;   // één vraag per bericht: Socev stelt hem in zijn volgende antwoord
+      if (andere) later = vraag;   // één vraag per bericht: Socev stelt hem in zijn volgende antwoord
       else {
-        const apps = vraag.map(function (w) { return w.app; }), app = apps[0] && apps.every(function (x) { return x === apps[0]; }) ? apps[0] : null;
-        nieuw.push('VRAAG AAN DAVID: ' + doorgeefVraagZin(vraag.map(function (w) { return w.zin; }).join('; ')));
+        // Codex-diffreview MOET 2: is er een wens geprobeerd (fout/time-out), dan één vraag per wens met precies zijn eigen zin (zelfde hash als
+        // zijn sleutel: late rij + Ja = "stond er al"); de rest stelt Socev later. Niets geprobeerd: één vraag met alle zinnen samen.
+        const nu = vraag.some(function (w) { return w.geprobeerd; }) ? vraag.slice(0, 1) : vraag;
+        later = vraag.slice(nu.length);
+        const apps = nu.map(function (w) { return w.app; }), app = apps[0] && apps.every(function (x) { return x === apps[0]; }) ? apps[0] : null;
+        nieuw.push('VRAAG AAN DAVID: ' + doorgeefVraagZin(nu.map(function (w) { return w.zin; }).join('; ')));
         nieuw.push(DOORGEEF_KENMERK + (app ? ' #app:' + app : ''));
       }
     }
@@ -36571,7 +36576,7 @@ async function doorgeefDirectNaRun(jobId, j, r, herk) {
     try {
       gezet.forEach(function (x) { doorgeefTerugZet({ sleutel: 'direct:' + jobId + ':' + x.hash, soort: 'direct', hash: x.hash, wv: x.u.id, t: new Date(tNu).toISOString(), zin: appEenRegel(doorgeefSchoon(x.w.zin), 120), app: x.u.app || undefined }); });
       bundel.forEach(function (x) { doorgeefTerugZet({ sleutel: 'bundel:' + jobId + ':' + x.hash, soort: 'bundel', hash: x.hash, wv: x.b.id, t: new Date(tNu).toISOString(), zin: appEenRegel(doorgeefSchoon(x.w.zin), 120) }); });
-      if (later) vraag.forEach(function (w) { const h = doorgeefHash(w.zin) || '0'; doorgeefTerugZet({ sleutel: 'later:' + jobId + ':' + h, soort: 'later', hash: h, t: new Date(tNu).toISOString(), zin: appEenRegel(doorgeefSchoon(w.zin), 120), app: w.app || undefined }); });
+      later.forEach(function (w) { const h = doorgeefHash(w.zin) || '0'; doorgeefTerugZet({ sleutel: 'later:' + jobId + ':' + h, soort: 'later', hash: h, t: new Date(tNu).toISOString(), zin: appEenRegel(doorgeefSchoon(w.zin), 120), app: w.app || undefined }); });
     } catch (e) { logError('doorgeef-direct', e); }
   }
   const eerste = p.regels[0].i, weg = new Set(p.regels.map(function (x) { return x.i; }));
@@ -36596,6 +36601,7 @@ async function doorgeefBundelNu(o) {
   let b;
   try { b = appLeesStreng(pad, { dag: dag, wensen: [] }); } catch (e) { logError('doorgeef-bundel', e); return { ok: false, reden: 'bundel onleesbaar' }; }
   if (!b || !Array.isArray(b.wensen)) b = { dag: dag, wensen: [] };
+  if (b.mislukt) return { ok: false, reden: 'bundel van vandaag mislukte eerder' };   // niet elke wens opnieuw een rij proberen
   if (b.rij) {   // één bundel per dag: is de kaart al beantwoord (rij niet meer geblokkeerd), dan weer de gewone vraag
     let items = null;
     try { const d = await appSbRpc('mk_werkvoorraad_stand', {}); items = (d && d.items) || null; } catch (e) { logError('doorgeef-bundel', e); }
@@ -36609,7 +36615,7 @@ async function doorgeefBundelNu(o) {
   try { appSchrijfJson(pad, b); } catch (e) { logError('doorgeef-bundel', e); return { ok: false, reden: 'bundel niet schrijfbaar' }; }
   if (!b.rij) {
     const z = await doorgeefBundelRij(dag, pad);
-    if (!z.ok) { b.wensen.pop(); try { appSchrijfJson(pad, b); } catch (e) { logError('doorgeef-bundel', e); } return { ok: false, reden: z.reden }; }
+    if (!z.ok) { b.wensen.pop(); b.mislukt = new Date().toISOString(); try { appSchrijfJson(pad, b); } catch (e) { logError('doorgeef-bundel', e); } return { ok: false, reden: z.reden }; }
     b.rij = z.id;
     try { appSchrijfJson(pad, b); } catch (e) { logError('doorgeef-bundel', e); }
   }
@@ -36646,8 +36652,14 @@ function doorgeefBundelRij(dag, pad) {
       const l = String(so || '').split('\n').filter(function (x) { return x.charAt(0) === '{'; }).pop();
       let u = null; try { u = l ? JSON.parse(l) : null; } catch (x) { u = null; }
       if (e || !u || !u.id) { logError('doorgeef-bundel', new Error('werkvoorraad.py zet: ' + String((e && e.message) || se || 'geen id').slice(0, 200))); return klaar({ ok: false, reden: 'bundelrij niet gezet' }); }
-      if (u.voor_jou && u.voor_jou.ok === false) logError('doorgeef-bundel', new Error('kaart niet gezet op wv' + u.id));
       appStaat.wvCache = null;
+      // Codex-diffreview MOET 3: zonder kaart wacht de rij op niets wat David ziet → rij op vervallen, wens terug naar de gewone vraag
+      if (!u.voor_jou || u.voor_jou.ok === false) {
+        logError('doorgeef-bundel', new Error('kaart niet gezet op wv' + u.id + '; rij op vervallen'));
+        appSbRpc('mk_werkvoorraad_bijwerk', { p_id: Number(u.id), p_status: 'vervallen', p_geblokkeerd_door: null, p_notitie: 'bundelkaart niet gezet (wv4703); wensen gingen als gewone vraag', p_volgorde: null, p_niet_voor: null })
+          .catch(function (x) { logError('doorgeef-bundel', x); }).then(function () { klaar({ ok: false, reden: 'bundelkaart niet gezet' }); });
+        return;
+      }
       klaar({ ok: true, id: Number(u.id) });
     });
   });

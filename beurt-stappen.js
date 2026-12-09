@@ -168,18 +168,23 @@ function herkomstBash(c) {
   const paden = (kaal.match(/(?:^|[\s"'=(<>:])(\/[^\s"'|;&)<>]+)/g) || []).map(function (x) { return x.replace(/^[\s"'=(<>:]/, ''); })
     .filter(function (x) { return !/^\/(dev\/(null|stdin|stdout|stderr)|usr\/|bin\/)/.test(x) && !/^\/\//.test(x); });
   if (paden.some(function (x) { return !herkomstPadEigen(x); })) return 'derden';
-  const scripts = kaal.match(/[A-Za-z0-9_.-]+\.(?:py|js|mjs|sh)\b/g) || [];
-  if (scripts.some(function (x) { return Object.hasOwn(HERKOMST_SCRIPT_EIGEN, x); }) && scripts.every(function (x) { return Object.hasOwn(HERKOMST_SCRIPT_EIGEN, x) || HERKOMST_BASH_EIGEN[SCRIPT[x]] === true; })) return 'eigen';
-  if (/\bcurl\b/.test(kaal) && !/\bcurl\b(?![^;&|\n]*\b(?:127\.0\.0\.1|localhost):8080\/(health|agent)\b)/.test(kaal)) {
-    // alleen de eigen gezondheid of het starten van een klus van de pod
-    const rest = kaal.replace(/'[^']*'/g, 'Q').replace(/"(?:\\.|[^"\\])*"/g, 'Q').replace(/\bcurl\b[^;&|\n]*/g, ' ').replace(/\|\s*python3?(\s+-I)?\s+-c\s+Q/g, ' ');
-    const s2 = stapVoorBash(rest);
-    return s2 === null || HERKOMST_BASH_EIGEN[s2] === true ? 'eigen' : 'derden';
+  // Codex-diffreview MOET 1: elk deelcommando apart (gescheiden door ; && || of een nieuwe regel); een pijp blijft bij elkaar. Alle moeten eigen zijn.
+  const delen = kaal.replace(/'[^']*'/g, 'Q').replace(/"(?:\\.|[^"\\])*"/g, 'Q').split(/;|&&|\|\||\n/).map(function (d) { return d.trim(); }).filter(Boolean);   // tekst tussen aanhalingstekens = Q (een ; daarin splitst niet)
+  return delen.length && delen.every(herkomstBashDeel) ? 'eigen' : 'derden';
+}
+function herkomstBashDeel(deel) {
+  const scripts = deel.match(/[A-Za-z0-9_.-]+\.(?:py|js|mjs|sh)\b/g) || [];
+  if (scripts.length && scripts.every(function (x) { return Object.hasOwn(HERKOMST_SCRIPT_EIGEN, x); }) && !/\bcurl\b/.test(deel)) return true;
+  const q = deel.replace(/'[^']*'/g, 'Q').replace(/"(?:\\.|[^"\\])*"/g, 'Q');
+  if (/\bcurl\b/.test(q)) {
+    // alleen de eigen gezondheid of het starten van een klus van de pod, eventueel door python3 -c gelezen
+    if (!/^curl\b[^|]*\s(?:http:\/\/)?(?:127\.0\.0\.1|localhost):8080\/(health|agent)(?=[\s?]|$)[^|]*(\|\s*python3?(\s+-I)?\s+-c\s+Q\s*)?$/.test(q)) return false;
+    // precies één adres (de pod); een tweede url of host = derden
+    return q.split(/\s+/).filter(function (t) { return /^([a-z]+:\/\/)?[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/i.test(t) || /:\/\//.test(t); }).length === 1;
   }
   // python3 - (heredoc, al getoetst) telt als stil; de rest via de stap-tabel
-  const zonderPy = kaal.replace(/(^|[\s;&|(])python3?(\s+-I)?\s+-(?=\s|$)/g, '$1true');
-  const s = stapVoorBash(zonderPy);
-  return s === null || HERKOMST_BASH_EIGEN[s] === true ? 'eigen' : 'derden';
+  const s = stapVoorBash(deel.replace(/(^|[\s|(])python3?(\s+-I)?\s+-(?=\s|$)/g, '$1true'));
+  return s === null || HERKOMST_BASH_EIGEN[s] === true;
 }
 function herkomstVoor(blok, onvolledig) {
   if (!blok || typeof blok !== 'object') return 'derden';
