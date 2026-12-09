@@ -718,6 +718,38 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8 zelf-belletje: Onderweg als beide in de auto zijn', H.telAanwezig().ok && H.telAanwezig().t.soort === 'onderweg', H.telAanwezig());
     const inf8 = H.telInfo();
     toets('8 /health: Tasker-versie blijft, Onderweg apart', inf8.gekoppeld === true && inf8.onderweg && inf8.onderweg.luistert === true, inf8);
+    // ── 8va. wv4725 (systeemreview C3): de Tasker-sleutel loopt af; de stand wijst daarna naar Onderweg, de 401 één regel per dag ──
+    {
+      const REG = path.join(DATA, 'tel-apparaten.json'), regVoor = fs.readFileSync(REG, 'utf8');
+      const reg = JSON.parse(regVoor); reg.apparaten.forEach((x) => { if (x.actief && x.soort !== 'onderweg') x.verloopt = new Date(Date.now() - 60000).toISOString(); }); fs.writeFileSync(REG, JSON.stringify(reg));
+      const ow = reg.apparaten.find((x) => x.actief && x.soort === 'onderweg');
+      const inf = H.telInfo();
+      toets('8va /health na het verlopen van Tasker: gekoppeld, verloopt = Onderweg, geen tasker_versie', inf.gekoppeld === true && inf.verloopt === ow.verloopt && inf.tasker_versie === null && inf.onderweg && inf.onderweg.verloopt === ow.verloopt, inf);
+      // Codex ZOU 1: de verlopen Tasker luistert nog en meldt nog plek Auto (van vlak vóór het verlopen); Onderweg niet in de auto.
+      // Zonder de vervalcontrole zou telActief Tasker kiezen (auto gaat voor); nu blijft alleen Onderweg over.
+      const tkRij = reg.apparaten.find((x) => x.actief && x.soort !== 'onderweg');
+      await tel('GET', '/tel/uit?plek=Thuis', { sleutel: OW2 });
+      H.telStaat.hartslag[tkRij.id] = Date.now(); H.telStaat.plek[tkRij.id] = { t: Date.now(), auto: true };
+      const ta = H.__haal('telActief')();
+      toets('8va telActief kiest Onderweg, ook als de verlopen Tasker nog plek Auto meldt', ta && ta.soort === 'onderweg', ta && ta.id);
+      toets('8va telAanwezig dan: Onderweg niet in de auto (niet "sleutel verlopen")', H.telAanwezig().ok === false && H.telAanwezig().reden === 'niet in de auto', H.telAanwezig());
+      Object.keys(reg.apparaten).length && (function () { const r = JSON.parse(fs.readFileSync(REG, 'utf8')); r.apparaten.forEach((x) => { if (x.actief && x.soort === 'onderweg') x.actief = false; }); fs.writeFileSync(REG, JSON.stringify(r)); })();
+      toets('8va alleen een verlopen Tasker over: niemand aanwezig, /health niet gekoppeld', H.__haal('telActief')() === null && H.telAanwezig().ok === false && H.telInfo().gekoppeld === false, [H.telAanwezig(), H.telInfo().gekoppeld]);
+      reg.apparaten.forEach((x) => { if (x.soort === 'onderweg' && x.id === ow.id) x.actief = true; }); fs.writeFileSync(REG, JSON.stringify(reg));
+      await tel('GET', '/tel/uit?plek=Auto', { sleutel: OW2 });
+      toets('8va telAanwezig kiest Onderweg (de verlopen Tasker telt niet)', H.telAanwezig().ok && H.telAanwezig().t.soort === 'onderweg', H.telAanwezig());
+      const VOOR = path.join(DATA, 'tel-audit-voor-auth.jsonl');
+      const nVerlopen = () => (fs.existsSync(VOOR) ? fs.readFileSync(VOOR, 'utf8') : '').split('\n').filter((l) => /sleutel verlopen/.test(l)).length;
+      const n0 = nVerlopen();
+      let r1 = await tel('GET', '/tel/uit?plek=Auto', { sleutel: TK3 });
+      let r2 = await tel('GET', '/tel/uit?plek=Auto', { sleutel: TK3 });
+      await tel('GET', '/tel/uit?plek=Auto', { sleutel: TK3 });
+      toets('8va verlopen Tasker-sleutel: 401 "sleutel verlopen"', r1.status === 401 && r2.status === 401 && /verlopen/.test(r2.j.fout), [r1, r2]);
+      toets('8va drie keer aankloppen = één auditregel vandaag', nVerlopen() - n0 === 1, nVerlopen() - n0);
+      fs.writeFileSync(REG, regVoor);
+      r1 = await tel('GET', '/tel/uit', { sleutel: TK3 });
+      toets('8va register terug: Tasker weer 200', r1.status === 200, r1);
+    }
     // ── 8b. wv3770: dagbericht zonder wachten en de vraagzin voor het autodashboard ──
     H.appStaat.tellers['tel-alles'] = [];
     r = await tel('GET', '/tel/uit?lijst=dagbericht', { sleutel: TK3 });

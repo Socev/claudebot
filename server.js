@@ -21985,7 +21985,7 @@ function telApparaat(req) {
   try { reg = telRegister(); } catch (e) { logError('tel-register', e); return { fout: 'register kapot', kapot: true }; }
   const t = reg.apparaten.find(function (x) { return x && x.actief && typeof x.sleutel_hash === 'string' && appGelijk(h, x.sleutel_hash); });
   if (!t) return { fout: 'sleutel onbekend' };
-  if (!(Date.parse(t.verloopt) > Date.now())) return { fout: 'sleutel verlopen', verlopen: true };
+  if (!(Date.parse(t.verloopt) > Date.now())) return { fout: 'sleutel verlopen', verlopen: true, id: t.id };
   return { t: t };
 }
 // Persoonsbinding (bouwplan § 6.3): de Pixel waarmee gekoppeld is, heeft in dit dagdeel een app-sessie (vingerafdruk).
@@ -22000,6 +22000,10 @@ function telSessieOk(t) {
 function telLuistert(id) { return !!id && Date.now() - (telStaat.hartslag[id] || 0) < TEL_HARTSLAG_MS; }
 // wv3700: een registerrij zonder soort is Tasker (alles van vóór Onderweg)
 function telSoort(x) { return x && x.soort === 'onderweg' ? 'onderweg' : 'tasker'; }
+// wv4725 (systeemreview C3): een sleutel telt in de stand alleen als hij actief én niet verlopen is. De oude Tasker-sleutel loopt op
+// 7-1-2027 bewust af (niet vernieuwen; Onderweg neemt het over): daarna is hij weg uit /health, ⚙ Telefoon en telActief, in plaats van
+// een verlopen datum te tonen. telApparaat toetst los en blijft 401 "sleutel verlopen" geven.
+function telGeldig(x, nu) { return !!(x && x.actief && Date.parse(x.verloopt) > (nu || Date.now())); }
 // wv3700: extra velden voor Onderweg (Tasker krijgt ze niet): de spreektekst, of hij op een wedervraag eindigt, of er een Ja/Nee-vraag
 // in de app staat, en of er een deel "Verder in de app" was
 function telOnderwegVelden(x) {
@@ -22220,6 +22224,7 @@ function handleTel(req, res) {
   res.on('finish', function () {
     const o = res._tel;
     if (o.stil && res.statusCode === 200) return;
+    if (o.stilWeiger) return;   // wv4725
     telAudit({ route: o.route, m: req.method, status: res.statusCode, apparaat: o.apparaat, reden: o.reden, s: o.s, tekens: o.tekens, stt: o.stt }, o.voorAuth);
   });
   const weg = function (st, f, r) { req.resume(); return telWeiger(res, st, f, r); };
@@ -22234,7 +22239,11 @@ function handleTel(req, res) {
       if (afwijzing) return weg(403, 'niet toegestaan', 'access: ' + afwijzing);
       const ap = telApparaat(req);
       if (ap.kapot) return weg(503, 'telefoonregister onleesbaar; vraag de machinekamer', 'register kapot');
-      if (!ap.t) return weg(401, ap.verlopen ? 'sleutel verlopen; koppel de telefoon opnieuw in de app' : 'niet toegestaan', ap.fout);
+      if (!ap.t) {
+        // wv4725: een verlopen sleutel (de oude Tasker-lus klopt elke rit ± 1×/min aan) hooguit één auditregel per apparaat per dag
+        if (ap.verlopen && ap.id) { res._tel.apparaat = ap.id; const dag = appYmd(Date.now()); telStaat.verlopenDag = telStaat.verlopenDag || {}; if (telStaat.verlopenDag[ap.id] === dag) res._tel.stilWeiger = true; else telStaat.verlopenDag[ap.id] = dag; }
+        return weg(401, ap.verlopen ? 'sleutel verlopen; koppel de telefoon opnieuw in de app' : 'niet toegestaan', ap.fout);
+      }
       const t = ap.t;
       res._tel.voorAuth = false; res._tel.apparaat = t.id;
       telStaat.soort[t.id] = telSoort(t);   // wv3700
@@ -23910,10 +23919,10 @@ function telGespeeld(req, res, t, id) {
 function telAppStand(req, res, a) {
   let t = null, fout = null;
   let lijst = [];
-  try { lijst = telRegister().apparaten.filter(function (x) { return x && x.actief; }); t = lijst.find(function (x) { return telSoort(x) === 'tasker'; }) || lijst[0] || null; } catch (e) { fout = 'register onleesbaar'; }
+  try { lijst = telRegister().apparaten.filter(function (x) { return telGeldig(x); }); t = lijst.find(function (x) { return telSoort(x) === 'tasker'; }) || lijst[0] || null; } catch (e) { fout = 'register onleesbaar'; }
   const k = telStaat.code && Date.now() < telStaat.code.tot ? telStaat.code : null;
   appStuur(res, 200, { ok: true, ingericht: telIngericht(), uit: telUit(), fout: fout,
-    gekoppeld: !!t, sinds: t ? t.gekoppeld : null, verloopt: t ? t.verloopt : null,
+    gekoppeld: !!t, soort: t ? telSoort(t) : null, sinds: t ? t.gekoppeld : null, verloopt: t ? t.verloopt : null,   // wv4725: soort
     laatst_gezien: t && telStaat.hartslag[t.id] ? new Date(telStaat.hartslag[t.id]).toISOString() : null, luistert: t ? telLuistert(t.id) : false,
     code_open: !!k && k.app_apparaat === a.id, code_tot: k && k.app_apparaat === a.id ? new Date(k.tot).toISOString() : null,
     mag_koppelen: a.goedkeurder === true && appSysteem(req) === 'Android',
@@ -23973,7 +23982,7 @@ function telAppOntkoppel(req, res, a, s, d) {
 function telInfo() {
   let t = null, kapot = false;
   let act = [];
-  try { act = telRegister().apparaten.filter(function (x) { return x && x.actief; }); t = act.find(function (x) { return telSoort(x) === 'tasker'; }) || act[0] || null; } catch (e) { kapot = true; }
+  try { act = telRegister().apparaten.filter(function (x) { return telGeldig(x); }); t = act.find(function (x) { return telSoort(x) === 'tasker'; }) || act[0] || null; } catch (e) { kapot = true; }
   const ow = act.find(function (x) { return telSoort(x) === 'onderweg'; }) || null;   // wv3700
   let rij = [];
   try { rij = telRij(); } catch (e) {}
@@ -24023,7 +24032,7 @@ const TEL_ZELF_HINT = '[AUTO-RAPPORT] David gaf deze opdracht uit de auto en zit
 function telZelfLog(o) { try { appAuditRegel(TEL_AUDIT, Object.assign({ route: 'zelf' }, o)); } catch (e) { logError('tel-zelf-log', e); } }
 function telActief() {
   try {
-    const act = telRegister().apparaten.filter(function (x) { return x && x.actief; });
+    const act = telRegister().apparaten.filter(function (x) { return telGeldig(x); });   // wv4725: verlopen telt niet mee
     if (act.length < 2) return act[0] || null;
     // wv3700 (Fable: twee luisteraars): Tasker en Onderweg naast elkaar. Wie luistert en plek Auto meldt gaat voor (bij gelijkspel
     // Onderweg), dan wie het laatst luisterde; antwoorden op een eigen vraag gaan altijd naar het apparaat dat vroeg.
