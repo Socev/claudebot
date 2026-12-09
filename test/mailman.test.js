@@ -1768,6 +1768,8 @@ function nepGmail() {
           return uit;
         }
         if (x.plek === 'prullenbak') return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
+        // wv4745: zoals de n8n-grens bij archief: alleen factuurmail (FACTUUR of een factuurstap, of INTAKE als de pod intake: true geeft), nooit bij TODO/ACTIE_DS
+        if (a.archief === true && (!(['FACTUUR', 'FACTUUR/In_SEPA', 'FACTUUR/Is_betaald'].some(function (l) { return x.labels.has(l); }) || (a.intake === true && x.labels.has('INTAKE'))) || x.labels.has('TODO') || x.labels.has('ACTIE_DS'))) return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
         // de n8n-grens haalt alleen weg wat er staat: opruim zonder iets te doen = overgeslagen
         if (a.soort === 'opruim' && !a.eraf.some(function (l) { return x.labels.has(l); })) return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
         // wv2196: zoals de n8n-grens — bij een draadactie eerst wat dit bericht van de draad erft (erf), dan de zichtbare labels op de andere
@@ -3106,6 +3108,72 @@ test('wv2259 terug: niet bij TODO of ACTIE_DS (review gpt-5.5 MOET 1)', () => {
   l2Ronde(mm, gm, ids);
   geen.add(a.id); geen.add(b.id); inboxUitToestaan(dir, {});
   assert.deepEqual(soortActies(l2Ronde(mm, gm, ids), 'terug').map(function (q) { return q.gmail_id; }), [b.id]);
+});
+
+// ─────────── wv4745: factuurmail die via Intake in Facturen kwam ook uit de inbox ───────────
+test('wv4745: INTAKE-mail met Intake-keuze Facturen en factuur in Facturen → archief (intake: true); zonder factuur, met ACTIE_DS, zonder keuze of zonder INTAKE niet; Geen factuur → terug', () => {
+  const inF = new Map(), geen = new Set();
+  const { mm, dir, gm } = wv2259Kamer({
+    factuurVerwerkt: function (ids, opt) { return opt && opt.inFacturen ? new Map(ids.filter(function (i) { return inF.has(i); }).map(function (i) { return [i, inF.get(i)]; })) : new Map(); },
+    factuurGeen: function (ids) { return new Set(ids.filter(function (i) { return geen.has(i); })); } });
+  vinkje(mm, 'factuur', 'archief');
+  const pdf = [{ naam: 'Nota.pdf', mime: 'application/pdf' }];
+  const a = mail({ bijlagen: pdf }), b = mail({ bijlagen: pdf }), c = mail({ bijlagen: pdf }), d = mail({ bijlagen: pdf }), e = mail({ bijlagen: pdf }), f = mail({ bijlagen: pdf });
+  const alle = [a, b, c, d, e, f], ids = alle.map(function (m) { return m.id; });
+  draai(mm, 'gmail:david', alle, { jev: function () { return jevAntwoord(JEV_INTAKE); } });
+  alle.forEach(function (m) { gm.voeg(m); });
+  l2Ronde(mm, gm, ids);
+  for (const m of alle) { assert.equal(rij(mm, m.id).stroom, 'intake'); assert.ok(gm.heeft(m.id, 'INTAKE')); assert.equal(gm.heeft(m.id, 'FACTUUR'), false); }
+  // David zet in Intake a, b, c, d en f op Facturen (e niet); a, c, d, e en f staan in Facturen, b nog niet
+  for (const m of [a, b, c, d, f]) assert.equal(mm.intakeKeuze({ postvak: 'gmail:david', gmail_id: m.id, lens: 'facturen' }).geteld, true);
+  for (const m of [a, c, d, e, f]) inF.set(m.id, 1);
+  gm.zet(c.id, 'ACTIE_DS');   // David zette er een actievlag op
+  gm.weg(f.id, 'INTAKE');     // David haalde INTAKE zelf weg
+  // zonder inbox_uit.facturen (oude modus, niets bevestigd) geen archief
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids), 'archief'), []);
+  inboxUitToestaan(dir, { facturen: true });
+  const x = l2Ronde(mm, gm, ids);
+  assert.deepEqual(soortActies(x, 'archief').map(function (y) { return [y.gmail_id, y.erbij, y.eraf, y.intake]; }).sort(),
+    [[a.id, [K.VERWERKT_LABEL], ['INBOX'], true], [d.id, [K.VERWERKT_LABEL], ['INBOX'], true]].sort());
+  assert.equal(x.g.j.telling.archief, 2);
+  for (const m of [a, d]) { assert.equal(gm.ber.get(m.id).plek, 'archief'); assert.ok(gm.heeft(m.id, 'FACTUUR/verwerkt')); assert.ok(gm.heeft(m.id, 'INTAKE'), 'INTAKE blijft'); assert.equal(gm.heeft(m.id, 'FACTUUR'), false, 'geen FACTUUR erbij'); assert.ok(rij(mm, m.id).archief_tijd); }
+  for (const m of [b, c, e, f]) { assert.equal(gm.ber.get(m.id).plek, 'inbox'); assert.equal(rij(mm, m.id).archief_tijd, null); }
+  // zonder intake: true laat de grens een INTAKE-mail niet door
+  assert.deepEqual(gm.pas([{ gmail_id: b.id, soort: 'archief', archief: true, erbij: [K.VERWERKT_LABEL], eraf: ['INBOX'] }])[0].overgeslagen, true);
+  // b komt later in Facturen → de volgende ronde mee
+  inF.set(b.id, 1);
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids), 'archief').map(function (y) { return y.gmail_id; }), [b.id]);
+  // David: Geen factuur op d → terug in de inbox, FACTUUR/verwerkt eraf, nooit opnieuw archief
+  inF.delete(d.id); geen.add(d.id);
+  const y = l2Ronde(mm, gm, ids);
+  assert.deepEqual(soortActies(y, 'terug').map(function (q) { return [q.gmail_id, q.erbij, q.eraf]; }), [[d.id, ['INBOX'], ['FACTUUR/verwerkt']]]);
+  assert.equal(gm.ber.get(d.id).plek, 'inbox'); assert.equal(gm.heeft(d.id, 'FACTUUR/verwerkt'), false); assert.ok(rij(mm, d.id).terug_tijd);
+  inF.set(d.id, 1);
+  const z = l2Ronde(mm, gm, ids);
+  assert.deepEqual(soortActies(z, 'archief'), []); assert.deepEqual(soortActies(z, 'terug'), []);
+  // kiest David in Intake opnieuw een plek in de Brain, dan vervalt de correctie: geen archief meer
+  const g2 = mail({ bijlagen: pdf });
+  draai(mm, 'gmail:david', [g2], { jev: function () { return jevAntwoord(JEV_INTAKE); } }); gm.voeg(g2); l2Ronde(mm, gm, [g2.id]);
+  mm.intakeKeuze({ postvak: 'gmail:david', gmail_id: g2.id, lens: 'facturen' }); mm.intakeKeuze({ postvak: 'gmail:david', gmail_id: g2.id, lens: 'kennis' });
+  inF.set(g2.id, 1);
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, [g2.id]), 'archief'), []);
+});
+
+test('wv4745: nooit na 60 dagen, hooguit 5 pogingen', () => {
+  const inF = new Map();
+  const { mm, dir, gm } = wv2259Kamer({ factuurVerwerkt: function (ids, opt) { return opt && opt.inFacturen ? new Map(ids.filter(function (i) { return inF.has(i); }).map(function (i) { return [i, 1]; })) : new Map(); } });
+  vinkje(mm, 'factuur', 'archief'); inboxUitToestaan(dir, { facturen: true });
+  const pdf = [{ naam: 'Nota.pdf', mime: 'application/pdf' }];
+  const a = mail({ bijlagen: pdf }), b = mail({ bijlagen: pdf });
+  draai(mm, 'gmail:david', [a, b], { jev: function () { return jevAntwoord(JEV_INTAKE); } });
+  gm.voeg(a); gm.voeg(b);
+  l2Ronde(mm, gm, [a.id, b.id]);
+  for (const m of [a, b]) { mm.intakeKeuze({ postvak: 'gmail:david', gmail_id: m.id, lens: 'facturen' }); inF.set(m.id, 1); }
+  mm._db.prepare('UPDATE besluit SET labels_tijd = ? WHERE gmail_id = ?').run(new Date(klok - 61 * DAG).toISOString(), b.id);
+  gm.fout = true;   // Gmail faalt steeds: elke aanbieding telt als poging
+  let n = 0;
+  for (let i = 0; i < 8; i++) { const y = l2Ronde(mm, gm, [a.id, b.id]); n += soortActies(y, 'archief').filter(function (q) { return q.gmail_id === a.id; }).length; assert.deepEqual(soortActies(y, 'archief').filter(function (q) { return q.gmail_id === b.id; }), [], 'b is ouder dan 60 dagen'); }
+  assert.equal(n, 5);
 });
 
 // ─────────── wv2455: proefweek "vanzelf weg" (schaduw), jij_open, voorwerkBron ───────────
