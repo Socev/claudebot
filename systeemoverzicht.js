@@ -60,7 +60,7 @@ const REGELS = [
   ['pod', /kaartje per App/],
   ['geld', /Bankluis|^Bank\b|Factur|Financiën|Beleggen|HoldingLener|Vastgoed|Excel-inspecteur|AH-kassa|ElevenLabs|Aansluiting bank/],
   ['apps', /MemoryLane|Shopper|Pakjes|OSINT|Tripper|GHAWA|\bPMA\b|Imagine|Personeelsscherm|OVIS Scherm|^Studio|Tabula|Bandjes|InfiniSplat|AnyStitch|Unlimited SVG|Gambia|Forum|NZa|Cijfer-Meester|Contractgenerator/],
-  ['veilig', /Twee benen|[Uu]itwijk|R230|Rolwachter|[Bb]ack-?up|herstelproef|Kwetsbaarhe|Sleutelportaal|kluis-waarde|geheimen|Beurtpas|afscherming|Proefkopie|CISO|\bJev\b|Herkomst van de pod|AVG-stukken|^Correctie 19-11|Beheer-PAT|Takeout|Syncthing/],
+  ['veilig', /Twee benen|[Uu]itwijk|R230|Rolwachter|[Bb]ack-?up|herstelproef|Kwetsbaarhe|Sleutelportaal|kluis-waarde|geheimen|Beurtpas|Laatste afsch|Proefkopie|CISO|\bJev\b|Herkomst van de pod|AVG-stukken|^Correctie 19-11|Beheer-PAT|Takeout|Syncthing/],
   ['app', /^Socev-app|^Voor jou|^Te lezen|^Gesprek|^Seintjes|Overzicht als lijst|ongezien in het lijstje|takenlijst|Anders-knop|Licht of donker|^Schrappen|^Apps[:›]|^OVIS Code|Engineer-knop|^App Docs|^App Mediatheek|Socev waar je al bent|Bestandenportaal|Chrome-extensie|Ringkaart|App Second Brain|^Agents ›/],
   ['web', /[Ww]ebsite|Worker|Cloudflare|Tunnel|Domeinen|socev\.dev|tolgaarde\.nl|Waarnemingspagina|Startpagina|Uitlegpagina|Eemwerk|shizzle|huisartsmdu|koopgids|Koopgids|Knie-app|AIX|Texere|[Ee]xterne wachter/],
   ['n8n', /^n8n|automatisering\?/],
