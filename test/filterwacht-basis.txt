@@ -27,8 +27,8 @@
 1 intake-router.js
 1 intake-telling.js
 1 mailman.js
-6 managers-poort.js
-3 mk-tekst.js
+7 managers-poort.js # +1 = tekst van Davids lijn zelf ("niets gefilterd, gemaskeerd of geschrapt", wv4695 keuze 3); geen filter
+6 mk-tekst.js # +3 = tekst van Davids lijnen/grondwet regel 3 ("filter, masker … schrap je niets", wv4695 keuze 3); geen filter
 1 nza-dubbelcheck.js
 11 openai-hulp.js
 4 osint.py
