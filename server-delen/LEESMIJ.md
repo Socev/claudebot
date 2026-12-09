@@ -46,6 +46,9 @@ Faalt een deel bij het laden, dan start de pod zonder dat deel en staat het in `
 - ESLint komt uit de npx-cache van de pod, `KNIP_ESLINT=<map>` of `--halen` (npm i in /tmp/knip-eslint; CI).
 
 ## Stand
+server.js 43.695 (vóór C1g) → 43.306 (wv4733) → 32.069 regels (wv4735, 51 delen). Bewust nog in server.js (zie bouwlijst C1g-2): Harvester,
+Spraakkastje, Passief-poort (handleApp), automatisch versturen, Financiën, Facturen, POT-afschriften, Vandaag, Cynthia-herinnering, OVIS-register-gebied.
+
 | deel | uit server.js | sinds |
 |---|---|---|
 | holdinglener | OVIS HoldingLener: /app/holdinglener, /smal/holdinglener, tik (bank-stip + rente), contract/rapport/kwijting | wv4733, 9-12-2026 |
@@ -93,3 +96,9 @@ Faalt een deel bij het laden, dan start de pod zonder dat deel en staat het in `
 | tripper | OVIS Tripper (86 regels) | wv4735, 9-12-2026 |
 | vastgoed | OVIS Vastgoed (339 regels) | wv4735, 9-12-2026 |
 | zoeksnel | Zoek snel (606 regels) | wv4735, 9-12-2026 |
+| gezondheid | App Gezondheid (84 regels) | wv4735, 9-12-2026 |
+| intake-facturen | OVIS Intake stap 3d (298 regels) | wv4735, 9-12-2026 |
+| mailman | OVIS MailMan: de mailrouter vóór OVIS Intake, in de schaduw (247 regels) | wv4735, 9-12-2026 |
+| meldingen-fase3 | wv804: één meldingenkanaal fase 3 (315 regels) | wv4735, 9-12-2026 |
+| sleutelluik | Sleutelluik (249 regels) | wv4735, 9-12-2026 |
+| te-lezen | wv2245: Te lezen (301 regels) | wv4735, 9-12-2026 |
