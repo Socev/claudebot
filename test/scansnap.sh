@@ -6,7 +6,8 @@
 # Plus: appStartBeurt kopieert (geen harde link) als de kaart kopie: true geeft, en laat dan de bronmap staan (wv1409). Raakt /opt/data niet. Gebruik: bash test/scansnap.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
-grep -q "if (meta.upload.kopie === true) fs.copyFileSync(van, naar, fs.constants.COPYFILE_EXCL);" server.js || { echo "ROOD  appStartBeurt kopieert de scan niet"; exit 1; }
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
+grep -q "if (meta.upload.kopie === true) fs.copyFileSync(van, naar, fs.constants.COPYFILE_EXCL);" "$SERVER_PLAT" || { echo "ROOD  appStartBeurt kopieert de scan niet"; exit 1; }
 grep -q "kopie: true" scansnap.js || { echo "ROOD  scansnap.js vraagt geen kopie"; exit 1; }
 if grep -nE "console\.|eval\(" scansnap.js; then echo "ROOD  scansnap.js logt naar de console of gebruikt eval"; exit 1; fi
 echo "GROEN poort: kopie in plaats van harde link; geen console"

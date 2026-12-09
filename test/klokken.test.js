@@ -65,7 +65,10 @@ test('kruisproef: regel erbij in de handwerklijst = rood (alleen krimpen)', () =
   assert.ok(keurIn(d).fouten.some((f) => /niet in de basis van 9-12/.test(f)));
   const d2 = kopie();
   fs.appendFileSync(path.join(d2, 'server.js'), '\nsetInterval(function () { if (rolPrimair()) ietsAnders(); }, 60000);\n');
-  fs.appendFileSync(path.join(d2, K.HANDWERK_BESTAND), 'server.js:rolPrimair\n');
+  // wv4735: de lijst krimpt met C1g (delen); voeg zoveel regels toe dat hij boven de bevroren basis komt
+  const basisRol = JSON.parse(fs.readFileSync(path.join(d2, K.BASIS_BESTAND), 'utf8'))['server.js:rolPrimair'] || 0;
+  const nuRol = fs.readFileSync(path.join(d2, K.HANDWERK_BESTAND), 'utf8').split('\n').filter((r) => r === 'server.js:rolPrimair').length;
+  fs.appendFileSync(path.join(d2, K.HANDWERK_BESTAND), 'server.js:rolPrimair\n'.repeat(basisRol - nuRol + 1));
   assert.ok(keurIn(d2).fouten.some((f) => /mag alleen krimpen/.test(f)));
 });
 

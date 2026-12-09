@@ -5,7 +5,8 @@
 # Gebruik: bash test/agenda-reeks.sh [pad/naar/server.js]
 set -u
 cd "$(dirname "$0")/.." || exit 1
-SRV="${1:-server.js}" node - <<'JS'
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
+SRV="${1:-$SERVER_PLAT}" node - <<'JS'
 const fs = require('fs'), vm = require('vm');
 let goed = 0, fout = 0;
 function toets(n, ok, x) { if (ok) goed++; else fout++; console.log((ok ? 'GROEN ' : 'ROOD  ') + n + (!ok && x !== undefined ? '  [' + JSON.stringify(x).slice(0, 400) + ']' : '')); }

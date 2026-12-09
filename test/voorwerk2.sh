@@ -4,6 +4,7 @@
 # poort: in een kopie wordt elke poort gebroken en moet de toets rood worden. Raakt /opt/data niet. Gebruik: bash test/voorwerk2.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 f=0
 C=$(grep -vE '^\s*(\*|//)' voorwerk-poort.js)
 if echo "$C" | grep -nE "require\(|\bfetch\s*\(|process\.|import\(|console\.|\beval\("; then echo "ROOD  CI-poort: voorwerk-poort.js is niet puur"; f=1; else echo "GROEN CI-poort: voorwerk-poort.js puur"; fi
@@ -12,11 +13,11 @@ if echo "$C" | grep -oE "require\([^)]*\)" | grep -vE "^require\('readline'\)$";
 if echo "$C" | grep -nE "child_process|process\.env\.[A-Z_]*" | grep -vE "VOORWERK_LUIK_(URL|TOKEN)"; then echo "ROOD  CI-poort: voorwerk-lees.js leest andere omgeving of start processen"; f=1; fi
 [ "$(grep -c 'fetch(' voorwerk-lees.js)" = 1 ] || { echo "ROOD  CI-poort: voorwerk-lees.js praat met meer dan het eigen luik"; f=1; }
 grep -qE '^RELEASE_OPTIONEEL=".* mailvoorwerk\.js voorwerk-poort\.js voorwerk-lees\.js ' uitrol.sh || { echo "ROOD  uitrol.sh: voorwerk-poort.js/voorwerk-lees.js niet in RELEASE_OPTIONEEL"; f=1; }
-grep -q "'--restricted', '--strict-mcp-config', '--mcp-config', cfg, '--tools', '', '--allowedTools', 'mcp__voorwerk'," server.js || { echo "ROOD  server.js: onderzoeksrun niet met alleen het leesluik"; f=1; }
-grep -q "if (o.door !== 'david') return { ok: false, fout: 'geen ruimte op account 2' };" server.js || { echo "ROOD  server.js: automatisch onderzoek mag op account 1"; f=1; }
-grep -q "req.headers\['x-forwarded-for'\] || req.headers\['cf-connecting-ip'\]) return stuur(404" server.js || { echo "ROOD  server.js: luikroute niet alleen lokaal"; f=1; }
-grep -q "if (req.method === 'POST' && req.url === '/intern/voorwerk-luik') return voorwerkLuikRoute(req, res);" server.js || { echo "ROOD  server.js: luikroute niet gekoppeld"; f=1; }
-grep -q "soort === 'maak' ? mailVoorwerk.opVerzoek(d.draad, d.aanwijzing)" server.js || { echo "ROOD  server.js: aanwijzing gaat niet mee"; f=1; }
+grep -q "'--restricted', '--strict-mcp-config', '--mcp-config', cfg, '--tools', '', '--allowedTools', 'mcp__voorwerk'," "$SERVER_PLAT" || { echo "ROOD  server.js: onderzoeksrun niet met alleen het leesluik"; f=1; }
+grep -q "if (o.door !== 'david') return { ok: false, fout: 'geen ruimte op account 2' };" "$SERVER_PLAT" || { echo "ROOD  server.js: automatisch onderzoek mag op account 1"; f=1; }
+grep -q "req.headers\['x-forwarded-for'\] || req.headers\['cf-connecting-ip'\]) return stuur(404" "$SERVER_PLAT" || { echo "ROOD  server.js: luikroute niet alleen lokaal"; f=1; }
+grep -q "if (req.method === 'POST' && req.url === '/intern/voorwerk-luik') return voorwerkLuikRoute(req, res);" "$SERVER_PLAT" || { echo "ROOD  server.js: luikroute niet gekoppeld"; f=1; }
+grep -q "soort === 'maak' ? mailVoorwerk.opVerzoek(d.draad, d.aanwijzing)" "$SERVER_PLAT" || { echo "ROOD  server.js: aanwijzing gaat niet mee"; f=1; }
 [ $f = 0 ] && echo "GROEN koppeling server.js en uitrol.sh"
 node --no-warnings --test --test-reporter=spec test/voorwerk2.test.js >/tmp/voorwerk2-toets.$$ 2>&1 || { cat /tmp/voorwerk2-toets.$$; f=1; }
 grep -E "^ℹ (tests|pass|fail)" /tmp/voorwerk2-toets.$$; rm -f /tmp/voorwerk2-toets.$$

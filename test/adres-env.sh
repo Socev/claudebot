@@ -10,6 +10,7 @@
 # Kruisproef: zonder de wijziging (main) kleuren A3, B1-B4 rood.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 W="$(mktemp -d)"; NEP=""; trap '[ -n "$NEP" ] && kill "$NEP" 2>/dev/null; [ -d "$W/pg/data" ] && "$PGB/pg_ctl" -D "$W/pg/data" -m immediate stop >/dev/null 2>&1; rm -rf "$W"' EXIT
 PGB=/usr/lib/postgresql/17/bin
 [ -d /app/node_modules ] && export NODE_PATH="/app/node_modules${NODE_PATH:+:$NODE_PATH}"
@@ -17,7 +18,7 @@ fout=0
 toets(){ if [ "$2" = 1 ]; then echo "GROEN $1"; else echo "ROOD  $1${3:+  [$3]}"; fout=$((fout + 1)); fi; }
 
 # ── A. server.js ────────────────────────────────────────────────────────────
-sed -n '/\/\* adresEnv:begin/,/\/\* adresEnv:end/p' server.js > "$W/blok.js"
+sed -n '/\/\* adresEnv:begin/,/\/\* adresEnv:end/p' "$SERVER_PLAT" > "$W/blok.js"
 toets 'A0 blok adresEnv gevonden in server.js' "$(grep -q 'function pasAdresEnvToe' "$W/blok.js" && echo 1)"
 a(){ # a <inhoud|-> [kant] → uitkomst|URL|LOKAAL
   local f="$W/a.env"; rm -f "$f"; [ "$1" = - ] || printf '%b' "$1" > "$f"
@@ -39,7 +40,7 @@ toets 'A6c spatie voor een regel: genegeerd' "$([ "$(a ' SUPABASE_URL=http://127
 toets 'A6d ingesprongen commentaar en lege regel met spaties: lokaal' "$([ "$(a '  # x\n   \nSUPABASE_URL=http://127.0.0.1:8091\nSB_SQL_LOKAAL=1\n')" = 'lokaal|http://127.0.0.1:8091|1' ] && echo 1)"
 toets 'A7 kant vps: genegeerd' "$([ "$(a "$GOED" vps)" = 'andere kant|https://oud.supabase.co|-' ] && echo 1)"
 toets 'A8 server.js past het blok toe vóór sbBeheer (alleen de echte release, wv3398)' "$(node -e '
-const s = require("fs").readFileSync("server.js", "utf8"); const i = s.indexOf("const ADRES_ENV_UITKOMST = SERVER_ECHT_VROEG ? pasAdresEnvToe(process.env"), j = s.indexOf("/* sbBeheer:begin");
+const s = require(require("path").resolve("test/server-bron.js")).plat(); const i = s.indexOf("const ADRES_ENV_UITKOMST = SERVER_ECHT_VROEG ? pasAdresEnvToe(process.env"), j = s.indexOf("/* sbBeheer:begin");
 process.exit(i > 0 && i < j ? 0 : 1)' && echo 1)"
 
 # ── B. fetch-secrets.sh ─────────────────────────────────────────────────────

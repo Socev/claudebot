@@ -5,6 +5,7 @@
 # (verzonnen cijfers; de naspeeltoetsen op het echte overdrachtsbestand en de echte bankregels staan buiten de repo).
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 f=0
 C=$(grep -vE '^\s*(\*|//)' ghawa.js)
 if echo "$C" | grep -oE "require\([^)]*\)" | grep -vE "^require\('(fs|path|node:sqlite|\./ghawa-bij\.js|\./ghawa-stichting\.js|\./ghawa-voorstel\.js)'\)$|^require\(path\.resolve"; then echo "ROOD  CI-poort: ghawa.js laadt een andere module"; f=1; fi
@@ -26,17 +27,17 @@ if echo "$V" | grep -oE "require\([^)]*\)" | grep -vE "^require\('(fs|path|crypt
 if echo "$V" | grep -nE "\bfetch\s*\(|process\.|import\(|console\.|\beval\(|new Function|child_process"; then echo "ROOD  CI-poort: ghawa-voorstel.js raakt netwerk, proces of log"; f=1; fi
 grep -qE '^RELEASE_OPTIONEEL=".* ghawa-voorstel\.js' uitrol.sh || { echo "ROOD  uitrol.sh: ghawa-voorstel.js niet in RELEASE_OPTIONEEL"; f=1; }
 [ $f = 0 ] && echo "GROEN CI-poort: ghawa.js, ghawa-bij.js, ghawa-stichting.js en ghawa-voorstel.js zonder netwerk of log; intern alleen in de interne routes"
-grep -qF "|indelen|doelen|stichting|overleg|mensen|voorstellen|vbijlage\/v[0-9]{3}|activiteit" server.js || { echo "ROOD  server.js: GET-routes van fase 4 (doelen, stichting, overleg, mensen) niet in de app-poort"; f=1; }
-grep -q "const ghawaApp = (function () {" server.js || { echo "ROOD  server.js: ghawaApp ontbreekt"; f=1; }
-grep -qE "if \(route === 'GET /app/ghawa' \|\| /\^GET .*ghawa.*\.test\(route\)" server.js || { echo "ROOD  server.js: route /app/ghawa niet in de app-poort"; f=1; }
-grep -qE "^\s+ghawa: typeof ghawaInfo === 'function'" server.js || { echo "ROOD  server.js: /health.ghawa ontbreekt"; f=1; }
-P=$(grep -oE "POST \\\\/app\\\\/ghawa\\\\/\([a-z|]+\)" server.js)
+grep -qF "|indelen|doelen|stichting|overleg|mensen|voorstellen|vbijlage\/v[0-9]{3}|activiteit" "$SERVER_PLAT" || { echo "ROOD  server.js: GET-routes van fase 4 (doelen, stichting, overleg, mensen) niet in de app-poort"; f=1; }
+grep -q "const ghawaApp = (function () {" "$SERVER_PLAT" || { echo "ROOD  server.js: ghawaApp ontbreekt"; f=1; }
+grep -qE "if \(route === 'GET /app/ghawa' \|\| /\^GET .*ghawa.*\.test\(route\)" "$SERVER_PLAT" || { echo "ROOD  server.js: route /app/ghawa niet in de app-poort"; f=1; }
+grep -qE "^\s+ghawa: typeof ghawaInfo === 'function'" "$SERVER_PLAT" || { echo "ROOD  server.js: /health.ghawa ontbreekt"; f=1; }
+P=$(grep -oE "POST \\\\/app\\\\/ghawa\\\\/\([a-z|]+\)" "$SERVER_PLAT")
 [ "$P" = 'POST \/app\/ghawa\/(indelen|fonds|afschrift|ronde|bank|vraag|gmail|boek|terug|bon|voorstel)' ] || { echo "ROOD  server.js: POST-routes voor GHAWA zijn niet precies de vijf van fase 2 plus vraag en gmail (wv3919) en boek, terug, bon (wv3953) ($P)"; f=1; }
 # wv3953 (L01): boeken en terugdraaien alleen met een verse vingerafdruk, vóór de rekenkern
-GA=$(awk '/^async function appGhawa\(/,/^}/' server.js)
+GA=$(awk '/^async function appGhawa\(/,/^}/' "$SERVER_PLAT")
 echo "$GA" | grep -qF "if ((route === 'POST /app/ghawa/boek' || route === 'POST /app/ghawa/terug') && !appVersOk(a, s))" || { echo "ROOD  server.js: boeken of terugdraaien zonder verse vingerafdruk"; f=1; }
 # wv3919 (2C63 c): het Gmail-concept gaat alleen via het mailluik (bandjesMailConcept: aan, onderwerp, bericht → concept); geen eigen fetch
-GM=$(awk '/^async function appGhawaGmail/,/^}/' server.js)
+GM=$(awk '/^async function appGhawaGmail/,/^}/' "$SERVER_PLAT")
 echo "$GM" | grep -qE "bandjesMailConcept\(\{ aan: cv\.aan, onderwerp: cv\.onderwerp, bericht: cv\.bericht \}\)" && ! echo "$GM" | grep -qE "\bfetch\s*\(" \
   || { echo "ROOD  server.js: appGhawaGmail niet alleen via het mailluik"; f=1; }
 grep -qE "^RELEASE_OPTIONEEL=\".* ghawa\.js ghawa-bij\.js" uitrol.sh || { echo "ROOD  uitrol.sh: ghawa.js/ghawa-bij.js niet in RELEASE_OPTIONEEL"; f=1; }
@@ -50,15 +51,15 @@ if echo "$W" | grep -nE "\bfetch\s*\(|require\('https?'\)|\beval\(|new Function|
 [ "$(echo "$W" | grep -c "'HEAD:refs/heads/staging'")" = 3 ] || { echo "ROOD  ghawa-site.js: pushen naar staging niet precies drie keer (concept, weg, bedragen wv3954)"; f=1; }
 [ "$(echo "$W" | grep -c "'HEAD:refs/heads/main'")" = 1 ] || { echo "ROOD  ghawa-site.js: pushen naar main niet precies één keer"; f=1; }
 echo "$W" | grep -qE "push.*--force|'-f'|\+HEAD" && { echo "ROOD  ghawa-site.js: force-push"; f=1; }
-[ "$(grep -c "ghawaSite.s.publiceer(" server.js)" = 1 ] || { echo "ROOD  server.js: publiceer niet precies één aanroep"; f=1; }
-PB=$(awk '/^async function appGhawaWebsite/,/^}/' server.js)
+[ "$(grep -c "ghawaSite.s.publiceer(" "$SERVER_PLAT")" = 1 ] || { echo "ROOD  server.js: publiceer niet precies één aanroep"; f=1; }
+PB=$(awk '/^async function appGhawaWebsite/,/^}/' "$SERVER_PLAT")
 # wv4664 (David 7-12-2026, toestemmingenregister ghawa-website g): ook op een pc met een vaste plek, wel altijd een verse bevestiging van
 # dat apparaat; 'door' (merge-bericht + site-log) zet de pod zelf, nooit uit de body.
 echo "$PB" | grep -q "if (wat === 'publiceer') {" && echo "$PB" | grep -q "if (!appVersOk(a, s))" && echo "$PB" | grep -q "s.vers_tot = 0;" \
   || { echo "ROOD  server.js: publiceren zonder verse vingerafdruk"; f=1; }
 echo "$PB" | grep -q "a.soort === 'vast') return appWeiger(res, 403" && { echo "ROOD  server.js: publiceren weer dicht op een pc (wv4664)"; f=1; }
 echo "$PB" | grep -qF "ghawaSite.s.publiceer({ sha: d && d.sha, door: a && a.soort === 'vast'" || { echo "ROOD  server.js: publiceer krijgt meer dan sha uit de body"; f=1; }
-grep -qF "/^(GET \/app\/ghawa\/website|POST \/app\/ghawa\/website\/(concept|weg|publiceer|bedragen))$/.test(route)" server.js || { echo "ROOD  server.js: website-routes niet precies GET + concept/weg/publiceer/bedragen"; f=1; }
+grep -qF "/^(GET \/app\/ghawa\/website|POST \/app\/ghawa\/website\/(concept|weg|publiceer|bedragen))$/.test(route)" "$SERVER_PLAT" || { echo "ROOD  server.js: website-routes niet precies GET + concept/weg/publiceer/bedragen"; f=1; }
 # wv3954 (L04): bedragen op de proefsite alleen met een verse vingerafdruk, en ghawa-site.js weigert zonder de eigen schakelaar
 echo "$PB" | grep -q "if (wat === 'bedragen') {" && echo "$PB" | grep -q "ghawa bedragen, niet vers" || { echo "ROOD  server.js: bedragen zonder verse vingerafdruk"; f=1; }
 echo "$W" | grep -q "if (!bedragenAan()) return { status: 403" || { echo "ROOD  ghawa-site.js: bedragen zonder schakelaar"; f=1; }

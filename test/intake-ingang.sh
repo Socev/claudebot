@@ -7,6 +7,7 @@
 # Eerst dezelfde CI-poort als .github/workflows/build.yml. Raakt /opt/data niet (alles in TMPDIR). Gebruik: bash test/intake-ingang.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 C=$(grep -vE '^\s*(\*|//)' intake-ingang.js)
 if echo "$C" | grep -nE "require\([\`'\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|cluster|vm|undici)[\`'\"]\)|\bfetch\s*\(|process\.(binding|dlopen)|import\(|console\.|\beval\("; then
   echo "ROOD  CI-poort: intake-ingang.js laadt een netwerk- of procesmodule, logt naar de console of gebruikt eval"; exit 1
@@ -19,7 +20,7 @@ if echo "$C" | grep -nE "headers\.authorization" | grep -vE "SLEUTEL_KOP_RE\.exe
   echo "ROOD  CI-poort: intake-ingang.js gebruikt de Authorization-kop buiten sleutelVan"; exit 1
 fi
 # het sleutelregister wordt nergens anders in de pod gelezen: een routesleutel werkt alleen op /intake/*
-if grep -nE "sleutels\.json" server.js | grep -vE "^\s*[0-9]+:\s*//"; then
+if grep -nE "sleutels\.json" "$SERVER_PLAT" | grep -vE "^\s*[0-9]+:\s*//"; then
   echo "ROOD  CI-poort: server.js leest het intake-sleutelregister"; exit 1
 fi
 for p in intake/profielen/*.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$p" || { echo "ROOD  $p is geen JSON"; exit 1; }; done

@@ -6,6 +6,7 @@
 # logt niets. Vraagt python3 met Pillow.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 python3 -c "import PIL" 2>/dev/null || { echo "ROOD  python3 met Pillow ontbreekt"; exit 1; }
 f=0
 C=$(grep -vE '^\s*(\*|//)' imagine.js)
@@ -18,13 +19,13 @@ if echo "$B" | grep -nE "fout\([^)]*(e\.message|String\(e|\+)" ; then echo "ROOD
 grep -q "audit({ soort: 'incognito', uitkomst: t.status, duur_s: t.duur_s })" studio.js || { echo "ROOD  studio.js: telregel incognito niet zoals ontworpen"; f=1; }
 grep -qE "^RELEASE_OPTIONEEL=\".* imagine\.js" uitrol.sh || { echo "ROOD  uitrol.sh: imagine.js niet in RELEASE_OPTIONEEL"; f=1; }
 grep -qE "'beleggen', 'imagine'(, '[a-z-]+')*\]" app-vast.js || { echo "ROOD  app-vast.js: imagine niet in APP_IDS"; f=1; }
-grep -qF "p === '/app/imagine/incognito/laad') ? APP_IMAGINE_MAX_BODY" server.js || { echo "ROOD  server.js: bodygrens voor laden ontbreekt"; f=1; }
-grep -qF "merk: path.join(IMAGINE_DIR, 'incognito-merk.json')" server.js || { echo "ROOD  server.js: studio kent het incognito-merk niet"; f=1; }
-S=$(awk '/── OVIS Imagine \(wv2984/,/── einde OVIS Imagine ──/' server.js)
+grep -qF "p === '/app/imagine/incognito/laad') ? APP_IMAGINE_MAX_BODY" "$SERVER_PLAT" || { echo "ROOD  server.js: bodygrens voor laden ontbreekt"; f=1; }
+grep -qF "merk: path.join(IMAGINE_DIR, 'incognito-merk.json')" "$SERVER_PLAT" || { echo "ROOD  server.js: studio kent het incognito-merk niet"; f=1; }
+S=$(awk '/── OVIS Imagine \(wv2984/,/── einde OVIS Imagine ──/' "$SERVER_PLAT")
 if echo "$S" | grep -nE "logError\([^)]*(e\.message|String\(e|, e\))"; then echo "ROOD  server.js: Imagine logt een fout met inhoud"; f=1; fi
 [ $f = 0 ] && echo "GROEN CI-poort en koppeling (imagine.js, server.js, uitrol.sh, APP_IDS)"
 # wv3038: Imagine-antwoorden (ook incognito-beelden) via appStuur met Cache-Control: no-store; kruisproef zonder no-store moet ROOD
-awk '/^async function appImagine\(/,/^}/' server.js | grep -qF "return appStuur(res, u.status" || { echo "ROOD  server.js: appImagine antwoordt niet via appStuur"; f=1; }
+awk '/^async function appImagine\(/,/^}/' "$SERVER_PLAT" | grep -qF "return appStuur(res, u.status" || { echo "ROOD  server.js: appImagine antwoordt niet via appStuur"; f=1; }
 node test/imagine-nostore.js || f=1
 if IMAGINE_KRUIS=nostore node test/imagine-nostore.js > /dev/null; then echo "ROOD  kruisproef nostore bleef groen"; f=1; else echo "GROEN kruisproef nostore: rood zonder no-store"; fi
 # wv3038: de echte MOSS-flow (fixture) door de geheugenpoort; moss-comfyui (PreviewAny) geweigerd

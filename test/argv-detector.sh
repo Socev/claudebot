@@ -6,6 +6,7 @@
 # Gebruik: bash test/argv-detector.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 NEP=$(head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)
 printf -- '---\n# box\n\n## [week] 2026-01-01 00:00 — oude rij\n- status: open\n' > "$W/box.md"
@@ -70,6 +71,6 @@ process.exit(f ? 1 : 0);
 ' "$W" "$NEP"
 rc=$?
 toets "argv-detector als geheel" $rc
-grep -q "detector: argvDetInfo()" server.js; toets "/health heeft detector" $?
-grep -q "argvDetectorStart();" server.js; toets "start na listen" $?
+grep -q "detector: argvDetInfo()" "$SERVER_PLAT"; toets "/health heeft detector" $?
+grep -q "argvDetectorStart();" "$SERVER_PLAT"; toets "start na listen" $?
 [ $fouten = 0 ] && echo "argv-detector: alles groen" || { echo "argv-detector: $fouten rood"; exit 1; }

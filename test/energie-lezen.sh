@@ -6,15 +6,16 @@
 # en op de pod een leesproef op de echte data (alleen of het draait, geen getallen in de uitvoer). Gebruik: bash test/energie-lezen.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 if grep -nE "fetch\(|require\('(https?|net|tls|dns|child_process)'\)" energie-lezen.js; then echo "ROOD  energie-lezen.js gaat het netwerk op of start processen"; exit 1; fi
 echo "GROEN geen netwerk of kindproces in energie-lezen.js"
 if grep -nE "writeFile|renameSync|unlinkSync|appendFile|mkdirSync" energie-lezen.js; then echo "ROOD  energie-lezen.js schrijft"; exit 1; fi
 echo "GROEN energie-lezen.js schrijft niets"
 if grep -niE "\b(insert|update|delete|drop|alter|create)\b" energie-lezen.js | grep -v '^\s*[0-9]*:\s*//' | grep -iv 'createHash'; then echo "ROOD  schrijvende SQL"; exit 1; fi
 echo "GROEN geen schrijvende SQL"
-grep -q "energie: 120 }" server.js && echo "GROEN SMAL_GRENS energie" || { echo "ROOD  SMAL_GRENS energie ontbreekt"; exit 1; }
-grep -q "if (actie === 'energie')" server.js && echo "GROEN smalActie energie" || { echo "ROOD  smalActie energie ontbreekt"; exit 1; }
-if grep -n "const SMAL_ALLEEN_PAS" server.js | grep -q "'energie'"; then echo "ROOD  energie staat in SMAL_ALLEEN_PAS (Socev kan er dan niet bij)"; exit 1; fi
+grep -q "energie: 120 }" "$SERVER_PLAT" && echo "GROEN SMAL_GRENS energie" || { echo "ROOD  SMAL_GRENS energie ontbreekt"; exit 1; }
+grep -q "if (actie === 'energie')" "$SERVER_PLAT" && echo "GROEN smalActie energie" || { echo "ROOD  smalActie energie ontbreekt"; exit 1; }
+if grep -n "const SMAL_ALLEEN_PAS" "$SERVER_PLAT" | grep -q "'energie'"; then echo "ROOD  energie staat in SMAL_ALLEEN_PAS (Socev kan er dan niet bij)"; exit 1; fi
 echo "GROEN energie opent met de Socev-sleutel"
 grep -q "energie-lezen.js\"" uitrol.sh && echo "GROEN energie-lezen.js in RELEASE_OPTIONEEL" || { echo "ROOD  energie-lezen.js niet in RELEASE_OPTIONEEL"; exit 1; }
 node - <<'JS'

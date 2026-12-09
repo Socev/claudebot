@@ -85,7 +85,7 @@ toets "12 uitvoer zonder taaktekst" "$(grep -qE 'rolgordijnen|Marloes|Bureaulamp
 env -i PATH="$PATH" python3 -I shopper-proactief.py > /dev/null; rc=$?
 toets "13 zonder sleutels: exit 1" $([ $rc = 1 ] && echo 1 || echo 0)
 toets "14 server.js: dagronde 10:05-11:05, eigen staat, niet in de nachtketen, /health.shopper_proactief" \
-  $(node -e "const s=require('fs').readFileSync('server.js','utf8');const b=s.slice(s.indexOf('const shopperProactief ='),s.indexOf('function shopperProactiefTik'));process.stdout.write(/venster: \{ van: \[10, 5\], tot: \[11, 5\] \}/.test(b)&&/shopper-proactief\.py/.test(b)&&/shopper_proactief: typeof shopperProactiefInfo/.test(s)&&!/nachtketenActief\(\)\) return;\s*\/\/[^\n]*\n\s*try \{\s*const u = await shopperProactief/.test(s)?'1':'0')")
+  $(node -e "const s=require(require('path').resolve('test/server-bron.js')).plat();const b=s.slice(s.indexOf('const shopperProactief ='),s.indexOf('function shopperProactiefTik'));process.stdout.write(/venster: \{ van: \[10, 5\], tot: \[11, 5\] \}/.test(b)&&/shopper-proactief\.py/.test(b)&&/shopper_proactief: typeof shopperProactiefInfo/.test(s)&&!/nachtketenActief\(\)\) return;\s*\/\/[^\n]*\n\s*try \{\s*const u = await shopperProactief/.test(s)?'1':'0')")
 toets "15 uitrol-lijst: shopper-proactief.py optioneel, .py krijgt de Python-syntaxcontrole" \
   $(grep -qE '^RELEASE_OPTIONEEL="[^"]*\bshopper-proactief\.py\b' uitrol.sh && grep -q '(\*.py) python3 -I -c' uitrol.sh && echo 1 || echo 0)
 echo "shopper-proactief: $ok groen"

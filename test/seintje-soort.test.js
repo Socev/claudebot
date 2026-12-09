@@ -74,7 +74,7 @@ test('haal: niets bekend (herstart) = lege lijst; kapotte staat = lege lijst', (
 });
 
 test('server.js: elke verzendplek geeft een soort mee (poets en proef niet), de stand geeft soorten', () => {
-  const SRC = fs.readFileSync(process.env.TOETS_SERVER_JS || path.join(__dirname, '..', 'server.js'), 'utf8');
+  const SRC = (process.env.TOETS_SERVER_JS ? fs.readFileSync(process.env.TOETS_SERVER_JS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat());
   const stuur = SRC.split('\n').filter((r) => /appPushStuur\(/.test(r) && !/^\s*(async )?function /.test(r));
   for (const r of stuur) {
     if (/'poets'|'proef'|appPushStuur\(id, reden, null, extra\)/.test(r)) continue;

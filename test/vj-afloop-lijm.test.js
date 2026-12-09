@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
-const src = fs.readFileSync(process.env.SRC || path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = (process.env.SRC ? fs.readFileSync(process.env.SRC, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat());
 const fn = (n) => { const m = new RegExp('\\n(?:async )?function ' + n + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n').exec(src); assert.ok(m, 'gevonden: ' + n); return m[0]; };
 const b1 = src.indexOf('// ── wv4232 (besluitenpagina nr 948'), b2 = src.indexOf('async function appVoorJouRoute(');
 const J = (c) => c.repeat(16);

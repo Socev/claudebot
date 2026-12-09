@@ -1,6 +1,6 @@
 'use strict';
 // wv4733 (C1g): server.js is opgedeeld; een App-blok staat nu in server-delen/<naam>.js (tools/knip-deel.js). Een toets die de tekst van
-// server.js doorzoekt of er een stuk uit knipt, leest daarom server.js + alle delen samen. Gebruik: const s = require('./server-bron.js')();
+// server.js doorzoekt of er een stuk uit knipt, leest daarom server.js + alle delen samen. Gebruik: const s = require('./server-bron.js').plat();
 // wv4735 (C1g-2): require('./server-bron.js').plat() geeft server.js met elk deel teruggevouwen op zijn laadplek (knipsel in plaats van de
 // drie laadregels, S.<naam> weer <naam>): dezelfde tekst als vóór het knippen. Voor toetsen die een blok tussen twee merktekens knippen en
 // in een vm draaien; zij hoeven dan alleen de leesregel te wisselen. Faalt het terugvouwen (vorm van een deel onbekend): een fout, geen gok.

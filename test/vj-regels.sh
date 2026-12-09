@@ -13,7 +13,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 900) + ']' : '')); }
-const src = fs.readFileSync(process.env.SRC || 'server.js', 'utf8');
+const src = (process.env.SRC ? fs.readFileSync(process.env.SRC, 'utf8') : require(require('path').resolve('test/server-bron.js')).plat());
 const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevonden: ' + naam, false); return ''; } return m[0]; };
 const fn = function (n) { return pak(new RegExp('\\n(?:async )?function ' + n + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n'), n); };
 (async function () {

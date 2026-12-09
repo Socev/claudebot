@@ -5,30 +5,31 @@
 # Daarna de KRUISPROEF: elke regel uit ontwerp § 6 één voor één weggehaald in een kopie → de toets moet rood worden.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 f=0
 C=$(grep -vE '^\s*(\*|//)' beleggen-nieuws.js)
 if echo "$C" | grep -oE "require\([^)]*\)" | grep -vE "^require\('crypto'\)$"; then echo "ROOD  CI-poort: beleggen-nieuws.js laadt een andere module"; f=1; fi
 if echo "$C" | grep -nE "\bfetch\s*\(|process\.|import\(|console\.|\beval\(|new Function|child_process|XMLHttpRequest|WebSocket"; then echo "ROOD  CI-poort: beleggen-nieuws.js raakt zelf netwerk, proces of log"; f=1; fi
 if echo "$C" | grep -niE "koersdoel van|koopadvies:|degiro\.(nl|com)"; then echo "ROOD  beleggen-nieuws.js: handelstekst of DEGIRO-adres"; f=1; fi
 [ $f = 0 ] && echo "GROEN CI-poort: beleggen-nieuws.js alleen crypto, verzoeken en model ingespoten"
-UA=$(grep -oE "^const BELEGGEN_UA = '[^']*'" server.js)
+UA=$(grep -oE "^const BELEGGEN_UA = '[^']*'" "$SERVER_PLAT")
 case "$UA" in *@*|*mailto*|"") echo "ROOD  server.js: user-agent van Beleggen draagt een contactadres of ontbreekt ($UA)"; f=1;; esac
-grep -qF "if (!beleggenNieuws || !SERVER_ECHT || !rolPrimair() || beleggenNieuwsBezig) return;" server.js || { echo "ROOD  server.js: klok niet beperkt tot echte pod + rol primair"; f=1; }
-grep -qF "if (beleggenNieuws && SERVER_ECHT) { setInterval(function () { beleggenNieuwsTik(); }, 5 * 60000).unref(); }" server.js || { echo "ROOD  server.js: klok van 5 min ontbreekt"; f=1; }
-grep -qE "^  'beleggen-week',  " server.js || { echo "ROOD  server.js: bron beleggen-week niet in de bronnenlijst"; f=1; }
-grep -qE "^const MELD_SOORT = \{.*[{ ]'beleggen-week': 'dag'[,} ]" server.js || { echo "ROOD  server.js: MELD_SOORT beleggen-week ≠ dag"; f=1; }   # wv3256: niet meer op de laatste plek (wv3238 zette pot-loonrun erachter)
-grep -qF "route === 'GET /app/beleggen/week'" server.js || { echo "ROOD  server.js: GET /app/beleggen/week ontbreekt"; f=1; }
-grep -qF "kanaal: 'hoofd', bron: 'beleggen-week', klasse: 'normaal', soort: 'dag'" server.js || { echo "ROOD  server.js: seintje niet via berichtIntern (hoofd, dag)"; f=1; }
-grep -qF "H.veiligHaal(url, { ua: BELEGGEN_UA }, accept)" server.js || { echo "ROOD  server.js: ophalen niet via veiligHaal"; f=1; }
+grep -qF "if (!beleggenNieuws || !SERVER_ECHT || !rolPrimair() || beleggenNieuwsBezig) return;" "$SERVER_PLAT" || { echo "ROOD  server.js: klok niet beperkt tot echte pod + rol primair"; f=1; }
+grep -qF "if (beleggenNieuws && SERVER_ECHT) { setInterval(function () { beleggenNieuwsTik(); }, 5 * 60000).unref(); }" "$SERVER_PLAT" || { echo "ROOD  server.js: klok van 5 min ontbreekt"; f=1; }
+grep -qE "^  'beleggen-week',  " "$SERVER_PLAT" || { echo "ROOD  server.js: bron beleggen-week niet in de bronnenlijst"; f=1; }
+grep -qE "^const MELD_SOORT = \{.*[{ ]'beleggen-week': 'dag'[,} ]" "$SERVER_PLAT" || { echo "ROOD  server.js: MELD_SOORT beleggen-week ≠ dag"; f=1; }   # wv3256: niet meer op de laatste plek (wv3238 zette pot-loonrun erachter)
+grep -qF "route === 'GET /app/beleggen/week'" "$SERVER_PLAT" || { echo "ROOD  server.js: GET /app/beleggen/week ontbreekt"; f=1; }
+grep -qF "kanaal: 'hoofd', bron: 'beleggen-week', klasse: 'normaal', soort: 'dag'" "$SERVER_PLAT" || { echo "ROOD  server.js: seintje niet via berichtIntern (hoofd, dag)"; f=1; }
+grep -qF "H.veiligHaal(url, { ua: BELEGGEN_UA }, accept)" "$SERVER_PLAT" || { echo "ROOD  server.js: ophalen niet via veiligHaal"; f=1; }
 grep -qF "(deps && typeof deps.ua === 'string'" harvester.js || { echo "ROOD  harvester.js: eigen user-agent per afnemer ontbreekt"; f=1; }
 grep -qE "^RELEASE_OPTIONEEL=\".* beleggen-nieuws\.js" uitrol.sh || { echo "ROOD  uitrol.sh: beleggen-nieuws.js niet in RELEASE_OPTIONEEL"; f=1; }
-B=$(awk '/── wv2993: OVIS Beleggen fase 2/,/beleggenNieuwsTik\(\); \}, 5 \* 60000\)/' server.js)
+B=$(awk '/── wv2993: OVIS Beleggen fase 2/,/beleggenNieuwsTik\(\); \}, 5 \* 60000\)/' "$SERVER_PLAT")
 if echo "$B" | grep -nE "logError\([^)]*(e\.message|String\(e|tekst|titel)"; then echo "ROOD  server.js: weekbericht logt inhoud"; f=1; fi
 [ $f = 0 ] && echo "GROEN koppeling: server.js (UA zonder adres, klok, bron, routes), harvester.js, uitrol.sh"
 node --test test/beleggen-nieuws.test.js 2>&1 | grep -E "^# (pass|fail)"
 node --test test/beleggen-nieuws.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen-nieuws.test.js"; node --test test/beleggen-nieuws.test.js 2>&1 | grep -E "^not ok" ; f=1; }
 # wv3728: dagkoersen en kaartjes vanzelf (koersronde, waarde van vandaag, uitval, uit blijft uit, alleen codes naar buiten)
-grep -qF "haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA }, accept); return r.body; }," server.js || { echo "ROOD  server.js: koersen niet via veiligHaal"; f=1; }
+grep -qF "haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA }, accept); return r.body; }," "$SERVER_PLAT" || { echo "ROOD  server.js: koersen niet via veiligHaal"; f=1; }
 node --test test/beleggen-koers.test.js 2>&1 | grep -E "^# (pass|fail)"
 node --test test/beleggen-koers.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen-koers.test.js"; node --test test/beleggen-koers.test.js 2>&1 | grep -E "^not ok" ; f=1; }
 

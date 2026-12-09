@@ -99,7 +99,7 @@ PYEOF
 node - "${SERVER_JS:-$PWD/server.js}" "$T" <<'JSEOF' || F=1
 const fs = require('fs'), path = require('path');
 const [js, T] = process.argv.slice(2);
-const bron = fs.readFileSync(js, 'utf8');
+const bron = process.env.SERVER_JS ? fs.readFileSync(js, 'utf8') : require(path.join(path.dirname(js), 'test', 'server-bron.js')).plat(path.dirname(js));   // wv4735: delen teruggevouwen
 let fout = 0; const eis = (ok, w) => { console.log((ok ? 'ok   ' : 'FOUT ') + w); if (!ok) fout++; };
 const a = bron.indexOf('const OSINT_BRON_MAX'), b = bron.indexOf('async function smalOsint');
 eis(a > 0 && b > a, 'server.js kent osintBestandUitBron');

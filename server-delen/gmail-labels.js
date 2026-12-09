@@ -1,0 +1,82 @@
+'use strict';
+// server-delen/gmail-labels.js — uit server.js geknipt (regels 27494–27565 van 2fa4da1) met tools/knip-deel.js (wv4733, C1g).
+// Het knipsel hieronder is ongewijzigd; alleen kop en staart zijn nieuw. Werkt dit deel met iets nieuws uit server.js, zet de naam dan in
+// de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
+module.exports = function maak(S) {
+  const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
+  const { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, logError, mailman, path, rolPrimair, schrijfLog } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, nu
+// ── wv4105 (besluitenpagina nr 162 = 2C62): Socev-labels in Gmail. Logica en waarom in gmail-opdracht.js; ontwerp + Codex-ontwerpreview:
+// mk-scripts/wv4105/ontwerp.md. Hier de koppeling: het lees-luik (alleen mail_zoeken), POST /agent op deze pod (vaste socev:-labels, chat 40687,
+// zoals Shopper), het agentregister, het conceptregister van de skill (alleen lezen) en de Jev-scores van MailMan. Schakelaar
+// /opt/data/gmail-opdracht/stand.json {"aan": false} = uit (ontbreekt = aan). De pod schrijft niets in Gmail; het label eraf na afloop gaat via
+// MailMan (wv4283, soort opdracht_weg, aan zodra labelset2["gmail:david"].ids de drie Socev-labels kent).
+const GMAIL_OPDRACHT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
+const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring'];   // wv4720: + vaste kring (B4d)
+function gmailOpdrachtAan() {
+  try { const j = JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'stand.json'), 'utf8')); return !(j && j.aan === false); }
+  catch (e) { return !(e && e.code !== 'ENOENT'); }   // ontbreekt = aan; onleesbaar = uit (dicht)
+}
+// Staat er in het conceptregister (01_Ontwikkeling/0b-werkmap/conceptregister.jsonl, regel van de skill mailconcept-aanmaken) een concept in
+// deze draad van na `sinds`? Leest alleen het staartstuk (256 kB).
+function gmailOpdrachtConceptNa(draad, sinds) {
+  const f = path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl');
+  let fd = null;
+  try {
+    fd = fs.openSync(f, 'r');
+    const n = fs.fstatSync(fd).size, len = Math.min(n, 262144), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, n - len);
+    const grens = Date.parse(sinds) - 60000;
+    return buf.toString('utf8').split('\n').some(function (r) {
+      if (r.indexOf(draad) < 0) return false;
+      let j = null; try { j = JSON.parse(r); } catch (e) { return false; }
+      return j && j.thread_id === draad && Date.parse(j.aangemaakt) >= grens;
+    });
+  } catch (e) { return false; }
+  finally { if (fd != null) try { fs.closeSync(fd); } catch (e) {} }
+}
+const gmailOpdracht = (function () {
+  const p = path.join(__dirname, 'gmail-opdracht.js');
+  if (!fs.existsSync(p) || !fs.existsSync(path.join(__dirname, 'gmail-zoek.js'))) return null;
+  try {
+    return require(p).maak({ dir: GMAIL_OPDRACHT_DIR, fout: logError, log: function (r) { schrijfLog(S.nu() + ' ' + r); },
+      io: {
+        aan: gmailOpdrachtAan,
+        luik: function (body) { return appAgendaApi(body, { timeoutMs: 20000 }); },
+        grondwet: function () { return typeof autoGrondwet === 'function' ? autoGrondwet() : null; },
+        jev: function (draad) { const z = mailman && typeof mailman.voorwerkBron === 'function' ? mailman.voorwerkBron({ draad: draad }) : []; return z && z[0] && z[0].jev || null; },
+        // wv4720 (systeemreview B4d): vaste kring. kring.json {aan, sinds, adressen {adres: rol}} (ontbreekt/onleesbaar = uit); bron = MailMan-zaken
+        kring: function () { try { return JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'kring.json'), 'utf8')); } catch (e) { return null; } },
+        kringBron: function (d) { return mailman && typeof mailman.kringBron === 'function' ? mailman.kringBron(d) : null; },
+        conceptNa: gmailOpdrachtConceptNa,
+        agentStand: function (job) {
+          const a = S.agentsReg && S.agentsReg[job];
+          if (!a) return null;
+          if (a.status === 'pending' || a.status === 'running') return 'loopt';
+          return a.ok === true ? 'klaar' : a.ok === false ? 'mislukt' : (a.ended ? 'klaar' : 'loopt');
+        },
+        startAgent: function (prompt, label) {
+          return new Promise(function (klaar) {
+            if (!SECRET || !GMAIL_OPDRACHT_LABELS.includes(label)) return klaar({ ok: false, status: 0 });
+            const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: label, chat_id: '40687', max_minuten: 30 });
+            const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/agent', timeout: 15000,
+              headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, function (res) {
+              let t = '';
+              res.on('data', function (x) { if (t.length < 4096) t += x; });
+              res.on('end', function () { let j = null; try { j = JSON.parse(t); } catch (e) { j = null; } klaar(res.statusCode === 200 && j && j.ok ? { ok: true, job_id: j.job_id } : { ok: false, status: res.statusCode }); });
+            });
+            r.on('timeout', function () { r.destroy(new Error('timeout')); });
+            r.on('error', function () { klaar({ ok: false, status: 0 }); });
+            r.end(body);
+          });
+        }
+      } });
+  } catch (e) { logError('gmail-opdracht', e); return null; }
+})();
+function gmailOpdrachtInfo() { if (!gmailOpdracht) return { aan: false, module: false }; try { return gmailOpdracht.health(); } catch (e) { return { fout: true }; } }
+if (gmailOpdracht && SERVER_ECHT) {
+  setInterval(function () { if (rolPrimair()) gmailOpdracht.tik().catch(function (e) { logError('gmail-opdracht', e); }); }, 2 * 60000).unref();
+}
+// ── einde wv4105 ──
+  return { gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtInfo };
+};

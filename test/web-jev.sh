@@ -8,6 +8,7 @@
 # Gebruik: bash test/web-jev.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 HIER="$(pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/home"
@@ -151,7 +152,7 @@ echo "── 7. Module, server.js, image, uitrol"
 node -e '
 const fs=require("fs"),c=require("crypto");const s=fs.readFileSync("jev-pod.js","utf8");const a=s.indexOf("\nconst INTAKE_JEV_STUK"),b=s.indexOf("\n// ── einde Jev-blok");
 process.exit(a>0&&b>a&&c.createHash("sha256").update(s.slice(a,b)).digest("hex").slice(0,16)==="89a4ad60d03dabf2"?0:1)' && ok "7a Jev-blok byte-gelijk aan het oude server.js-blok (sha256 89a4ad60d03dabf2)" 1 || ok "7a Jev-blok" 0 "sha wijkt af: canary --route=pod opnieuw en referentie"
-! grep -q '^const INTAKE_JEV_STUK' server.js && grep -q 'require("./jev-pod.js")' server.js && ok "7b server.js laadt jev-pod.js, blok niet meer dubbel" 1 || ok "7b server.js" 0 ""
+! grep -q '^const INTAKE_JEV_STUK' "$SERVER_PLAT" && grep -q 'require("./jev-pod.js")' "$SERVER_PLAT" && ok "7b server.js laadt jev-pod.js, blok niet meer dubbel" 1 || ok "7b server.js" 0 ""
 node -e '
 const m=require("./jev-pod.js");const ok=typeof m.intakeJevPod==="function"&&m.INTAKE_JEV_STUK===1500&&m.INTAKE_JEV_MAX===24000&&m.JEV_DREMPEL===0.3
 &&m.INTAKE_JEV_AANSPREKING.test("hi claude")&&!m.WEB_AANSPREKING.test("hi claude")&&!m.WEB_AANSPREKING.test("the assistant")&&m.WEB_AANSPREKING.test("beste AI-assistent")&&m.WEB_AANSPREKING.test("Socev");

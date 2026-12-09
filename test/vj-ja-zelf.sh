@@ -15,7 +15,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 900) + ']' : '')); }
-const src = fs.readFileSync(process.env.SRC || 'server.js', 'utf8');
+const src = (process.env.SRC ? fs.readFileSync(process.env.SRC, 'utf8') : require(require('path').resolve('test/server-bron.js')).plat());
 const ovr = fs.readFileSync('ovis-register.js', 'utf8');
 const b1 = src.indexOf('// ── wv4196 (besluitenpagina nr 372'), b2 = src.indexOf('// ── einde wv4196 ──');
 toets('0 blok wv4196 gevonden', b1 > 0 && b2 > b1);

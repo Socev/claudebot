@@ -254,6 +254,45 @@ function knip(o) {
   return { naam, doel, modTekst, nieuw, waarde, getter, staart, regelsVoor: regels.length, regelsNa: nieuw.split('\n').length, knipRegels: tot - van + 1 };
 }
 
+// ── getter (wv4735, C1g-2) ──
+// Een naam die een deel als waarde kreeg, maar die door een latere knip pas verderop bestaat (TDZ), wordt een getter: uit de kop, in de
+// via-regel, elke vrije verwijzing in het deel S.<naam> (no-undef vindt ze; korte eigenschap { x } → x: S.x), en in het S-object van
+// server.js get <naam>() { return <naam>; }. Gebruik: --getter <deel> --naam <naam> [--schrijf]
+function maakGetter(deel, naam) {
+  const pd = path.join(WORTEL, DELEN, deel + '.js'), ps = path.join(WORTEL, 'server.js');
+  const t = fs.readFileSync(pd, 'utf8').split('\n'), server = fs.readFileSync(ps, 'utf8').split('\n');
+  const ki = t.findIndex(function (r) { return /^ {2}const \{ [^}]* \} = S;$/.test(r); });
+  if (ki < 0) throw new Error(deel + ': geen kopregel');
+  const kop = /^ {2}const \{ ([^}]*) \} = S;$/.exec(t[ki])[1].split(',').map(function (x) { return x.trim(); });
+  if (kop.indexOf(naam) < 0) throw new Error(deel + ": '" + naam + "' staat niet als waarde in de kop");
+  const rest = kop.filter(function (x) { return x !== naam; });
+  t[ki] = '  const { ' + rest.join(', ') + ' } = S;';
+  if (/^ {2}\/\/ via S\.<naam> /.test(t[ki + 1] || '')) t[ki + 1] = t[ki + 1] + ', ' + naam;
+  else t.splice(ki + 1, 0, '  // via S.<naam> (verandert of bestaat pas later in server.js): ' + naam);
+  const code = t.join('\n');
+  const ast = parse(code), idx = knopen(ast);
+  const plekken = onbekend(code, false, {}).filter(function (v) { return v.naam === naam; });
+  const perRegel = {};
+  for (const v of plekken) {
+    const k = idx.get(v.line + ':' + v.column);
+    if (!k) throw new Error('positie van ' + naam + ' niet gevonden');
+    const kort = k.ouder.type === 'Property' && k.ouder.shorthand;
+    (perRegel[v.line - 1] = perRegel[v.line - 1] || []).push({ c: v.column - 1, tekst: kort ? naam + ': S.' + naam : 'S.' + naam });
+  }
+  for (const r of Object.keys(perRegel)) {
+    let x = t[r];
+    perRegel[r].sort(function (a, b) { return b.c - a.c; }).forEach(function (p) { x = x.slice(0, p.c) + p.tekst + x.slice(p.c + naam.length); });
+    t[r] = x;
+  }
+  const si = server.findIndex(function (r) { return r.indexOf("laadDeel('" + deel + "',") >= 0; });
+  if (si < 0) throw new Error('laadregel van ' + deel + ' niet gevonden');
+  const re = new RegExp('([{,]) ' + naam.replace(/\$/g, '\\$') + '(,| \\})');
+  if (!re.test(server[si])) throw new Error("S-object van " + deel + " geeft '" + naam + "' niet als waarde");
+  server[si] = server[si].replace(re, function (_, a, b) { return b === ',' ? a : (a === '{' ? '{ ' : ''); }).replace(/,\s*,/g, ',')
+    .replace(' require, podMap: __dirname });', ' get ' + naam + '() { return ' + naam + '; }, require, podMap: __dirname });');
+  return { deel: t.join('\n'), server: server.join('\n'), plekken: plekken.length, pd, ps };
+}
+
 // ── toets ──
 function delen() {
   const d = path.join(WORTEL, DELEN);
@@ -326,6 +365,11 @@ if (require.main === module) {
       const tel = function (p) { return fs.readFileSync(p, 'utf8').split('\n').length; };
       console.log('server.js ' + tel(path.join(WORTEL, 'server.js')) + ' regels');
       for (const f of delen()) console.log(DELEN + '/' + f + ' ' + tel(path.join(WORTEL, DELEN, f)) + ' regels');
+    } else if (arg('--getter')) {
+      const g = maakGetter(arg('--getter'), arg('--naam'));
+      console.log(arg('--getter') + ": '" + arg('--naam') + "' wordt getter (" + g.plekken + ' plek(ken) in het deel)');
+      if (process.argv.includes('--schrijf')) { fs.writeFileSync(g.pd, g.deel); fs.writeFileSync(g.ps, g.server); console.log('geschreven; nu: node tools/knip-deel.js --toets'); }
+      else console.log('(droog; --schrijf om te schrijven)');
     } else if (arg('--knip')) {
       let sha = '';
       try { sha = cp.execFileSync('git', ['-C', WORTEL, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (e) { /* geen git */ }
@@ -341,9 +385,9 @@ if (require.main === module) {
         console.log('geschreven: ' + DELEN + '/' + r.naam + '.js en server.js; nu: node tools/knip-deel.js --toets');
       } else console.log('(droog; --schrijf om te schrijven)');
     } else {
-      console.log('gebruik: --knip <naam> --van <regel> --tot <regel> [--schrijf] | --toets [--halen] | --lijst');
+      console.log('gebruik: --knip <naam> --van <regel> --tot <regel> [--schrijf] | --getter <deel> --naam <naam> [--schrijf] | --toets [--halen] | --lijst');
       process.exit(2);
     }
   } catch (e) { console.error('FOUT ' + e.message); process.exit(1); }
 }
-module.exports = { knip, toets, onbekend };
+module.exports = { knip, toets, onbekend, maakGetter };

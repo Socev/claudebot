@@ -3,6 +3,7 @@
 # Workers AI niet: nep-pool en nep-vector; de knipper en de uitsluitregels draaien op proeftekst. Gebruik: bash test/vaultzoek.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 rood=0
 node --no-warnings - <<'JS' || rood=1
 const V = require('./vaultzoek.js');
@@ -171,9 +172,9 @@ toets('24 HTTP 403: foutregel met status en body (gekapt op 200 tekens), geen ha
 print('%d groen, %d rood' % (goed, fout))
 sys.exit(1 if fout else 0)
 PY
-src=$(cat server.js)
+src=$(cat "$SERVER_PLAT")
 ok=1
-grep -q "ai-search/instances/vault/search" server.js && { echo "ROOD  13 server.js roept AI Search nog aan"; ok=0; } || echo "GROEN 13 server.js roept AI Search /search niet meer aan"
+grep -q "ai-search/instances/vault/search" "$SERVER_PLAT" && { echo "ROOD  13 server.js roept AI Search nog aan"; ok=0; } || echo "GROEN 13 server.js roept AI Search /search niet meer aan"
 grep -q 'RELEASE_OPTIONEEL="[^"]*vaultzoek\.js vaultzoek-index\.py' uitrol.sh && echo "GROEN 14 uitrol-lijst" || { echo "ROOD  14 uitrol-lijst"; ok=0; }
 [ "$ok" = 1 ] || rood=1
 exit $rood

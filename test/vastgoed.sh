@@ -7,6 +7,7 @@
 # elke kopie moet rood geven.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 f=0
 VJS="${VASTGOED_JS:-$PWD/vastgoed.js}"; OPY="${OSINT_PY:-$PWD/osint.py}"
 C=$(grep -vE '^\s*(\*|//)' "$VJS" | grep -vE "^const GESPREK_BASIS = 'https://app\.socev\.dev/vastgoed';")   # wv4182: de vaste link voor Socev (L39) is geen netwerk
@@ -18,15 +19,15 @@ WBJ="$(dirname "$VJS")/woning-bron.js"; W=$(grep -vE '^\s*(\*|//)' "$WBJ" 2>/dev
 if echo "$W" | grep -oE "require\([^)]*\)" | grep -vE "^require\('(fs|path)'\)$"; then echo "ROOD  CI-poort: woning-bron.js laadt een andere module"; f=1; fi
 if echo "$W" | grep -nE "\bfetch\s*\(|process\.|import\(|console\.|\beval\(|new Function|child_process|https?://[a-z]|\bnet\b|XMLHttpRequest|WebSocket"; then echo "ROOD  CI-poort: woning-bron.js raakt netwerk, proces of log"; f=1; fi
 g=0
-grep -q "const vastgoedApp = (function () {" server.js || { echo "ROOD  server.js: vastgoedApp ontbreekt"; g=1; }
-P=$(grep -oE "POST \\\\/app\\\\/vastgoed\\\\/\([a-z|-]+\)" server.js)
+grep -q "const vastgoedApp = (function () {" "$SERVER_PLAT" || { echo "ROOD  server.js: vastgoedApp ontbreekt"; g=1; }
+P=$(grep -oE "POST \\\\/app\\\\/vastgoed\\\\/\([a-z|-]+\)" "$SERVER_PLAT")
 [ "$P" = 'POST \/app\/vastgoed\/(dossier|ververs|beelden|aanroepen|woz-lees|woz-bewaar|woz-bezwaar|gezien|kelder-pdf|project-concept)' ] || { echo "ROOD  server.js: POST-routes van Vastgoed zijn niet precies de tien ($P)"; g=1; }   # wv4182: + gezien, kelder-pdf; wv4231: + project-concept
-grep -qF "['dossier', 'ververs', 'beelden', 'aanroepen', 'woz-lees', 'woz-bewaar', 'woz-bezwaar', 'gezien', 'kelder-pdf', 'project-concept'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/vastgoed/' + r); });" server.js || { echo "ROOD  server.js: Vastgoed-routes verlengen de sessie niet"; g=1; }
-grep -qF "p === '/app/vastgoed/woz-lees') ? APP_OSINT_BESTAND_MAX_BODY" server.js || { echo "ROOD  server.js: woz-lees heeft niet de bestandsgrens (10 MB)"; g=1; }
-grep -qE "^\s+vastgoed: typeof vastgoedInfo === 'function'" server.js || { echo "ROOD  server.js: /health.vastgoed ontbreekt"; g=1; }
+grep -qF "['dossier', 'ververs', 'beelden', 'aanroepen', 'woz-lees', 'woz-bewaar', 'woz-bezwaar', 'gezien', 'kelder-pdf', 'project-concept'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/vastgoed/' + r); });" "$SERVER_PLAT" || { echo "ROOD  server.js: Vastgoed-routes verlengen de sessie niet"; g=1; }
+grep -qF "p === '/app/vastgoed/woz-lees') ? APP_OSINT_BESTAND_MAX_BODY" "$SERVER_PLAT" || { echo "ROOD  server.js: woz-lees heeft niet de bestandsgrens (10 MB)"; g=1; }
+grep -qE "^\s+vastgoed: typeof vastgoedInfo === 'function'" "$SERVER_PLAT" || { echo "ROOD  server.js: /health.vastgoed ontbreekt"; g=1; }
 grep -qE "^RELEASE_OPTIONEEL=\".* vastgoed\.js" uitrol.sh || { echo "ROOD  uitrol.sh: vastgoed.js niet in RELEASE_OPTIONEEL"; g=1; }
 grep -qE "'vastgoed'(, '[a-z-]+')*\]" app-vast.js || { echo "ROOD  app-vast.js: vastgoed niet in APP_IDS"; g=1; }
-B=$(awk '/── OVIS Vastgoed \(wv3085/,/── einde OVIS Vastgoed ──/' server.js)
+B=$(awk '/── OVIS Vastgoed \(wv3085/,/── einde OVIS Vastgoed ──/' "$SERVER_PLAT")
 [ -n "$B" ] || { echo "ROOD  server.js: blok OVIS Vastgoed niet gevonden"; g=1; }
 echo "$B" | grep -qF "if (!rolPrimair()) return appWeiger(res, 409" || { echo "ROOD  server.js: ververs niet beperkt tot de hoofdpod"; g=1; }
 echo "$B" | grep -qF "return osintRun(['vastgoed'], invoer);" || { echo "ROOD  server.js: Vastgoed gebruikt niet de gedeelde bronnenlaag (osint.py vastgoed)"; g=1; }

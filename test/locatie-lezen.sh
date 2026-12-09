@@ -6,11 +6,12 @@
 # (read only, alleen of ze draaien; geen inhoud in de uitvoer). Gebruik: bash test/locatie-lezen.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 if grep -niE '\b(insert|update|delete|truncate|drop|alter|create)\b' locatie-lezen.js | grep -v '^\s*[0-9]*:\s*//'; then echo "ROOD  locatie-lezen.js bevat schrijvende SQL"; exit 1; fi
 echo "GROEN geen schrijvende SQL in locatie-lezen.js"
 if grep -nE "fetch\(|require\('(https?|net|tls|dns)'\)|pdok" locatie-lezen.js; then echo "ROOD  locatie-lezen.js gaat het netwerk op"; exit 1; fi
 echo "GROEN geen netwerk in locatie-lezen.js"
-if grep -n "pdok\|locatieGeocode" server.js; then echo "ROOD  server.js geocodeert nog extern"; exit 1; fi
+if grep -n "pdok\|locatieGeocode" "$SERVER_PLAT"; then echo "ROOD  server.js geocodeert nog extern"; exit 1; fi
 echo "GROEN server.js geocodeert niet extern"
 node - <<'JS'
 'use strict';

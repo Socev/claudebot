@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), vm = require('vm'), path = require('path');
 
-const SRC = fs.readFileSync(process.env.TOETS_SERVER_JS || path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = (process.env.TOETS_SERVER_JS ? fs.readFileSync(process.env.TOETS_SERVER_JS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat());
 const a = SRC.indexOf('function mkBlokVoor(tekst) {'), b0 = SRC.indexOf('function ghawaSeintjeInfo() {'), b = SRC.indexOf('\n}\n', b0) + 3;
 assert.ok(a > 0 && b0 > a && b > b0, 'knipsel gevonden');
 const KNIP = SRC.slice(a, b);

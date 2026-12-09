@@ -346,7 +346,7 @@ test('een verloopregel met bank: false (niet via de bank, of al in het schema) i
 // ── de pod-tik in server.js (geknipt en in een vm gedraaid, met nep-onderdelen) ──
 function tikBlok(nep) {
   const vm = require('vm');
-  const s = require('./server-bron.js')();   // wv4733: server.js + server-delen/
+  const s = require('./server-bron.js').plat();   // wv4733: server.js + server-delen/
   const a = s.indexOf('const holdinglenerTikStand'), b = s.indexOf('if (holdinglenerApp && SERVER_ECHT) {', a);
   assert.ok(a > 0 && b > a, 'tik-blok gevonden');
   const ctx = vm.createContext(Object.assign({ Intl, Date, String, Error, console }, nep));

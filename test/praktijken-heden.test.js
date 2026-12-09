@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 
-const SRC = fs.readFileSync(process.env.SERVER_JS || path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = (process.env.SERVER_JS ? fs.readFileSync(process.env.SERVER_JS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat());
 const BLOK = SRC.slice(SRC.indexOf('// ── Praktijken (fase 6 rest, wv174'), SRC.indexOf('// ── App Financiën (wv771'));
 const PMA_JS = process.env.PMA_JS || path.join(__dirname, '..', 'pma.js');
 const P = require(PMA_JS);

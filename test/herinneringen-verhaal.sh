@@ -6,8 +6,9 @@
 # Gebruik: bash test/herinneringen-verhaal.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 if grep -nE "console\.|eval\(|child_process|tools:" herinneringen-verhaal.js; then echo "ROOD  herinneringen-verhaal.js logt naar de console, start processen of geeft tools mee"; exit 1; fi
 grep -q "herinneringen deel je alleen vanuit MemoryLane" docs-delen.js || { echo "ROOD  padpoort in docs-delen.js ontbreekt"; exit 1; }
-grep -q "sleutel: pdfSleutel, sdk: pdfSdk" server.js || { echo "ROOD  server.js geeft de sleutel niet via pdfSleutel"; exit 1; }
+grep -q "sleutel: pdfSleutel, sdk: pdfSdk" "$SERVER_PLAT" || { echo "ROOD  server.js geeft de sleutel niet via pdfSleutel"; exit 1; }
 echo "GROEN poort: geen console/processen/tools; padpoort deelpagina; sleutel via de kluisroute"
 node --no-warnings --test --test-reporter=spec test/herinneringen-verhaal.test.js

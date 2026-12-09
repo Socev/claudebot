@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, VASTGOED_BANK, VAULT, VV, appBewaar, appSbRpc, appStaat, appStuur, appTeller, appWeiger, crypto, dlRegister, facturenMagOpenen, fs, logError, osintRun, ovisBoxRij, path, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): finD1, OSINT_SCRIPT, omzetter
+  const { SERVER_ECHT, VASTGOED_BANK, VAULT, VV, appBewaar, appSbRpc, appStaat, appStuur, appTeller, appWeiger, crypto, dlRegister, facturenMagOpenen, fs, logError, ovisBoxRij, path, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): finD1, OSINT_SCRIPT, omzetter, osintRun
 // ── OVIS HoldingLener fase 1 (wv4440, David 30-11-2026 11:13 "Bouwen maar!"; plan vault "01_Ontwikkeling/OVIS HoldingLener - herbouwplan v2
 // (Fable 5.2, 30-11-2026)" § 7–8) ──
 // Eén register van Davids leningen (privé, privé met Cynthia, Holding, Tolgaarde, Groenhouten, Praktijkhouders BV, de mensen om hem heen en
@@ -175,7 +175,7 @@ async function holdinglenerKvk(kvkIn) {
   if (!/^\d{8}$/.test(kvk)) return { ok: false, status: 400, fout: 'een KvK-nummer heeft 8 cijfers' };
   if (!fs.existsSync(S.OSINT_SCRIPT)) return { ok: false, status: 404, fout: 'de KvK-opzoeker zit niet in deze versie van de pod' };
   if (!rolPrimair()) return { ok: false, status: 409, fout: 'KvK opzoeken werkt alleen op de hoofdpod' };
-  const r = await osintRun(['zoek'], { ingang: 'bedrijf', term: kvk, herkomst: 'kvk', wie: 'david', vers: false });
+  const r = await S.osintRun(['zoek'], { ingang: 'bedrijf', term: kvk, herkomst: 'kvk', wie: 'david', vers: false });
   if (!r || !r.ok) return { ok: false, status: 502, fout: 'de KvK-gegevens zijn nu niet op te halen; vul ze zelf in' };
   const kern = r.kern || {};
   const kaart = (r.kaarten || []).find(function (x) { return x && x.titel === 'Handelsregister'; });
