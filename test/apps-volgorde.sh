@@ -165,6 +165,9 @@ toets('32d onbekende werkruimte en kale werkruimte → 400', ['werkruimte:kelder
 toets('32e van schijf blijven werkruimte-tellingen staan, rommel niet', JSON.stringify(L.tellingUitBestand({ sinds: '2026-11-21', dagen: { '2026-11-21': { 'werkruimte:geld': 2, 'werkruimte:x': 1, mail: 1 } } }).dagen) === '{"2026-11-21":{"werkruimte:geld":2,"mail":1}}');
 const m32 = L.meest({ versie: 1, sinds: '2026-11-01', dagen: { '2026-11-21': { 'werkruimte:geld': 5, mail: 1 } } }, '2026-11-21');
 toets('32f meest gebruikt ziet alleen Apps', Object.keys(m32.score).join() === 'mail', m32);
+// wv4709 (B3): dagen30 = verschillende dagen in de laatste 30 (vandaag meegeteld), alleen Apps, oudere dagen niet
+const m33 = L.meest({ versie: 1, sinds: '2026-10-01', dagen: { '2026-11-21': { mail: 9, 'werkruimte:geld': 2 }, '2026-11-20': { mail: 1, pot: 1 }, '2026-10-23': { pot: 4 }, '2026-10-22': { pot: 1 } } }, '2026-11-21');
+toets('33 wv4709 dagen30: mail 2 dagen (drukte telt één keer), pot 2 (21-11-30 dagen = 23-10 telt, 22-10 niet), werkruimte niet', m33.dagen30.mail === 2 && m33.dagen30.pot === 2 && !('werkruimte:geld' in m33.dagen30) && m33.venster30 === 30 && m33.score.pot > m33.score.mail - 99, m33);
 const w32 = L.werkruimteTelling({ versie: 1, sinds: '2026-11-20', dagen: { '2026-11-20': { 'werkruimte:geld': 2, mail: 4 }, '2026-11-21': { 'werkruimte:geld': 1, 'werkruimte:post': 1 } } });
 toets('32g werkruimteTelling: totaal per werkruimte, alle zes, dagen met een keuze', w32.totaal === 4 && w32.per.geld === 3 && w32.per.post === 1 && w32.per.eigen === 0 && Object.keys(w32.per).length === 6 && w32.dagen === 2 && w32.sinds === '2026-11-20', w32);
 toets('32h werkruimteTelling zonder telling = nullen', L.werkruimteTelling(L.tellingUitBestand(null)).totaal === 0);

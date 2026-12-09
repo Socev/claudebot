@@ -172,17 +172,25 @@ function telOpen(t, id, vandaag, nuMs, laatst) {
   return { ok: true, geteld: true, t: n };
 }
 // "Meest gebruikt": score per App (openingen, halveren per 30 dagen); klaar = er wordt al 14 dagen geteld
+// wv4709 (systeemreview 8-12, B3 "Apps: zes in beeld"): dagen30 = op hoeveel verschillende dagen van de laatste 30 (vandaag meegeteld) de
+// App openging. De app kiest daarop de zes tegels van "Vaak gebruikt" (de score alleen bij gelijke stand); één drukke dag weegt zo niet zwaarder
+// dan een App die hij elke dag even opent, en wat hij een maand niet opende zakt eruit.
+const DAGEN30 = 30;
 function meest(t, vandaag) {
   const nu = dagNr(vandaag);
   const dagen = t.sinds ? Math.max(0, nu - dagNr(t.sinds)) : 0;
-  const score = {};
+  const score = {}, dagen30 = {};
   Object.keys(t.dagen).forEach(function (dag) {
     const oud = nu - dagNr(dag);
     if (oud < 0) return;
     const w = Math.pow(0.5, oud / MEEST_HALF_DAGEN);
-    Object.keys(t.dagen[dag]).forEach(function (id) { if (!isAppId(id)) return; score[id] = Math.round(((score[id] || 0) + t.dagen[dag][id] * w) * 1000) / 1000; });
+    Object.keys(t.dagen[dag]).forEach(function (id) {
+      if (!isAppId(id)) return;
+      score[id] = Math.round(((score[id] || 0) + t.dagen[dag][id] * w) * 1000) / 1000;
+      if (oud < DAGEN30 && t.dagen[dag][id] > 0) dagen30[id] = (dagen30[id] || 0) + 1;
+    });
   });
-  return { klaar: dagen >= MEEST_NA_DAGEN, dagen: dagen, na_dagen: MEEST_NA_DAGEN, score: score };
+  return { klaar: dagen >= MEEST_NA_DAGEN, dagen: dagen, na_dagen: MEEST_NA_DAGEN, score: score, dagen30: dagen30, venster30: DAGEN30 };
 }
 
 // wv3747: keuzes per werkruimte uit de openingsteller: { sinds, dagen (aantal dagen met een keuze), totaal, per: { <id>: n } } (alle zes erin)
