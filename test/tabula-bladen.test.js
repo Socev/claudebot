@@ -44,7 +44,8 @@ function vul(l) {
   b('20261118-070000-cccc', 1, T0 - 9 * 864e5, [['I', 0, '😀 oud\nWerkoverleg Tolgaarde: rooster']]);
   b('20261118-070000-cccc', 2, T0 - 9 * 864e5, [['I', 2, 'X'], ['D', 99, 'past niet']]);          // na de emoji (UTF-16: pos 2); niet passend overslaan
   b('20261118-060000-dddd', 1, T0 - 10 * 864e5, [['I', 0, 'x'], ['D', 0, 'x']]);                   // leeg blad: niet in de lijst
-  l.flags.push({ id: 1, sheet: '20261127-090000-aaaa', key: 'vast', value: '1' }, { id: 2, sheet: '20261118-070000-cccc', key: 'archief', value: '1' });
+  l.flags.push({ id: 1, sheet: '20261127-090000-aaaa', key: 'vast', value: '1' }, { id: 2, sheet: '20261118-070000-cccc', key: 'archief', value: '1' },
+    { id: 3, sheet: '20261120-080000-bbbb', key: 'steekwoorden', value: '#weekmenu #avondeten|Privé' });
 }
 
 (async function () {
@@ -92,6 +93,23 @@ function vul(l) {
     z = await B.zoek(l.code, 'werkoverleg rooster'); assert.deepStrictEqual(z.treffers.map((t) => t.id), ['20261118-070000-cccc']);
     z = await B.zoek(l.code, 'werkoverleg kaas'); assert.strictEqual(z.treffers.length, 0);
     z = await B.zoek(l.code, '   '); assert.strictEqual(z.treffers.length, 0);
+  });
+  await toets('steekwoorden (wv4686): in lijst en blad; zoeken vindt ook op steekwoord of categorie, ook samen met een woord uit de tekst', async () => {
+    const r = await B.lijst(l.code), bb = r.bladen.find((b) => b.id === '20261120-080000-bbbb');
+    assert.strictEqual(bb.steekwoorden, '#weekmenu #avondeten'); assert.strictEqual(bb.categorie, 'Privé');
+    assert.strictEqual(r.bladen[0].steekwoorden, null); assert.strictEqual(r.bladen[0].categorie, null);
+    assert.strictEqual((await B.blad(l.code, '20261120-080000-bbbb')).steekwoorden, '#weekmenu #avondeten');
+    let z = await B.zoek(l.code, 'weekmenu');
+    assert.deepStrictEqual(z.treffers.map((t) => t.id), ['20261120-080000-bbbb']);
+    assert.deepStrictEqual(z.treffers[0].stukjes, ['#weekmenu #avondeten · Privé']);
+    z = await B.zoek(l.code, 'avondeten brood'); assert.deepStrictEqual(z.treffers[0].stukjes, ['#weekmenu #avondeten · Privé', 'brood']);
+    z = await B.zoek(l.code, 'prive'); assert.deepStrictEqual(z.treffers.map((t) => t.id), ['20261120-080000-bbbb']);
+    z = await B.zoek(l.code, 'brood'); assert.deepStrictEqual(z.treffers[0].stukjes, ['brood'], 'alleen een treffer in de tekst: geen steekwoordregel');
+    z = await B.zoek(l.code, 'weekmenu cafe'); assert.strictEqual(z.treffers.length, 0);
+    l.flags.push({ id: 4, sheet: '20261120-080000-bbbb', key: 'steekwoorden', value: '' }); klok += 11000;
+    const r2 = await B.lijst(l.code);
+    assert.strictEqual(r2.bladen.find((b) => b.id === '20261120-080000-bbbb').steekwoorden, null, 'lege vlag = weg');
+    z = await B.zoek(l.code, 'weekmenu'); assert.strictEqual(z.treffers.length, 0);
   });
   await toets('vang: alleen tekst naar /vang (\\r\\n → \\n), lege of te lange tekst niet verstuurd', async () => {
     const r = await B.vang(l.code, ' regel\r\ntwee ');

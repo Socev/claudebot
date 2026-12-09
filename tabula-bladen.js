@@ -116,6 +116,7 @@ function maak(o) {
         const f = s.vlaggen.get(v.sheet) || { archief: false, vast: false };
         if (v.key === 'archief') f.archief = v.value === '1';
         if (v.key === 'vast') f.vast = v.value === '1';
+        if (v.key === 'steekwoorden') f.steekwoorden = typeof v.value === 'string' && v.value ? v.value.slice(0, 300) : null;   // wv4686: Tabula ≥ 0.17
         s.vlaggen.set(v.sheet, f);
         if (v.id > s.vcursor) s.vcursor = v.id;
       }
@@ -133,10 +134,17 @@ function maak(o) {
     return bezig;
   }
 
+  // wv4686: vlag steekwoorden "#a #b|Categorie" (Tabula Keywords.cs Clean) → steekwoorden "#a #b" en categorie, of null.
+  function steekVan(waarde) {
+    if (!waarde) return { steekwoorden: null, categorie: null };
+    const i = waarde.indexOf('|');
+    return { steekwoorden: (i < 0 ? waarde : waarde.slice(0, i)).trim() || null, categorie: i < 0 ? null : waarde.slice(i + 1).trim() || null };
+  }
   function info(s, id) {
-    const b = s.bladen.get(id), f = s.vlaggen.get(id) || { archief: false, vast: false };
+    const b = s.bladen.get(id), f = s.vlaggen.get(id) || { archief: false, vast: false }, sw = steekVan(f.steekwoorden);
     return { id: id, titel: titelVan(b.tekst), regels: b.tekst ? b.tekst.split('\n').length : 0, tekens: b.tekst.length,
-      laatst: b.laatst || aangemaaktVan(id), gesloten: f.archief, vast: f.vast, inbox: b.tekst.indexOf('# Inbox\n') === 0 };
+      laatst: b.laatst || aangemaaktVan(id), gesloten: f.archief, vast: f.vast, inbox: b.tekst.indexOf('# Inbox\n') === 0,
+      steekwoorden: sw.steekwoorden, categorie: sw.categorie };
   }
 
   async function lijst(code) {
@@ -160,9 +168,11 @@ function maak(o) {
     const s = await stand(code);
     const treffers = [];
     for (const id of s.bladen.keys()) {
-      const t = s.bladen.get(id).tekst, p = plat(t);
-      if (!t.trim() || !woorden.every(function (w) { return p.indexOf(w) >= 0; })) continue;
+      const t = s.bladen.get(id).tekst, p = plat(t), sw = steekVan((s.vlaggen.get(id) || {}).steekwoorden);
+      const swTekst = sw.steekwoorden ? sw.steekwoorden + (sw.categorie ? ' · ' + sw.categorie : '') : '', psw = plat(swTekst);   // wv4686
+      if (!t.trim() || !woorden.every(function (w) { return p.indexOf(w) >= 0 || psw.indexOf(w) >= 0; })) continue;
       const stukjes = [];
+      if (psw && woorden.some(function (w) { return psw.indexOf(w) >= 0; })) stukjes.push(swTekst);
       for (const regel of t.split('\n')) {
         const pr = plat(regel), w = woorden.find(function (x) { return pr.indexOf(x) >= 0; });
         if (!w) continue;
