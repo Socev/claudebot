@@ -470,7 +470,7 @@ test('live (wv1921): standaard uit; per aanroeper aan; Facturen geeft een kandid
 });
 
 test('server.js: sleutel via de Management-API (niet uit de omgeving), alleen op de primaire kant, /health, koerier en router; kastje krijgt geen Anthropic-sleutel', () => {
-  const s = fs.readFileSync(path.resolve(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(path.join(__dirname, 'server-bron.js')).plat();
   const blok = s.slice(s.indexOf('// ── PDF-lezer via de Claude-API (wv1431'), s.indexOf('async function pdfBatchTik()'));
   assert.match(blok, /const PDF_SLEUTEL_NAAM = 'anthropic_api_key_pdf';/);
   assert.match(blok, /sbBeheerQuery\("select decrypted_secret as w from vault\.decrypted_secrets where name = '" \+ PDF_SLEUTEL_NAAM/);   // wv3180: kluis via beheer-SQL (Management-API of lokaal)
