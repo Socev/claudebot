@@ -69,6 +69,16 @@ test('A1: woordgrens 150 — eerst Goed om te weten weg, dan Vandaag van achtera
   assert.strictEqual(een.vandaag, 1, 'nooit leeg: het eerste Vandaag-punt blijft, ook als het alleen al te lang is');
 });
 
+test('A1: Codex-diffreview MOET 1 — het Vandaag-punt over een termijn t/m overmorgen valt door geen grens weg', function () {
+  const lang = (n) => '• Nepzaak ' + n + ' ' + Array.from({ length: 40 }, (_, i) => 'vul' + i).join(' ') + '.';
+  const t = ['**Vandaag**', lang(1), lang(2), lang(3), lang(4), lang(5), '• Nepformulier buurvereniging invullen en opsturen vandaag.', '',
+    '**✅ Je acties van vandaag (1)**', '1. Nepformulier buurvereniging invullen (Privé, uiterlijk 10-12)'].join('\n');
+  const k = P.klein(t, { dag: DAG });
+  assert.match(k.antwoord, /Nepformulier buurvereniging invullen en opsturen vandaag/, 'het Vandaag-punt (zesde, en boven de woordgrens) blijft');
+  assert.doesNotMatch(k.antwoord, /uiterlijk 10-12/, 'niet dubbel');
+  assert.ok(k.vandaag >= 1);
+});
+
 test('A1: niet herkend (fout, oude krant) = ongewijzigd; vroege versie houdt zijn slotregel', function () {
   assert.strictEqual(P.klein('De dagelijkse briefing kon niet worden opgehaald (geen antwoord of te lang).').veranderd, false);
   assert.strictEqual(P.klein('**De drie van vandaag**\n• Nep.\n\n**Tolgaarde**\n• Nep 2.').veranderd, false);

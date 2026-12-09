@@ -589,19 +589,25 @@ function klein(tekst, o) {
     else if (zone === 'socev' || zone === 'anders') verder[zone] += /^\s*[_*][^_*\n]{1,30}[_*]\s*:?\s*$/.test(x) ? 0 : 1;   // losse zin = één punt; soortkopje niet
   });
   if (actiesKop !== null && !verder.acties && !bijna.some(function (b) { return zoneVan[b.regels[0]] === 'acties'; })) verder.acties = actiesKop;
-  // 2. grenzen: Vandaag ≤ 5, Goed om te weten ≤ 3 (losse tekstregels zonder bolletje tellen niet als punt)
+  // 2. beschermd: een Vandaag-punt over dezelfde zaak als een termijn t/m overmorgen valt door geen enkele grens weg (Codex-diffreview MOET 1);
+  // die termijn staat dan niet dubbel. Een termijn zonder zo'n Vandaag-punt komt er zelf bij, buiten de grenzen om.
+  const tekstVan = function (it) { return it.tekst || it.regels.map(function (i) { return r[i]; }).join(' '); };
+  const bw = bijna.map(function (b) { return actieWoorden(tekstVan(b)); });
+  items.vandaag.forEach(function (it) { if (!it.los) { const w = actieWoorden(tekstVan(it)); if (bw.some(function (x) { return actieLijkt(x, w); })) it.beschermd = true; } });
+  const vw = items.vandaag.filter(function (it) { return it.beschermd; }).map(function (it) { return actieWoorden(tekstVan(it)); });
+  const extra = bijna.filter(function (b, j) {
+    const dub = vw.some(function (v) { return actieLijkt(bw[j], v); });
+    if (dub) { if (zoneVan[b.regels[0]] === 'acties') verder.acties++; else verder.later++; }
+    return !dub;
+  });
+  // grenzen: Vandaag ≤ 5, Goed om te weten ≤ 3 (losse tekstregels zonder bolletje tellen niet als punt; beschermde blijven altijd)
   const houd = { vandaag: [], weten: [] }, weg = { vandaag: [], weten: [] };
   ['vandaag', 'weten'].forEach(function (z) {
     let n = 0;
-    items[z].forEach(function (it) { if (it.los) { houd[z].push(it); return; } if (n < max[z]) { houd[z].push(it); n++; } else weg[z].push(it); });
-  });
-  // een beschermd punt dat al onder Vandaag staat (zelfde zaak) niet dubbel; anders zichtbaar, buiten de grenzen om
-  const vw = items.vandaag.filter(function (it) { return !it.los; }).map(function (it) { return actieWoorden(it.regels.map(function (i) { return r[i]; }).join(' ')); });
-  const extra = bijna.filter(function (b) {
-    const w = actieWoorden(b.tekst || b.regels.map(function (i) { return r[i]; }).join(' '));
-    const dub = vw.some(function (v) { return actieLijkt(w, v); });
-    if (dub) { if (zoneVan[b.regels[0]] === 'acties') verder.acties++; else verder.later++; }
-    return !dub;
+    items[z].forEach(function (it) {
+      if (it.los) { houd[z].push(it); return; }
+      if (it.beschermd || n < max[z]) { houd[z].push(it); n++; } else weg[z].push(it);
+    });
   });
   // 3. woordgrens op het zichtbare deel (platte woorden, zonder herkomstzin/links): eerst Goed om te weten, dan Vandaag van achteraf
   const vast = r.reduce(function (s, x, i) { return s + (zicht[i] ? kleinWoorden(x) : 0); }, 0)
@@ -609,11 +615,12 @@ function klein(tekst, o) {
     + extra.reduce(function (s, b) { return s + b.woorden; }, 0);
   const som = function () { return vast + houd.vandaag.concat(houd.weten).reduce(function (s, it) { return s + it.woorden; }, 0); };
   const echte = function (z) { return houd[z].filter(function (it) { return !it.los; }); };
+  const weghaalbaar = function (z) { return houd[z].filter(function (it) { return !it.los && !it.beschermd; }); };
   let ingegrepen = weg.vandaag.length + weg.weten.length > 0, woordenWeg = 0;
   while (som() > max.woorden) {
-    const z = echte('weten').length ? 'weten' : echte('vandaag').length > (extra.length ? 0 : 1) ? 'vandaag' : null;
+    const z = weghaalbaar('weten').length ? 'weten' : weghaalbaar('vandaag').length && echte('vandaag').length + extra.length > 1 ? 'vandaag' : null;
     if (!z) break;
-    const l = echte(z), it = l[l.length - 1];
+    const l = weghaalbaar(z), it = l[l.length - 1];
     houd[z].splice(houd[z].indexOf(it), 1); weg[z].unshift(it); woordenWeg += it.woorden; ingegrepen = true;
   }
   verder.vandaag = weg.vandaag.length; verder.weten = weg.weten.length;
