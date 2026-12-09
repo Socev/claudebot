@@ -13381,14 +13381,20 @@ function appVjGroepRoute(req, res, d) {
 // seintje. Eén keer per moment, ook over een herstart heen (vj-seintje.json); alleen de actieve kant (appPushAlle).
 const APP_VJ_SEINT_PAD = path.join(APP_DATA, 'vj-seintje.json');
 const APP_VJ_SEINT_VENSTER_MS = 5 * 60 * 1000;
-async function appVjSeintTik(nu) {
+async function appVjSeintTik(nu, terugvalM) {
   if (!vjMoment || !vjGroep) return null;
-  const m = vjMoment.laatsteMoment(nu);
-  if (m == null || nu - m > APP_VJ_SEINT_VENSTER_MS) return null;
+  const m = terugvalM || vjMoment.laatsteMoment(nu);   // wv4739: terugvalM = het overgeslagen 17:15-moment (alsnog, om 20:00)
+  if (m == null || (!terugvalM && nu - m > APP_VJ_SEINT_VENSTER_MS)) return null;
   const st = appLeesJson(APP_VJ_SEINT_PAD, null) || {};
-  if (st.moment === new Date(m).toISOString() || appStaat.vjSeintBezig) return null;
+  if ((!terugvalM && st.moment === new Date(m).toISOString()) || appStaat.vjSeintBezig) return null;
   appStaat.vjSeintBezig = true;
   try {
+    // wv4739 (K2): het derde moment (17:15) vervalt als de rit naar huis vast te stellen is; Onderweg biedt Voor jou dan in de auto aan
+    if (!terugvalM && typeof telRitSeintjeOverslaan === 'function' && await telRitSeintjeOverslaan(m)) {
+      appSchrijfJson(APP_VJ_SEINT_PAD, { moment: new Date(m).toISOString(), zin: null, n: 0, op: new Date(nu).toISOString(), overgeslagen: 'rit' });
+      console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), overgeslagen: 'rit' }));
+      return { zin: null, overgeslagen: 'rit' };
+    }
     const vorig = vjMoment.laatsteMoment(m - 1000);
     const punten = await appVjPunten();
     const vandaag = appYmd(nu), verplaatst = appVjVerplaatst();
@@ -13410,7 +13416,7 @@ async function appVjSeintTik(nu) {
     return { zin: zin, apparaten: r.length, ok: ok };
   } catch (e) { logError('voor-jou-seintje', e); return null; } finally { appStaat.vjSeintBezig = false; }
 }
-if (APP_ECHT) { const t = setInterval(function () { appVjSeintTik(Date.now()).catch(function (e) { logError('voor-jou-seintje', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }
+if (APP_ECHT) { const t = setInterval(function () { appVjSeintTik(Date.now()).catch(function (e) { logError('voor-jou-seintje', e); }); if (typeof telRitTerugvalTik === 'function') telRitTerugvalTik(Date.now()).catch(function (e) { logError('rit-ronde', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }   // wv4739: + de 20:00-terugval
 // Telling voor /app/nieuw en Agents: zichtbare punten (en hoeveel met een deadline binnen 48 u) voor dit apparaat
 // wv4366: met de splitsing aan alleen Davids werk
 async function appVjTelling(a) {
@@ -14089,6 +14095,11 @@ async function appVoorJouKeuze(req, res, a, d) {
   try { appStaat.vjCache = null; punten = await appVjPunten(); } catch (e) { logError('app-voor-jou', e); return appWeiger(res, 503, 'de lijst is nu niet te lezen; probeer het zo opnieuw', 'voor-jou lezen'); }
   const p = punten.find(function (x) { return x.id === id; });
   if (!p) return appWeiger(res, 404, 'dit punt staat niet (meer) in je lijst; ververs', 'voor-jou ' + id + ' weg');
+  // wv4739 (Codex MOET 1): Gedaan uit de auto bindt aan de kaarttekst die David hoorde en eist een niet-gevoelige doe-kaart, op deze verse lezing
+  if (d.tekst_id !== undefined && (keuze !== 'gedaan' || typeof telDoenKaart !== 'function' || !(function () { const k = telDoenKaart(p); return k && !k.gevoelig && k.tekst_id === d.tekst_id; })())) {
+    res._app.reden = 'voor-jou gedaan #' + id + ' -> tekst gewijzigd of gevoelig (onderweg)';
+    return appStuur(res, 409, { ok: false, fout: 'deze kaart is intussen veranderd; lees hem opnieuw', tekst_gewijzigd: true });
+  }
   let body;
   const t = appStaat.vjTerug[id];
   // Fable wv335 #3: elke app-keuze krijgt een herkomstregel als bewijs (geen tekst van David); de beheerronde leest daaraan af
@@ -19714,6 +19725,7 @@ function telGeldig(x, nu) { return !!(x && x.actief && Date.parse(x.verloopt) > 
 // wv3700: extra velden voor Onderweg (Tasker krijgt ze niet): de spreektekst, of hij op een wedervraag eindigt, of er een Ja/Nee-vraag
 // in de app staat, en of er een deel "Verder in de app" was
 function telOnderwegVelden(x) {
+  if (x.rit_ronde) return { tekst: String(x.aankondiging || '').slice(0, 2000), wedervraag: 'nee', snel: 'nee', knopvraag: 'nee', rest: 'nee', vraagzin: '', vraag_job: '', vraag_hash: '', vraag_gevoelig: '', rit_ronde: 'ja', rit_n: x.rit_n || 0 };   // wv4739
   const s = String(x.spreek || '');
   const knop = /(^|\n)Ik heb een vraag voor je in [^\n]*\.$/.test(s);
   const kern = s.replace(/(^|\n)Ik heb een vraag voor je in [^\n]*\.$/, '').trim();
@@ -19787,7 +19799,7 @@ function telVolgende(apparaat) {
   const eigen = open.find(function (x) { return x.soort !== 'zelf'; });
   if (eigen) return eigen;
   // uit zichzelf: meteen, dan één herhaling na TEL_ZELF_HERHAAL_MS; daarna alleen nog met een tik af te spelen (deel n)
-  return open.find(function (x) { return (x.aangeboden_n || 0) < (x.ochtend ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+  return open.find(function (x) { return (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
 }
 // Wat hardop gaat: alles tot een regel "Verder in de app:" (of "Verder in Telegram:"), zonder de VRAAG AAN DAVID-regel
 // (daarvoor één zin aan het eind), met de regels van Voorlezen in de app. Deterministisch, geen model.
@@ -19805,6 +19817,7 @@ function telSpreektekst(antwoord, waar) {
 }
 function telDelen(x) {
   if (x.ochtend) return ['(ochtendbericht)'];   // wv4152: één deel, de bewaarde mp3 van de briefing (geen stem)
+  if (x.rit_ronde && ritRonde) return [ritRonde.OUD_DEEL];   // wv4739: Onderweg 6.8 vraagt geen deel; tik = de ronde
   if (!telStaat.delen[x.id]) {
     let d = appVoorleesDelen(x.spreek || TEL_AFZEGGEN);
     if (d.length > TEL_DELEN_MAX) { d = d.slice(0, TEL_DELEN_MAX); d[TEL_DELEN_MAX - 1] += ' De rest staat in de app.'; }
@@ -20030,6 +20043,11 @@ function telBeurt(req, res, t) {
   // wv4016: kop X-Tel-Bij: <stem van een stuk> = 🎤 Reageer op een punt of vraag van de gespreksbriefing (alleen Onderweg; niet met snel of kies)
   const bij = req.headers['x-tel-bij'] !== undefined ? String(req.headers['x-tel-bij']).trim() : null;
   if (bij !== null && (!/^[a-f0-9]{12}$/.test(bij) || telSoort(t) !== 'onderweg' || snel || kies)) return weg(404, 'onbekend', 'bij: ' + (telSoort(t) !== 'onderweg' ? 'geen onderweg-sleutel' : 'kop'));
+  // wv4739 (K2): kop X-Tel-Kaart: <id>.<tekst_id> = een gesproken antwoord op die Voor jou-kaart in de rit-ronde (ja/nee/gedaan/later/herhaal);
+  // nooit een Socev-beurt (zie telKaartWoord)
+  const kaartKop = req.headers['x-tel-kaart'] !== undefined ? String(req.headers['x-tel-kaart']).trim() : null;
+  const kaartM = kaartKop !== null ? /^([1-9]\d{0,8})\.([a-f0-9]{8})$/.exec(kaartKop) : null;
+  if (kaartKop !== null && (!kaartM || telSoort(t) !== 'onderweg' || snel || kies || bij !== null || !ritRonde)) return weg(404, 'onbekend', 'kaart: ' + (telSoort(t) !== 'onderweg' ? 'geen onderweg-sleutel' : 'kop'));
   if (!telSessieOk(t)) return weg(423, 'open eerst even de Socev-app', 'geen app-sessie');
   const ct = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const tekstSoort = ct === 'text/plain';
@@ -20040,7 +20058,9 @@ function telBeurt(req, res, t) {
   if (lengte !== null && lengte > max) return weg(413, tekstSoort ? 'te lang (hooguit ' + TEL_TEKST_MAX + ' tekens)' : 'opname te groot (hooguit 5 MB)', 'te groot ' + lengte);
   const lopend = telRij().filter(function (x) { return x.soort === 'bezig'; }).length + telStaat.inBehandeling;
   if (lopend >= TEL_LOPEND_MAX) return weg(429, 'Socev is nog bezig met je vorige vragen', 'grens lopend');
-  if (snel) {
+  if (kaartM) {   // wv4739: eigen grens, telt niet als vraag
+    if (!appTeller('tel-kaartwoord', TEL_KAARTWOORD_PER_UUR, 3600000)) return weg(429, 'te vaak dit uur; tik op de knoppen', 'grens kaartwoord');
+  } else if (snel) {
     const zs = telSnelKan(t);
     if (zs) return weg(zs[0], zs[1], zs[2]);
     if (!appTeller('tel-snel', TEL_SNEL_PER_UUR, 3600000)) return weg(429, 'te veel snelle vragen dit uur', 'grens snel uur');
@@ -20093,6 +20113,7 @@ function telBeurt(req, res, t) {
       if (!tekst || !/[\p{L}\p{N}]/u.test(tekst)) return telWeiger(res, 422, 'ik heb je niet verstaan', 'niets verstaan');
       if (telUit()) return telWeiger(res, 503, 'de telefoonkoppeling staat uit (noodstop)', 'uit (tijdens het verzoek)');
       if (!(await appRolOk())) return telWeiger(res, 503, 'Socev draait nu op de andere kant; probeer het zo opnieuw', 'rol passief (tijdens)');
+      if (kaartM) return telKaartWoordStem(req, res, t, Number(kaartM[1]), kaartM[2], tekst);   // wv4739
       if (snel) return telSnelStart(res, t, tekst, k);   // wv3826
       if (kies && telKiesSnelMag(t, tekst)) return telKiesStart(res, t, tekst, k);   // wv3878; anders meteen een gewone beurt
       if (kies) k.kies = 'socev';
@@ -20149,6 +20170,7 @@ function telUitRoute(req, res, t) {
     if (q.get('lijst') === 'gesprek') return telGesprekRoute(req, res, t);   // wv4016: de briefing als gesprek
     if (q.get('lijst') === 'gesprekstem') return telGesprekStem(req, res, t, String(q.get('s') || ''));
     if (q.get('lijst') === 'tik') return telTikRoute(req, res, t, q);   // wv4016: een tik op JA/NEE = de knopdruk (niet gevoelig)
+    if (q.get('lijst') === 'woord') return telKaartWoordRoute(req, res, t, q);   // wv4739: GEDAAN / JA / NEE in de rit-ronde (zelfde functie als de stem)
     if (q.get('lijst') === 'herhaal') return telHerhaalRoute(req, res, t, q);   // wv4017: eerste tik op JA bij een ✅-voorstel = de herhaalzin
     return telWeiger(res, 400, 'onbekende lijst', 'lijst');
   }
@@ -20161,6 +20183,7 @@ function telUitRoute(req, res, t) {
   telOpruim();
   telTelefoonMeldt(t, q);
   if (q.has('plek') && telStaat.plek[t.id].auto) telOchtendAanbod(t).catch(function (e) { logError('tel-ochtend', e); });   // wv4152
+  if (telSoort(t) === 'onderweg' && typeof telRitRondeLus === 'function') telRitRondeLus(t, q).catch(function (e) { logError('rit-ronde', e); });   // wv4739 (K2)
   const x = telVolgende(t.id);
   if (x) { res._tel.stil = false; res._tel.reden = 'item ' + x.soort; return telStuur(res, 200, telUitgifte(x)); }
   if (!w || telStaat.gestopt) return telStuur(res, 200, { ok: true, bezig: telBezig(t.id) });
@@ -20475,6 +20498,200 @@ function telOchtendStand() {
   Object.keys(j.dagen).forEach(function (d) { if (d > grens) Object.keys(n).forEach(function (v) { if (j.dagen[d] && j.dagen[d][v]) n[v]++; }); });
   return { uit: j.uit === true, vandaag: j.dagen[vandaag] || null, dagen_14: n };
 }
+// ── wv4739 (systeemreview 8-12, keuze 2 = K2; David koos 9-12-2026 08:18 "in de auto naar huis"): Voor jou in de auto naar huis ──────
+// Ontwerp, meting en review: mk-scripts/systeemreview-0812/bouw/k2/. Pure kant + dagbestand: rit-ronde.js. Hier de haken:
+//   telRitRondeLus  (/tel-lus, Onderweg): versie van vandaag vastleggen; bij plek=Auto het aanbod wegen (één item 'zelf' met rit_ronde,
+//                   zoals het ochtendaanbod; tik in Onderweg 6.8 = de Voor jou-ronde; nooit vanzelf voorlezen)
+//   telDoenKaart    een doe-kaart zoals Onderweg hem krijgt (GEDAAN | LATER; gevoelig = alleen noemen, "bevestig je in de app")
+//   telKaartWoord   ja/nee/gedaan uit de auto (tik: lijst=woord; stem: X-Tel-Kaart op /tel/beurt) = precies de app-knop via telViaApp
+//                   (appVoorJouKnop / appVoorJouKeuze met tekst_id, Codex MOET 1); later/herhaal = alleen een antwoord terug
+//   telRitSeintjeOverslaan / telRitTerugvalTik  het 17:15-seintje vervalt bij een vast te stellen rit; terugval om 20:00
+// Toets: test/rit-ronde.test.js (puur) en test/tel-poort.sh § 8k2.
+const ritRonde = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'rit-ronde.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('rit-ronde', e); return null; } })();
+const TEL_RIT_RONDE = path.join(APP_DATA, 'rit-ronde.json');
+const ritRondeBestand = ritRonde ? ritRonde.maak({
+  lees: function () { try { return appLeesStreng(TEL_RIT_RONDE, { versie: 1, dagen: {} }); } catch (e) { logError('rit-ronde', e); return null; } },   // onleesbaar = niets (fail-closed)
+  schrijf: function (j) { appSchrijfJson(TEL_RIT_RONDE, j); }
+}) : null;
+const TEL_KAARTWOORD_PER_UUR = 60;
+const TEL_RIT_ELKE_MS = 30 * 1000;
+appStaat.tellers['tel-kaartwoord'] = [];
+telStaat.ritAfweging = {};
+
+// Een doe-kaart (soort doen) zoals Onderweg hem krijgt; null = hoort niet in de auto (dicht, onzichtbaar, per vraag)
+function telDoenKaart(p) {
+  if (!p || p.soort !== 'doen' || p.status !== 'open' || !appVjZichtbaar(p, appYmd(Date.now()))) return null;
+  const titel = appKort(appVjGewoon(appVjOpmaakWeg(p.titel)), 160), waarom = p.waarom ? appKort(appVjGewoon(appVjOpmaakWeg(p.waarom)), 900) : null;
+  const h = p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
+  const vw = p.voorwaarde && typeof p.voorwaarde === 'object' ? p.voorwaarde : null;
+  let gev = appGevoelig(titel + (waarom ? '\n' + waarom : ''));
+  if (gev === null && h.grondwet === true) gev = 'grondwet';
+  if (gev === null && ((vw && vw.veld === 'sleutel') || /sleutel/i.test(String(p.doel || h.doel || '')))) gev = 'sleutels';
+  return { id: p.id, soort: 'doen', titel: titel, vraag: null, voorstel: null, deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) ? p.deadline : null,
+    tekst_id: appSha(String(p.titel || '') + '\n' + String(p.waarom || '')).slice(0, 8), waarom: waarom, gevoelig: gev !== null, reden: gev, kanaal: null };
+}
+async function telDoenKaartVers(id) {
+  appStaat.vjCache = null;
+  const punten = await appVjPunten();
+  return telDoenKaart(punten.find(function (x) { return x && x.id === id; }));
+}
+// Hoeveel kaarten kan hij in de auto afhandelen (niet gevoelig, Ja/Nee met knop of doe-kaart)?
+async function telRitKaartenN() {
+  const punten = await appVjPunten();
+  let afMap = {};
+  try { afMap = (await appVjAfgeleid(punten, Date.now())).map || {}; } catch (e) { logError('rit-ronde', e); }
+  const vandaag = appYmd(Date.now());
+  let n = 0;
+  for (const p of punten) {
+    if (n >= TEL_VOORJOU_MAX) break;
+    if (!p || !appVjZichtbaar(p, vandaag)) continue;
+    let k = null;
+    try { k = p.soort === 'doen' ? telDoenKaart(p) : p.soort === 'besluit' ? await telVjKaart(p, afMap) : null; } catch (e) { continue; }
+    if (k && !k.gevoelig) n++;
+  }
+  return n;
+}
+// De laatste locatiemelding op of vóór t (ms): {klasse, gemeten}
+async function telRitLocatie(t) {
+  const iso = new Date(t).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(iso)) return null;
+  const r = await eindjesSql("select klasse, gemeten from secondbrain.locatie where gemeten <= '" + iso + "'::timestamptz and gemeten > '" + iso + "'::timestamptz - interval '3 hours' order by gemeten desc limit 1");
+  const x = r && r[0];
+  return x ? { klasse: String(x.klasse || ''), gemeten: Date.parse(x.gemeten) } : null;
+}
+function telRitNuMs() { return Date.now(); }   // tel-poort § 8k2 zet de klok vast
+async function telRitRondeLus(t, q) {
+  if (!ritRonde || !ritRondeBestand) return null;
+  const v = /^[0-9]{1,3}$/.test(String(q.get('v') || '')) ? Number(q.get('v')) : null;
+  if (v) ritRondeBestand.versie(v);
+  if (!(q.has('plek') && telStaat.plek[t.id] && telStaat.plek[t.id].auto)) return null;
+  const nu = telRitNuMs(), dagNu = ritRonde.klok(nu).ymd;
+  if (telUit() || telStaat.gestopt || telStaat.ritLoopt || Date.now() - (telStaat.ritAfweging[t.id] || 0) < TEL_RIT_ELKE_MS) return null;
+  telStaat.ritAfweging[t.id] = Date.now();
+  const o = telRitLaad().open;
+  const basis = { nu: nu, uit: ritRondeBestand.uit(), versie: v, rit: o ? { begin: o.begin } : null, dag: ritRondeBestand.dag(dagNu) || {}, n: 1, loc: { klasse: 'werk', gemeten: o ? o.begin : nu } };
+  const voor = ritRonde.magAanbieden(basis);   // eerst de goedkope voorwaarden (geen databank)
+  if (!voor.ja) return null;
+  telStaat.ritLoopt = true;
+  try {
+    const loc = await telRitLocatie(o.begin + ritRonde.LOC_NA_MS);
+    let n = 0;
+    try { n = await telRitKaartenN(); } catch (e) { logError('rit-ronde', e); return null; }
+    const nu2 = telRitNuMs(), o2 = telRitLaad().open;
+    const a = ritRonde.magAanbieden({ nu: nu2, uit: ritRondeBestand.uit(), versie: v, rit: o2 ? { begin: o2.begin } : null, dag: ritRondeBestand.dag(dagNu) || {}, n: n, loc: loc });
+    if (!a.ja) { if (a.reden !== basis.reden) telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'aanbod niet: ' + a.reden }); return null; }
+    const p = telStaat.plek[t.id];
+    if (!p || !p.auto || Date.now() - p.t > TEL_PLEK_MAX_MS) return null;
+    // eerst vastleggen, dan pas in de rij: na een herstart nooit een tweede aanbod
+    const d = ritRondeBestand.werk(dagNu, function (x) { x.aangeboden = (Array.isArray(x.aangeboden) ? x.aangeboden : []).concat(new Date(nu2).toISOString()); x.n_kaarten = n; return true; });
+    if (!d) return null;
+    const tx = Date.now();
+    const x = { id: crypto.randomBytes(8).toString('hex'), apparaat: t.id, soort: 'zelf', rit_ronde: dagNu, rit_n: n, spreek: ritRonde.OUD_DEEL, rest: false,
+      aankondiging: ritRonde.aankondiging(n), t_start: tx, t_klaar: tx, tot: tx + ritRonde.AANBOD_TTL_MS, k_gelogd: 'nvt' };
+    telRij().push(x);
+    telRijBewaar();
+    telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'aanbod ' + n + ' kaarten' });
+    telWek(t.id);
+    const au = telAudio(x, 0); if (au) au.catch(function () {});
+    return x;
+  } finally { telStaat.ritLoopt = false; }
+}
+function telRitGetikt(x) {
+  if (!ritRondeBestand) return;
+  ritRondeBestand.werk(x.rit_ronde, function (d) { if (d.getikt) return false; d.getikt = new Date().toISOString(); return true; });
+  telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: x.apparaat, reden: 'aanbod getikt' });
+}
+// GET /tel/uit?lijst=woord&id=<kaart>&woord=ja|nee|gedaan&tekst_id=<8 hex> (tik op JA/NEE/GEDAAN in de rit-ronde)
+async function telKaartWoordRoute(req, res, t, q) {
+  if (telSoort(t) !== 'onderweg' || !ritRonde) return telWeiger(res, 404, 'onbekend', 'woord: geen onderweg-sleutel');
+  if (!appTeller('tel-kaartwoord', TEL_KAARTWOORD_PER_UUR, 3600000)) return telWeiger(res, 429, 'te vaak dit uur', 'grens kaartwoord');
+  const id = String(q.get('id') || ''), woord = String(q.get('woord') || ''), tid = String(q.get('tekst_id') || '');
+  if (!/^[1-9]\d{0,8}$/.test(id) || !/^[a-f0-9]{8}$/.test(tid) || ['ja', 'nee', 'gedaan'].indexOf(woord) < 0) return telWeiger(res, 400, 'ongeldige tik', 'woord velden');
+  return telKaartWoord(req, res, t, Number(id), tid, woord, 'tik');
+}
+// POST /tel/beurt met X-Tel-Kaart (na Whisper): alleen een volledige uitspraak uit de vaste lijst telt; anders 422, nooit een beurt
+async function telKaartWoordStem(req, res, t, id, tid, tekst) {
+  const woord = ritRonde.woordUit(tekst);
+  if (!woord) {
+    if (ritRondeBestand) ritRondeBestand.tel('niet_herkend');
+    res._tel.reden = 'kaartwoord niet herkend #' + id;
+    return telStuur(res, 422, { ok: false, niet_herkend: true, fout: 'niet verstaan; zeg ja, nee, gedaan of later, of tik', verstaan: String(tekst).slice(0, 120) });
+  }
+  return telKaartWoord(req, res, t, id, tid, woord, 'stem');
+}
+async function telKaartWoord(req, res, t, id, tid, woord, bron) {
+  if (!(await appRolOk())) return telWeiger(res, 503, 'Socev draait op de reserve', 'rol passief (woord)');
+  let k = null, soort = null;
+  try {
+    k = await telVjKaartVers(id); soort = k ? 'besluit' : null;
+    if (!k) { k = await telDoenKaartVers(id); soort = k ? 'doen' : null; }
+  } catch (e) { logError('rit-ronde', e); return telWeiger(res, 503, 'de lijst is nu niet te lezen', 'woord lezen'); }
+  const telW = function (w) { if (ritRondeBestand) ritRondeBestand.tel(w); };
+  if (!k) { telW('weg'); return telWeiger(res, 409, 'deze kaart staat niet meer open', 'woord kaart weg #' + id); }
+  if (k.tekst_id !== tid) { telW('gewijzigd'); return telStuur(res, 409, { ok: false, fout: 'de kaart is intussen veranderd; lees hem opnieuw', tekst_gewijzigd: true }); }
+  if (!ritRonde.woordPast(woord, soort)) {
+    res._tel.reden = 'woord ' + woord + ' past niet bij ' + soort + ' #' + id;
+    return telStuur(res, 422, { ok: false, niet_herkend: true, fout: soort === 'doen' ? 'zeg gedaan of later' : 'zeg ja, nee of later', woord: woord });
+  }
+  if (woord === 'later' || woord === 'herhaal') { telW(woord); res._tel.reden = 'woord ' + woord + ' #' + id; return telStuur(res, 200, { ok: true, woord: woord }); }
+  if (k.gevoelig) { telW('gevoelig'); res._tel.reden = 'woord: kaart gevoelig ' + (k.reden || '?'); return telStuur(res, 409, { ok: false, fout: 'dit bevestig je in de Socev-app', gevoelig: k.reden || 'onbekend' }); }
+  let reg, a;
+  try { reg = appRegister(); } catch (e) { logError('app-register', e); return telWeiger(res, 503, 'apparaatregister onleesbaar; vraag de machinekamer', 'woord register'); }
+  a = reg.apparaten.find(function (x) { return x && x.id === t.app_apparaat && x.actief && x.credential && x.credential.id; });
+  if (!a) return telWeiger(res, 409, 'je telefoon is in de Socev-app niet meer gekoppeld; bevestig in de app', 'woord: app-apparaat');
+  let u2;
+  if (soort === 'besluit') {
+    const sEcht = telAppSessieVan(t) || { apparaat: a.id, credential: a.credential.id, start: Date.now(), vers_tot: 0, tot: Date.now() + 60000, binding: null };
+    const sKopie = Object.assign({}, sEcht, { credential: a.credential.id, vers_tot: 0, onderweg: t.id, onderweg_tik: true });
+    u2 = await telViaApp(appVoorJouKnop, [req, reg, a, sKopie, { id: k.id, keuze: woord, tekst_id: tid }]);
+    appAudit({ route: '/app/voor-jou/knop', m: 'ONDERWEG', status: u2.status, apparaat: a.id, reden: (bron === 'stem' ? 'stem' : 'tik') + ' via onderweg ' + t.id + ' (rit-ronde): ' + (u2.reden || '') });
+  } else {
+    u2 = await telViaApp(appVoorJouKeuze, [req, a, { id: k.id, keuze: 'gedaan', van: 'open', tekst_id: tid }]);   // Codex MOET 1: tekst_id in dezelfde handeling
+    appAudit({ route: '/app/voor-jou/keuze', m: 'ONDERWEG', status: u2.status, apparaat: a.id, reden: (bron === 'stem' ? 'stem' : 'tik') + ' via onderweg ' + t.id + ' (rit-ronde): ' + (u2.reden || '') });
+  }
+  const ok = u2.status === 200 && u2.j.ok === true;
+  telW(ok ? woord : 'mislukt');
+  const fout = ok ? undefined : u2.j.vers_nodig ? 'dit bevestig je in de Socev-app' : u2.j.tekst_gewijzigd ? 'de kaart is intussen veranderd; lees hem opnieuw' : String(u2.j.fout || 'lukte niet').slice(0, 160);
+  const zin = ok ? (woord === 'gedaan' ? 'Gedaan.' : woord === 'ja' ? 'Ja doorgegeven.' : 'Nee doorgegeven.') : undefined;
+  res._tel.reden = 'woord ' + bron + ' ' + woord + ' #' + id + ' -> ' + u2.status;
+  telStuur(res, ok ? 200 : (u2.status >= 400 ? u2.status : 409), { ok: ok, woord: woord, zin: zin, fout: fout, melding: ok && u2.j.melding ? String(u2.j.melding).slice(0, 200) : undefined, gevoelig: u2.j.vers_nodig ? 'onbekend' : undefined });
+}
+// Het 17:15-seintje: overslaan als de rit vast te stellen is (werkdag, vandaag op de praktijk, Onderweg ≥ 6.8 meldde zich vandaag)
+async function telRitSeintjeOverslaan(m) {
+  if (!ritRonde || !ritRondeBestand || !vjMoment || telUit()) return false;
+  const k = ritRonde.klok(m);
+  const wd = new Date(Date.UTC(Number(k.ymd.slice(0, 4)), Number(k.ymd.slice(5, 7)) - 1, Number(k.ymd.slice(8, 10)))).getUTCDay();
+  if (!ritRonde.isDerdeMoment(m, vjMoment.momentenVan(wd))) return false;
+  const dag = ritRondeBestand.dag(k.ymd);
+  if (!dag || ritRondeBestand.uit()) return false;
+  const actief = (function () { try { return telRegister().apparaten.some(function (x) { return x && telGeldig(x) && telSoort(x) === 'onderweg'; }); } catch (e) { return false; } })();
+  if (!actief || !(Number(dag.versie) >= ritRonde.VERSIE_MIN) || !k.werkdag) return false;
+  let praktijk = false;
+  try {
+    const r = await eindjesSql("select count(*)::int as n from secondbrain.locatie where klasse = 'werk' and gemeten >= (date_trunc('day', now() at time zone 'Europe/Amsterdam') at time zone 'Europe/Amsterdam')");
+    praktijk = Number(r && r[0] && r[0].n) > 0;
+  } catch (e) { logError('rit-ronde', e); return false; }   // niet vast te stellen = het gewone seintje
+  if (!ritRonde.seintjeOverslaan({ uit: false, werkdag: k.werkdag, praktijk: praktijk, versieVandaag: dag.versie })) return false;
+  ritRondeBestand.werk(k.ymd, function (d) { d.seintje_overgeslagen = new Date().toISOString(); d.moment = new Date(m).toISOString(); return true; });
+  return true;
+}
+// Terugval: 17:15 overgeslagen en om 20:00 nog geen aanbod (rit niet gezien) = alsnog het gewone seintje (één keer)
+async function telRitTerugvalTik(nu) {
+  if (!ritRonde || !ritRondeBestand || telStaat.ritTerugvalBezig) return null;
+  const ymd = ritRonde.klok(nu).ymd, dag = ritRondeBestand.dag(ymd);
+  if (!dag || !ritRonde.terugvalNu(nu, dag)) return null;
+  const m = Date.parse(dag.moment || '');
+  if (!Number.isFinite(m)) return null;
+  telStaat.ritTerugvalBezig = true;
+  try {
+    const d = ritRondeBestand.werk(ymd, function (x) { if (x.terugval) return false; x.terugval = new Date(nu).toISOString(); return true; });   // eerst vastleggen: nooit twee keer
+    if (!d) return null;
+    const r = await appVjSeintTik(nu, m);
+    telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: null, reden: 'terugval seintje ' + (r && r.zin ? 'verstuurd' : 'niets nieuws') });
+    return r;
+  } finally { telStaat.ritTerugvalBezig = false; }
+}
+// ── einde wv4739 ──
 async function telVoorJou(req, res, t) {
   if (telSoort(t) !== 'onderweg') return telWeiger(res, 404, 'onbekend', 'voorjou: geen onderweg-sleutel');
   if (!telSessieOk(t)) return telWeiger(res, 423, 'open eerst even de Socev-app', 'geen app-sessie (voorjou)');
@@ -20484,11 +20701,12 @@ async function telVoorJou(req, res, t) {
   try { punten = await appVjPunten(); } catch (e) { logError('tel-voorjou', e); return telWeiger(res, 503, 'de lijst is nu niet te lezen', 'voorjou lezen'); }
   try { afMap = (await appVjAfgeleid(punten, Date.now())).map || {}; } catch (e) { logError('tel-voorjou', e); }
   const vandaag = appYmd(Date.now()), lijst = [];
-  const open = punten.filter(function (p) { return p && p.soort === 'besluit' && appVjZichtbaar(p, vandaag); });
+  const metDoen = /^(?:\?|.*&)met=doen(?:&|$)/.test(String(req.url || '').replace(/^[^?]*/, ''));   // wv4739: Onderweg 6.8 (rit-ronde) wil ook de doe-kaarten
+  const open = punten.filter(function (p) { return p && (p.soort === 'besluit' || (metDoen && p.soort === 'doen')) && appVjZichtbaar(p, vandaag); });
   for (const p of open) {
     if (lijst.length >= TEL_VOORJOU_MAX) break;
     let k;
-    try { k = await telVjKaart(p, afMap); } catch (e) { logError('tel-voorjou', e); continue; }
+    try { k = p.soort === 'doen' ? telDoenKaart(p) : await telVjKaart(p, afMap); } catch (e) { logError('tel-voorjou', e); continue; }
     if (!k) continue;
     const vs = telVoorstelVan(p.id);   // wv3771: wat er in de auto al klaargezet is (alleen als het nog op deze tekst slaat)
     lijst.push(Object.assign(k, { auto: vs && vs.tekst_id === k.tekst_id ? vs.keuze : null }));
@@ -20596,7 +20814,7 @@ async function telKaartStem(req, res, t, idTekst) {
   if (!/^[1-9]\d{0,8}$/.test(idTekst)) return telWeiger(res, 400, 'ongeldige kaart', 'kaartstem id');
   if (!(await appRolOk())) return telWeiger(res, 503, 'Socev draait op de reserve', 'rol passief (kaartstem)');
   let k;
-  try { k = await telVjKaartVers(Number(idTekst)); } catch (e) { logError('tel-kaartstem', e); return telWeiger(res, 503, 'de lijst is nu niet te lezen', 'kaartstem lezen'); }
+  try { k = await telVjKaartVers(Number(idTekst)); if (!k && typeof telDoenKaartVers === 'function') k = await telDoenKaartVers(Number(idTekst)); } catch (e) { logError('tel-kaartstem', e); return telWeiger(res, 503, 'de lijst is nu niet te lezen', 'kaartstem lezen'); }   // wv4739: ook een doe-kaart
   if (!k) return telWeiger(res, 404, 'deze kaart staat niet meer open', 'kaartstem kaart weg');
   const zin = function (x) { x = String(x || '').trim(); return x && !/[.?!]$/.test(x) ? x + '.' : x; };
   // wv4016: titel + waarom + vraag + voorstel (David: "alleen de titel, waar ik niks aan heb"); geheugen op de uitgesproken tekst (Codex ZOU 2)
@@ -20858,7 +21076,7 @@ function telGespeeld(req, res, t, id) {
   if (!x) return telWeiger(res, 404, 'onbekend', 'onbekend item');
   if (x.soort === 'bezig') return telWeiger(res, 409, 'nog niet klaar', 'gespeeld op een lopende beurt');   // Fable #4
   const al = !!x.gespeeld;
-  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); }
+  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if (x.rit_ronde && typeof telRitGetikt === 'function') telRitGetikt(x); }
   delete telStaat.audio[x.id];
   res._tel.reden = al ? 'gespeeld (al)' : 'gespeeld';
   res._tel.stil = false;
@@ -20942,7 +21160,8 @@ function telInfo() {
     onderweg: ow ? Object.assign({ verloopt: ow.verloopt, luistert: telLuistert(ow.id), versie: telStaat.telefoon[ow.id] ? telStaat.telefoon[ow.id].versie : null, vingerja: !!ow.vinger_pub }, telRitNu()) : null,   // wv3700; wv3779: rijdt/sinds; wv3862
     beurten_lopend: rij.filter(function (x) { return x.soort === 'bezig'; }).length, items_klaar: rij.filter(function (x) { return x.soort !== 'bezig' && !x.gespeeld; }).length,
     zelf: Object.assign({ aanwezig: (function () { try { const w = telAanwezig(); return w.ok ? 'ja' : w.reden; } catch (e) { return 'fout'; } })() }, telStaat.zelf),
-    ochtend: (function () { try { return telOchtendStand(); } catch (e) { return { fout: true }; } })() };   // wv4152
+    ochtend: (function () { try { return telOchtendStand(); } catch (e) { return { fout: true }; } })(),   // wv4152
+    rit_ronde: (function () { try { return ritRondeBestand ? ritRondeBestand.stand() : null; } catch (e) { return { fout: true }; } })() };   // wv4739
 }
 // Bij afsluiten (SIGTERM van uitrol.sh of de supervisor): elke open lange vraag een leeg antwoord, dan pas het standaardgedrag.
 function telAfsluiten() {

@@ -565,6 +565,10 @@ jobs:
         run: |
           node tools/klokken.js --toets
           node --test test/klokken.test.js
+      # Voor jou in de auto naar huis (wv4739, systeemreview K2): het gesproken woord, het aanbod, het 17:15-seintje (puur; de routes in tel-poort.sh § 8k2).
+      - name: "rit-ronde (wv4739, K2)"
+        if: ${{ !cancelled() }}
+        run: node --test test/rit-ronde.test.js
       # server.js opdelen (wv4733, systeemreview C1g): App-blokken in server-delen/<naam>.js (tools/knip-deel.js). ESLint no-undef op server.js en
       # elk deel (een naam die een deel uit server.js gebruikt moet in zijn kop staan), elk deel één keer geladen, staart = wat server.js uitpakt.
       # --halen installeert ESLint 10.16.0 in /tmp/knip-eslint als hij er niet is (op de pod staat hij in de npx-cache). Plus de toetsen van het

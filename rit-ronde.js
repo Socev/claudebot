@@ -1,0 +1,166 @@
+'use strict';
+// wv4739 (systeemreview 8-12, keuze 2 = K2; David koos 9-12-2026 08:18 "in de auto naar huis" als derde vaste moment, vraag-id 54883803).
+// Voor jou in de auto naar huis: geen klok, maar de rit van de praktijk naar huis. Ontwerp + meting + review:
+// mk-scripts/systeemreview-0812/bouw/k2/ (ontwerp.md, meet.py: rit naar huis 12 van 12 praktijkdagen gezien, 0–1 min na de laatste
+// locatie "werk"). Dit bestand is de pure kant + het dagbestand; server.js levert de haken (aanbod in de /tel-lus, kaarten, antwoord).
+//   - aanbod: werkdag, 14:30–22:59, rit ≥ 2 min oud, vertrokken van de praktijk (laatste locatie op/vóór ritbegin + 2 min = werk en ≤ 30
+//     min ouder dan het ritbegin), Onderweg ≥ 6.8 (versionCode 22), ≥ 1 kaart die in de auto af kan; ≤ 2 per dag, de tweede alleen als
+//     de eerste niet getikt is en ≥ 15 min later.
+//   - stem: alleen een volledige uitspraak uit een vaste lijst telt (woordUit); al het andere = niet herkend, nooit een beurt of knopdruk.
+//   - 17:15: het Voor jou-seintje vervalt als de rit vast te stellen is; terugval om 20:00 als er die dag geen aanbod kwam.
+// Opslag rit-ronde.json (0600 via io.schrijf, 60 dagen): per dag alleen tijden en tellingen, geen kaartinhoud. Uit zonder uitrol: {"uit": true}.
+
+const VERSIE_MIN = 22;                 // Onderweg 6.8
+const VAN_MIN = 14 * 60 + 30, TOT_MIN = 23 * 60;   // 14:30 t/m 22:59 (Nederlandse tijd); nooit na 23:00
+const RIT_MIN_MS = 2 * 60 * 1000;      // geen in-/uitstappen
+const LOC_VOOR_MS = 30 * 60 * 1000;    // laatste locatie hooguit 30 min ouder dan het ritbegin
+const LOC_NA_MS = 2 * 60 * 1000;       // ... en hooguit 2 min na het ritbegin (de locatielus meldt bij vertrek)
+const TWEEDE_NA_MS = 15 * 60 * 1000;
+const MAX_PER_DAG = 2;
+const TERUGVAL_MIN = 20 * 60;          // 20:00
+const DAGEN = 60;
+const AANBOD_TTL_MS = 20 * 60 * 1000;
+
+const FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
+function klok(ms) {
+  const o = {};
+  FMT.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+  return { ymd: o.year + '-' + o.month + '-' + o.day, min: Number(o.hour) * 60 + Number(o.minute), werkdag: ['Sat', 'Sun'].indexOf(o.weekday) < 0 };
+}
+
+// ── de stem: de hele uitspraak moet één van deze zijn (na wegpoetsen van leestekens, hoofdletters en een beleefdheidswoord) ──
+const WOORDEN = {
+  ja: ['ja', 'jawel', 'ja graag', 'graag', 'ja doe maar', 'doe maar', 'akkoord', 'ja akkoord', 'ja prima', 'prima', 'ja is goed', 'is goed', 'ja hoor', 'ok', 'oke', 'okay'],
+  nee: ['nee', 'neen', 'nee dank je', 'nee dankje', 'nee dankjewel', 'nee dank je wel', 'niet doen', 'nee niet doen', 'liever niet', 'nee liever niet'],
+  gedaan: ['gedaan', 'is gedaan', 'al gedaan', 'dat is gedaan', 'heb ik gedaan', 'klaar', 'is klaar', 'afgevinkt', 'afvinken', 'vink af'],
+  later: ['later', 'straks', 'volgende', 'de volgende', 'sla over', 'overslaan', 'skip', 'nu niet', 'niet nu', 'volgende kaart'],
+  herhaal: ['herhaal', 'herhalen', 'nog een keer', 'nog eens', 'opnieuw', 'wat zei je', 'sorry']
+};
+const OPVUL = /^(?:eh+|uh+|ehm|hm+|nou|oke|ok|okay)\s+/;
+function poets(tekst) {
+  return String(tekst || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[.,!?;:"'“”‘’()…-]+/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\s+(?:alsjeblieft|alstublieft|dank je|dankjewel|bedankt)$/, '');
+}
+// 'ja' | 'nee' | 'gedaan' | 'later' | 'herhaal' | null. Hooguit vier woorden; "ja nee" of een zin = null.
+function woordUit(tekst) {
+  const s = poets(tekst);
+  if (!s || s.split(' ').length > 4) return null;
+  const treffers = Object.keys(WOORDEN).filter(function (k) { return WOORDEN[k].indexOf(s) >= 0; });
+  if (treffers.length === 1) return treffers[0];
+  // "eh ja", "nou nee": één opvulwoord vooraan mag (maar "ja nee" niet: dat is twee antwoorden)
+  const z = s.replace(OPVUL, '');
+  if (z !== s && !/^(?:ja|nee)\b/.test(s)) {
+    const t2 = Object.keys(WOORDEN).filter(function (k) { return WOORDEN[k].indexOf(z) >= 0; });
+    if (t2.length === 1) return t2[0];
+  }
+  return null;
+}
+// Past het woord bij de kaart? besluit: ja/nee/later/herhaal; doen: gedaan/later/herhaal
+function woordPast(woord, soort) {
+  if (woord === 'later' || woord === 'herhaal') return true;
+  return soort === 'doen' ? woord === 'gedaan' : (woord === 'ja' || woord === 'nee');
+}
+
+// ── het aanbod ──
+// a: {nu, uit, versie, rit: {begin}|null, loc: {klasse, gemeten(ms)}|null, dag: {aangeboden: [iso], getikt}, n}
+// → {ja: true} of {ja: false, reden}
+function magAanbieden(a) {
+  const nu = a.nu, k = klok(nu);
+  if (a.uit) return { ja: false, reden: 'uit' };
+  if (!k.werkdag) return { ja: false, reden: 'weekend' };
+  if (k.min < VAN_MIN || k.min >= TOT_MIN) return { ja: false, reden: 'tijd' };
+  if (!(Number(a.versie) >= VERSIE_MIN)) return { ja: false, reden: 'versie' };
+  if (!a.rit || !Number.isFinite(a.rit.begin)) return { ja: false, reden: 'geen rit' };
+  if (nu - a.rit.begin < RIT_MIN_MS) return { ja: false, reden: 'rit te kort' };
+  const dag = a.dag || {}, eerder = Array.isArray(dag.aangeboden) ? dag.aangeboden.map(Date.parse).filter(Number.isFinite) : [];
+  if (eerder.length >= MAX_PER_DAG) return { ja: false, reden: 'genoeg vandaag' };
+  if (eerder.length && (dag.getikt || nu - eerder[eerder.length - 1] < TWEEDE_NA_MS)) return { ja: false, reden: dag.getikt ? 'al getikt' : 'net aangeboden' };
+  if (eerder.some(function (t) { return t >= a.rit.begin; })) return { ja: false, reden: 'deze rit al' };
+  const l = a.loc;
+  if (!l || l.klasse !== 'werk' || !Number.isFinite(l.gemeten)) return { ja: false, reden: 'niet van de praktijk' };
+  if (l.gemeten > a.rit.begin + LOC_NA_MS || a.rit.begin - l.gemeten > LOC_VOOR_MS) return { ja: false, reden: 'locatie te oud' };
+  if (!(a.n >= 1)) return { ja: false, reden: 'geen kaarten' };
+  return { ja: true };
+}
+function aankondiging(n) {
+  return n === 1 ? 'Je hebt één punt in Voor jou. Tik op de knop, dan lees ik het voor.'
+    : 'Je hebt ' + n + ' punten in Voor jou. Tik op de knop, dan lees ik ze voor.';
+}
+// Wat een Onderweg zonder rit-ronde zou horen als hij toch deel 1 vraagt (komt niet voor: versie-eis)
+const OUD_DEEL = 'Open Voor jou op het scherm, dan lees ik je punten voor.';
+
+// ── het 17:15-seintje ──
+// Is dit moment (ms) het derde moment van de dag (17:15)? momenten = vj-moment.momentenVan(weekdag)
+function isDerdeMoment(m, momenten) {
+  const k = klok(m), d = momenten && momenten[2];
+  return !!d && k.min === d[0] * 60 + d[1];
+}
+// a: {uit, werkdag, praktijk (locatie werk vandaag), versieVandaag (hoogste Onderweg-versie die zich vandaag meldde)}
+function seintjeOverslaan(a) {
+  return !a.uit && a.werkdag === true && a.praktijk === true && Number(a.versieVandaag) >= VERSIE_MIN;
+}
+// Terugval: 17:15 overgeslagen, geen aanbod vandaag, 20:00–22:59, nog niet gedaan
+function terugvalNu(nu, dag) {
+  const k = klok(nu);
+  return !!(dag && dag.seintje_overgeslagen && !(Array.isArray(dag.aangeboden) && dag.aangeboden.length) && !dag.terugval &&
+    k.min >= TERUGVAL_MIN && k.min < TOT_MIN);
+}
+
+// ── het dagbestand ── io: {lees() -> json|null (null = onleesbaar), schrijf(json), nu?()}
+function maak(io) {
+  const nuMs = io.nuMs || function () { return Date.now(); };
+  function lees() {
+    const j = io.lees();
+    if (!j || typeof j !== 'object' || !j.dagen || typeof j.dagen !== 'object') return null;
+    return j;
+  }
+  function schrijf(j) {
+    const grens = new Date(nuMs() - DAGEN * 86400000).toISOString().slice(0, 10);
+    Object.keys(j.dagen).forEach(function (d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < grens) delete j.dagen[d]; });
+    io.schrijf(j);
+  }
+  // f(dag, j) mag de dag wijzigen en geeft true als er iets te bewaren is. Onleesbaar = niets (fail-closed).
+  function werk(ymd, f) {
+    const j = lees();
+    if (!j) return null;
+    const d = j.dagen[ymd] = j.dagen[ymd] && typeof j.dagen[ymd] === 'object' ? j.dagen[ymd] : {};
+    const r = f(d, j);
+    if (r) schrijf(j);
+    return d;
+  }
+  function vandaag() { return klok(nuMs()).ymd; }
+  function dag(ymd) { const j = lees(); return j ? (j.dagen[ymd || vandaag()] || {}) : null; }
+  function uit() { const j = lees(); return !j || j.uit === true; }
+  // teller per woord/uitkomst
+  function tel(veld) {
+    return werk(vandaag(), function (d) { d.n = d.n && typeof d.n === 'object' ? d.n : {}; d.n[veld] = (Number(d.n[veld]) || 0) + 1; return true; });
+  }
+  function versie(v) {
+    if (!(Number.isInteger(v) && v > 0 && v < 1000)) return;
+    const d = dag();
+    if (d && Number(d.versie) >= v) return;
+    werk(vandaag(), function (x) { if (Number(x.versie) >= v) return false; x.versie = v; return true; });
+  }
+  function stand() {
+    const j = lees();
+    if (!j) return { leesbaar: false };
+    const v = vandaag(), grens = klok(nuMs() - 14 * 86400000).ymd;
+    const s = { dagen: 0, aangeboden: 0, getikt: 0, overgeslagen: 0, terugval: 0, n: {} };
+    Object.keys(j.dagen).forEach(function (k) {
+      const d = j.dagen[k]; if (k <= grens || !d) return;
+      s.dagen++;
+      if (Array.isArray(d.aangeboden) && d.aangeboden.length) s.aangeboden++;
+      if (d.getikt) s.getikt++;
+      if (d.seintje_overgeslagen) s.overgeslagen++;
+      if (d.terugval) s.terugval++;
+      Object.keys(d.n || {}).forEach(function (w) { s.n[w] = (s.n[w] || 0) + (Number(d.n[w]) || 0); });
+    });
+    return { uit: j.uit === true, vandaag: j.dagen[v] || null, dagen_14: s };
+  }
+  return { lees: lees, werk: werk, dag: dag, uit: uit, tel: tel, versie: versie, stand: stand, vandaag: vandaag };
+}
+
+module.exports = { VERSIE_MIN: VERSIE_MIN, AANBOD_TTL_MS: AANBOD_TTL_MS, OUD_DEEL: OUD_DEEL, LOC_NA_MS: LOC_NA_MS, klok: klok, woordUit: woordUit, woordPast: woordPast,
+  magAanbieden: magAanbieden, aankondiging: aankondiging, isDerdeMoment: isDerdeMoment, seintjeOverslaan: seintjeOverslaan, terugvalNu: terugvalNu, maak: maak };
