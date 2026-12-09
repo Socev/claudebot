@@ -89,7 +89,7 @@ test('A1: niet herkend (fout, oude krant) = ongewijzigd; vroege versie houdt zij
 });
 
 test('A1: server.js — bedrading (antwoord kort, volledig in de logrij, lezers op volledig, uitknop, stil = archief)', function () {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(src, /bron === 'briefing' && kanaal === 'hoofd' && klasse !== 'stil' && typeof BP !== 'undefined' && BP && typeof BP\.klein === 'function' && !fs\.existsSync\(BRIEFING_KLEIN_UIT\)/);
   assert.match(src, /antwoord: briefKlein \? briefKlein\.antwoord : tekst, ok: true/);
   assert.match(src, /if \(briefKlein\) regel\.volledig = tekst;/);

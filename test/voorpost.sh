@@ -70,7 +70,7 @@ const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
   toets('zoek zonder bron = null', V.leesZoek({ soort: 'antwoord', tekst: 'x', bronnen: [] }) === null);
   toets('zoek geen = null', V.leesZoek({ soort: 'geen', tekst: 'Niet gevonden', bronnen: [{ pad: 'a' }] }) === null);
   // 6. Geparkeerde vraag = geldige wv4179-vraag volgens server.js
-  const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+  const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
   const stuk = function (begin, eind) { const i = src.indexOf(begin), k = src.indexOf(eind, i); if (i < 0 || k < 0) throw new Error('niet gevonden: ' + begin); return src.slice(i, k); };
   const ctx = {}; vm.createContext(ctx);
   vm.runInContext(stuk('function appVraagLeeg(zin) {', '// wv4179 (besluitenpagina nr 364') + stuk('const APP_KNOPPEN_RE =', '// Registerrij voor een vraag') + '; this.appVraagUit = appVraagUit; this.appVraagKnoppen = appVraagKnoppen;', ctx);

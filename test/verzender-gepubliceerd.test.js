@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const a = src.indexOf('function potVzToetsenMag('), b = src.indexOf('// { bron, modus, ref, aan, cc, onderwerp, bericht, van, bijlage');
 assert.ok(a > 0 && b > a, 'knipsel potVzToetsenMag..potVzVerzenderOk gevonden');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');

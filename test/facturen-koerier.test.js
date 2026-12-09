@@ -770,7 +770,7 @@ test('kandidaten: afschrijvingen van de entiteit, 60 dagen, ± 5 %, rol- en POT-
 });
 
 test('server.js: /facturen-ronde achter rolPoort + body-secret, één ronde tegelijk; passieve kant geen ronde; verzender met het mailconcept-geheim', () => {
-  const s = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const s = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = s.indexOf("req.url === '/facturen-ronde'");
   const blok = s.slice(i, s.indexOf("// ── wv820", i));
   assert.match(blok, /return rolPoort\(res, function/);

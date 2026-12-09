@@ -515,7 +515,7 @@ const mail = (van, onderwerp, tekst, datum) => ({ van, onderwerp, tekst, datum: 
     M7.sluit(); fs.rmSync(W6, { recursive: true, force: true }); fs.rmSync(W7, { recursive: true, force: true });
   }
   // ── 4. server.js-blok en uitrol ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const b = src.slice(src.indexOf('// ── OVIS Pakjes (wv2593'), src.indexOf('// ── einde OVIS Pakjes ──'));
   toets('4 server.js: blok aanwezig met de drie routes en /health.pakjes', b.length > 1000 && /'GET \/app\/pakjes'/.test(b) && /POST \/app\/pakjes\/ververs/.test(b) && /\\\/verberg\$/.test(b) && /pakjes: typeof pakjesInfo === 'function'/.test(src));
   toets('4 server.js: hosts vast (DHL, PostNL, GLS, GOFO, Dragonfly), geen redirect volgen', /PAKJES_HOSTS = \['my\.dhlecommerce\.nl', 'jouw\.postnl\.nl', 'gls-group\.com', 'www\.gofo\.com', 'dragonflyshipping\.nl'\]/.test(b)
@@ -582,7 +582,7 @@ const mail = (van, onderwerp, tekst, datum) => ({ van, onderwerp, tekst, datum: 
     toets('5 kaal: onderwerp met een los getal (huisnummer) = weg; onderwerp zonder getal blijft', k4.lopend[0].onderwerp === null && k4.lopend[1].onderwerp === 'Je bestelling Proefding is verzonden', k4);
     toets('5 kaal: "Laan van … 12" en "…kade 3a" = veld weg; modelnummer blijft', k3.lopend[0].omschrijving === null && k3.lopend[1].onderwerp === null && k3.lopend[2].omschrijving === 'Proeftelefoon 16 Pro 256 GB', k3);
     toets('5 kaal: lege of kapotte invoer = lege lijsten', JSON.stringify(P.kaal(null)) === JSON.stringify({ ok: true, lopend: [], eerder: [], laatste_ronde: null, ronde_fout: false }));
-    const b = fs.readFileSync('server.js', 'utf8'), st = b.indexOf("if (actie === 'pakjes')"), blok = b.slice(st, b.indexOf("if (actie === 'facturen')", st));
+    const b = require(require('path').resolve('test/server-bron.js')).plat(), st = b.indexOf("if (actie === 'pakjes')"), blok = b.slice(st, b.indexOf("if (actie === 'facturen')", st));
     toets('5 server.js: /smal/pakjes alleen lijst + kaal (geen verberg, geleverd, ronde), eigen grens', st > 0 && /\.kaal\(u\.body\)/.test(blok) && !/verberg|geleverd|pakjesRonde|ververs/.test(blok)
       && /const SMAL_GRENS = \{[^\n}]*\bpakjes: 30\b/.test(b) && !/SMAL_ALLEEN_PAS = new Set\(\[[^\]]*'pakjes'/.test(b));
   }
@@ -648,7 +648,7 @@ const mail = (van, onderwerp, tekst, datum) => ({ van, onderwerp, tekst, datum: 
     M9.sluit(); fs.rmSync(W9, { recursive: true, force: true });
   }
   {
-    const b = fs.readFileSync('server.js', 'utf8'), st = b.indexOf('async function pakjesMailconcept('), blok = b.slice(st, b.indexOf('\n}\n', st));
+    const b = require(require('path').resolve('test/server-bron.js')).plat(), st = b.indexOf('async function pakjesMailconcept('), blok = b.slice(st, b.indexOf('\n}\n', st));
     toets('9 server.js: mailconcept-route met eigen grens (6/uur), alleen een concept via het mailluik, vaste tekst (geen mailtekst uit de bron), één per 24 uur', st > 0
       && /\/mailconcept\$\/\.exec\(route\)/.test(b) && /appTeller\('pakjes_concept', 6, 3600000\)/.test(b) && /pakjes\.conceptBron\(id, samen\)/.test(blok) && /bericht: pakjesConceptTekst\(c\.bron\)/.test(blok)
       && /pakjes\.conceptGezet\(c\.bron\.ids\)/.test(blok) && !/verstuur|send|mail_lezen|pakjesLees/i.test(blok));

@@ -189,7 +189,7 @@ test('8. onleesbare wachtstaat (review ZOU 1): info = fout en wacht -1, niets ov
 });
 
 test('server.js: elke mk_werkvoorraad_zet-aanroeper van de pod zet het blok ervoor; /health.ghawa.deel.seintje; tik herhaalt', () => {
-  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const srv = require(require('path').join(__dirname, 'server-bron.js')).plat();
   // wv3934: telling 10 — de achtste en negende (Broedstoof-instel, wv3714) kwamen er eerder bij zonder dat deze regel mee ging; nagelopen
   // 24-11: alle tien zetten het blok (mkBlokVoor, docplanNieuwPrompt, doorgeefOpdracht). Tiende = Harvester › Laat Socev dit regelen.
   // wv4223: elfde = een bijlage in het NZa-gesprek (nzaStukIn), blok via mkBlokVoor

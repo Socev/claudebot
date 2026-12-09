@@ -317,7 +317,7 @@ toets('bewust: PayPal-dubbel gedempt; rij zonder woord van David dempt niets (Kr
   toets('bank-lezer app-financien: ok, zonder kluissleutels, zelfde vorm', r.status === 0 && j && j.ok === true && j.vaste_lasten && Array.isArray(j.signalen) && j.paypal && j.paypal.actief === 0, [r.status, String(r.stderr).slice(0, 300), j && Object.keys(j)]);
   toets('bank-lezer app-financien: blok saldi uit de bewaarde standen (Privé eigen, de externe rekening gemarkeerd)', j && j.saldi && j.saldi.rekeningen.length === 2 &&
     j.saldi.rekeningen.some((x) => x.naam === 'Privé' && x.saldo === 4321 && x.groep === 'eigen') && j.saldi.rekeningen.some((x) => x.groep === 'extern' && x.saldo === 55) && j.saldi.zonder_stand === 2, j && j.saldi);
-  toets('server.js: GET /app/financien geeft het blok saldi door', /'gambia', 'saldi'(, 'overzicht')?\]\.forEach\(function \(k\) \{ d\[k\]/.test(fs.readFileSync('server.js', 'utf8')), null);
+  toets('server.js: GET /app/financien geeft het blok saldi door', /'gambia', 'saldi'(, 'overzicht')?\]\.forEach\(function \(k\) \{ d\[k\]/.test(require(require('path').resolve('test/server-bron.js')).plat()), null);
   // wv2292: app-rekening (Bewerk in Saldi) en gezin via de CLI, zoals de pod het aanroept
   const kind = (op, inv) => { const q = spawnSync(process.execPath, ['--no-warnings', 'bank-lezer.js', op], { input: JSON.stringify(inv), env: { PATH: process.env.PATH, BANK_DIR: BD, TZ: 'Europe/Amsterdam' }, encoding: 'utf8', timeout: 60000 });
     try { return JSON.parse(String(q.stdout).trim().split('\n').pop()); } catch (e) { return { stdout: String(q.stdout).slice(0, 200), stderr: String(q.stderr).slice(0, 200) }; } };
@@ -330,7 +330,7 @@ toets('bewust: PayPal-dubbel gedempt; rij zonder woord van David dempt niets (Kr
     k1.ok === true && k1.naam === 'Dagelijks' && k1.van_wie === 'Pien' && k1.eigenaar === 'kind' && k2.ok === false && /onbekende rekening/.test(k2.fout) && k3.ok === false && /van wie/.test(k3.fout) && k4.ok === false &&
     r2b && r2b.naam === 'Dagelijks' && r2b.banknaam === 'Privé' && r2b.groep === 'persoon:Pien' && JSON.stringify(j2.saldi.labels_in_gebruik) === '["Proeflabel"]' &&
     j2.saldi.van_wie_keuzes.map((x) => x.waarde).join() === 'David,Cynthia,Pien,Bram,gedeeld,Gambia-hulp,extern', [g0, k1, k2, k3, k4, r2b]);
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('wv2292 server.js: app-rekening in BANK_LOKAAL, niet in BANK_OPDRACHTEN; gezin nergens (alleen CLI); route POST /app/financien/rekening', /const BANK_LOKAAL = \[[^\]]*'app-rekening'/.test(srv) &&
     !/const BANK_OPDRACHTEN = \[[^\]]*'app-rekening'/.test(srv) && !/'gezin'/.test(srv.slice(srv.indexOf('const BANK_OPDRACHTEN'), srv.indexOf('const BANK_TERUG_PER_UUR'))) &&
     /route === 'POST \/app\/financien\/rekening'\) return appFinRekening\(/.test(srv), null);

@@ -534,7 +534,7 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
     toets('niets ooit verwijderd (alle bron_ids er nog)', ['e:c1', 'e:c2', 'v:c3', 'e:c4', 'v:w2', 'e:b3', 'b:1', 'b:11'].every((b) => a.db.prepare('SELECT 1 FROM transacties WHERE bron_id = ?').get(b)), null);
 
     // ── server.js: /smal/bank-archiefopdrachten en de AI-stap (vm, nagebootste claude) ──
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const s1 = ssrc.indexOf('// ── wv680: bankluis'), s2 = ssrc.indexOf('// ── einde bankluis ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     const SECRET = 's'.repeat(40), logs = [];
@@ -556,7 +556,7 @@ process.stdout.write(JSON.stringify({ type: 'result', is_error: false, usage: { 
       logError: (w, e) => logs.push(w + ': ' + (e && e.message || e)), schrijfLog: (r) => logs.push(r), nu: () => 'NU', velden: (o) => JSON.stringify(o),
       reqPath: (req) => (req.url || '').split('?')[0], rolPoort: (res, verder) => verder(), rol: { eerste: true }, rolPrimair: () => true, rolEerste: Promise.resolve(), ROL_START_WACHT_MS: 50 };
     vm.createContext(g);
-    vm.runInContext(ssrc.slice(k1, k2) + '\n' + ssrc.slice(s1, s2) + '\n;globalThis.__h = { bankSmal, bankVerrijkStand, bankArchiefFout, laatsteFout: () => bankArchiefFoutLaatst };', g, { filename: 'server.js#bank' });
+    vm.runInContext(ssrc.slice(k1, k2) + '\n' + ssrc.slice(s1, s2) + '\n;globalThis.__h = { bankSmal, bankVerrijkStand, bankArchiefFout, laatsteFout: () => bankArchiefFoutStand.laatste };', g, { filename: 'server.js#bank' });
     const h = g.__h;
     fs.writeFileSync(path.join(BD, 'stand.json'), JSON.stringify({ versie: 1, wachtend: {}, sessies: {}, rekeningen: REK, tellers: { dag: '', per: {} }, opgehaald: {} }), { mode: 0o600 });
     let s = await h.bankSmal({ secret: 'socev', opdracht: 'zoek', tekst: 'albert', max: 5 });
@@ -586,7 +586,7 @@ process.stdout.write(JSON.stringify({ type: 'result', is_error: false, usage: { 
     for (let i = 0; i < 100 && h.bankVerrijkStand().bezig; i++) await new Promise((ok) => setTimeout(ok, 100));
     const vs = h.bankVerrijkStand();
     toets('AI-stand (wv740): weigering als aantallen in de stand (ook in /health bank_verrijk_ai)', vs.laatst && vs.laatst.weigering && ['groep', 'categorie', 'intern'].every((k) => Number.isInteger(vs.laatst.weigering[k])) &&
-      /bank_verrijk_ai: bankVerrijkStand\(true\)/.test(ssrc), vs.laatst);
+      /bank_verrijk_ai: (typeof bankVerrijkStand === 'function' \? )?bankVerrijkStand\(true\)/.test(ssrc), vs.laatst);
     {
       // wv740 (Fable MOET): /health krijgt van een fout alleen de soort, niet de tekst van claude of bank-lezer
       const b1 = ssrc.indexOf('function bankVerrijkStand('), b2 = ssrc.indexOf('function bankAiSchema(');

@@ -15,7 +15,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const HIER = process.argv[2];
 let ok = 0, fout = 0;
 function toets(n, w) { if (w) { ok++; console.log('ok   ' + n); } else { fout++; console.log('FOUT ' + n); } }
-const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 let blok = /\/\* meld-opnieuw:begin \*\/([\s\S]*?)\/\* meld-opnieuw:einde \*\//.exec(src)[1];
 if (process.env.OPNIEUW_KRUIS) blok = blok.replace("if (!x.opnieuw || !x.opnieuw.kan) return", "if (false) return");
 const M = require(path.join(HIER, 'meld-opnieuw.js')), G = require(path.join(HIER, 'storing-gevolg.js'));

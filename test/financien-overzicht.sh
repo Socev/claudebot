@@ -481,8 +481,8 @@ toets('uitrol.sh en Dockerfile: financien-overzicht.js gaat mee in de release', 
   /COPY financien-overzicht\.js \/app\/release-bootstrap\/financien-overzicht\.js/.test(fs.readFileSync('Dockerfile', 'utf8')), null);
 toets('uitrol.sh en Dockerfile: financien-advies.js gaat mee in de release (wv2620)', /RELEASE_OPTIONEEL="[^"]*\bfinancien-advies\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')) &&
   /COPY financien-advies\.js \/app\/release-bootstrap\/financien-advies\.js/.test(fs.readFileSync('Dockerfile', 'utf8')), null);
-toets('server.js: filter eig (uitgaven per eigenaar) doorgelaten, alleen de vijf groepen', /if \(f\.eig != null\) \{ if \(\['David', 'samen', 'kinderen', 'Gambia', 'anders'\]\.indexOf\(f\.eig\) < 0\) return null; q\.eig = f\.eig; \}/.test(fs.readFileSync('server.js', 'utf8')), null);
-const srv = fs.readFileSync('server.js', 'utf8');
+toets('server.js: filter eig (uitgaven per eigenaar) doorgelaten, alleen de vijf groepen', /if \(f\.eig != null\) \{ if \(\['David', 'samen', 'kinderen', 'Gambia', 'anders'\]\.indexOf\(f\.eig\) < 0\) return null; q\.eig = f\.eig; \}/.test(require(require('path').resolve('test/server-bron.js')).plat()), null);
+const srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: overzicht doorgegeven; routes boekingen en stroom; app-boekingen/app-stroom in BANK_LOKAAL, niet in BANK_OPDRACHTEN', /'saldi', 'overzicht'\]\.forEach/.test(srv) &&
   /route === 'POST \/app\/financien\/boekingen'\) return appFinBoekingen\(/.test(srv) && /route === 'POST \/app\/financien\/stroom'\) return appFinStroom\(/.test(srv) &&
   /const BANK_LOKAAL = \[[^\]]*'app-boekingen', 'app-stroom'/.test(srv) && !/const BANK_OPDRACHTEN = \[[^\]]*'app-(boekingen|stroom)'/.test(srv), null);
@@ -522,7 +522,7 @@ if (O) {
     toets('wv3926 zoek: jouw eigen naam voor een partij vindt al zijn boekingen', z14.aantal === z15.aantal && z14.aantal > 0, [r, z14.aantal, z15.aantal]);
   }
 }
-const srv3926 = fs.readFileSync('server.js', 'utf8');
+const srv3926 = require(require('path').resolve('test/server-bron.js')).plat();
 toets('wv3926 server.js: filter zoek doorgelaten (2–60 tekens, zonder van/tot) en in/uit/per jaar terug', /if \(f\.zoek != null\) \{ const z = typeof f\.zoek === 'string'/.test(srv3926) && /return z\.length >= 2 && z\.length <= 60 \? \{ zoek: z \} : null;/.test(srv3926) && /per_jaar: Array\.isArray\(j\.per_jaar\)/.test(srv3926), null);
 if (!process.env.HOUD) fs.rmSync(W, { recursive: true, force: true }); else console.log(W);
 console.log('\n' + goed + ' groen, ' + fouten + ' rood');

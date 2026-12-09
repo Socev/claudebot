@@ -23,7 +23,7 @@ toets('1a elke sleutel staat in werkers.js of is een hartslag-stroom' + (mis.len
 toets('1b inhaal geldig, zin <= 140 tekens, raakt_dag boolean', ids.every(function (id) { const r = G.GEVOLG[id]; return ['vanzelf', 'hoeft-niet', 'nodig'].indexOf(r.inhaal) >= 0 && r.gevolg.length <= 140 && typeof r.raakt_dag === 'boolean'; }));
 toets('1c ZELFHERSTEL-workflows staan op vanzelf', Object.keys(require(path.join(HIER, 'storingsdienst.js')).ZELFHERSTEL).every(function (id) { return G.GEVOLG[id] && G.GEVOLG[id].inhaal === 'vanzelf'; }));
 // 2 server-blok in een zandbak
-const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 const blok = /\/\* meld-gevolg:begin \*\/([\s\S]*?)\/\* meld-gevolg:einde \*\//.exec(src)[1];
 const sha = function (s) { return crypto.createHash('sha256').update(s).digest('hex'); };
 const SD = require(path.join(HIER, 'storingsdienst.js'));

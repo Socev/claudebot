@@ -116,7 +116,7 @@ const kaartLijst = [];
 (function wandel(d) { for (const n of fs.readdirSync(path.join(vault, d))) { const r = d ? d + '/' + n : n, st = fs.statSync(path.join(vault, r)); if (st.isDirectory()) wandel(r); else kaartLijst.push({ p: r, s: (/\.([a-z0-9]+)$/i.exec(n) || [0, ''])[1].toLowerCase(), m: st.mtimeMs }); } })('');
 let kaartWeg = false;
 // het masker van productie: appSleutelMasker (geknipt uit server.js) over secondbrain.masker, precies zoals brainEntMaak het doorgeeft (review ZOU 3)
-const srv0 = fs.readFileSync('server.js', 'utf8');
+const srv0 = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = srv0.slice(srv0.indexOf('const APP_SLEUTEL_WEG'), srv0.indexOf('appStaat.tellers.voorjou = '));
 const maskerRegel = /masker: (function \(t\) \{ return appSleutelMasker\(SB_MASKER \? SB_MASKER\(t, false\) : t\); \}),/.exec(srv0);
 const vmctx = { SB_MASKER: require('./secondbrain.js').masker }; require('vm').createContext(vmctx);
@@ -268,7 +268,7 @@ const T = B.maak({ rpc, vault, lees: (p) => fs.readFileSync(p, 'utf8'), facturen
   const pb = await T3.detail('org:proefbank', false), sw = pb.j && pb.j.weet && pb.j.weet.bank && pb.j.weet.bank.zakelijk.schrijfwijzen;
   toets('24b wv3675: rekeningnummers in de schrijfwijzen onverkort, sleutel nog wel gemaskeerd', Array.isArray(sw) && sw[0].includes(IBAN) && /nl11 test 0000 1111 22/.test(sw[1]) && !JSON.stringify(sw).includes('b'.repeat(40)) && !/\[rekeningnummer\]/.test(JSON.stringify(pb.j)), pb.j && pb.j.weet);
 
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('22 server.js: routes (ook zoeken), geen vaste-plekvlag meer, sleutelmasker en kaart mee', /route === 'GET \/app\/brain\/entiteiten' \|\| route === 'GET \/app\/brain\/entiteiten\/nu' \|\| route\.indexOf\('GET \/app\/brain\/entiteit\/'\) === 0 \|\| route\.indexOf\('GET \/app\/brain\/entiteiten\/zoek\/'\) === 0/.test(srv) && /B\.detail\(id\)/.test(srv) && /B\.zoek\(q\)/.test(srv) &&
     !/appAfscherm/.test(srv) && !!maskerRegel && /kaart: function \(\) \{ const k = secondbrain && secondbrain\.vers\(false\)/.test(srv));
   toets('23 uitrol.sh, Dockerfile en CI kennen brain-entiteiten', /RELEASE_OPTIONEEL="[^"]*\bbrain-entiteiten\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')) &&

@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 test('server.js: geen twee functiedeclaraties met dezelfde naam (bovenste niveau)', function () {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const tel = {};
   (src.match(/^(?:async )?function [A-Za-z0-9_$]+\(/gm) || []).forEach(function (r) { const n = r.replace(/^(?:async )?function /, '').slice(0, -1); tel[n] = (tel[n] || 0) + 1; });
   const dubbel = Object.keys(tel).filter(function (n) { return tel[n] > 1; });

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 node - <<'JS'
 const fs = require('fs'), vm = require('vm'), { spawn } = require('child_process');
 let rood = 0; const ok = (c, t) => { console.log((c ? '  OK    ' : '  ROOD  ') + t); if (!c) rood++; };
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = (naam) => { const i = src.indexOf('function ' + naam + '('); if (i < 0) return null; const j = src.indexOf('\n}\n', i); return src.slice(i, j + 2); };
 const f = knip('metOomEerst'); ok(!!f, 'server.js heeft metOomEerst');
 for (const [naam, re] of [['claude', /metOomEerst\(function \(\) \{ return spawn\('claude', args/], ['codex', /metOomEerst\(function \(\) \{ return spawn\('codex', args/],

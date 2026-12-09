@@ -274,7 +274,7 @@ test('kern: bestandsnaam, kop zonder modelsamenvatting, slug', () => {
 });
 
 test('server.js (wv1916): live per bron, Jev via de webhook met eigen sleutel, vangnet ná marker, keuze alleen primair', () => {
-  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const srv = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(srv, /function intakeLiveBron\(b\) \{ const j = intakeRouterStand\(\); return !!\(j && j\.live/);
   assert.match(srv, /liveBron: function \(b\) \{ return intakeLiveBron\(b\); \}/);
   assert.match(srv, /'x-socev-sleutel': geheim/);

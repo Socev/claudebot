@@ -19,7 +19,7 @@ const W = fs.mkdtempSync(path.join(os.tmpdir(), 'app-afscherming-'));
 let fout = 0;
 function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra ? '  [' + extra + ']' : '')); if (!ok) fout++; }
 const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 
 // ── A. de keuze ──
 const blok = src.slice(src.indexOf('const APP_ECHT = '), src.indexOf("const APP_UIT = "));
@@ -74,7 +74,7 @@ const echte = ['sessies.json', 'audit.jsonl', 'audit-voor-auth.jsonl'].map((n) =
 const stand = () => echte.map((f) => { try { const s = fs.statSync(f); return s.size + '@' + s.mtimeMs; } catch (e) { return 'geen'; } }).join(' ');
 const d = path.join(W, 'srv');
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-fs.copyFileSync('server.js', path.join(d, 'server.js'));
+fs.copyFileSync('server.js', path.join(d, 'server.js')); fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4735: delen mee
 const poort = vrijePoort();
 const env = Object.assign({}, process.env, {
   HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'),
@@ -121,7 +121,7 @@ function mt(f) { try { const st = fs.lstatSync(f); return st.size + '@' + st.mti
 function rolRegel() { try { return (/^rol=.*$/m.exec(fs.readFileSync('/opt/data/bin/uitwijk-rol', 'utf8')) || [''])[0]; } catch (e) { return 'geen'; } }
 async function deelC() {
   const dc = path.join(W, 'srv-c'); fs.mkdirSync(dc, { recursive: true });
-  fs.copyFileSync('server.js', path.join(dc, 'server.js'));
+  fs.copyFileSync('server.js', path.join(dc, 'server.js')); fs.cpSync('server-delen', path.join(dc, 'server-delen'), { recursive: true });   // wv4735: delen mee
   const poortC = vrijePoort();
   const envC = Object.assign({}, process.env, { HOME: '/opt/data', API_SECRET: 'proef', PORT: String(poortC), LESSEN_INJECTIE: '0',
     RELEASE_DIR: process.env.RELEASE_DIR || '/opt/data/app/current' });

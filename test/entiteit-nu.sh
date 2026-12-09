@@ -110,7 +110,7 @@ const m = N.maak({ vault, staatMap: staat, projecten: () => proj, vandaag: () =>
   toets('zonder entNu (oude koppeling): geen nu-veld, nuTegels aan false', (await beOud.detail(B.sleutelVan('TG'))).j.weet.nu === undefined && (await beOud.nuTegels()).aan === false);
 
   // server.js-koppeling
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server.js: stap entiteit-nu na ovis-deadlines en sb2-feitenlijst, inProces, meldtZelf false', /naam: 'entiteit-nu', start_na: \[6, 0\], na: \['ovis-deadlines', 'sb2-feitenlijst'\], limiet_min: 15, pogingen: 2, inProces: true, meldtZelf: false/.test(s));
   toets('server.js: route GET /app/brain/entiteiten/nu doorgelaten en afgehandeld', /route === 'GET \/app\/brain\/entiteiten\/nu' \|\|/.test(s) && /if \(route === 'GET \/app\/brain\/entiteiten\/nu'\) \{/.test(s));
   const grens = /if \(!(\/\^10_Zakelijk.*?\/)\.test\(rel\)\) throw new Error\('pad buiten Nu'\)/.exec(s);

@@ -171,7 +171,7 @@ grep -qE 'RELEASE_OPTIONEEL="[^"]*\bjev-pod\.js\b' uitrol.sh && ok "7f jev-pod.j
 t0=$(date +%s%N); for i in 1 2 3 4 5 6 7 8 9 10; do ev_bash 'ls -la' "$LANG_GEWOON" | python3 -I ./web-jev.py --uit "$W/uit" >/dev/null; done; t1=$(date +%s%N)
 echo "      (snelle weg Bash zonder webgereedschap: $(( (t1 - t0) / 10000000 )) ms per aanroep, incl. python-start en ev_bash)"
 node --require "$W/nep-fetch.js" -e '
-const fs=require("fs"),vm=require("vm"),path=require("path");const s=fs.readFileSync("server.js","utf8");
+const fs=require("fs"),vm=require("vm"),path=require("path");const s=require(require("path").resolve("test/server-bron.js")).plat();
 const a=s.indexOf("\n// Het Jev-blok (INTAKE_JEV_*"),b=s.indexOf("\nasync function intakeJevWebhook");if(a<0||b<a)process.exit(3);
 const ctx=vm.createContext({require:(m)=>require(path.resolve(m)),logError:()=>{},process:{env:{CLOUDFLARE_AI_TOKEN_AUTO:"x"}}});
 vm.runInContext(s.slice(a,b)+";globalThis.f=intakeJevPod;",ctx);

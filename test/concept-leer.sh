@@ -149,7 +149,7 @@ const omgebroken = function (t) { return t.replace(/(.{60,70}?) /g, '$1\n'); }; 
   toets('health: alleen aantallen', !/Persoon|planning/.test(JSON.stringify(m.health())), m.health());
 
   // ── koppeling ──
-  const S = fs.readFileSync('server.js', 'utf8'), U = fs.readFileSync('uitrol.sh', 'utf8'), D = fs.readFileSync('Dockerfile', 'utf8'), V = fs.readFileSync('mailvoorwerk.js', 'utf8');
+  const S = require(require('path').resolve('test/server-bron.js')).plat(), U = fs.readFileSync('uitrol.sh', 'utf8'), D = fs.readFileSync('Dockerfile', 'utf8'), V = fs.readFileSync('mailvoorwerk.js', 'utf8');
   toets('server: knop vóór zoek-het-uit', /conceptLeer\.knop\(p\.sleutel, keuze, d\.toelichting\) \|\| conceptLeer\.vervangKnop\(p\.sleutel, keuze\)/.test(S));
   toets('server: /smal/mailconcept register/vervang', /d\.opdracht === 'register'/.test(S) && /d\.opdracht === 'vervang'/.test(S) && /d\.opdracht === 'vervang-stand'/.test(S));
   toets('server: schakelaar = registerrij', /x\.id === CL\.VERVANG_RIJ && x\.status === 'aan'/.test(S));

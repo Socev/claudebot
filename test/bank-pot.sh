@@ -195,7 +195,7 @@ const bevatNaam = (o) => { const t = JSON.stringify(o); return MW.some((n) => t.
     toets('CLI zakelijk: andere entiteit geweigerd, zonder IBAN in de fout', zf.ok === false && JSON.stringify(zf).indexOf(IB.pot) < 0, zf);
 
     // ── server.js: pot via /smal/bank, zakelijk niet ──
-    const srv = fs.readFileSync('server.js', 'utf8');
+    const srv = require(require('path').resolve('test/server-bron.js')).plat();
     const lijst = (srv.match(/const BANK_OPDRACHTEN = \[([\s\S]*?)\];/) || [])[1] || '';
     toets("server: 'pot' wel in BANK_OPDRACHTEN, 'zakelijk' en 'masker' niet", /'pot'/.test(lijst) && !/'zakelijk'/.test(lijst) && !/'masker'/.test(lijst), lijst);
     // PayPal-laag: POT-posten nooit als PayPal-post

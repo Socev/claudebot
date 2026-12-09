@@ -126,7 +126,7 @@ test('10 teBeoordelen telt alleen status te_beoordelen', () => {
 });
 
 test('11 koppeling server.js, release en schrijvers met module', () => {
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   assert.match(s, /const p = path\.join\(__dirname, 'facturen-kaart\.js'\);\n  if \(!fs\.existsSync\(p\)\) return null;/, 'facturen-kaart.js optioneel geladen');
   assert.match(s, /SERVER_ECHT && rolPrimair\(\) && process\.env\.FACTUREN_KAART !== 'uit'/, 'alleen echte pod, primair, uit te zetten');
   assert.match(s, /facturenRondeBezig = null; if \(typeof facturenKaartPlan === 'function'\) facturenKaartPlan\(0\)/, 'na de Facturen-ronde');
@@ -188,7 +188,7 @@ test('wv1917 onbetaald: is de factuur gekoppeld of niet meer open, dan gaat een 
 });
 
 test('wv1917 onbetaald: koppeling in server.js (eens per half uur, eigen schakelaar FACTUREN_KAART)', () => {
-  const server = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  const server = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(server, /facturenKaartMod\.onbetaaldPlan\(\{ rijen: facturenKaartMod\.onbetaald\(fdb\)/);
   assert.match(server, /p_reden: d\.reden \|\| 'facturen-onbetaald: betaling gekoppeld of niet meer open'/);
   assert.match(server, /incasso: typeof facturenKaartMod\.incassoIds === 'function'/);
@@ -227,6 +227,6 @@ test('wv2959 onbetaald: creditcardleverancier pas een kaart als bank én creditc
 });
 
 test('wv2959 onbetaald: server.js telt wacht_op_kaart mee in de logregel', () => {
-  const server = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  const server = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(server, /wacht_op_kaart: plan\.wacht_op_kaart \|\| 0/);
 });

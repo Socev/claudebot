@@ -686,7 +686,7 @@ const SLEUTEL = 'sk-ant-api03-' + 'Q7x9K2m4P8r1T5v3W6y0Z'.repeat(2);
   }
 
   // ── 6. server.js-koppeling (vm, nagebootste omgeving) ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const s1 = src.indexOf('// ── Zoek snel (wv1252'), s2 = src.indexOf('// ── einde Zoek snel ──');
   toets('6 server.js: blok Zoek snel gevonden', s1 > 0 && s2 > s1);
   toets('6 dispatch, glijdroute, teller, health', /if \(route === 'POST \/app\/zoek-snel'\) return typeof appZoekSnel === 'function' \? appZoekSnel\(req, res, a, d\)/.test(src) &&

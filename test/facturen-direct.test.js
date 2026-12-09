@@ -193,7 +193,7 @@ test('review MOET 2: bevestigd, teruggedraaid en opnieuw bevestigd → concept (
 
 // review ZOU 1: het gedrag van de servercode (niet alleen de tekst): facturenVerzender en facturenDirectKlaar met nagebootste buren
 function serverFn(naam, buren) {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = src.indexOf((naam === 'facturenVerzender' ? 'async ' : 'async ') + 'function ' + naam + '(');
   assert.ok(i >= 0, naam);
   const body = src.slice(i, src.indexOf('\n}\n', i) + 3);
@@ -372,7 +372,7 @@ test('verwerkBericht legt het Intake-label vast als besluit (herkomst/mogelijk_m
 });
 
 test('server.js: direct alleen met het eigen verzendgeheim + bron facturen; directKlaar eist de nieuwe Toetsen-hash; route alleen vanaf de telefoon', () => {
-  const s = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const s = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   assert.match(s, /if \(v\.modus === 'versturen'\) \{ try \{ geheim = await potVzVerzendGeheim\(\); \} catch \(e\) \{ geheim = null; \} \}/);
   assert.match(s, /if \(v\.modus === 'versturen'\) fd\.append\('bron', 'facturen'\);/);
   assert.match(s, /return \(await potVzVerzenderOk\('facturen'\)\) === true;/);

@@ -12,7 +12,7 @@ const fs = require('fs'), vm = require('vm');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 400) + ']' : '')); }
 const C = require('./code-apps.js');
-const SRC = fs.readFileSync('server.js', 'utf8');
+const SRC = require(require('path').resolve('test/server-bron.js')).plat();
 (async function () {
 // ── A ──
 const LABEL = 'machinekamer:crisis-proef';

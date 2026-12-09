@@ -107,7 +107,7 @@ async function ronde(facturen, pagina, staat) {
   toets('ronde: tabel heeft al een andere nov-rij → niets, box-rij', r8.io.schrijf === 0 && r8.io.box.length === 1, r8.u);
 
   // ── aansluiting ──
-  const src = fs.readFileSync('server.js', 'utf8'), mod = fs.readFileSync('stroom-tabel.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat(), mod = fs.readFileSync('stroom-tabel.js', 'utf8');
   toets('server.js: na de bankronde, één keer per dag, alleen-lezen Facturen, vault-veilig', /bankVerrijkStart\(5\);[^\n]*\n\s*try \{ stroomTabelNaBankRonde\(\); \}/.test(src) &&
     /vorige\.dag === dag\) return;/.test(src) && /facturenMod\.open\(FACTUREN_DIR, \{ alleenLezen: true \}\)/.test(src) && /VV\(\)\.wijzig\(path\.join\(VAULT, stroomTabel\.P_ENERGIE\)/.test(src));
   toets('stroom-tabel.js: geen netwerk-, proces- of bestandsmodule', !/require\(/.test(mod));

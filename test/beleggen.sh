@@ -26,7 +26,7 @@ if echo "$B" | grep -nE "logError\([^)]*(e\.message|String\(e|d\.|u\.body)"; the
 grep -qE "^const SMAL_GRENS = \{.*\bbeleggen: [0-9]+( \}|,)" server.js || { echo "ROOD  server.js: beleggen niet in SMAL_GRENS"; f=1; }
 grep -qF "if (actie === 'beleggen') return beleggenSmal(d);" server.js || { echo "ROOD  server.js: /smal/beleggen niet in smalActie"; f=1; }
 node -e '
-const fs = require("fs"); const s = fs.readFileSync("server.js", "utf8");
+const fs = require("fs"); const s = require(require("path").resolve("test/server-bron.js")).plat();
 const a = s.indexOf("function beleggenSmal(d) {"), b = s.indexOf("// ── einde OVIS Beleggen ──");
 let gezien = null, logs = [];
 const f = new Function("beleggenApp", "logError", s.slice(a, b) + "; return beleggenSmal;")({ gesprek: (x) => { gezien = x; if (x.opdracht === "boem") throw new Error("geheim-inhoud"); return { status: 200, body: { ok: true } }; } }, (k, e) => logs.push(k + " " + e.message));

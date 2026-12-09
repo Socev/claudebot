@@ -115,7 +115,7 @@ test('briefing zonder bolletjes: geen punten (de app toont dan de tekst zoals al
 });
 
 test('server.js: route, glijdroute, punten bij het laden, correctierij met teruglezen, één keten', function () {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(s, /route === 'POST \/app\/briefing\/punt'\) return appBriefingPuntRoute\(req, res, a, d\)/);
   assert.match(s, /APP_GLIJD_ROUTES\.add\('POST \/app\/briefing\/punt'\)/);
   assert.match(s, /b\.p = appBriefingPuntenVan\(b\.tekst, b\.dag\)/);
@@ -195,7 +195,7 @@ test('wv3940: Gambia-punten alleen met naam in opslag en correctierij; Laat rust
 });
 
 test('wv3940: server.js weigert Laat rusten buiten Gambia, telt het voor de correctierij en heeft de nachtketenstap', function () {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(s, /stand === 'laat_rusten' && !punt\.gambia\) return appWeiger\(res, 400/);
   assert.match(s, /x === 'klopt_niet' \|\| x === 'laat_rusten'/);
   assert.match(s, /naam: 'briefing-rust', start_na: \[6, 45\][^\n]*appBriefingRustStap\(ctx\)/);
@@ -228,7 +228,7 @@ test('kaartVanVraag: titel <= 90 met ?, waarom <= 400, volle vraag vooraan bij i
 });
 
 test('server: briefingAutovragenZet gebruikt kaartVanVraag en slaat niet-briefingkaarten over', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const f = src.slice(src.indexOf('async function briefingAutovragenZet'), src.indexOf('const TEL_GESPREK_PER_UUR'));
   assert.ok(/BP\.kaartVanVraag\(v\.vraag, v\.uitleg\)/.test(f) && /titel: kt\.titel, waarom: kt\.waarom/.test(f));
   assert.ok(/const b = appVjBriefing\(p\);\s*\n\s*if \(!b\) continue;/.test(f), 'null-kaart overslaan');
@@ -342,7 +342,7 @@ test('wv4158: metDoor zet Van gisteren vóór De drie van vandaag; blijft doorsc
   assert.strictEqual(P.metDoor(null, door, D2), null);
 });
 test('wv4158: server.js telt Later op een kernpunt mee voor de rij van morgen', function () {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(s, /x === 'later' && !!punt\.kern\)/);
   assert.match(s, /p = BP\.metDoor\(p, BP\.doorVan\(appBriefingPuntenLees\(\), dag\), dag\)/);
 });
@@ -398,7 +398,7 @@ test('wv4514: gesprek (Onderweg) leest alleen Vandaag + telling; vraag bij een p
   assert.ok(oud.some(function (x) { return /Nepvereniging/.test(x.spreek); }) && !oud.some(function (x) { return /Verder staan in de app/.test(x.spreek); }));
 });
 test('wv4514: server.js voorvertoning + delen herkennen Vandaag, aanvulling staat nooit alleen', function () {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const knip = function (naam) { const a = src.indexOf('function ' + naam + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && --d === 0) break; } return src.slice(a, i + 1); };
   const vm = require('vm'), ctx = { APP_BRIEFING_REGELS: 4, appKort: function (s, n) { return String(s).slice(0, n); }, appYmd: function (ms) { return new Date(ms).toISOString().slice(0, 10); },
     BRIEFING_VROEG_RE: /De rest van je ochtendbericht volgt om 07:00\./ };
@@ -456,7 +456,7 @@ test('wv4506: actiesVoorWachter — Vandaag + Later, niet Ter info/Socev zelf/Ga
 });
 
 test('wv4506: server.js — route briefing-acties alleen met de beurtpas van de Actie-Bewaker; opruimfilter', function () {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(src, /'actie-bewaker': \[[^\]]*'briefing-acties'/);
   assert.match(src, /SMAL_ALLEEN_PAS = new Set\(\[[^\]]*'briefing-acties'/);
   assert.match(src, /'briefing-acties': \d+/);

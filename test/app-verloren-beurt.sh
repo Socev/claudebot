@@ -391,7 +391,7 @@ function transcript(id, regelsTxt) { const p = path.join(PROJ, id + '-sessie.jso
 
   // ── Deel 2 (vm): C4 één ronde tegelijk, C11 het app-log per id één keer ───────────────────────────────────────────
   try {
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     const a1 = src.indexOf('// ── wv716: lopende app-beurten op schijf'), b1 = src.indexOf('async function appMagBeurt(');
     const a2 = src.indexOf('// ── wv716: verloren app-antwoord na een herstart'), b2 = src.indexOf('// Na het opstarten: wezen terug in jobs');
     toets('vm: blokken gevonden', a1 > 0 && b1 > a1 && a2 > 0 && b2 > a2);

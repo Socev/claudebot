@@ -99,7 +99,7 @@ test('puur: deels gedekt kwartaal, geen patiënten, kleine M&I-aantallen', () =>
 // loketvalidatie (app-nieuws.js meld: onderwerp, link-vorm) en komt in de eerstvolgende editie met de PMA-link.
 test('server: brief → één loketregel per praktijk, link langs LINK_RE, in de editie', async () => {
   const AN = require('../app-nieuws.js');
-  const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const stuk = bron.slice(bron.indexOf('function pmaBriefTekst('), bron.indexOf('function pmaInfo()'));
   const pmaDatumNl = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? Number(m[3]) + '-' + Number(m[2]) + '-' + m[1] : '?'; };
   const meld = new Function('pmaDatumNl', 'loketMeld', 'ovisAms', stuk + '\nreturn pmaBriefMeld;')(pmaDatumNl, null, null);

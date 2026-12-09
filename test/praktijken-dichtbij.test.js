@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const begin = SRC.indexOf('// ── Praktijken (fase 6 rest, wv174');
 const eind = SRC.indexOf('// ── App Financiën (wv771');
 assert.ok(begin > 0 && eind > begin, 'Praktijken-blok niet gevonden');

@@ -141,7 +141,7 @@ toets('5f wv4731 klokken alleen bij pod-werkers, reeks alleen bij de tikker', W.
 toets('5d tijd in Nederlandse tijd', md.indexOf('2-11 12:00') >= 0 || md.indexOf('2-11, 12:00') >= 0, md.split('\n').find((r) => r.indexOf(kHs.naam) >= 0));
 
 // 6 koppeling in server.js, image en CI
-const s = fs.readFileSync('server.js', 'utf8');
+const s = require(require('path').resolve('test/server-bron.js')).plat();
 toets('6a dispatch GET /app/werkers', /route === 'GET \/app\/werkers'\) return typeof appWerkers === 'function'/.test(s));
 toets('6b 404 zonder module', /if \(!WERKERS_MOD\) return appWeiger\(res, 404/.test(s));
 toets('6c /health werkers', /werkers: typeof werkersInfo === 'function'/.test(s));

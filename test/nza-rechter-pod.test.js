@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const a = SRC.indexOf('// ── OVIS NZa Rechter (wv4376');
 const b = SRC.indexOf('// ── einde OVIS NZa Rechter ──');
 const BLOK = SRC.slice(a, b);

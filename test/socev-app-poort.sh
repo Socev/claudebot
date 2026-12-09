@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), http = req
 // wv2967: hoeveel de pod (cgroup, quotum 2 CPU's) tijdens de toets werd afgeremd; loadavg/os.cpus() zien de host (24)
 const afgeremdS = () => { try { return Number((/throttled_usec (\d+)/.exec(fs.readFileSync('/sys/fs/cgroup/cpu.stat', 'utf8')) || [])[1] || 0) / 1e6; } catch (e) { return 0; } };
 const AFGEREMD0 = afgeremdS(), START0 = Date.now();
-let src = fs.readFileSync('server.js', 'utf8');
+let src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── Socev-app poort'), b = src.indexOf('// ── einde socev-app poort');
 if (a < 0 || b < 0) { console.log('ROOD: blok niet gevonden'); process.exit(1); }
 let blok = src.slice(a, b);
@@ -2760,7 +2760,7 @@ async function bewijs(o) {
       sbStaat.kapot = false;
       logs.splice(0, logs.length, ...logs.filter((l) => !/^app-agents/.test(l)));
       // haakjes in de pod: processJob alleen hoofdkanaal/machinekamer en nooit 'lezen'; processAgent rapport alleen machinekamer/david
-      const volSrc = fs.readFileSync('server.js', 'utf8');
+      const volSrc = require(require('path').resolve('test/server-bron.js')).plat();
       toets('11 processJob bewaart alleen 40687/telegram-debug/cijfer-meester (wv200) en ovis-nza (wv3087), nooit lezen', /if \(gereedschap !== 'lezen' && APP_KANAAL_VAN_CHAT\[chatId\]\) appBewaar\(/.test(volSrc) && /APP_KANAAL_VAN_CHAT = \{ '40687': 'hoofd', 'telegram-debug': 'machinekamer', 'cijfer-meester': 'cijfer-meester', 'ovis-nza': 'ovis-nza' \}/.test(volSrc) && !/'cijfermeester': 'cijfermeester'/.test(volSrc));
       // wv364: één gedeelde ingang appBewaarAgent (finally, wees, tussenstand na herstart, gesneuvelde agents)
       toets('11 processAgent: rapport alleen bij route machinekamer of david', /rapport: \(route === 'machinekamer' \|\| route === 'david'\) \? rapport : null/.test(volSrc) &&
@@ -5451,7 +5451,7 @@ async function bewijs(o) {
       const nep = () => ({ _app: {}, writeHead(st) { this.st = st; }, end(b) { this.b = JSON.parse(b); } });
       let n1 = nep(); await H.appPotAfschriften({}, n1, { id: 'x', soort: 'vast' });
       // wv1901/wv3446: ook op een vaste plek; maken, downloaden en concept zonder vaste-plekweigering (vingerafdruk voor het concept blijft)
-      const sv20 = fs.readFileSync('server.js', 'utf8');
+      const sv20 = require(require('path').resolve('test/server-bron.js')).plat();
       toets('20g wv3446: vaste plek: overzicht met maanden zoals meereizend; maken/bestand/concept zonder vaste-plekweigering', n1.st === 200 && n1.b.vaste_plek === false && Array.isArray(n1.b.maanden) && n1.b.maanden.length === 2
         && /async function appPotMaak\(req, res, a, d\) \{\n  const maand = potAfMaandUit/.test(sv20) && /async function appPotBestand\(req, res, a, rest\) \{\n  const m0 = /.test(sv20)
         && /async function appPotConcept\(req, res, a, s, d\) \{\n  const maand = potAfMaandUit/.test(sv20) && !/appAfscherm/.test(sv20) && /if \(!appVersOk\(a, s\)\) \{ res\._app\.reden = 'pot-concept, niet vers'/.test(sv20), JSON.stringify(n1.b).slice(0, 200));
@@ -6111,7 +6111,7 @@ async function bewijs(o) {
       toets('22 /app/nieuw kent de tab cijfer-meester', r.status === 200 && typeof r.j.tabs['cijfer-meester'] === 'number', JSON.stringify(r.j.tabs));
       r = await vraag('POST', '/app/gezien', { tab: 'cijfer-meester' }, { pot: P.jar });
       toets('22 /app/gezien cijfer-meester -> 200', r.status === 200, JSON.stringify(r.j));
-      const vs = fs.readFileSync('server.js', 'utf8');
+      const vs = require(require('path').resolve('test/server-bron.js')).plat();
       toets('22 seintje -> tab cijfer-meester; werklessen app beide, gedeelde bot geen (wv363)', /\^antwoord \(hoofd\|machinekamer\|cijfer-meester\|ovis-nza(\|code-\[a-z0-9-\]\{2,30\}(\(\?:-d\[0-9a-f\]\{8\}\)\?)?)?\)\$/.test(vs) && /'cijfermeester': 'geen', 'cijfer-meester': 'beide', 'ovis-nza': 'geen'/.test(vs));
       // Telegram-regressie: hoofd en machinekamer ongemoeid (kop alleen in cijfer-meester)
       const nH = gestart.length;

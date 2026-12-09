@@ -273,7 +273,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   toets('4 /health: alleen aantallen, met te_herstellen en zonder_beschrijving', h.aan && h.pagina === true && h.items === 5 && h.te_herstellen === 17 && h.zonder_beschrijving === 3 && h.afgekapt === false && Object.keys(h).length === 8, h);
 
   // ── 5. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('5a dispatch lijst en bestand/<16 hex>', src.indexOf("if (route === 'GET /app/mediatheek' || /^GET \\/app\\/mediatheek\\/bestand\\/[a-f0-9]{16}$/.test(route)) return typeof appMediatheek === 'function'") > 0);
   toets('5b privé-module (vaste plek dicht)', /const APP_PRIVE_MODULES = \[[^\]]*'mediatheek'/.test(src));
   toets('5c tellers vooraf in appStaat', /tellers: \{[^}]*mediatheek: \[\], 'mediatheek-bestand': \[\]/.test(src));

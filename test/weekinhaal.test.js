@@ -241,7 +241,7 @@ test('vaste lijst: elf stromen (wv4641: Model-manager), elk met hartslagcomponen
 // ── koppeling in server.js (knipsel tussen /* weekinhaal:begin */ en /* weekinhaal:eind */ in een vm) ──
 test('server.js-koppeling: sessievergrendeling per chat_id, 409-rondes, rustpoort 15 min, noodrem, hartslag, magStarten', async () => {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const a = src.indexOf('/* weekinhaal:begin */'), b = src.indexOf('/* weekinhaal:eind */');
   assert.ok(a > 0 && b > a, 'markeringen in server.js');
   let gevangen = null;

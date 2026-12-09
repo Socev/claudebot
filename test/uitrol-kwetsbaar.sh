@@ -14,7 +14,7 @@ const W = fs.mkdtempSync(path.join(os.tmpdir(), 'uitrolkwets-'));
 let fout = 0;
 function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra ? '  [' + extra + ']' : '')); if (!ok) fout++; }
 const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
-const bron = fs.readFileSync('server.js', 'utf8');
+const bron = require(require('path').resolve('test/server-bron.js')).plat();
 
 // 1. agentKwetsbaar los
 (function () {
@@ -52,7 +52,7 @@ const POORT = vrijePoort();
 function maakServer() {
   const d = path.join(W, 's');
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  fs.copyFileSync('server.js', path.join(d, 'server.js'));
+  fs.copyFileSync('server.js', path.join(d, 'server.js')); fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4735: delen mee
   const env = Object.assign({}, process.env, { SUPABASE_URL: NEP_SB.url, SUPABASE_SERVICE_ROLE: NEP_SB.sleutel,
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
     JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),

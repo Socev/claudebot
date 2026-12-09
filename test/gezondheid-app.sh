@@ -226,7 +226,7 @@ const srv = http.createServer(function (req, res) {
   toets('health(): tellers zonder inhoud', (function () { const h = m2.health(); return h.aan === true && h.gelezen === 3 && JSON.stringify(h).length < 300; })(), m2.health());
 
   // ── server.js: appGezondheid ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('route in de routetabel', /route === 'GET \/app\/gezondheid' \|\| route === 'GET \/app\/gezondheid\/genoom'\) return typeof appGezondheid === 'function'/.test(src));
   toets('/health noemt gezondheid', /gezondheid: typeof gezondheidInfo === 'function' \? gezondheidInfo\(\) : \{ aan: false \},/.test(src));
   toets('uitrol.sh: gezondheid-app.js optioneel in de release', /RELEASE_OPTIONEEL="[^"]*\bgezondheid-app\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')));

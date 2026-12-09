@@ -70,6 +70,14 @@ function onbekend(code, halen, zonder) {
   }
   return uit;
 }
+// wv4735 (C1g-2): top-level gebruik vóór de definitie (TDZ). Een functie in server.js was gehoist; na het knippen is hij een const op de
+// laadplek. Geeft een eerder geladen deel (of top-level code) hem als waarde mee, dan crasht server.js bij het opstarten. ESLint
+// no-use-before-define met functions/variables uit telt alleen gebruik in dezelfde (top-level) scope: precies wat bij het laden draait.
+function voorDefinitie(code) {
+  const l = new (es().Linter)({ configType: 'flat' });
+  return l.verify(code, { languageOptions: { ecmaVersion: 'latest', sourceType: 'commonjs' }, rules: { 'no-use-before-define': [2, { functions: false, classes: false, variables: false }] } })
+    .map(function (x) { const n = /^'(.+)' was used before it was defined\.$/.exec(x.message); return { naam: n ? n[1] : x.message, line: x.line }; });
+}
 function parse(code) { return es().espree.parse(code, { ecmaVersion: 'latest', sourceType: 'script', loc: true, range: true }); }
 // Alle Identifier-knopen met hun ouder (voor: wordt er naar geschreven? is het een korte eigenschap { x }?)
 function knopen(ast) {
@@ -120,6 +128,29 @@ function beschreven(ast, naam) {
   return ja;
 }
 
+// wv4735 (C1g-2): een deel krijgt server.js als parameter S; een knipsel dat zelf ergens een S declareert (const S = require(…),
+// parameter S, catch (S)) schaduwt die. Een herschreven S.<naam> in die scope wijst dan stil naar de verkeerde S. Daarom: weigeren
+// (knip) en rood (toets); hernoem de lokale S in het knipsel eerst (bv. SEPA, SB). → [regel, …]
+function bindtS(ast, behalve) {
+  const uit = [];
+  const pat = function (p) { patroonNamen(p, []).forEach(function (n) { if (n === 'S') uit.push(p.loc.start.line); }); };
+  (function loop(n) {
+    if (!n || typeof n.type !== 'string') return;
+    if (n !== behalve) {
+      if (n.type === 'VariableDeclarator') pat(n.id);
+      else if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)) { if (n.id && n.id.name === 'S') uit.push(n.loc.start.line); n.params.forEach(pat); }
+      else if (n.type === 'CatchClause' && n.param) pat(n.param);
+      else if ((n.type === 'ClassDeclaration' || n.type === 'ClassExpression') && n.id && n.id.name === 'S') uit.push(n.loc.start.line);
+    }
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'range' || k === 'parent') continue;
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach(loop); else if (v && typeof v.type === 'string') loop(v);
+    }
+  })(ast);
+  return uit;
+}
+
 // ── knippen ──
 function kop(naam, van, tot, sha) {
   return "'use strict';\n" +
@@ -153,6 +184,8 @@ function knip(o) {
   const wikkel = "'use strict';\nfunction __knip__() {\n" + knipsel.join('\n') + '\n}\n';
   const vrij = onbekend(wikkel, false, decl);
   const wast = parse(wikkel);
+  const eigenS = bindtS(wast);
+  if (eigenS.length) throw new Error("het knipsel declareert zelf een 'S' (knipselregel " + eigenS.map(function (r) { return r - WIK; }).join(', ') + '): die schaduwt de S van het deel; hernoem hem in server.js eerst (bv. SEPA)');
   const idx = knopen(wast);
   const nodig = {};
   for (const v of vrij) {
@@ -215,6 +248,9 @@ function knip(o) {
     staart.length ? 'const { ' + staart.join(', ') + ' } = ' + varNaam + ';' : '// (server.js gebruikt niets terug)'
   ];
   const nieuw = regels.slice(0, van - 1).concat(vervang, regels.slice(tot)).join('\n');
+  const tdz = voorDefinitie(nieuw).filter(function (x) { return staart.indexOf(x.naam) >= 0; });
+  if (tdz.length) throw new Error('na het knippen gebruikt server.js ' + tdz.map(function (x) { return "'" + x.naam + "' (regel " + x.line + ')'; }).join(', ') +
+    ' vóór de laadplek (TDZ bij het opstarten). Staat het in het S-object van een eerder deel: maak het daar een getter (get x() { return x; }) en in dat deel S.x; knip daarna opnieuw');
   return { naam, doel, modTekst, nieuw, waarde, getter, staart, regelsVoor: regels.length, regelsNa: nieuw.split('\n').length, knipRegels: tot - van + 1 };
 }
 
@@ -241,11 +277,18 @@ function toets(halen) {
   ['require', 'module', 'exports', '__dirname', '__filename'].forEach(function (k) { delete deelDecl[k]; });   // de kop van elk deel schaduwt die bewust
   onbekend(server, false, deelDecl).forEach(function (v) { fouten.push('server.js:' + v.line + ": '" + v.naam + "' bestaat niet (no-undef)"); });
   if (!/^function laadDeel\(/m.test(server) && delen().length) fouten.push('server.js heeft geen function laadDeel');
+  voorDefinitie(server).forEach(function (v) { fouten.push('server.js:' + v.line + ": '" + v.naam + "' gebruikt vóór de definitie (top-level; TDZ bij het opstarten): maak er in het S-object een getter van"); });
   for (const f of delen()) {
     const naam = f.replace(/\.js$/, '');
     const t = fs.readFileSync(path.join(WORTEL, DELEN, f), 'utf8');
     onbekend(t, false, decl).forEach(function (v) { fouten.push(DELEN + '/' + f + ':' + v.line + ": '" + v.naam + "' bestaat niet: zet hem in de kop (const { … } = S) en in het S-object in server.js"); });
     if (!/^module\.exports = function maak\(S\) \{$/m.test(t)) fouten.push(DELEN + '/' + f + ': begint niet met module.exports = function maak(S) {');
+    try {
+      const a = parse(t);
+      const m = a.body.find(function (x) { return x.type === 'ExpressionStatement' && x.expression.type === 'AssignmentExpression' && x.expression.right.type === 'FunctionExpression'; });
+      const sRegels = m ? bindtS(m.expression.right, m.expression.right) : [];
+      if (sRegels.length) fouten.push(DELEN + '/' + f + ":" + sRegels.join(',') + ": declareert zelf een 'S' (schaduwt de S van het deel); hernoem hem");
+    } catch (e) { fouten.push(DELEN + '/' + f + ': parse: ' + e.message); }
     const n = server.split("laadDeel('" + naam + "',").length - 1;
     if (n !== 1) fouten.push(DELEN + '/' + f + ': server.js laadt hem ' + n + ' keer (moet 1)');
     // elke naam in de kop moet het S-object in server.js ook geven

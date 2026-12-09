@@ -113,7 +113,7 @@ test('rolgroep altijd; per medewerker geweigerd zonder schakelaar, toegestaan er
 
 // server.js pmaSmal + pmaChatSchakelaar (uit de bron geknipt): zelfde module, schakelaar = PMA_DIR/chat.json, links volledig, onbekend veld eruit
 test('server: /smal/pma leest het overzicht, schakelaar uit het bestand, volle links', () => {
-  const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.ok(/[{ ]pma: 60, /.test(bron.split('\n').find((l) => l.startsWith('const SMAL_GRENS = '))), 'SMAL_GRENS kent pma niet');
   assert.ok(bron.includes("if (actie === 'pma') return pmaSmal(d);"));
   const stuk = bron.slice(bron.indexOf('function pmaChatSchakelaar('), bron.indexOf('function pmaInfo()'));

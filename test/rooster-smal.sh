@@ -8,7 +8,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), vm = require('vm');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 400) + ']' : '')); }
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf("  if (actie === 'rooster') {"), b = src.indexOf("  if (actie === 'pakjes') {", a);
 if (a < 0 || b < a) { console.log('ROOD  blok niet gevonden'); process.exit(1); }
 toets('grens in SMAL_GRENS', /[{,] rooster: 60[,}]/.test(src));

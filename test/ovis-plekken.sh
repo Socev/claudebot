@@ -390,7 +390,7 @@ const PAG = (blok) => ['---', 'type: register', 'vertrouwelijk: true', 'ovis:', 
     toets('haak 13/14: map Gezondheid weg → beide niet gemeten, BB1-kn blijft open', open().length === 1 && /Knie-app niet gemeten/.test(b.zin) && /Health-pod niet gemeten/.test(b.zin), [open(), b.zin]);
     toets('haak 13/14: geen kaart aan David', !R.kaartBiblio({ knopen: db.knopen, bevindingen: db.bevindingen.filter((x) => /^BB\d-(kn|hp)-/.test(x.bevinding_id)).map((x) => Object.assign({ status: 'open' }, x)), kaarten: [], log: [] }, { nu: Date.parse('2026-10-28T01:30:00Z') }).kaart && open().length === 1);
     fs.rmSync(vg, { recursive: true, force: true });
-    const srv = fs.readFileSync('server.js', 'utf8'), run = fs.readFileSync('ovis-run.js', 'utf8');
+    const srv = require(require('path').resolve('test/server-bron.js')).plat(), run = fs.readFileSync('ovis-run.js', 'utf8');
     toets('server.js en ovis-run.js geven kn (alleen SELECT) en hp (HP_PAD_RE, hp.py) mee', /hp: ovisHp/.test(srv) && /kn: ovisKnieD1/.test(srv) && /HP_PAD_RE\.test\(String\(pad\)\)/.test(srv) && /smalSqlLezend\(q && q\.sql\)/.test(srv) && /kn: d1Van\(knie/.test(run) && /HP_PAD_RE\.test\(String\(pad\)\)/.test(run) && /'health-pod', 'hp\.py'/.test(run));
   }
   toets('uitrol-lijst en Dockerfile kennen ovis-plekken.js (anders stil "niet gemeten" na de uitrol)', /^RELEASE_OPTIONEEL="[^"]*\bovis-plekken\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')) && /COPY ovis-plekken\.js \/app\/release-bootstrap\/ovis-plekken\.js/.test(fs.readFileSync('Dockerfile', 'utf8')));

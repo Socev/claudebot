@@ -102,7 +102,7 @@ test('staat ouder dan 30 dagen gaat eruit; sleutel hangt alleen af van (id, soor
 });
 
 // ── serverblok: volgorde staat → bericht → bij mislukken terug ──
-const SRV = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRV = require(require('path').join(__dirname, 'server-bron.js')).plat();
 function knip(begin, eind) { const i = SRV.indexOf(begin); assert.ok(i >= 0, begin); const j = SRV.indexOf(eind, i); return SRV.slice(i, j + eind.length); }
 function blok(o) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pakjes-seintje-'));

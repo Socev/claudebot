@@ -29,7 +29,7 @@ const hook = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c)
 hook.listen(0, '127.0.0.1', async () => {
   const d = path.join(W, 'pod');
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach(m => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  let s = fs.readFileSync('server.js', 'utf8').split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 3000;');
+  let s = require(require('path').resolve('test/server-bron.js')).plat().split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 3000;');
   fs.writeFileSync(path.join(d, 'server.js'), s + '\nglobal.__toetsJobs = jobs;\n');
   const poort = vrijePoort();
   Object.assign(process.env, {

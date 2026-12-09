@@ -139,7 +139,7 @@ const tool = (name, input) => ({ type: 'tool_use', id: 'x', name, input });
   toets('lege progress = []', JSON.stringify(S.stappenUitslag({}, Date.now())) === '[]');
 
   // 4. server.js-koppeling (statisch): app-beurten volgen, uitslag geeft stappen, stop in finish
-  const srv = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+  const srv = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
   toets('server: runOpts.stappen alleen bij app-beurten', /if \(j\.app\) runOpts\.stappen = true;/.test(srv));
   toets('server: volger in runClaude vóór de spawn, met loperlezer', srv.indexOf('const stappenStop = ') > srv.indexOf('const projDir = viaLoper ? socevProjectDirFor(cwd)') && srv.indexOf('const stappenStop = ') < srv.indexOf("const child = viaLoper ? loperSpawn('claude'") && /beurtStappen\.volg\(\{ pad: path\.join\(projDir, eigenId \+ '\.jsonl'\)/.test(srv) && /viaLoper \? loperStappenLees/.test(srv));
   toets('server: stop in finish', /clearInterval\(watchdog\);\n      if \(stappenStop\) stappenStop\(\);/.test(srv));

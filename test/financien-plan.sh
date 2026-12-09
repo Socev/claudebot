@@ -186,7 +186,7 @@ toets('geldstroom: negatief inkomen = bestemming "(terugbetaald)", sommen gelijk
 toets('geldstroom zonder volle maand: null', P.geldstroom(gd, { twaalf: [] }) === null);
 
 // ── koppelingen ──
-const ov = fs.readFileSync('financien-overzicht.js', 'utf8'), app = fs.readFileSync('financien-app.js', 'utf8'), srv = fs.readFileSync('server.js', 'utf8');
+const ov = fs.readFileSync('financien-overzicht.js', 'utf8'), app = fs.readFileSync('financien-app.js', 'utf8'), srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('overzicht() zet uitgaven.potjes en geldstroom via blok()', /uit\.uitgaven\.potjes = blok\('potjes'/.test(ov) && /uit\.geldstroom = blok\('geldstroom'/.test(ov));
 toets('vaste lasten: deze_maand uit afvinken, fout = leeg', /afvink = require\('\.\/financien-plan\.js'\)\.afvinken\(/.test(app) && /deze_maand: afvink/.test(app));
 toets('server.js: POST /app/financien/potje in de glijroutes en de routetabel, zonder vaste-plekweigering (wv3446), achter appTeller', /APP_GLIJD_ROUTES\.add\('POST \/app\/financien\/potje'\)/.test(srv) && /route === 'POST \/app\/financien\/potje'\) return appFinPotje/.test(srv) &&

@@ -478,21 +478,21 @@ const regenUur = (h) => (i, u) => { if (i === h) { u.pop = 0.8; u.rain = { '1h':
     const inf = a.w.info();
     toets('22j info: avond met laatste ronde en gemeld_op', inf.avond && inf.avond.gemeld_op === VANDAAG && inf.avond.laatste && inf.avond.laatste.voor, inf);
     // k. server.js
-    const sv = fs.readFileSync('server.js', 'utf8');
+    const sv = require(require('path').resolve('test/server-bron.js')).plat();
     toets('22k bron weer-avond in de vaste bronnenlijst en soort dag (seintje)', /\n\s+'weer-avond',\s+\/\/ wv2605/.test(sv.slice(sv.indexOf('const BERICHT_BRONNEN'), sv.indexOf('const MELD_SOORTEN'))) && /const MELD_SOORT = \{[^}]*'weer-avond': 'dag'/.test(sv));
     toets('22k melden via berichtIntern naar het hoofdkanaal met ontdubbelsleutel', /berichtIntern\(\{ kanaal: 'hoofd', bron: 'weer-avond', klasse: 'normaal', soort: 'dag', tekst: tekst, sleutel: sl \}\)/.test(sv));
     toets('22k eigen dagklok: elke 5 min, alleen echte pod en rol primair, nooit dubbel tegelijk', /if \(!weerOchtend \|\| typeof weerOchtend\.avond !== 'function' \|\| !SERVER_ECHT \|\| !rolPrimair\(\) \|\| weerAvondBezig\) return;/.test(sv) && /if \(weerOchtend && SERVER_ECHT\) \{ setInterval\(function \(\) \{ weerAvondTik\(\); \}, 5 \* 60000\)\.unref\(\); \}/.test(sv));
   }
   // 21. server.js-koppeling wv2592
   {
-    const sv = fs.readFileSync('server.js', 'utf8');
+    const sv = require(require('path').resolve('test/server-bron.js')).plat();
     const blok = sv.slice(sv.indexOf('afspraken: async function (d)'), sv.indexOf('ophalen: async function (url)', sv.indexOf('afspraken: async function (d)')));
     toets('21 afspraken: Agenda-Wachter-API van vandaag, zonder titel of omschrijving door te geven', /appAgendaApi\(\{ actie: 'agenda', start: d, end: appYmdPlus\(d, 1\) \}\)/.test(blok) && !/titel|omschrijving/.test(blok.replace(/\/\/.*$/gm, '')) && /locatie: e\.locatie \}/.test(blok), blok.slice(0, 200));
     toets('21 werkRecent: alleen een telling en de laatste werkplek uit secondbrain.locatie', /werkRecent: async function \(\) \{\n\s+const r = await weerBeheer\("select \(select count\(distinct/.test(sv) && /as dagen, \(select plek from secondbrain\.locatie where klasse = 'werk'/.test(sv) && /::date >= \(now\(\) at time zone 'Europe\/Amsterdam'\)::date - 7 and/.test(sv));
   }
   // 17. server.js en uitrol.sh
   {
-    const sv = fs.readFileSync('server.js', 'utf8');
+    const sv = require(require('path').resolve('test/server-bron.js')).plat();
     toets('17 server.js: stap weer-ochtend om 06:40 in de keten, in-proces, limiet 3 min, 2 pogingen', /\{ naam: 'weer-ochtend', start_na: \[6, 40\], limiet_min: 3, pogingen: 2, inProces: true,/.test(sv));
     toets('17 server.js: sleutel via de Management-API (vault.decrypted_secrets), niet uit process.env', /WEER_SLEUTEL_NAAM = 'openweathermap_api_key'/.test(sv) && /select decrypted_secret as w from vault\.decrypted_secrets where name = '" \+ WEER_SLEUTEL_NAAM/.test(sv) && !/process\.env\.[A-Z_]*(OPENWEATHER|OWM)/i.test(sv));
     toets('17 server.js: plekken in de databank afgerond op 1 decimaal', /round\(lat::numeric, 1\)::float8 as lat, round\(lon::numeric, 1\)::float8 as lon from secondbrain\.locatie_plekken/.test(sv));

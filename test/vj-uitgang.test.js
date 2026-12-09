@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 const U = require('../vj-uitgang.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const ms = (s) => Date.parse(s);
 const iso = (t) => new Date(t).toISOString();
 

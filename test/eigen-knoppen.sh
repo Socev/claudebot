@@ -12,7 +12,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 700) + ']' : '')); }
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevonden: ' + naam, false); return ''; } return m[0]; };
 (async function () {
   const k1 = src.indexOf('// wv4179 (besluitenpagina nr 364'), k2 = src.indexOf('// Getypte tekst mag geen knopdruk');

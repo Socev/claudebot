@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm');
 const wortel = path.join(__dirname, '..');
 const AN = require(path.join(wortel, 'app-nieuws.js'));
-const SRV = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+const SRV = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
 
 const T0 = Date.parse('2026-11-21T18:00:00Z');
 const UUR = 3600000, DAG = 86400000;

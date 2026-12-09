@@ -86,6 +86,28 @@ test('weigert: grens door een statement, let die verandert en die server.js lees
   assert.match(draai(w2, ['--knip', 'blok', '--van', '7', '--tot', '13']).uit, /'blokStand' is een let die verandert en die server\.js leest/);
 });
 
+// wv4735 (C1g-2): een knipsel met een eigen S schaduwt de S van het deel; een staartnaam die server.js eerder (top-level) al gebruikt = TDZ
+test('weigert: knipsel declareert zelf een S; staartnaam top-level gebruikt vóór de laadplek (TDZ)', () => {
+  const w = maakRepo(SERVER.replace('  blokStand.n++; teller++;', '  const S = { n: 1 }; blokStand.n += S.n; teller++;'));
+  assert.match(draai(w, ['--knip', 'blok', '--van', '7', '--tot', '13']).uit, /declareert zelf een 'S'/);
+  const w2 = maakRepo(SERVER.replace("const crypto = require('crypto');", "const crypto = require('crypto');\nconst vroeg = { f: blokRoute };"));
+  assert.match(draai(w2, ['--knip', 'blok', '--van', '8', '--tot', '14']).uit, /'blokRoute' \(regel \d+\) vóór de laadplek/);
+});
+
+test('kruisproeven toets: eigen S in een deel, TDZ in server.js', () => {
+  const w = maakRepo();
+  assert.strictEqual(draai(w, ['--knip', 'blok', '--van', '7', '--tot', '13', '--schrijf']).rc, 0);
+  const pd = path.join(w, 'server-delen', 'blok.js'), ps = path.join(w, 'server.js');
+  const deel = fs.readFileSync(pd, 'utf8'), server = fs.readFileSync(ps, 'utf8');
+  fs.writeFileSync(pd, deel.replace('function blokRoute(a) {', 'function blokRoute(a) {\n  const S = 1; if (!S) return 0;'));
+  let t = draai(w, ['--toets']);
+  assert.strictEqual(t.rc, 1, t.uit); assert.match(t.uit, /declareert zelf een 'S'/);
+  fs.writeFileSync(pd, deel);
+  fs.writeFileSync(ps, server.replace("const crypto = require('crypto');", "const crypto = require('crypto');\nconst vroeg = { f: blokRoute };"));
+  t = draai(w, ['--toets']);
+  assert.strictEqual(t.rc, 1, t.uit); assert.match(t.uit, /'blokRoute' gebruikt vóór de definitie/);
+});
+
 test('echte repo: server.js en de delen zijn groen', () => {
   const t = draai(path.join(__dirname, '..'), ['--toets']);
   assert.strictEqual(t.rc, 0, t.uit);

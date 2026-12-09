@@ -75,7 +75,7 @@ const hook = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c)
 hook.listen(0, '127.0.0.1', async () => {
   const d = path.join(W, 'pod');
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach(m => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  let src = fs.readFileSync('server.js', 'utf8');
+  let src = require(require('path').resolve('test/server-bron.js')).plat();
   [['const AGENT_START_SPREIDING_MS = 20 * 1000;', 'const AGENT_START_SPREIDING_MS = 200;'],
    ['const WEES_POLL_MS = 30 * 1000;', 'const WEES_POLL_MS = 400;'],
    ['const APP_GESNEUVELD_RUST_MS = 10 * 60 * 1000;', 'const APP_GESNEUVELD_RUST_MS = 300;'],

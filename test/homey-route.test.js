@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path'), vm = require('vm'), { Readable } = require('stream');
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const begin = SRC.indexOf('// ── wv3460: Homey (Athom MCP, alleen lezen)'), eind = SRC.indexOf('// ── wv2707: Tibber-uurverbruik dagelijks bij');
 assert.ok(begin > 0 && eind > begin);
 const BLOK = SRC.slice(begin, eind);

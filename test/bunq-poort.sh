@@ -50,7 +50,7 @@ const api = http.createServer(function (req, res) {
     stuur(404, {});
   });
 });
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
 const k1 = src.indexOf('function smalKind('), k2 = src.indexOf('async function smalSbRpc(');
 const SECRET = 's'.repeat(40);

@@ -46,6 +46,7 @@ function maakServer(naam, extraEnv) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
   fs.copyFileSync(BRON, path.join(d, 'server.js'));
+  if (fs.existsSync(path.join(path.dirname(BRON), 'server-delen'))) fs.cpSync(path.join(path.dirname(BRON), 'server-delen'), path.join(d, 'server-delen'), { recursive: true });   // wv4735: delen mee
   const poort = vrijePoort();
   // Alleen wat een toets zelf zet + wat hij "erft" (REF-waarden); niets uit de echte omgeving van deze shell behalve PATH.
   const env = Object.assign({

@@ -23,7 +23,7 @@ if (typeof B.correctiesVoorWachter === 'function') {
   t('dagen begrensd (99 → 14)', B.correctiesVoorWachter(m, '2026-11-27', 99).length === 4);
   t('lege staat', B.correctiesVoorWachter(null, '2026-11-27').length === 0);
 }
-const fs = require('fs'); const s = fs.readFileSync('server.js', 'utf8');
+const fs = require('fs'); const s = require(require('path').resolve('test/server-bron.js')).plat();
 const blok = s.slice(s.indexOf('const SESSIE_ROUTES = {'), s.indexOf('};', s.indexOf('const SESSIE_ROUTES = {')));
 t('route open voor de vier wachters (beurtpas)', ['personeels-wachter', 'correspondentie-wachter', 'actie-bewaker', 'agenda-wachter'].every(w => new RegExp("'" + w + "': \\[[^\\]]*'wachter-correcties'").test(blok)), blok);
 t('niet voor andere sessies', !/'(vault-concierge|cijfer-meester|cijfermeester)': \[[^\]]*wachter-correcties/.test(blok));

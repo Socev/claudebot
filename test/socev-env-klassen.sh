@@ -80,7 +80,7 @@ const rpc = http.createServer((q, s) => { let b = ''; q.on('data', (c) => b += c
   s.end('[]'); }); });
 const d = path.join(W, 'srv');
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-fs.writeFileSync(path.join(d, 'server.js'), fs.readFileSync('server.js', 'utf8')
+fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat()
   .split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 500;'));
 const poort = vrijePoort();
 // wv424b: nep-telegram-reader.js schrijft alleen op wat hij kreeg (args, NAMEN uit de omgeving).

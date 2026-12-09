@@ -38,7 +38,7 @@ const offsiteN = () => { try { return fs.readFileSync(path.join(W, 'offsite.log'
 function server(naam, poort, extraEnv) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  let src = fs.readFileSync('server.js', 'utf8');
+  let src = require(require('path').resolve('test/server-bron.js')).plat();
   [['const ROL_INTERVAL_MS = 60 * 1000;', 'const ROL_INTERVAL_MS = 700;'],
    ['const ROL_INTERVAL_FOUT_MS = 15 * 1000;', 'const ROL_INTERVAL_FOUT_MS = 400;'],
    ['const ROL_TIMEOUT_MS = 5000;', 'const ROL_TIMEOUT_MS = 600;'],
@@ -288,8 +288,8 @@ const fwGet = (s) => req(s, 'GET', '/auto/ota/', undefined, { 'Device-Id': '02:5
     toets('9 env-leessleutel gaat voor het bestand', h.rol === 'primair' && h.uitwijk.bron === 'scheids');
     stop(s12);
     // een proefkopie zonder SCHEIDS_URL leest de nep-RPC (bron rpc-proef); productie niet (SERVER_ECHT = vast adres)
-    toets('9 productiepad: vast Worker-adres in de code', /const SCHEIDS_URL_ECHT = 'https:\/\/socev-scheids\.d-schaap\.workers\.dev';/.test(fs.readFileSync('server.js', 'utf8'))
-      && /process\.env\.SCHEIDS_URL \|\| \(SERVER_ECHT \? SCHEIDS_URL_ECHT : ''\)/.test(fs.readFileSync('server.js', 'utf8')));
+    toets('9 productiepad: vast Worker-adres in de code', /const SCHEIDS_URL_ECHT = 'https:\/\/socev-scheids\.d-schaap\.workers\.dev';/.test(require(require('path').resolve('test/server-bron.js')).plat())
+      && /process\.env\.SCHEIDS_URL \|\| \(SERVER_ECHT \? SCHEIDS_URL_ECHT : ''\)/.test(require(require('path').resolve('test/server-bron.js')).plat()));
     nepW.close();
   } catch (e) { toets('uitzondering', false, e.stack); }
   alle.forEach(stop); sb.close();

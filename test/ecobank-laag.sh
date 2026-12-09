@@ -154,12 +154,12 @@ const M = {
     toets('bank-lezer ecobank-csv: alleen aantallen terug, geen bedragen of omschrijvingen', kc.ok === true && kc.nieuw === 0 && kc.al_bekend === 11 && !/9819|9319|VOORBEELD|4321\b/.test(JSON.stringify(kc).replace(/…4321/g, '')), kc);
     toets('bank-lezer ecobank-csv zonder bestanden geweigerd', kind3(['ecobank-csv'], {}).ok === false);
     toets('bank-lezer ecobank-csv: meer dan 50 bestanden geweigerd, niet stil afgekapt', kind3(['ecobank-csv'], { bestanden: Array(51).fill(csvE) }).ok === false);
-    toets('server: ecobank-csv niet via /smal/bank (alleen CLI)', !/'ecobank-csv'/.test(fs.readFileSync('server.js', 'utf8')));
+    toets('server: ecobank-csv niet via /smal/bank (alleen CLI)', !/'ecobank-csv'/.test(require(require('path').resolve('test/server-bron.js')).plat()));
     const ag = kind3(['gambia', '--rekening', 'GMD', '--max', '2']);
     toets('bank-lezer gambia met export: stand en let_op noemt de export', ag.ok === true && ag.rekeningen[0].saldo === 9819 && /CSV-export/.test(ag.let_op_ecobank), ag);
 
     // ── server: ecobankRonde (bankblok uit server.js, echte bank-lezer.js als kind, nagebootst lees-luik) ──
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const sa = ssrc.indexOf('// ── wv680: bankluis'), sb = ssrc.indexOf('// ── einde bankluis ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     const BD2 = path.join(W, 'bank2'); fs.mkdirSync(BD2, { recursive: true, mode: 0o700 });

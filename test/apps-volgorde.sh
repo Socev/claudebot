@@ -67,7 +67,7 @@ m = L.meest({ versie: 1, sinds: '2026-10-22', dagen: { '2026-10-06': { mail: 4 }
 toets('18 na 14 dagen klaar; 30 dagen oud telt half', m.klaar === true && m.score.mail === 2 && m.score.pot === 1, m);
 
 // ── server.js: de routes in een eigen context ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'appsvolgorde-'));
 const a0 = src.indexOf('let appVastMod = null;'), b0 = src.indexOf('// ── einde socev-app poort', a0);
 const p0 = src.indexOf('const APP_PRIVE_MODULES'), p1 = src.indexOf('\n', p0);

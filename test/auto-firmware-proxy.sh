@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), vm = require('vm'), http = require('http');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = (begin, eind) => { const a = src.indexOf(begin), b = src.indexOf(eind, a); if (a < 0 || b < 0) throw new Error('niet gevonden: ' + begin); return src.slice(a, b); };
 const blok = knip('function autoIsOtaPad(req)', '// Websocket: alleen /auto/ws');
 const rp = knip('function reqPath(', '\n}\n') + '\n}\n';

@@ -446,7 +446,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   }
 
   // ── 9. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('9 dispatch GET /app/secondbrain en POST /app/secondbrain/* via appSecondBrain', /route === 'GET \/app\/secondbrain' \|\| route\.indexOf\('POST \/app\/secondbrain\/'\) === 0\) return typeof appSecondBrain === 'function'/.test(src));
   toets('9 grens 600/u en betekenis 200/u (wv3735)', /appTeller\('secondbrain', 600, 3600000\)/.test(src) && /appTeller\('secondbrain-betekenis', 200, 3600000\)/.test(src));
   toets('9 tellers vooraf in appStaat (anders crasht appTeller)', /tellers: \{[^}]*secondbrain: \[\], 'secondbrain-betekenis': \[\]/.test(src));
@@ -657,7 +657,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     fs.utimesSync(path.join(VW, '20_Prive/Proefreis.md'), zDag / 1000, zDag / 1000);
     const kw2 = await S.maak({ vault: VW, dir: path.join(W, 'staat-w4'), nu: () => klokW }).app('GET /app/secondbrain', {}, {});
     toets('15 wv3751 dag per knoop in Amsterdam (00:30 op 21-11 is 21-11, niet de UTC-dag 20-11)', (kw2.j.knopen.find((k) => k[0] === '20_Prive/Proefreis.md') || [])[3] === '2026-11-21', kw2.j.knopen.find((k) => k[0] === '20_Prive/Proefreis.md')); }
-  toets('15 server.js geeft de deadlines van Projecten mee', /deadlines: function \(\) \{ const p = appProjecten\(\); return p && Array\.isArray\(p\.deadlines\) \? p\.deadlines : null; \}/.test(fs.readFileSync('server.js', 'utf8')));
+  toets('15 server.js geeft de deadlines van Projecten mee', /deadlines: function \(\) \{ const p = appProjecten\(\); return p && Array\.isArray\(p\.deadlines\) \? p\.deadlines : null; \}/.test(require(require('path').resolve('test/server-bron.js')).plat()));
 
   // ── 16. wv3753 (3C208): de stamboom als waaier — POST /app/secondbrain/stamboom (verzonnen namen) ──
   { const VS = path.join(W, 'vault-stam');
@@ -693,7 +693,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     const st2 = await ss.app('POST /app/secondbrain/stamboom', {}, {});
     toets('16 zelfde kaart = zelfde uitkomst uit het geheugen', st2.j === st.j);
   }
-  toets('16 server.js: de route valt onder appSecondBrain (POST /app/secondbrain/…)', /route\.indexOf\('POST \/app\/secondbrain\/'\) === 0\) return typeof appSecondBrain/.test(fs.readFileSync('server.js', 'utf8')));
+  toets('16 server.js: de route valt onder appSecondBrain (POST /app/secondbrain/…)', /route\.indexOf\('POST \/app\/secondbrain\/'\) === 0\) return typeof appSecondBrain/.test(require(require('path').resolve('test/server-bron.js')).plat()));
 
   // wv3752 (3C195): Losse eindjes — twee lijsten en de klusknoppen (start/stand nep; nooit een echte agent)
   {
@@ -826,7 +826,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
       k12.status === 503 && gestart.length === n0, [k11.j, k12.j]);
   }
   {
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     toets('17 server.js: klus-koppeling alleen met de twee vaste labels, route socev (chat 40687), stand uit agentsReg, grondwet uit de release',
       /klus: \{\s*start: function \(prompt, label, min\)/.test(src) && /\^socev: \(Oogst\|Leg de links\) — /.test(src) && /grondwet: function \(\) \{ return typeof autoGrondwet === 'function' \? autoGrondwet\(\) : null; \}/.test(src));
   }

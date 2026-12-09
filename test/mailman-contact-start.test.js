@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const BRON = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const BRON = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const b = BRON.indexOf('/* mailmanContact:begin'), e = BRON.indexOf('/* mailmanContact:end */');
 assert.ok(b > 0 && e > b, 'blok mailmanContact:begin/end niet gevonden in server.js');
 const BLOK = BRON.slice(b, e);

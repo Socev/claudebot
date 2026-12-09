@@ -270,7 +270,7 @@ const lees = (rel) => { try { return fs.readFileSync(path.join(vault, rel), 'utf
   toets('11b notitie zonder blok = kapot (blokkeert), register zonder blok = null (aanvullen)', P.notitieHash('---\na\n---\ntekst').kapot === true && P.registerHash('log').hash === null && P.registerHash(null).hash === null);
 
   // server.js en uitrol.sh
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   const nk = srv.slice(srv.indexOf('const nachtketen = (function'));
   const ix = nk.indexOf("naam: 'intake-publicatie'"), ib = nk.indexOf("naam: 'bibliothecaris'"), ia = nk.indexOf("naam: 'ovis-agenda'");
   toets('12 nachtketen: stap intake-publicatie na de Bibliothecaris, vóór ovis-agenda, in-process', ix > ib && ix < ia && /naam: 'intake-publicatie', start_na: \[2, 40\], na: \['bibliothecaris'\], limiet_min: 15, pogingen: 2, inProces: true/.test(srv));

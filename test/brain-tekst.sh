@@ -98,7 +98,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   toets('20b gewijzigd kapot stuk: weer geprobeerd', (await bt.ronde(kaart())).nieuw === 1);
 
   // ── server.js en zoek-snel.js (koppeling) ──
-  const src = fs.readFileSync('server.js', 'utf8'), zs = fs.readFileSync('zoek-snel.js', 'utf8'), ui = fs.readFileSync('uitrol.sh', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat(), zs = fs.readFileSync('zoek-snel.js', 'utf8'), ui = fs.readFileSync('uitrol.sh', 'utf8');
   toets('20 server: brainTekst vóór secondbrain, inhoud doorgegeven, uurronde, /health', src.indexOf('const brainTekst =') > 0 && src.indexOf('const brainTekst =') < src.indexOf('const secondbrain = (function')
     && /inhoud: brainTekst/.test(src) && /function brainTekstTik/.test(src) && /h\.inhoud = brainTekst\.info\(\)/.test(src));
   toets('21 uitrol.sh: brain-tekst.js in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bbrain-tekst\.js\b/.test(ui));

@@ -128,7 +128,7 @@ const een = [{ naam: 'SLOEL - 2026033 - Huisartsenpraktijk Korte Geer.pdf', byte
   toets('pot ongewijzigd als boekstuk uit staat', r.json.toets.fout === null && r.json.toets.pad === 'pot', r.json.toets);
   r = await draai(pot({ aan: 'a.schaap@actasynergia.nl' }), een);
   toets('pot kan niet naar Andrés adres (lijsten per bron)', r.json.toets.status === 403, r.json.toets);
-  toets('server.js: geen overgangshashes meer (wv4243), alleen POT_VZ_TOETSEN_SHA', !/POT_VZ_TOETSEN_(SHA_VORIG|BOEKSTUK|SEPA|DIRECT|NOGBETALEN)\b/.test(fs.readFileSync('server.js', 'utf8')) && /function potVzToetsenMag\(ts\) \{ return ts === POT_VZ_TOETSEN_SHA; \}/.test(fs.readFileSync('server.js', 'utf8')));
+  toets('server.js: geen overgangshashes meer (wv4243), alleen POT_VZ_TOETSEN_SHA', !/POT_VZ_TOETSEN_(SHA_VORIG|BOEKSTUK|SEPA|DIRECT|NOGBETALEN)\b/.test(require(require('path').resolve('test/server-bron.js')).plat()) && /function potVzToetsenMag\(ts\) \{ return ts === POT_VZ_TOETSEN_SHA; \}/.test(require(require('path').resolve('test/server-bron.js')).plat()));
   // ── wv2465: bron sepa (één adres: nogbetalen@, precies één xml + één pdf, MsgId in het bestand, 07–23 elke dag, 6 per 24 uur) ──
   const REF = 'SOCEV-20261105-0a1b2c3d';
   const SXML = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">\n  <CstmrCdtTrfInitn>\n    <GrpHdr>\n      <MsgId>' + REF + '</MsgId>\n    </GrpHdr>\n  </CstmrCdtTrfInitn>\n</Document>\n');
@@ -434,7 +434,7 @@ const een = [{ naam: 'SLOEL - 2026033 - Huisartsenpraktijk Korte Geer.pdf', byte
   r = await draai(bs({ cc: HU_CC }), bsPdf);
   toets('boekstuk blijft zonder cc (Exact-adres in cc → 400)', r.json.toets.status === 400, r.json.toets);
   toets('Tel verstuurd telt de huur niet in het pot-plafond', /'nogbetalen_herinnering', 'huur'\]\.includes\(t\.bron\)\) sd\.pot\.push/.test(fs.readFileSync('tools/n8n/facturen-verzender-tel-verstuurd.js', 'utf8')));
-  const sj = fs.readFileSync('server.js', 'utf8');
+  const sj = require(require('path').resolve('test/server-bron.js')).plat();
   const m = /const POT_VZ_TOETSEN_SHA = process\.env\.POT_VZ_TOETSEN_SHA_TOETS \|\| '([0-9a-f]{64})'/.exec(sj);
   toets('POT_VZ_TOETSEN_SHA in server.js = sha256 van dit bestand', m && m[1] === crypto.createHash('sha256').update(code).digest('hex'), m && m[1]);
   const merk = fs.readFileSync('tools/n8n/facturen-verzender-merk.js', 'utf8');

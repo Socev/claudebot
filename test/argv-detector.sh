@@ -18,7 +18,7 @@ toets(){ if [ "$2" = 0 ]; then echo "GROEN $1"; else echo "ROOD  $1"; fouten=$((
 # de detector krijgt de nep-sleutel via zijn omgeving (env -i: geen echte sleutel), nooit via argv
 env -i PATH="$PATH" ARGV_NEP_TOKEN="$NEP" ARGV_NIET_SECRET="kort" SECRETS_GELADEN="ARGV_NEP_TOKEN,ANDER_NAAM_LANG" W="$W" node - > "$W/uit.json" 2> "$W/fout.txt" <<'JS' &
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), vm = require('vm');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── argv-detector (wv698)'), b = src.indexOf('// ── einde argv-detector');
 if (a < 0 || b < 0) { console.log(JSON.stringify({ fout: 'blok niet gevonden' })); process.exit(0); }
 const log = [];

@@ -2,7 +2,7 @@
 // wv1409: appStartBeurt (echte bron uit server.js, in een vm met stubs) mag bij kopie: true de bronmap niet opruimen.
 // 26-10 wiste de opruimregel de Intake-blobmap <aa>/ na elke scankeuze, met ook andere originelen erin. Raakt /opt/data niet.
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm'), crypto = require('crypto');
-const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const a = bron.indexOf('\nfunction appStartBeurt('), b = bron.indexOf('\nfunction appStartFout(');
 if (a < 0 || b < a) { console.log('ROOD  appStartBeurt niet gevonden in server.js'); process.exit(1); }
 // wv2968: sinds wv3243 is codeIdVanKanaal meerregelig en roept appStartBeurt ook codeDraadVanKanaal aan; knip elke helper heel (één regel of tot '\n}\n')

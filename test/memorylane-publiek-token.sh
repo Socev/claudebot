@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node --no-warnings - <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
-const s = fs.readFileSync('server.js', 'utf8');
+const s = require(require('path').resolve('test/server-bron.js')).plat();
 const a = s.indexOf('// ── wv2636: MemoryLane op memorylane.socev.dev'), b = s.indexOf('let mlPubLoopt = false;', a);
 const c = s.indexOf('async function smalCf(url, body, tok)'), d = s.indexOf('\n}\n', c) + 3;
 assert(a > 0 && b > a && c > 0 && d > c, 'knipsels niet gevonden');

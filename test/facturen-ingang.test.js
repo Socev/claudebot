@@ -427,7 +427,7 @@ test('audit: route, status, gebruiker-id; nooit een e-mail of JWT; bestand 0600'
 // ───────────────────────────── /app/* weigert het fac-servicetoken ─────────────────────────────
 
 test('het fac-servicetoken komt niet door de app-poort (appAccessOk uit server.js)', async () => {
-  const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const server = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const knip = (begin, eind) => { const i = server.indexOf(begin); assert.ok(i > 0, begin); const j = server.indexOf(eind, i); return server.slice(i, j); };
   const code = knip('function appGelijk(a, b)', '\nfunction appLeesJson') + '\n' + knip('function appB64Json(s)', '\nfunction appBody(');
   const ctx = { Buffer, crypto, appCerts: async () => [JWK], Date, Math, JSON, Array, String };
@@ -442,7 +442,7 @@ test('het fac-servicetoken komt niet door de app-poort (appAccessOk uit server.j
 });
 
 test('server.js: /fac vóór handleRequest, zonder module 404; /health noemt de ingang', () => {
-  const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const server = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = server.indexOf('if (facturenIngangIsPad(req))'), j = server.indexOf('handleRequest(req, res);\n  } catch');
   assert.ok(i > 0 && j > i, '/fac wordt vóór handleRequest afgehandeld');
   assert.match(server, /facturen_ingang: facturenIngangInfo\(\)/);

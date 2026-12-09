@@ -15,7 +15,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = r
 const HIER = process.argv[2];
 let ok = 0, fout = 0;
 function toets(n, w) { if (w) { ok++; console.log('ok   ' + n); } else { fout++; console.log('FOUT ' + n); } }
-const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 let blok = /\/\* meld-waarom:begin \*\/([\s\S]*?)\/\* meld-waarom:einde \*\//.exec(src)[1];
 if (process.env.WAAROM_KRUIS) blok = blok.replace('if (k[ref]) return { bid: k[ref].bid, al: true };', '');
 const beurten = [];

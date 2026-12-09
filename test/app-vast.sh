@@ -55,7 +55,7 @@ toets('9b losmaken', r.ok && r.veranderd && r.lijst.length === 0);
 toets('10 wv3446: geen voorApparaat-filter meer in app-vast.js', typeof L.voorApparaat === 'undefined');
 
 // ── server.js: appVastRoute in een eigen context ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'appvast-'));
 const VAST = path.join(W, 'vast.json');
 const a0 = src.indexOf('let appVastMod = null;'), b0 = src.indexOf('// ── einde socev-app poort', a0);

@@ -10,7 +10,7 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const a = SRC.indexOf('// ── OVIS NZa Dubbelcheck (wv3157');
 const b = SRC.indexOf('// ── einde OVIS NZa Dubbelcheck ──');
 const BLOK = SRC.slice(a, b);

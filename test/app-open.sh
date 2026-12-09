@@ -88,7 +88,7 @@ toets('9f geen apparaat / geen veld = null', L.voorApparaat(w, A.id, null, true)
 toets('9g stuurbaar bevat geen privé-loze machinekamer', L.STUURBAAR.indexOf('machinekamer') < 0 && L.STUURBAAR.indexOf('hoofd') < 0);
 
 // ── koppeling in server.js (functies los in een vm) ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 function fn(naam) {
   const m = new RegExp('^(async )?function ' + naam + '\\(', 'm').exec(src);
   if (!m) throw new Error('functie ' + naam + ' niet gevonden');

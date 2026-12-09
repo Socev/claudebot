@@ -287,7 +287,7 @@ const wacht = () => new Promise((r) => setImmediate(r));
     toets('8b wv1722: één lang woord → hard afgekapt met …', M.kort('x'.repeat(400), 300) === 'x'.repeat(300) + '…');
     toets('8b wv1722: scriptmanager-zin gaat ook door kort()', /r && r\.zin \? \[kort\(r\.zin, 300\)\]/.test(fs.readFileSync('managers.js', 'utf8')));
     toets('8b wv1722: prompt noemt elk hooguit 300 tekens', /drie korte regels in gewone taal voor David, elk hooguit 300 tekens/.test(p));
-    const s2 = fs.readFileSync('server.js', 'utf8');
+    const s2 = require(require('path').resolve('test/server-bron.js')).plat();
     // wv2671: Design/UI Manager en MrLean draaien als pod-ronde (geen taalmodel, geen beheersleutels in een sessie)
     toets('8b UI: sessie ui-manager niet in SOCEV_ENV_EXTRA en niet in MK_SESSIES, wel in MANAGER_POD_RONDE (wv2671)',
       /const SOCEV_ENV_EXTRA = \{\n\};/.test(s2) && !/const MK_SESSIES = new Set\(\[[^\]]*'ui-manager'/.test(s2) && /const MANAGER_POD_RONDE = \{ 'design-manager': 'design', 'ui-manager': 'ui', 'mrlean': 'mrlean', 'model-manager': 'model-manager' \};/.test(s2));
@@ -328,7 +328,7 @@ const wacht = () => new Promise((r) => setImmediate(r));
   toets('9 rpc-invoer: vaste patronen die de RPC accepteert', M.rpcInvoer().every((x) => /^[a-z]{2,20}$/.test(x.id) && /^\^[A-Z]{1,3}\[0-9\]$/.test(x.patroon)), M.rpcInvoer());
 
   // ── 10. server.js-koppeling (tekst) ──
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   const knip = (naam) => { const i = s.indexOf(naam); let d = 0, j = s.indexOf('{', i); for (let k = j; k < s.length; k++) { if (s[k] === '{') d++; else if (s[k] === '}') { d--; if (d === 0) return s.slice(i, k + 1); } } };
   toets('10 dispatch GET /app/managers en /rapporten/<id>; geen POST-ronde meer (wv4128)', /route === 'GET \/app\/managers' \|\| route\.indexOf\('GET \/app\/managers\/rapporten\/'\) === 0 \|\| route\.indexOf\('GET \/app\/managers\/besluiten\/'\) === 0 \|\| route === 'POST \/app\/managers\/afspraak\/intrekken'\) return typeof appManagers === 'function'/.test(s) && !/'POST \/app\/managers\/ronde'/.test(s));
   toets('10 teller managers bestaat in appStaat (anders faalt appTeller)', /tellers: \{[^}]*managers: \[\][,} ]/.test(s));
@@ -475,7 +475,7 @@ const wacht = () => new Promise((r) => setImmediate(r));
 
     // server.js: GET /app/managers vraagt de week op naast de stand (7 dagen), en zonder week (RPC faalt) blijft de stand gewoon
     const vm = require('vm');
-    const s = fs.readFileSync('server.js', 'utf8');
+    const s = require(require('path').resolve('test/server-bron.js')).plat();
     const begin = s.indexOf('async function appManagers(req, res, a, d, route)');
     const blok = s.slice(begin, s.indexOf('\n}\n', begin) + 3);
     const roep = [];

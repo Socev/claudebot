@@ -129,7 +129,7 @@ test('loket: editie-regel met link krijgt ([open](…)) in de editie; ongeldige 
 
 // server-stap: het blok uit server.js knippen zou te zwaar zijn; dezelfde logica met een nagebootste app en loket
 test('server: ghawaOchtendStap meldt één regel met link en doel; te laat = niets en niet bewaard', async () => {
-  const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const i = bron.indexOf('async function ghawaOchtendStap('), j = bron.indexOf('\n}\n', i);
   assert.ok(i > 0 && j > i);
   const AN_ = {}; let ghawaApp = null; const ovisAms = null; const loketMeld = null; void ghawaApp; void ovisAms; void loketMeld;

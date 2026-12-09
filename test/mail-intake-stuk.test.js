@@ -8,7 +8,7 @@ const path = require('path');
 const vm = require('vm');
 const { DatabaseSync } = require('node:sqlite');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const begin = src.indexOf('function mailIntakeStukken(');
 assert.ok(begin > 0, 'mailIntakeStukken staat in server.js');
 const eind = src.indexOf('\n}\n', begin);

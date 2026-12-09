@@ -138,7 +138,7 @@ if (R) {
     k3.ok === false && k4.ok === true && k4.keuze === 'eraf' && k5.ok === false && k6.ok === false, [k1.ok, k2.ok, k3, k4, k5, k6]);
 }
 // server.js: routes, poort, grenzen
-const srv = fs.readFileSync('server.js', 'utf8');
+const srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: POST /app/financien/reizen en /reislabel in de routetabel, reislabel in de glijroutes, zonder vaste-plekweigering (wv3446), achter appTeller', /route === 'POST \/app\/financien\/reizen'\) return appFinReizen/.test(srv) && /route === 'POST \/app\/financien\/reislabel'\) return appFinReislabel/.test(srv) &&
   /APP_GLIJD_ROUTES\.add\('POST \/app\/financien\/reislabel'\)/.test(srv) && /async function appFinReizen\(/.test(srv) && !/appPriveDicht/.test(srv) && /async function appFinReislabel\(/.test(srv) && !/appPriveDicht/.test(srv) &&
   /appTeller\('fin-reizen'/.test(srv) && /appTeller\('fin-reislabel'/.test(srv), null);

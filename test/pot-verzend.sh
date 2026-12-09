@@ -280,7 +280,7 @@ const ronde = (o) => V.ronde(io, o);
   await V.kaarten(io, '1-1 07:00');
   toets('versturen-kaart van een lege dag gaat dicht', kaartStand['pot-verzend-sloel-2026-12-01'] === 'gedaan', kaartStand['pot-verzend-sloel-2026-12-01']);
   // server.js: in potVzTik mag `nu` niet overschaduwd worden (Fable diffreview #1)
-  const sj = fs.readFileSync('server.js', 'utf8'); const i = sj.indexOf('async function potVzTik()'); const tik = sj.slice(i, sj.indexOf('\nsetInterval(', i));
+  const sj = require(require('path').resolve('test/server-bron.js')).plat(); const i = sj.indexOf('async function potVzTik()'); const tik = sj.slice(i, sj.indexOf('\nsetInterval(', i));
   toets('potVzTik overschaduwt nu() niet', i > 0 && !/\b(const|let|var)\s+nu\b/.test(tik) && /schrijfLog\(nu\(\)/.test(tik));
 
   // 15. wv1763: adresbron (OVIS plek 4 fase 2) — register per schakelaar, nooit terug naar de dossierpagina

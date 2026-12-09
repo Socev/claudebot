@@ -11,7 +11,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), vm = requi
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 500) + ']' : '')); }
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'kaartverzoek-'));
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('const HEALTH_KAARTVERZOEK '), b = src.indexOf('function bankRondeStart() {');
 const c = src.indexOf('function smalKind('), d = src.indexOf('async function smalSbRpc(');
 if (a < 0 || b < a || c < 0 || d < c) { console.log('ROOD  blok niet gevonden'); process.exit(1); }

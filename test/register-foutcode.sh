@@ -35,7 +35,7 @@ hook.listen(0, '127.0.0.1', async () => {
   zet('wvvers', 'machinekamer:wv900 tien uur oud', nu - 10 * 3600e3, nu - 10 * 3600e3 + 60000);
   zet('wvoud', 'machinekamer:wv901 vijftig uur oud', nu - 51 * 3600e3, nu - 50 * 3600e3);
   fs.writeFileSync(path.join(d, 'home', 'agent_jobs.json'), JSON.stringify(reg));
-  fs.writeFileSync(path.join(d, 'server.js'), fs.readFileSync('server.js', 'utf8').split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 300;'));
+  fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat().split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 300;'));
   const poort = vrijePoort();
   Object.assign(process.env, {
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
@@ -72,8 +72,8 @@ hook.listen(0, '127.0.0.1', async () => {
     toets('register: wv-job die 50 u geleden eindigde is weg', !f.wvoud);
     toets('register: verse wv-job met foutcode bewaard op schijf', f[a1.job_id] && f[a1.job_id].error === 'limiet');
     toets('register: oudste gewone entries weg (gewoon55)', !f.gewoon55 && !!f.gewoon1);
-    toets('agentFoutcode: vrije fouttekst wordt "overig"', /agentFoutcode/.test(fs.readFileSync('server.js', 'utf8')) && (function () {
-      const m = /function agentFoutcode\(err\) \{[\s\S]*?\n\}/.exec(fs.readFileSync('server.js', 'utf8'));
+    toets('agentFoutcode: vrije fouttekst wordt "overig"', /agentFoutcode/.test(require(require('path').resolve('test/server-bron.js')).plat()) && (function () {
+      const m = /function agentFoutcode\(err\) \{[\s\S]*?\n\}/.exec(require(require('path').resolve('test/server-bron.js')).plat());
       const fn = new Function(m[0] + '; return agentFoutcode;')();
       return fn('Error: ENOENT /opt/data/x') === 'overig' && fn('afgebroken-gestopt') === 'afgebroken-gestopt' && fn(null) === null && fn('') === null;
     })());

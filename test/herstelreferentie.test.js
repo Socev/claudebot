@@ -105,7 +105,7 @@ test('droge reconcile faalt → fout met alleen de code, geen referentie, tmpfs 
 // wv1970: nacht 30-10 wees finCli naar tools/fin-reconcile.js, dat niet in de release zit (uitrol.sh kopieert alleen de lijsten).
 test('server.js geeft een finCli die met de release meegaat', () => {
   const root = path.join(__dirname, '..');
-  const s = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  const s = require(path.join(root, 'test', 'server-bron.js')).plat(root);
   const m = s.match(/finCli: path\.join\(__dirname, ([^)]*)\)/);
   assert.ok(m, 'finCli niet gevonden in server.js');
   const delen = m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));

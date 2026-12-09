@@ -128,7 +128,7 @@ const sl = B.sleutelVan;
   const ri = B.registerIndex('| ../buiten.md | `raw_input/a.md` |\n| x.md + y.pdf | `raw_input/b.md` |', 'W/');
   toets('20 registerIndex: ".." weg, "x.md + y.pdf" = x.md', !ri.has('bn:a.md') && ri.get('bn:b.md') === 'W/Bronnen/x.md', Array.from(ri));
 
-  const srv = fs.readFileSync('server.js', 'utf8'), av = require('./app-vast.js');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat(), av = require('./app-vast.js');
   toets('21 server.js: intakePad en bekeken mee, opening vastgelegd en geteld; bekeken altijd, alleen de teller ontdubbelt (review ZOU 1)', /appSchrijfJson\(APP_ENT_BEKEKEN[^\n]*\n[^\n]*\n  if \(typeof v === 'number' && nuMs - v >= 0 && nuMs - v < 60000\) return;/.test(srv) && /intakePad: path\.join\(INTAKE_DIR, 'intake\.sqlite'\),   \/\/ wv3938/.test(srv) && /bekeken: appEntBekekenLees/.test(srv) &&
     /res\._app\.stil = true; appEntBekeken\(id\);/.test(srv) && /telOpen\(appAppsTelling\(L\), 'entiteit-kaart'/.test(srv));
   const t0 = av.tellingUitBestand(null), m = new Map();

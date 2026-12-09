@@ -212,7 +212,7 @@ const NR = /\d{8,}/;
   toets('verjaardag vandaag telt', C._intern.volgendeJarig('1970-11-15', '2026-11-15') === '2026-11-15');
 
   // 11. server.js: stap in de keten na weer-ochtend, module via webhooks uit de workflow (geen pad in de code), geen nummer in een log
-  const sv = fs.readFileSync('server.js', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server.js: stap contactringen na weer-ochtend, in-proces, 5 min', /naam: 'contactringen', start_na: \[6, 40\], na: \['weer-ochtend'\], limiet_min: 5, pogingen: 2, inProces: true/.test(sv));
   toets('server.js: datumvraag alleen met datums_voor en sessie nl', /datums: function \(ids\) \{ return crPost\(CR_WA_WF, null, 'crWaUrl', process\.env\.N8N_WEBHOOK_WHATSAPP, \{ sessie: 'nl', datums_voor: ids \}\); \}/.test(sv));
   toets('server.js: bron contactringen in ochtend_buffer, teruggelezen', /ochtendBufferZet\('contactringen', datum, tekst\)/.test(sv) && /rij na het schrijven niet teruggelezen/.test(fs.readFileSync('app-nieuws.js', 'utf8')));

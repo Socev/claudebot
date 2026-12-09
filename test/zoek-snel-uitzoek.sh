@@ -163,7 +163,7 @@ zet('10_Zakelijk/Proefpraktijk/Medewerkers/Ilse Proef.md', ['# Ilse Proef', '', 
   toets('info: alleen getallen', (function () { const i = m.info(); return typeof i.tochten === 'number' && typeof i.usd_vandaag === 'number' && !JSON.stringify(i).includes('zorgverzekering'); })(), m.info());
 
   // ── koppeling server.js / uitrol.sh ──
-  const S = fs.readFileSync('server.js', 'utf8'), Ut = fs.readFileSync('uitrol.sh', 'utf8');
+  const S = require(require('path').resolve('test/server-bron.js')).plat(), Ut = fs.readFileSync('uitrol.sh', 'utf8');
   toets('server: dispatch POST /app/zoek-snel/uitzoeken', /route === 'POST \/app\/zoek-snel\/uitzoeken'\) return typeof appZoekSnelUitzoeken === 'function'/.test(S));
   toets('server: glijdroute + teller', /APP_GLIJD_ROUTES\.add\('POST \/app\/zoek-snel\/uitzoeken'\)/.test(S) && /'zoek-snel-uitzoeken': \[\]/.test(S));
   toets('server: alleen na soort geen, zelfde apparaat, ≤ 10 min', /r\.j\.soort !== 'geen'/.test(S) && /appZoekSnelUitzoeken[\s\S]{0,1500}e\.apparaat !== a\.id \|\| Date\.now\(\) - e\.t > ZOEK_SNEL_HERHAAL_MS/.test(S));

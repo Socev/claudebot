@@ -110,7 +110,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     && /for \(const rel of reizen\.paden\(\)\)/.test(mlSrc) && !/REIS_MAP/.test(mlSrc));
 
   // ── 8. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('8a dispatch GET /app/tripper/ achter de app-sessie (naast MemoryLane)', src.indexOf("if (route.indexOf('GET /app/tripper/') === 0) return typeof appTripper === 'function' ? appTripper(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'tripper');") > src.indexOf("return appMemorylane(req, res, a, s, route, d);   // wv2114"));
   toets('8b /health.tripper', /tripper: typeof tripperInfo === 'function' \? tripperInfo\(\) : \{ aan: false \}/.test(src));
   toets('8c uitrol-lijst: reizen.js optioneel', /RELEASE_OPTIONEEL="[^"]*\breizen\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')));
@@ -419,7 +419,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     && lees15('2027 - Schrijfproef.md') === voorR2.replace('- [ ] Vervoer: nog niet bekend\n- [ ] Inschrijven', '- [ ] Inschrijven\n- [ ] Vervoer: nog niet bekend'), u);
   toets('15u puur: regelenToepassen raakt niets buiten het blok en weigert zonder blok', R.regelenToepassen('---\ntype: reis\n---\n## Verloop\n', { actie: 'erbij', tekst: 'a' }).status === 409
     && R.regelenToepassen('## Nog te regelen\n', { actie: 'erbij', tekst: 'a' }).tekst === '## Nog te regelen\n\n- [ ] a\n');
-  const srv15 = fs.readFileSync('server.js', 'utf8');
+  const srv15 = require(require('path').resolve('test/server-bron.js')).plat();
   toets('15v server.js: POST-route, teller, glijdend, audit zonder tekst', /route === 'POST \/app\/tripper\/regelen'\) return typeof appTripperRegelen/.test(srv15)
     && /appTeller\('tripper-regelen', 120, 3600000\)/.test(srv15) && srv15.indexOf("APP_GLIJD_ROUTES.add('POST /app/tripper/regelen')") > 0
     && /res\._app\.reden = 'tripper regelen ' \+ id \+ ' ' \+ actie \+ ' ' \+ u\.status/.test(srv15));

@@ -9,7 +9,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), vm = require('vm');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra !== undefined && !ok ? '  [' + JSON.stringify(extra).slice(0, 300) + ']' : '')); }
 function knip(begin, eind) {

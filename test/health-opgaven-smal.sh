@@ -11,7 +11,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), vm = requi
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 500) + ']' : '')); }
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'healthopg-'));
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 function knip(van, tot) { const a = src.indexOf(van), b = src.indexOf(tot, a); if (a < 0 || b < a) { console.log('ROOD  blok niet gevonden: ' + van); process.exit(1); } return src.slice(a, b); }
 const blok = knip('function smalKind(', 'async function smalSbRpc(') + knip('const HEALTH_OPGAVEN_BIN', 'function bankRondeStart() {') +
   '\nthis.healthOpgaven = healthOpgaven;';

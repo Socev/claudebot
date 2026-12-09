@@ -113,7 +113,7 @@ test('opruim: afgemeld en ouder dan 30 dagen weg, open blijft', () => {
 // nzaStukIn uit server.js (knipsel in een vm, met nagebootste RPC): kopie + rij met blok en herkomst david; mislukte rij = kopie weg
 test('server.js nzaStukIn: rij met grondwet-blok + herkomst; rij mislukt = kopie weg, fout terug', async () => {
   const vm = require('vm');
-  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const srv = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const a = srv.indexOf('async function nzaStukIn('), b = srv.indexOf('async function nzaStukKlaar(');
   assert.ok(a > 0 && b > a);
   const dir = path.join(T, 'app-in-srv');

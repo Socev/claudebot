@@ -147,7 +147,7 @@ const ams = (datum, uur, min) => ({ datum: datum, uur: uur, min: min || 0 });
   toets('tijdens de ronde: lopend 1, loopt, sinds; tweede tik doet niets; daarna lopend 0', tijdens.lopend === 1 && tijdens.loopt && !!tijdens.sinds && dubbel === null && k.info().lopend === 0, tijdens);
 
   // 12. server.js: sb2HerstelproefTik in een vm
-  const s = fs.readFileSync('server.js', 'utf8'), ur = fs.readFileSync('uitrol.sh', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat(), ur = fs.readFileSync('uitrol.sh', 'utf8');
   const tikBron = /^async function sb2HerstelproefTik\(\) \{[\s\S]*?\n\}\n/m.exec(s);
   toets('server.js: sb2HerstelproefTik gevonden', !!tikBron);
   function draaiTik(o) {

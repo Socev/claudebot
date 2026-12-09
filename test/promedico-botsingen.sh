@@ -256,7 +256,7 @@ geval.p9_keten = async (M) => {
   }
 
   // ── koppeling in server.js en uitrol.sh ──
-  const sv = fs.readFileSync('server.js', 'utf8'), us = fs.readFileSync('uitrol.sh', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat(), us = fs.readFileSync('uitrol.sh', 'utf8');
   const iAg = sv.indexOf("{ naam: 'ovis-agenda', start_na: [3, 30]"), iPb = sv.indexOf("{ naam: 'promedico-botsingen', start_na: [3, 35], na: ['ovis-agenda'], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false,"), iDl = sv.indexOf("{ naam: 'ovis-deadlines', start_na");
   toets('server.js: stap promedico-botsingen 03:35 ná ovis-agenda (inProces, limiet 3, pogingen 2, meldtZelf false), vóór deadlines', iAg > 0 && iPb > iAg && iDl > iPb);
   toets('server.js: stempel = ovis-agenda uit de nachtketenstaat van die datum', /spiegelStempel: function \(datum\) \{\s*try \{ const s = JSON\.parse\(fs\.readFileSync\(path\.join\(NACHTKETEN_DIR, datum \+ '\.json'\), 'utf8'\)\); return s && s\.stappen && s\.stappen\['ovis-agenda'\] \|\| null; \}/.test(sv));

@@ -229,7 +229,7 @@ const W = fs.mkdtempSync(path.join(os.tmpdir(), 'aix-toets-'));
   });
   await new Promise((k) => srv.listen(0, '127.0.0.1', k));
   const basis = 'http://127.0.0.1:' + srv.address().port;
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const s1 = src.indexOf('// ── Ideeënbeurs → AIX (wv761'), s2 = src.indexOf('// ── einde ideeënbeurs ──');
   toets('7 server.js: blok gevonden', s1 > 0 && s2 > s1);
   const VAULT = path.join(W, 'vault7'); fs.mkdirSync(path.join(VAULT, '00_Systeem/Meldingen'), { recursive: true }); fs.mkdirSync(path.join(VAULT, '01_Ontwikkeling'), { recursive: true });

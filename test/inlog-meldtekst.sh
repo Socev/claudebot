@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), vm = require('vm');
-const s = fs.readFileSync('server.js', 'utf8');
+const s = require(require('path').resolve('test/server-bron.js')).plat();
 let fout = 0;
 function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra ? '  [' + extra + ']' : '')); if (!ok) fout++; }
 const u = /const SLEUTELPORTAAL_URL = [^\n]+\n/.exec(s), f = /function tokenDavidTekst\(account, hm\) \{[\s\S]*?\n\}\n/.exec(s);

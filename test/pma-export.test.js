@@ -72,7 +72,7 @@ test('januari: vorig jaar niet af → extra stap; twee praktijken; geen data →
 });
 
 // server.js: de stap zelf
-const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const a = bron.indexOf('function pmaExportBestand()'), b = bron.indexOf('// ── einde PMA-exportherinnering ──');
 assert.ok(a > 0 && b > a, 'stap niet gevonden in server.js');
 const stuk = bron.slice(a, b);

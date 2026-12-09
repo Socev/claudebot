@@ -59,7 +59,7 @@ toets('voorstel ING: 2 gekoppeld, 1 nieuw als voorschot P01 met tegenrekening', 
 }
 // ── 6. server.js: drie entiteiten, ent_uit, bankbron ──
 {
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server: POT, KM (ing, zakelijk) en SLOEL (ing, zakelijk) in POT_DH_ENT', /POT_DH_ENT = \[\{ ent: 'POT', bank: 'abn', zak: false \}, \{ ent: 'KM', bank: 'ing', zak: true \}, \{ ent: 'SLOEL', bank: 'ing', zak: true \}\]/.test(src));
   toets('server: IBAN alleen via stdin (extra) naar de bankluis, nooit in argv', /bankKind\(\['pot-datahub-invoer', '--van', van\], E\.zak \? \{ iban:/.test(src));
   toets('server: bankbron in D1 zonder IBAN of bedrag', /'bank_bron_' \+ ent, JSON\.stringify\(\{ bron: 'bankkoppeling', opgehaald:/.test(src));

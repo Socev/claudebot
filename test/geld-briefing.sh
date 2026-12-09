@@ -63,7 +63,7 @@ const VAULT = path.join(W, 'vault');
 fs.mkdirSync(path.join(VAULT, '00_Systeem', 'Meldingen'), { recursive: true });
 const BOX = path.join(VAULT, '00_Systeem', 'Meldingen', 'machinekamer.md');
 fs.writeFileSync(BOX, '# box\n\n## [direct] 2026-10-20 10:00 — oude rij\n- status: open\n');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
 const k1 = src.indexOf('function smalKind('), k2 = src.indexOf('async function smalSbRpc(');
 const logs = [], zend = [], rpc = [], schaduw = [];   // schaduw: wv3958; sinds wv3881 de loketregel na ochtendBufferZet (buiten het knipsel)

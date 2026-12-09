@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 function knip(naam) {
   const i = src.indexOf('function ' + naam + '(');
   assert.ok(i > 0, naam);

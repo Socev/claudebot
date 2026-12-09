@@ -131,7 +131,7 @@ test('zegt de kern nu "geen factuur", dan blijft hij in Beoordelen met die reden
 });
 
 test('server.js: lokale OCR vóór de route, tekst alleen via ocrTekst van de server', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   assert.match(src, /pad === '\/app\/facturen\/herlees' && rolPrimair\(\) === true && typeof facturenRoutes\.herleesBytes === 'function'/);
   assert.match(src, /Promise\.race\(\[facturenIo\(\)\.ocrLokaal\(st\.bytes\)/);
   assert.match(src, /ocrTekst: ocrTekst, modelKandidaat: modelKandidaat \}\);   \/\/ wv3701, wv3738/);
@@ -304,7 +304,7 @@ test('KAN 7/8: creditnota krijgt soort creditnota; tweede druk zonder nieuws sch
 });
 
 test('server.js: OCR zonder tekst → lege tekst (422), fout of > 80 s → geen tekst (503)', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   assert.match(src, /setTimeout\(function \(\) \{ k\(null\); \}, 80000\)/);
   assert.ok(src.includes("if (o && typeof o === 'object' && (modelKandidaat === undefined || (o.ok && typeof o.tekst === 'string' && o.tekst.replace(/\\s/g, '').length > String(ocrTekst || '').replace(/\\s/g, '').length))) ocrTekst = o.ok && typeof o.tekst === 'string' ? o.tekst : '';"));
 });

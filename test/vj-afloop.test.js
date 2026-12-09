@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path');
 const A = require('../vj-afloop.js');
 const AF = require('../agents-af.js');
 const TL = require('../te-lezen.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 
 const J1 = 'a1a1a1a1a1a1a1a1', J2 = 'b2b2b2b2b2b2b2b2', R1 = 'c3c3c3c3c3c3c3c3', L1 = 'd4d4d4d4d4d4d4d4';
 const kaart = (o) => Object.assign({ id: 7, status: 'gedaan', soort: 'besluit', herkomst: { wv: [901] }, gesloten_door: 'david' }, o || {});

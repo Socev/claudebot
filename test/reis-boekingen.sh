@@ -127,7 +127,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   r = await maak('2026-12-08').ronde({});
   toets('symlink als reispagina: niet gelezen of beschreven', fs.readFileSync(echt, 'utf8') === rally.replace('Proefrally (gepland)', 'Buiten') && r.reizen === 0, r);
   // server.js-blok
-  const sv = fs.readFileSync('server.js', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server.js: stap tripper-boekingen 04:30 in-proces, meldt via de keten', /naam: 'tripper-boekingen', start_na: \[4, 30\], limiet_min: 10, pogingen: 2, inProces: true, meldtZelf: false, doe: function \(\) \{ return tripperBoekingenStap\(\); \}/.test(sv));
   toets('server.js: schakelaar en luik via appAgendaApi', /TRIPPER_BOEKINGEN_DIR = '\/opt\/data\/scripts-staat\/tripper-boekingen'/.test(sv) && /luik: function \(body\) \{ return appAgendaApi\(body, \{ timeoutMs: 60000 \}\); \}/.test(sv) && /if \(!tripperBoekingen\.aan\(\)\) return \{ ok: true, al_gedaan: true/.test(sv));
   toets('uitrol.sh: reis-boekingen.js in de releaselijst', /^RELEASE_OPTIONEEL="[^"]*\breis-boekingen\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')));

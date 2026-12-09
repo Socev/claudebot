@@ -188,7 +188,7 @@ toets('wv1949 schoon: bedragen en nummers blijven (IBAN, lening, BSN, polis), op
 toets('uitrol.sh: financien-vault.js optioneel in de release', /RELEASE_OPTIONEEL="[^"]*\bfinancien-vault\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')));
 toets('Dockerfile: financien-vault.js in release-bootstrap', /COPY financien-vault\.js \/app\/release-bootstrap\/financien-vault\.js/.test(fs.readFileSync('Dockerfile', 'utf8')));
 toets('CI: deze toets draait', /bash test\/financien-vault\.sh/.test(fs.readFileSync('.github/workflows/build.yml', 'utf8')));
-const SRV = fs.readFileSync('server.js', 'utf8');
+const SRV = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: appFinancien voegt het vaultdeel toe (ook uit het geheugen en bij de terugval), los van het bankgeheugen', (SRV.match(/appFinSamen\(\{ ok: true[^\n]*appFinVault\(nu\)\)/g) || []).length === 3 && /let appFinVaultCache = null/.test(SRV));
 fs.rmSync(W, { recursive: true, force: true });
 console.log(`\n${goed} groen, ${fouten} rood`);

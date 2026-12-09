@@ -34,7 +34,7 @@ const rpc = http.createServer((q, s) => { q.resume(); q.on('end', () => {
   s.end('[]'); }); });
 const d = path.join(W, 'srv');
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-fs.writeFileSync(path.join(d, 'server.js'), fs.readFileSync('server.js', 'utf8')
+fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat()
   .split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 500;'));
 const poort = vrijePoort();
 const geheim = { GEHEIM_NEP: 'x', TELEGRAM_SESSIE: 'x', VAULT_BACKUP_CRYPT_WACHTWOORD: 'x', GEMINI_API_KEY_AUTO: 'x',

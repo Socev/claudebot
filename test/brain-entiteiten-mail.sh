@@ -192,7 +192,7 @@ const mail = (id, aan, van, dag, onderwerp, thread, labels) => ({ id, thread_id:
   toets('ongeldige sleutel = 400', r.status === 400, r);
 
   // ── server.js: route en opties ──
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server: route /mail onder de entiteit-sleutel', /\/\^\(\[0-9a-f\]\{12\}\)\\\/mail\$\/\.exec\(id\)/.test(s) && /B\.mail\(mm\[1\]\)/.test(s));
   toets('server: luik alleen via appAgendaApi en eigen adressen uit router.json', /luik: function \(body\) \{ return appAgendaApi\(body, \{ timeoutMs: 14000 \}\); \},   \/\/ wv4009/.test(s) && /eigenAdressen: function \(\) \{ const j = intakeRouterStand\(\);[^\n]*wv4009/.test(s));
   fs.rmSync(tmp, { recursive: true, force: true });

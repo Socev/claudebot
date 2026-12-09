@@ -8,7 +8,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm'), crypto = require('crypto');
 let goed = 0, fout = 0;
 const toets = (n, ok, x) => { if (ok) goed++; else fout++; console.log((ok ? 'GROEN ' : 'ROOD  ') + n + (!ok && x !== undefined ? '  [' + JSON.stringify(x).slice(0, 300) + ']' : '')); };
-const sj = fs.readFileSync('server.js', 'utf8');
+const sj = require(require('path').resolve('test/server-bron.js')).plat();
 const stuk = (a, b) => { const i = sj.indexOf(a), j = sj.indexOf(b, i); if (i < 0 || j < 0) throw new Error('stuk niet gevonden: ' + a); return sj.slice(i, j); };
 const code = stuk('const HU_MOD = (function', 'setInterval(function () { huTik()') + '\n' + stuk('async function huKaartZet(', '\nconst autoAgentLog');
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'huurpod-'));

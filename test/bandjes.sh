@@ -787,7 +787,7 @@ toets('B opgelost: weer open', JSON.stringify(R2.health()) === JSON.stringify({ 
 
 // ── 11. server.js-koppeling: het blok Bandjes in een vm, met de echte ctx-functie van server.js ──
 {
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const a = src.indexOf('// ── Bandjes (wv743'), e = src.indexOf('// ── einde bandjes ──');
   const ctxRegel = (/^function appStudioCtx\(a, s\) \{.*\}$/m.exec(src) || [''])[0];
   toets('S server.js: blok Bandjes en appStudioCtx gevonden', a > 0 && e > a && !!ctxRegel);

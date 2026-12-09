@@ -3,7 +3,7 @@
 // Cache-Control: no-store zetten, zodat browser en tussenstations het beeld niet bewaren. Draait de echte functies uit server.js
 // (appCookieKop + appStuur, uitgeknipt) op een nep-res. Kruisproef: IMAGINE_KRUIS=nostore haalt no-store weg → ROOD.
 const fs = require('fs'), path = require('path'), vm = require('vm');
-let src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+let src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const knip = (naam) => { const i = src.indexOf('function ' + naam + '('); if (i < 0) throw new Error(naam + ' niet gevonden'); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); };
 let code = knip('appCookieKop') + '\n' + knip('appStuur');
 if (process.env.IMAGINE_KRUIS === 'nostore') code = code.replace("'Cache-Control': 'no-store', ", '');

@@ -266,7 +266,7 @@ M.mkdir();
   X.plat = false;
 
   // ── 9. server.js-koppeling (bron) ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('9 dispatch: lezen, detail, plaatje (kaart/volgnummer), proefplaatje (wv954), gezien, naar-ideeenbus, Deel/Niet voor k en a; geen reactie- of toetsroute meer',
     src.includes("route === 'GET /app/ideeen' || /^GET \\/app\\/ideeen\\/(plaatje\\/[1-9][0-9]{0,11}\\/[0-2]|proefplaatje\\/k\\d{2,3}\\/[0-2]|kaart\\/[1-9][0-9]{0,11})$/.test(route) || route === 'POST /app/ideeen/gezien' ||") &&
     src.includes("/^POST \\/app\\/ideeen\\/kaart\\/[ka]\\d{2,3}\\/(deel|niet|plaats)$/.test(route)") && !/app\/ideeen\/reactie'|app\/ideeen\/toets'/.test(src));
@@ -653,7 +653,7 @@ M.mkdir();
 
   // ── 16. wv3072: server.js-koppeling (bron) ──
   {
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     const blok = src.slice(src.indexOf('async function appIdeeen('), src.indexOf('// ── einde ideeënbeurs ──'));
     const pl = blok.slice(blok.indexOf('const pm = '), blok.indexOf("if (route.indexOf('POST ') === 0) {"));
     toets('16 Plaats: verse vingerafdruk (appVersOk) en verbruikt (vers_tot = 0) vóór de eerste await; dan plaatsEen met BEVESTIGING_APP en de hash uit de app', /if \(!s \|\| !appVersOk\(a, s\)\)/.test(pl) && pl.indexOf('s.vers_tot = 0;') > 0 && pl.indexOf('s.vers_tot = 0;') < pl.indexOf('await') &&

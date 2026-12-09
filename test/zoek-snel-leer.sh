@@ -170,7 +170,7 @@ const maak = function (naam) { return L.maak({ bestand: path.join(W, naam), nu: 
   toets('zonder opt.geleerd: geen laag 0', (await z3.zoek('kenteken leaseauto')).laag !== 'geleerd');
 
   // ── koppeling server.js / uitrol.sh ──
-  const S = fs.readFileSync('server.js', 'utf8'), U = fs.readFileSync('uitrol.sh', 'utf8');
+  const S = require(require('path').resolve('test/server-bron.js')).plat(), U = fs.readFileSync('uitrol.sh', 'utf8');
   toets('server: dispatch POST /app/zoek-snel/gekozen', /route === 'POST \/app\/zoek-snel\/gekozen'\) return typeof appZoekSnelGekozen === 'function'/.test(S));
   toets('server: glijdroute + teller', /APP_GLIJD_ROUTES\.add\('POST \/app\/zoek-snel\/gekozen'\)/.test(S) && /'zoek-snel-gekozen': \[\]/.test(S));
   toets('server: vraag bij de zoek_id bewaard', /st\.ids\[id\] = \{ t: nu, apparaat: a\.id, p: p, vraag: vraag \}/.test(S));

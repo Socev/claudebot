@@ -738,7 +738,7 @@ test('voegToe: onbekende tabel of kolom wordt geweigerd (geen tekst van buiten i
 
 test('server.js: /health.facturen = { aan, schema }; database alleen op de primaire kant; zonder module aan=false', () => {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const van = src.indexOf('// ── Facturen-app, opslag (wv824'), tot = src.indexOf('// ── Bandjes (wv743', van);
   assert.ok(van > 0 && tot > van, 'blok gevonden');
   assert.match(src, /facturen: facturenInfo\(\),/);

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 const C = require('../vj-controle.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const ms = (s) => Date.parse(s);
 const SINDS = '2026-11-27T10:00:00.000Z';
 const W = C.WORTEL;

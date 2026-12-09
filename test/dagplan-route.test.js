@@ -8,7 +8,7 @@ const wortel = path.join(__dirname, '..');
 const D = require('../dagplan-app.js');
 
 function laad(o) {
-  const s = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+  const s = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
   const a = s.indexOf('// ── Dagplan in Vandaag te doen + Zet erbij (wv3906');
   const e = s.indexOf("if (dagplanErbij && SERVER_ECHT) { setInterval(function () { dagplanTik(); }, 60000).unref(); }");
   assert.ok(a > 0 && e > a, 'knipsel gevonden');
@@ -96,7 +96,7 @@ test('routes: vandaag-stand, veeg schrijft in heartbeat.md, erbij + weg, fout = 
 });
 
 test('wv4714: herinneringOm (route /herinnering/kaart met om) zet één getimed seintje bij de kaart; nogNodig leest de Voor jou-lijst', async function () {
-  const s = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+  const s = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
   const a = s.indexOf('const HERINNERING_OM_UIT'), e = s.indexOf('function herinneringKaartRoute(');
   assert.ok(a > 0 && e > a, 'knipsel herinneringOm gevonden');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-om-'));

@@ -45,7 +45,7 @@ const hook = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c)
 hook.listen(0, '127.0.0.1', async () => {
   const d = path.join(W, 'pod'), home = path.join(d, 'home'), REG = path.join(home, 'agent_jobs.json');
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach(m => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  fs.writeFileSync(path.join(d, 'server.js'), fs.readFileSync('server.js', 'utf8').split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 100;'));
+  fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat().split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 100;'));
   const poort = vrijePoort();
   const env = Object.assign({}, process.env, {
     HOME: home, VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'),

@@ -72,7 +72,7 @@ toets('A herstel = [log]-rij afgehandeld', /^\n## \[log\] /.test(bh) && /- statu
 toets('A stilteComponenten: alleen bewaken=ja met component', JSON.stringify(W.stilteComponenten([{ bewaken: 'ja', hartslag_component: 'b' }, { bewaken: 'nee', hartslag_component: 'c' }, { bewaken: 'ja', hartslag_component: null }, { bewaken: 'ja', hartslag_component: 'a' }])) === '["a","b"]');
 
 // B lijm: blok knippen uit server.js
-const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 const b0 = src.indexOf('/* hartslagAlarm:begin */'), b1 = src.indexOf('/* hartslagAlarm:einde */');
 toets('B blok gevonden', b0 > 0 && b1 > b0);
 const blok = src.slice(b0, b1) + '\n;({ tik: hartslagAlarmTik, info: hartslagAlarmInfo });';

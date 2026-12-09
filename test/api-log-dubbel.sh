@@ -59,7 +59,7 @@ async function draai(bron, naam, naarApiLog, n) {
 (async function () {
   const N = 150;
   try {
-    const nieuw = fs.readFileSync('server.js', 'utf8');
+    const nieuw = require(require('path').resolve('test/server-bron.js')).plat();
     const A = await draai(nieuw, 'A', true, N);
     const waarden = Object.values(A.tel);
     toets('A gemeten: alle ' + N + ' proefaanroepen staan in api.log*', Object.keys(A.tel).length === N, Object.keys(A.tel).length);
@@ -72,7 +72,7 @@ async function draai(bron, naam, naarApiLog, n) {
     toets('B api.log elke regel één keer', Object.values(B.tel).length === 10 && Object.values(B.tel).every((v) => v === 1));
 
     let oud = null; try { oud = execSync('git show ' + process.env.KRUIS_REF + ':server.js', { maxBuffer: 1 << 28 }).toString(); } catch (e) {}
-    if (oud && oud !== nieuw) {
+    if (oud && oud !== fs.readFileSync('server.js', 'utf8')) {   // wv4735: vergelijk met het bestand zelf (nieuw = server.js met de delen teruggevouwen)
       const K = await draai(oud, 'K', true, N);
       const dubbel = Object.values(K.tel).filter((v) => v >= 2).length;
       toets('K kruisproef ' + process.env.KRUIS_REF + ': de oude server.js schrijft regels dubbel', dubbel > 0, dubbel + ' van ' + Object.keys(K.tel).length);

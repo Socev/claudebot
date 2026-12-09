@@ -85,7 +85,7 @@ const hook = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c)
   s.end('[]'); }); });
 const rapporten = [];
 hook.listen(0, '127.0.0.1', async () => {
-  let src = fs.readFileSync('server.js', 'utf8');
+  let src = require(require('path').resolve('test/server-bron.js')).plat();
   // EPERM nabootsen voor groepen van de loper (HOME = thuis in hun omgeving), en korte tijden
   const kop = "const __pk = process.kill.bind(process); process.kill = function (pid, sig) { if (pid < 0) { let e = ''; try { e = require('fs').readFileSync('/proc/' + (-pid) + '/environ', 'latin1'); } catch (x) {} " +
     "if (e.indexOf('HOME=' + " + JSON.stringify(THUIS) + " + '\\0') >= 0) { const er = new Error('EPERM (toets)'); er.code = 'EPERM'; throw er; } } return __pk(pid, sig); };\n";

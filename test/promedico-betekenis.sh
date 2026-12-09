@@ -164,7 +164,7 @@ const A = M.maakApp({ leesStaat: () => staatUit, rpc: async (fn, b) => { rpcAanr
   toets('3l module laadt geen fs (staat alleen via leesStaat van server.js)', !/require\(['"](fs|node:fs)['"]\)/.test(fs.readFileSync('promedico-betekenis.js', 'utf8')) && schrijf.length === 0);
 
   // ── 4. server.js-blok ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('4a dispatch GET /app/promedico/ direct na de Calendar (achter de app-sessie)', src.indexOf("if (route.indexOf('GET /app/promedico/') === 0) return typeof appPromedico === 'function'") > src.indexOf("if (route === 'GET /app/kalender' || route.indexOf('GET /app/kalender/') === 0)")
     && src.indexOf("if (route.indexOf('GET /app/promedico/') === 0)") - src.indexOf("if (route === 'GET /app/kalender'") < 400);
   toets('4b /health.promedico_agenda.app (wv3145: + .botsingen)', /promedico_agenda: promedicoAgenda \? Object\.assign\(\{\}, promedicoAgenda\.health\(\), \{ app: typeof promedicoAppInfo === 'function' \? promedicoAppInfo\(\) : \{ aan: false \}(, botsingen: [^\n]*)? \}\) : null/.test(src));

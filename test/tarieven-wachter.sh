@@ -63,7 +63,7 @@ function maak(o) {
   toets('echte tabellen: op 3-12-2026 één rij voor box 2, aftrek, excessief lenen en gebruikelijk loon (zolang 2026 het laatste jaar is)',
     D.geldigheid().every((g) => g.laatste_jaar !== 2026) || (echt.length === 1 && ['box2', 'aftrek', 'excessief_lenen', 'gebruikelijk_loon'].every((g) => echt[0].groepen.indexOf(g) >= 0)), echt);
 
-  const srv = fs.readFileSync('server.js', 'utf8'), blok = srv.slice(srv.indexOf('async function tarievenWachterTik'), srv.indexOf('async function tarievenWachterTik') + 2500);
+  const srv = require(require('path').resolve('test/server-bron.js')).plat(), blok = srv.slice(srv.indexOf('async function tarievenWachterTik'), srv.indexOf('async function tarievenWachterTik') + 2500);
   toets('server.js: tik elk uur alleen op de echte pod en rol primair, staat in klokken, blok via mkBlokVoor, box via ovisBoxRij',
     /if \(SERVER_ECHT\) \{ setTimeout\(function \(\) \{ tarievenWachterTik\(\); \}, 200000\)\.unref\(\); setInterval\(function \(\) \{ tarievenWachterTik\(\); \}, 60 \* 60000\)\.unref\(\); \}/.test(blok) &&
     /!rolPrimair\(\)/.test(blok) && /p_prompt: mkBlokVoor\(p\.prompt\)/.test(blok) && /ovisBoxRij\(t\)/.test(blok) && /TARIEVEN_WACHTER_STAAT = path\.join\(KLOKKEN_DIR, 'tarieven-wachter\.json'\)/.test(srv), null);

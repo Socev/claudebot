@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), vm = require('vm');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('const BRIEFING_VROEG_RE'), b = src.indexOf('// Na het schrijven van een vroege versie');
 if (a < 0 || b < 0) { console.log('ROOD: blok niet gevonden'); process.exit(1); }
 const ctx = vm.createContext({ appYmd: (t) => new Date(t + 3600000).toISOString().slice(0, 10) });

@@ -344,7 +344,7 @@ test('wv2306 voorstellen en filters: open voorstellen per herinnering; Ja/Nee vi
   } finally { o.sluit(); }
 });
 test('wv2306 server.js: toonpoort vóór alle routes, alleen de leesroutes; uit = verse vingerafdruk; geen seintjes', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const poort = src.indexOf("if (mlToonAan(a.id) && !ML_TOON_ROUTES.some("), eerste = src.indexOf("if (route === 'GET /app/apparaten')");
   assert.ok(poort > 0 && poort < eerste, 'poort staat vóór de eerste sessieroute');
   const m = /const ML_TOON_ROUTES = (\[[\s\S]*?\]);/.exec(src);

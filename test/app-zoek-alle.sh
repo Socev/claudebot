@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── Zoeken in gesprekken (wv350'), b = src.indexOf('// ── Broedstoof (wv92');
 const r0 = src.indexOf('async function appGeschiedenisRuw('), r1 = src.indexOf('async function appGeschiedenis(', r0);
 let goed = 0, fout = 0;

@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { DatabaseSync } = require('node:sqlite');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 500) + ']' : '')); }
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const POT_ID = '289701d1-357d-4a44-9715-2faae71bdbf8', FIN_ID = 'ffcb09ad-fc50-4c83-aa7b-ad6409b44e03';
 
 // ── 1. constanten en helpers ──

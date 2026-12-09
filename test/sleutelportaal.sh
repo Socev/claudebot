@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), path = require('path'), vm = require('vm'), http = require('http'), os = require('os');
 const crypto = require('crypto');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── Sleutelportaal'), b = src.indexOf('// ── einde sleutelportaal');
 if (a < 0 || b < 0) { console.log('ROOD: blok niet gevonden'); process.exit(1); }
 const ECHT = process.env.ECHT === '1';

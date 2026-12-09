@@ -35,7 +35,7 @@ os.execve(sys.argv[2], [sys.argv[2], sys.argv[3]], {"PATH": os.environ["PATH"], 
   { stdio: ['ignore', 'ignore', fs.openSync(path.join(W, 'loper.log'), 'a')] });
 }
 // de echte functies uit server.js
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = (van, tot) => { const a = src.indexOf(van), b = src.indexOf(tot, a + 1); if (a < 0 || b < 0) { toets('knip gevonden: ' + van, false); return ''; } return src.slice(a, b); };
 const deel = knip('const LOPER_SYNC_JS =', '// Transcript lezen:') + '\n' +
   knip('// Fable wv886 #2: een rij telt alleen', '// Vanuit POST /agent, vóór het antwoord.');

@@ -51,7 +51,7 @@ let klok = Date.parse('2026-10-26T12:00:00Z');
 const fout = [];
 const m = D.maak({ huidig: huidig, schaduwDir: S, nu: () => klok, fout: (w, e) => fout.push(w), timeoutMs: 1500, veegElkeMs: 0 });
 process.env.API_SECRET = 'geheim-mag-niet-mee';
-const srv0 = () => fs.readFileSync('server.js', 'utf8');
+const srv0 = () => require(require('path').resolve('test/server-bron.js')).plat();
 (async function () {
   let r = await m.verwerk({ tekst: 'Geboren 4 juni 2014; op 27-10 overleg.', anker: '2026-10-23T16:17:00+02:00' });
   toets('1 uitkomst met release en versie', r.status === 200 && r.j.ok === true && r.j.release === 'vA' && r.j.versie === '1.0.0-a' && r.j.treffers.length === 2, r);
@@ -122,7 +122,7 @@ const srv0 = () => fs.readFileSync('server.js', 'utf8');
   toets('11 blok: telt mee in de 4 tegelijk (de vijfde bezet)', bezet.filter((x) => x.fout === 'bezet').length === 1, bezet);
   toets('11 server.js geeft datums.blok aan de router', /datums: datums \? function \(d\) \{ return datums\.blok\(d\); \}/.test(srv0()));
   // 10. koppeling in server.js en uitrol.sh
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   const blok = srv.slice(srv.indexOf("reqPath(req) === '/datums'"), srv.indexOf("reqPath(req) === '/datums'") + 1200);
   toets('10 server.js: route met secret (timingSafeEqual), zonder rolPoort', blok.includes('timingSafeEqual') && !blok.includes('rolPoort') && srv.includes("require('./datums.js')"));
   toets('10 uitrol.sh: datums.js in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bdatums\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')));

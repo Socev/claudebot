@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 const R = require('../seintje-rust.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const MIN = 60 * 1000;
 
 test('wachtlus: gezien = stil, bezig = wacht, weg = stuur, 30 min = stuur', function () {

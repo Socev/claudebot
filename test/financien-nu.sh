@@ -85,7 +85,7 @@ k = P.komende(Object.assign({}, k0, { rijen: [], saldo: { saldo: 10, op: '2026-1
 toets('geen posten: één zin zonder oordeel', k.posten.length === 0 && /staan er geen vaste posten/.test(k.zin));
 toets('zin noemt "naar verwachting" en de grootste drie', /naar verwachting € 4\.450 af \(4 posten; grootste: Hypotheek 1 dec € 2\.000, Jaarpolis 25 nov € 1\.800, Lease 1 dec € 400\)/.test(P.komende(Object.assign({}, k0, { saldo: null })).zin));
 // ── koppelingen ──
-const ov = fs.readFileSync('financien-overzicht.js', 'utf8'), app = fs.readFileSync('financien-app.js', 'utf8'), srv = fs.readFileSync('server.js', 'utf8');
+const ov = fs.readFileSync('financien-overzicht.js', 'utf8'), app = fs.readFileSync('financien-app.js', 'utf8'), srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('overzicht: blok nu met dezeMaand, recentVan op eerste_gezien en recent_tot', /uit\.nu = blok\('nu'/.test(ov) && /eerste_gezien >= \?/.test(ov) && /recent_tot: tot/.test(ov));
 toets('financien-app.js: komende uit de vaste lasten, in overzicht.nu, niet in vaste_lasten', /komende = require\('\.\/financien-plan\.js'\)\.komende\(/.test(app) && /uit\.overzicht\.nu\.komende = /.test(app) && /delete uit\.vaste_lasten\.komende/.test(app));
 toets('server.js: appFinSamen zet nieuw per verzoek op een kopie; recent gaat niet mee', /overzicht: appFinNu\(d\.overzicht\)/.test(srv) && /delete nu\.recent;/.test(srv) && /require\(path\.join\(__dirname, 'financien-plan\.js'\)\)\.nieuwSinds\(ov\.nu, b\.laatst, Date\.now\(\), b\.op\)/.test(srv));

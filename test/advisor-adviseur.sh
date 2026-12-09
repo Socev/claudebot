@@ -32,7 +32,7 @@ const hook = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c)
 hook.listen(0, '127.0.0.1', async () => {
   const d = path.join(W, 'pod');
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach(m => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  fs.writeFileSync(path.join(d, 'server.js'), fs.readFileSync('server.js', 'utf8').split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 100;')
+  fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat().split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 100;')
     .split('const EIND_BEZINK_MS = 5 * 1000;').join('const EIND_BEZINK_MS = 100;'));
   const PROEF = path.join(d, 'advisor-proef.json');
   const poort = vrijePoort();

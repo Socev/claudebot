@@ -113,7 +113,7 @@ test('stand: nachtwerk_eigen schakelaar', function () {
 });
 
 // ── aansluiting in server.js ──
-const S = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+const S = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
 test('server.js: wachtrij blijft 40687, sessie- en resetsleutel = sesKey, nachtreset kent heartbeat', function () {
   assert.match(S, /enqueue\(sessionKey\(ws, chatId\), function \(\) \{\n\s+return processJob\(jobId, telHint \+ prompt/);
   assert.match(S, /const sesKey = j\.sessie_eigen \? sessionKey\(ws, j\.sessie_eigen\) : key;/);

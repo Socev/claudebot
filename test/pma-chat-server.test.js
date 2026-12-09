@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const P = require('../pma.js');
 const M = require('./pma-maak.js');
-const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const stuk = bron.slice(bron.indexOf("const PMA_CHAT_LINK = "), bron.indexOf('// ── einde OVIS PMA ──'));
 function maakIn(pmaApp) {
   const logs = [];

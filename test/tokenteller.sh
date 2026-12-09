@@ -201,7 +201,7 @@ toets('12g zonder per_routine: routines null', s.routines === null, s.routines);
 fs.rmSync(P, { recursive: true, force: true });
 
 // 10 koppeling in server.js
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 toets('10a dispatch GET /app/tokens en /dag/', /route === 'GET \/app\/tokens' \|\| \/\^GET \\\/app\\\/tokens\\\/dag\\\/\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(route\)\) return typeof appTokens === 'function'/.test(src));
 const b = src.slice(src.indexOf('// ── TokenCounter (wv1742'), src.indexOf('// ── einde tokenteller ──'));
 toets('10b zonder module 404', /if \(!tokenteller\) return appWeiger\(res, 404/.test(b));

@@ -337,7 +337,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const W = process.env.VV_W;
 let fout = 0;
 const toets = (naam, ok, extra) => { console.log((ok ? 'GROEN ' : 'ROOD  ') + 'server.js ' + naam + (extra && !ok ? '  [' + extra + ']' : '')); if (!ok) fout++; };
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('function potVzRegister('), b = src.indexOf('\n}\n', a) + 3;
 const V = path.join(W, 'sv-vault'), M = path.join(V, '01_Ontwikkeling', '0b-werkmap'), DOEL = path.join(W, 'sv-doel');
 fs.mkdirSync(M, { recursive: true }); fs.mkdirSync(DOEL);

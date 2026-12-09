@@ -14,7 +14,7 @@ const W = fs.mkdtempSync(path.join(os.tmpdir(), 'pot-volg-'));
 process.on('exit', () => { try { fs.rmSync(W, { recursive: true, force: true }); } catch (e) {} });
 
 function laad() {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
   const p1 = src.indexOf('// ── wv787: POT-afschriften (App'), p2 = src.indexOf('// ── Projecten (wv373');
   const BD = fs.mkdtempSync(path.join(W, 'bank-'));

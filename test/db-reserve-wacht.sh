@@ -79,7 +79,7 @@ if (W) {
 }
 
 // B: lijm uit server.js
-const src = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 const i = src.indexOf('/* dbReserveWacht:begin */'), j = src.indexOf('/* dbReserveWacht:einde */');
 function lijm(opt) {
   const ctx = { box: [], log: [], fouten: [] };

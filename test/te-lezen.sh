@@ -182,7 +182,7 @@ const rang0 = [m1, m2, m5, m6].map((x) => x.job_id), rang1 = [m3, m4].map((x) =>
 toets('14n Mislukt, Probeer het en Socev bovenaan (op tijd), daarna de rest (op tijd)', volg.slice(0, 4).every((j) => rang0.includes(j)) && volg.slice(4).every((j) => rang1.includes(j))
   && volg[0] === m6.job_id && volg[4] === m3.job_id, volg);
 toets('14o een onzinnig slot uit het log telt niet', T.slotNorm({ merk: 'altijd' }) === null && T.slotNorm(null) === null && T.slotNorm({ merk: 'niets', plek: 'x' }).plek === null);
-const S14 = fs.readFileSync('server.js', 'utf8');
+const S14 = require(require('path').resolve('test/server-bron.js')).plat();
 toets('14p server.js: socev-spreekt mét klusnummer = antwoord (seintje); eindregel vraagt "Voor David:"; slot in register en logregel', /bron === 'socev-spreekt' && \/\^\[a-f0-9\]\{16\}\$\/\.test\(String\(agentJob/.test(S14)
   && /Eindig je eindrapport met één regel "Voor David: …"/.test(S14) && /entry\.slot = ok === false/.test(S14) && /regel\.slot = agentsReg\[agentJob\]\.slot/.test(S14) && /slotVan: function \(job\)/.test(S14));
 // meldSoort zelf (statisch uit server.js)
@@ -221,11 +221,11 @@ toets('14p server.js: socev-spreekt mét klusnummer = antwoord (seintje); eindre
   toets('15f archief: antwoord-soort met van en bestanden', a15[0].soort === 'antwoord' && a15[0].van && a15[0].bestanden.length === 2);
   const u15b = T.uit({ per: per15, klussen: {}, staat: staat15, tabs: {}, vraag, nu: NU, mkKlussen: false });
   toets('15g uit geeft archief_n (aantal in het archief), los van de afgevinkt-lijst van 20', u15b.archief_n === 2, u15b.archief_n);
-  const Sx = fs.readFileSync('server.js', 'utf8');
+  const Sx = require(require('path').resolve('test/server-bron.js')).plat();
   toets('15h route GET /app/te-lezen/archief bestaat en is niet slot-vrij', /route === 'GET \/app\/te-lezen\/archief'\) return appTeLezenArchief/.test(Sx) && !/APP_SLOT_VRIJ = new Set\(\[[^\]]*archief/.test(Sx));
 }
 // ── 10. koppeling in server.js en de release ──
-const S = fs.readFileSync('server.js', 'utf8'), UR = fs.readFileSync('uitrol.sh', 'utf8');
+const S = require(require('path').resolve('test/server-bron.js')).plat(), UR = fs.readFileSync('uitrol.sh', 'utf8');
 toets('10a route POST /app/te-lezen bestaat en glijdt (David die leest), niet in APP_SLOT_VRIJ', /route === 'POST \/app\/te-lezen'\) return appTeLezenZet/.test(S) && /'POST \/app\/aanwezig', 'POST \/app\/te-lezen'\]\)/.test(S) && !/APP_SLOT_VRIJ = new Set\(\[[^\]]*te-lezen/.test(S));
 toets('10b te_lezen alleen in /app/voor-jou/kanaal, en de t:-sleutels gaan mee in gezien', /teLezen\.punten\.forEach\(function \(p\) \{ sleutels\.push\(p\.sleutel\); \}\)/.test(S) && /te_lezen: teLezen/.test(S));
 toets('10c te-lezen.js staat in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bte-lezen\.js\b/.test(UR));

@@ -127,7 +127,7 @@ const goedeRpc = async (fn, body) => { rpcVraag = { fn, body }; return rpcRijen;
   toets('12 raw_input: net aangekomen = vandaag en deze week', r5.vandaag === 6 && r5.week === 6, r5);
 
   // server.js, uitrol, Dockerfile
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('13 route GET /app/intake in server.js', /route === 'GET \/app\/intake'\) return typeof appIntakeTelling === 'function'/.test(srv));
   toets('13b wv3446: geen vaste-plekvlag meer, stil, grens', /T\.telling\(\)/.test(srv) && /appTeller\('intake', 600, 3600000\)/.test(srv));
   toets('13c zonder module 404', /intake-telling ontbreekt/.test(srv));

@@ -178,7 +178,7 @@ test('tik: leeg = geen bericht, wel vastgelegd; uit = niets; onleesbare staat = 
 });
 
 test('server.js en uitrol.sh: bron, meldsoort, klok, health en release-lijst', function () {
-  const SRV = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const SRV = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.ok(/\n  'aankomst',\s+\/\/ wv4207/.test(SRV), 'bron aankomst');
   assert.ok(/aankomst: 'dag'/.test(SRV), 'meldsoort dag');
   assert.ok(SRV.indexOf("bron: 'aankomst', klasse: 'normaal', soort: 'dag'") > 0);

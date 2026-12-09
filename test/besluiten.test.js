@@ -167,7 +167,7 @@ test('ronde: hooguit BUNDEL_MAX per rij', async function () {
 });
 
 // ── server.js-blok ──
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const begin = SRC.indexOf('// ── wv3588 (David 20-11-2026 23:57): Besluitenpagina'), eind = SRC.indexOf('// ── einde Besluitenpagina ──');
 function serverOmgeving(dir, extra) {
   extra = extra || {};

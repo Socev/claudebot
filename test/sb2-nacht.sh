@@ -249,7 +249,7 @@ echo '{"ok": true}'; exit 0
   toets('dagronde: ongeldige naam of leeg commando geweigerd', w1 && w2);
 
   // koppeling
-  const s = fs.readFileSync('server.js', 'utf8'), ur = fs.readFileSync('uitrol.sh', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat(), ur = fs.readFileSync('uitrol.sh', 'utf8');
   toets('server.js: OVIS Calendar-klok alleen echt + primair, 06:35–07:35, via socev-run met hartslag, /health ovis_kalender',
     /if \(!ovisKalender \|\| !SERVER_ECHT \|\| !rolPrimair\(\)\) return;/.test(s) && /venster: \{ van: \[6, 35\], tot: \[7, 35\] \}/.test(s)
     && /naam: 'ovis-kalender', hartslag: 'ovis-kalender'/.test(s) && /ovis_kalender: typeof ovisKalenderInfo === 'function'/.test(s)

@@ -372,7 +372,7 @@ const svc = V.maak({ db, blobDir, vault, vv, rpc: sb.rpc, schakelaar: () => scha
     && /Zakelijk › Tolgaarde › Entiteit - TG \(Tolgaarde\)/.test(kk.stappen[0]) && kk.herkomst.module === 'secondbrain', { e4, kk });
 
   // koppeling
-  const srv = fs.readFileSync('server.js', 'utf8'), uitrol = fs.readFileSync('uitrol.sh', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat(), uitrol = fs.readFileSync('uitrol.sh', 'utf8');
   toets('server.js: nachtketen-stap intake-voorstel ná intake-publicatie', /naam: 'intake-voorstel', start_na: \[2, 42\], na: \['intake-publicatie'\]/.test(srv));
   toets('server.js: /health.intake.voorstel en sleutel via de kluis (pdfSleutel), nooit env', /voorstel: intakeVoorstelInfo\(\)/.test(srv) && /sleutel: pdfSleutel, sdk: pdfSdk/.test(srv) && !/ANTHROPIC_API_KEY/.test(srv.slice(srv.indexOf('function intakeVoorstelMaak'), srv.indexOf('function intakeVoorstelInfo'))));
   toets('uitrol.sh: intake-voorstel.js optioneel in de release', / intake-voorstel\.js /.test(uitrol));

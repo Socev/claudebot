@@ -382,7 +382,7 @@ test('api-basis alleen OpenAI of 127.0.0.1', function () {
 // ── server.js-koppeling: het blok OpenAI-hulp in een vm, met de echte berichtBody/berichtGeheimOk/berichtStuur van server.js ──
 test('server.js: route alleen met API_SECRET, op de primaire kant; vraag loopt door de module; health zonder sleutel', async function () {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const knip = function (begin, eind) { const a = src.indexOf(begin), e = src.indexOf(eind, a + 1); assert.ok(a > 0 && e > a, begin); return src.slice(a, e); };
   const blok = knip('// ── OpenAI-hulp (wv2055', '// ── ScanSnap → OVIS Intake');
   const hulp = knip('function berichtStuur(res, status, obj) {', '// Index: in het geheugen');

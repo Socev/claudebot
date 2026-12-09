@@ -219,7 +219,7 @@ function scenario() {
     toets('bankregels alleen vanaf --van', j && !j.posten.find((p) => p.datum === '2026-08-24').regels && Array.isArray(j.posten.find((p) => p.datum === '2026-09-24').regels));
     const r2 = spawnSync(process.execPath, ['--no-warnings', 'bank-lezer.js', 'pot-datahub-invoer', '--van', 'gisteren'], { input: '{}', env: { PATH: process.env.PATH, BANK_DIR: BD, HOME: W }, encoding: 'utf8' });
     toets('--van moet een datum zijn', /JJJJ-MM-DD/.test(r2.stdout), r2.stdout.slice(0, 200));
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     toets('pot-datahub-invoer staat in BANK_LOKAAL en niet in BANK_OPDRACHTEN (/smal/bank)', /BANK_LOKAAL = \[[^\]]*'pot-datahub-invoer'/.test(src) && !/BANK_OPDRACHTEN\s*=\s*\[[^\]]*pot-datahub/.test(src));
   }
   // ── 4. potDatahubRonde uit server.js (vm) tegen een nagebootste D1 ──
@@ -228,7 +228,7 @@ function scenario() {
     const VAULT = path.join(W, 'vault'); fs.mkdirSync(path.join(VAULT, '00_Systeem', 'Meldingen'), { recursive: true });
     const BOX = path.join(VAULT, '00_Systeem', 'Meldingen', 'machinekamer.md');
     fs.writeFileSync(BOX, '# box\n\n## [direct] 2026-10-20 10:00 — oude rij\n- status: open\n');
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
     const k1 = src.indexOf('function smalKind('), k2 = src.indexOf('async function smalSbRpc(');
     let { db, posten } = scenario();

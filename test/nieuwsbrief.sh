@@ -187,7 +187,7 @@ const goedModel = { prompts: [], antwoord: function () { return { ok: true, data
   [dir5, dir6, dir7, dir8].forEach(function (d) { fs.rmSync(d, { recursive: true, force: true }); });
 
   // ── 8. server.js-koppeling ──
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server.js: nieuwsbrief-luik met eigen time-out 60 s', /luik: function \(b\) \{ return appAgendaApi\(b, \{ timeoutMs: 60000 \}\); \}/.test(s) && /AbortSignal\.timeout\(ms\)/.test(s));
   toets('server.js: bron nieuwsbrief bekend, soort dag', /'nieuwsbrief',\s+\/\/ wv2190/.test(s) && /nieuwsbrief: 'dag'[,\s}]/.test(s));
   toets('server.js: route met body-secret achter rolPoort', /req\.url === '\/nieuwsbrief-ronde' \|\| req\.url === '\/nieuwsbrief-ronde\/uitkomst'\)\) \{\n    return rolPoort/.test(s) && /nieuwsbrief\.rondeStart\(\{ proef: d\.proef === true \}\)/.test(s));

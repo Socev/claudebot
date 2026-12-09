@@ -42,7 +42,7 @@ toets('1 502 = onbekend, niet "niet verstuurd"', /onbekend/i.test(S.uitkomst(nul
 toets('1 time-out zegt onbekend, niet "niet verstuurd"', /onbekend/i.test(S.uitkomst(new Error('t')).tekst) && !/Niet verstuurd/.test(S.uitkomst(new Error('t')).tekst));
 
 // ── 2. server-blok ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── wv3664 (besluitenpagina nr 3, C06)'), b = src.indexOf('// ── einde wv3664 ──');
 toets('2 blok gevonden', a > 0 && b > a);
 const blok = src.slice(a, b);

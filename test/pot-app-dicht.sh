@@ -17,7 +17,7 @@ const bron = fs.readFileSync('pot-app.js', 'utf8');
 toets('pot-app.js: geen schrijvende SQL meer (insert/update/delete)', !/\b(insert\s+into|update\s+\w+\s+set|delete\s+from)\b/i.test(bron), (bron.match(/\b(insert\s+into|update\s+\w+\s+set|delete\s+from)\b.{0,40}/i) || [])[0]);
 toets('pot-app.js: de 10 leesroutes blijven', P.ROUTES.length === 10 && P.ROUTES.every((r) => P.ontleed(r === 'verzend/voorbeeld' ? 'verzend/voorbeeld/1' : ['kasstroom'].includes(r) ? r + '/sloel' : ['planning', 'notas'].includes(r) ? r + '/sloel/2026' : r === 'correctie' ? 'correctie/sloel/2026' : r)), P.ROUTES);
 
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const regel = src.split('\n').find((l) => l.includes("route.indexOf('POST /app/pot/') === 0"));
 toets('router: één regel voor POST /app/pot/', !!regel, regel);
 const geroepen = [];

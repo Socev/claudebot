@@ -318,7 +318,7 @@ test('kaartcode (wv2336): één verwijskaart per dag binnen de kaartgrenzen; de 
 });
 
 test('server.js: router alleen met schakelaar, in /health, in de dagtelling; geen kaarten in de schaduw', () => {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(s, /const ir = intakeRouterStand\(\) \? intakeRouterHaal\(\) : null;\n  if \(ir\) \{ try \{ const u = await ir\.ronde\(\)/);
   assert.match(s, /if \(intakeRouterMod \|\| !intake \|\| !intakeRouterStand\(\)\) return intakeRouterMod;/);
   assert.match(s, /router: intakeRouterInfo\(\)/);
@@ -516,7 +516,7 @@ test('regels van David (wv1408): regel gaat vóór de standaard, nooit voor een 
 });
 
 test('server.js (wv1408): router-app alleen met schakelaar, schrijven alleen primair', () => {
-  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const srv = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(srv, /route === 'GET \/app\/intake\/router' \|\| route === 'POST \/app\/intake\/regel' \|\| route === 'POST \/app\/intake\/toets' \|\| route === 'POST \/app\/intake\/keuze' \|\| route === 'POST \/app\/intake\/stuk' \|\| route === 'POST \/app\/intake\/geschiedenis' \|\| route === 'POST \/app\/intake\/verwijder' \|\| route === 'POST \/app\/intake\/bundel' \|\| route === 'POST \/app\/intake\/mailman-vraag' \|\| route === 'POST \/app\/intake\/datum'\) return typeof appIntakeRouter/);   // wv2618: + geschiedenis en verwijderverzoek; wv2710: + bundel
   const f = srv.slice(srv.indexOf('async function appIntakeRouter'), srv.indexOf('function intakeRouterInfo()'));
   assert.match(f, /intakeRouterStand\(\) \? intakeRouterHaal\(\) : null/);

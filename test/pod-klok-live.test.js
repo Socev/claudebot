@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRC = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const BEGIN = SRC.indexOf('// ── wv4601 (C71 stap a live');
 const EIND = SRC.indexOf('};', SRC.indexOf('const PODKLOK_DOE = {')) + 2;
 assert.ok(BEGIN > 0 && EIND > BEGIN, 'blok gevonden');

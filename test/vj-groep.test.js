@@ -82,7 +82,7 @@ test('wv4471: de zin van het seintje, alleen groepsnamen en aantallen', function
 });
 
 test('wv4471: server.js geeft groep per punt, het moment verbergt niets meer voor Moet iets, seintje voorjou', function () {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(src, /appVjGroepVelden\(p, verplaatst, vandaag\)/);
   assert.match(src, /appVjSamen\(lijst\)/);
   assert.match(src, /momentSinds: null, uitgesteld: uitgesteld/);

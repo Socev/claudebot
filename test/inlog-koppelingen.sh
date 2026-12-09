@@ -39,7 +39,7 @@ const hook = http.createServer((req, res) => { let b = ''; req.on('data', (c) =>
 function maakServer(naam, poort, extraEnv) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  fs.copyFileSync('server.js', path.join(d, 'server.js'));
+  fs.copyFileSync('server.js', path.join(d, 'server.js')); fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4735: delen mee
   fs.copyFileSync('vault-veilig.js', path.join(d, 'vault-veilig.js'));
   fs.mkdirSync(path.join(d, 'vault', '00_Systeem', 'Meldingen'), { recursive: true });
   fs.writeFileSync(path.join(d, 'vault', '00_Systeem', 'Meldingen', 'machinekamer.md'), '# Box\n\n## [direct] 2026-11-01 10:00 — oude rij\n- status: open\n');

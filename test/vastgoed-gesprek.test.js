@@ -97,7 +97,7 @@ test('alleen lezen: geen schrijf- of ophaalopdracht via het gesprek; fouten zijn
 
 test('server.js: /smal/vastgoed in smalActie, grens in SMAL_GRENS, alleen bekende velden door, fout zonder inhoud', () => {
   if (path.resolve(VJS) !== path.join(__dirname, '..', 'vastgoed.js')) return;   // kruisproef gaat over de module
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.ok(s.includes("if (actie === 'vastgoed') return vastgoedSmal(d);"));
   assert.match(s.split('\n').find((r) => r.startsWith('const SMAL_GRENS = ')), /\bvastgoed: 60\b/);
   const f = s.slice(s.indexOf('async function vastgoedSmal(d)'), s.indexOf('function vastgoedInfo()'));

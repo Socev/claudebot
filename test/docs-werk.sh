@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), crypto = r
 const S = require('./secondbrain.js'), D = require('./docs-delen.js');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 400) + ']' : '')); }
-const sv = fs.readFileSync('server.js', 'utf8');
+const sv = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = (a, z) => { const i = sv.indexOf(a), j = sv.indexOf(z, i); if (i < 0 || j < 0) throw new Error('niet gevonden in server.js: ' + a); return sv.slice(i, j); };
 
 (async function () {

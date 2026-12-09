@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 node --no-warnings - <<'JS'
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 const V = require(path.resolve('pot-verzend.js'));
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 let goed = 0, fout = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fout++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 500) + ']' : '')); }
 function knip(naam) {

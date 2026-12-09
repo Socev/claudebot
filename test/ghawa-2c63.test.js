@@ -154,7 +154,7 @@ function knip(bron, begin) {
   const j = bron.indexOf('\n}\n', i); return bron.slice(i, j + 3);
 }
 function serverCtx(m) {
-  const bron = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const bron = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const code = 'let ghawaGmailBezig = false;\n' + knip(bron, 'async function appGhawaGmail(') + knip(bron, 'async function ghawaFondsKaarten(');
   const luik = [], vj = [], dicht = [];
   const ctx = { ghawaApp: m, ghawaDeel: null, APP_GMAIL_CONCEPTEN: 'https://mail.example/drafts', logError: () => {},

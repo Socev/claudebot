@@ -132,7 +132,7 @@ const BEDRAG = /1234|2345|1\.234|2\.345|1234,56|€/;
     fs.writeFileSync(pAnna, pag); fs.writeFileSync(pFee, '# Fee\n'); fs.writeFileSync(pDirk, '# Dirk\n'); fs.writeFileSync(pG, '# Gijs\n');
     fs.writeFileSync(pV, '# Urenverloop\n\nWaarom.\n\n' + T.BLOK_BEGIN + '\noud\n' + T.BLOK_EIND + '\n\nslot\n');
     fs.writeFileSync(path.join(VAULT, '10_Zakelijk', 'buiten.md'), '# buiten\n');
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const b1 = ssrc.indexOf('// ── wv2797: Nmbrs'), b2 = ssrc.indexOf('// ── einde Nmbrs ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     toets('server.js: vault-stap na de signalen in de ronde en smal-opdracht vault', /const v = await nmbrsVaultNa\(false\);/.test(ssrc) && /if \(opdracht === 'vault'\)/.test(ssrc));

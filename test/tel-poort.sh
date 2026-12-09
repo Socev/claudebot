@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), path = require('path'), vm = require('vm'), http = require('http'), os = require('os'), crypto = require('crypto');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a0 = src.indexOf('// ── Socev-app poort'), b0 = src.indexOf('// ── einde socev-app poort');
 if (a0 < 0 || b0 < 0) { console.log('ROOD: blok niet gevonden'); process.exit(1); }
 let blok = src.slice(a0, b0);
@@ -1870,7 +1870,7 @@ srv.listen(0, '127.0.0.1', async () => {
   // ── 7. echte SIGTERM op een kindproces ──
   const kind = require('child_process').spawn(process.execPath, ['-e', `
     const fs=require('fs'),path=require('path'),vm=require('vm'),http=require('http'),crypto=require('crypto');
-    const src=fs.readFileSync('server.js','utf8');const blok=src.slice(src.indexOf('// ── Socev-app poort'),src.indexOf('// ── einde socev-app poort'));
+    const src=require(require('path').resolve('test/server-bron.js')).plat();const blok=src.slice(src.indexOf('// ── Socev-app poort'),src.indexOf('// ── einde socev-app poort'));
     const W=${JSON.stringify(W)};process.env.APP_DATA_DIR=path.join(W,'kind');process.env.APP_UIT_BESTAND=path.join(W,'kind-uit');process.env.TEL_UIT_BESTAND=path.join(W,'kind-tel-uit');process.env.APP_LOG_DIR=path.join(W,'kind-log');
     const c=vm.createContext({require,fs,path,crypto,Buffer,console,URL,setInterval,setTimeout,clearTimeout,AbortSignal,Promise,JSON,Date,URLSearchParams,process,
       VAULT:W,agentsReg:{},jobs:{},enqueue:()=>{},processJob:()=>{},DEFAULT_WS:'vault',sessionKey:(w,x)=>x,resolveKeuze:()=>({}),rol:{eerste:1},rolPrimair:()=>true,rolEerste:Promise.resolve(),ROL_START_WACHT_MS:100,

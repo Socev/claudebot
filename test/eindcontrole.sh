@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
 const { spawn } = require('child_process');
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── Eindcontrole achtergrondagent');
 const b = src.indexOf('// ── v2: achtergrondagent — niet geserialiseerd');
 if (a < 0 || b < 0) { console.log('ROOD: eindcontrole-blok niet gevonden'); process.exit(1); }
@@ -178,7 +178,7 @@ const melding = function (id, status) { return '<task-notification>\n<task-id>' 
   // wv2749: claude -p 2.1.318 doodt achtergrond-Bash niet meer; de regel mag dat niet meer beweren, en de agentstart
   // zet het wachtplafond voor achtergrond-subagents op 0 (de pod begrenst zelf met INACT_MS en de bovengrens).
   toets('wv2749: eindregel zegt niet meer dat achtergrondcommando\'s gedood worden', !/gedood/.test(T.AGENT_EINDREGEL) && /20 min/.test(T.AGENT_EINDREGEL));
-  { const src2 = fs.readFileSync('server.js', 'utf8');
+  { const src2 = require(require('path').resolve('test/server-bron.js')).plat();
     toets('wv2749: agentstart zet CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS op 0, naast de marker',
       /runOpts\.env\[EIND_MARKER\] = jobId;\n\s*runOpts\.env\.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = '0';/.test(src2)); }
   fs.rmSync(werk, { recursive: true, force: true });

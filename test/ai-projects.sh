@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 node -e '
 const fs=require("fs"),path=require("path"),vm=require("vm"),D=process.argv[1];
-const s=fs.readFileSync("server.js","utf8");
+const s=require(require("path").resolve("test/server-bron.js")).plat();
 const a=s.indexOf("const AIP_SCRIPT"), b=s.indexOf("if (SERVER_ECHT) {\n  setTimeout(aipRonde");
 let fout=0; const t=(n,c)=>{console.log((c?"OK   ":"FOUT ")+n); if(!c) fout++;};
 t("knipsel gevonden", a>0 && b>a);

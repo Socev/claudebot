@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const SRV = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const SRV = require(require('path').join(__dirname, 'server-bron.js')).plat();
 
 function knipFunctie(naam) {
   const i = SRV.indexOf('\nfunction ' + naam + '(');

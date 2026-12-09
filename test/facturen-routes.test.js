@@ -59,7 +59,7 @@ const TEGEN = 'NL91TEST0000000777';
 // ───────────────────────────── routes en poort ─────────────────────────────
 
 test('elke route past in APP_ROUTE_RE van server.js; beheer en invoer staan in de poort', () => {
-  const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const server = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const m = /const APP_ROUTE_RE = (\/.*\/);/.exec(server);
   assert.ok(m, 'APP_ROUTE_RE gevonden');
   const re = new RegExp(m[1].slice(1, -1));
@@ -2047,7 +2047,7 @@ test('wv2025 specificatie: module — telt na tegen de batch, lange batch over m
 
 test('wv2025 server.js: na een batch het concept op de achtergrond (luik gemockt); faalt het luik, dan blijft de batch staan', async () => {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const van = src.indexOf('// ── wv2025: specificatie per SEPA-batch'), tot = src.indexOf('// Na de bank-ronde: bankluis-rekeningen', van);
   assert.ok(van > 0 && tot > van, 'blok gevonden');
   // de koppeling in appFacturen: na een geslaagde sepa-batch met bestand, en de knop concept: true
@@ -2731,7 +2731,7 @@ test('wv2465: twijfel → concept (schakelaar concept, betaling veranderd, te la
 });
 
 test('wv2465: server.js — na een batch plannen, verzender per bron (sepa eist de nieuwe Toetsen-code), venster 07–23, alleen de constante als ontvanger', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   assert.match(src, /pad === '\/app\/facturen\/sepa-batch' && r\.status === 200 && r\.j && r\.j\.doorsturen && typeof sdPlan === 'function'\) sdPlan\(1500\)/);
   assert.match(src, /sepaDoor: typeof sdModus === 'function' \? sdModus\(\) : null/);
   assert.match(src, /potVzVerstuur\(\{ bron: 'sepa', modus: 'versturen', ref: v\.ref, aan: facturenRoutes\.sepaDoor\.AAN,/);
@@ -2744,7 +2744,7 @@ test('wv2465: server.js — na een batch plannen, verzender per bron (sepa eist 
 
 test('wv2465: serverronde — verstuurd één keer; weigering → concept + regel; geen antwoord → onzeker, nooit opnieuw; buiten 07–23 wachten; verzender afwijkend → concept', async () => {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = src.indexOf('// ── wv2465: SEPA-batch van Tolgaarde meteen zelf naar nogbetalen@'), j = src.indexOf("setInterval(function () { sdTik()", i);
   assert.ok(i > 0 && j > i);
   const t = opzet();
@@ -2815,7 +2815,7 @@ test('wv2465: serverronde — verstuurd één keer; weigering → concept + rege
 
 test('wv2465 review: halverwege gestopt → onzeker (nooit opnieuw) met één regel; adres in de database alleen de constante', async () => {
   const vm = require('vm');
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = src.indexOf('// ── wv2465: SEPA-batch van Tolgaarde meteen zelf naar nogbetalen@'), j = src.indexOf("setInterval(function () { sdTik()", i);
   const t = opzet();
   const [tg] = sepaRek(t, 'tolgaarde');

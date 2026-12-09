@@ -176,7 +176,7 @@ if (V) {
 const src = fs.existsSync('financien-vooruit.js') ? fs.readFileSync('financien-vooruit.js', 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '') : '';
 toets('financien-vooruit.js: geen netwerk, geen proces, schrijft zelf niets', !!src && !/require\(['"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads)['"]\)/.test(src) && !/\bfetch\s*\(/.test(src) &&
   !/\b(writeFileSync|appendFileSync|renameSync|unlinkSync|rmSync|mkdirSync|openSync)\b/.test(src), null);
-const S = fs.readFileSync('server.js', 'utf8');
+const S = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: POST /app/financien/doel achter de Financiën-poort, met grens, via vault-veilig, geheugen weg', /route === 'POST \/app\/financien\/doel'\) return appFinDoel/.test(S) &&
   /async function appFinDoel\(/.test(S) && !/appPriveDicht/.test(S) && /appTeller\('fin-doel'/.test(S) && /VV\(\)\.wijzig\(pad, function \(t\) \{ return V\.doelenZet/.test(S) && /APP_GLIJD_ROUTES\.add\('POST \/app\/financien\/doel'\)/.test(S), null);
 toets('server.js: nieuw Doelen.md alleen als het er vlak voor de rename nog niet is (anders wijzig)', /VV\(\)\.schrijf\(pad, V\.doelenZet\('', op, vandaag\), \{ alsGelijk: function \(st\) \{ return !st; \} \}\)/.test(S), null);

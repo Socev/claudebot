@@ -186,7 +186,7 @@ const rij = (o) => Object.assign({ event_id: 1, begin_datum: '2026-11-04', eind_
   }
 
   // ── 6. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('6a dispatch GET /app/kalender achter de app-sessie (na Tripper)', src.indexOf("if (route === 'GET /app/kalender' || route.indexOf('GET /app/kalender/') === 0 || route === 'POST /app/kalender/gevonden' || route === 'POST /app/kalender/verlopen') return typeof appKalender === 'function' ? appKalender(req, res, a, route, d)") > src.indexOf("if (route.indexOf('GET /app/tripper/') === 0)"));
   toets('6b /health.kalender', /kalender: typeof kalenderInfo === 'function' \? kalenderInfo\(\) : \{ aan: false \}/.test(src));
   toets('6c uitrol-lijst: kalender-app.js optioneel', /RELEASE_OPTIONEEL="[^"]*\bkalender-app\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')));

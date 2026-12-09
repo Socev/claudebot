@@ -211,7 +211,7 @@ if (C) {
     z3.ok === true && z4.ok === true && z4.naam === 'Albert Heijn' && z5.ok === false && z6.ok === false && z7.ok === false, [z1, z3, z4, z5, z6, z7]);
 }
 // server.js: routes, poort, grenzen
-const srv = fs.readFileSync('server.js', 'utf8');
+const srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: de vier routes in de routetabel naar appFinCorrigeer, schrijfroutes in de glijroutes, zonder vaste-plekweigering (wv3446), achter appTeller',
   /\['POST \/app\/financien\/corrigeer', 'POST \/app\/financien\/herstel', 'POST \/app\/financien\/naam', 'POST \/app\/financien\/regels'\]\.indexOf\(route\) >= 0\) return appFinCorrigeer/.test(srv) &&
   /\['POST \/app\/financien\/corrigeer', 'POST \/app\/financien\/herstel', 'POST \/app\/financien\/naam'\]\.forEach\(function \(r\) \{ APP_GLIJD_ROUTES\.add\(r\)/.test(srv) &&

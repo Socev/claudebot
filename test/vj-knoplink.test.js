@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const M = require('../vj-knoplink.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 const NEP = 'https://inlog.voorbeeld.test/magic?token=Zx9Qw3Er5Ty7Ui9Op1As3Df5Gh7Jk9L&u=1';
 const GEHEIM = 'proefgeheim-niet-echt-0123456789abcdef';
 

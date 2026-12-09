@@ -120,7 +120,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   toets('6g geen favorietenpagina = niets favoriet, lijst werkt', S.maak({ vault: V, vv: VV }).lijst().body.zoektochten.every((x) => x.favorieten_aantal === 0));
 
   // ── 5. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   toets('5a dispatch /app/shopper achter de app-sessie (naast Tripper)', src.indexOf("if (route === 'GET /app/shopper' || route.indexOf('GET /app/shopper/') === 0 || route.indexOf('POST /app/shopper/') === 0) return typeof appShopper === 'function' ? appShopper(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'shopper');") > src.indexOf("appTripper(req, res, a, route) : appWeiger"));
   toets('5b /health.shopper', /shopper: typeof shopperInfo === 'function' \? shopperInfo\(\) : \{ aan: false \}/.test(src));
   toets('5c uitrol-lijst: shopper.js én reizen.js optioneel', /RELEASE_OPTIONEEL="[^"]*\bshopper\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')) && /RELEASE_OPTIONEEL="[^"]*\breizen\.js\b/m.test(fs.readFileSync('uitrol.sh', 'utf8')));
@@ -240,7 +240,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     toets('7l een readOnly + query_only-handle kan niet schrijven', geweigerd && hashVan() === voorHash);
     const bron = fs.readFileSync('shopper.js', 'utf8');
     toets('7m shopper.js: alleen SELECT op facturen, readOnly + query_only, geen gedeelde handle', !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|ATTACH)\b/.test(bron) && /readOnly: true/.test(bron) && /query_only = ON/.test(bron) && !/facturenOpen/.test(bron));
-    const srv = fs.readFileSync('server.js', 'utf8');
+    const srv = require(require('path').resolve('test/server-bron.js')).plat();
     toets('7n server.js geeft shopper alleen een pad (primaire kant), geen facturenOpen()', /maak\(\{ vault: VAULT, vv: VV\(\), facturenPad: facturenPad, lezer: lezer, todoistTaak: todoistTaak,/.test(srv) && !/facturenOpen/.test(srv.slice(srv.indexOf('const shopper = (function'), srv.indexOf('function shopperInfo'))) && /facturenMagOpenen\(\) \? path\.join\(FACTUREN_DIR, 'facturen\.sqlite'\) : null/.test(srv));
 
     // wv4171 (2C96 g): bedrag uit de factuur — alleen bij gekocht zonder bedrag, alleen het bedrag van een passende factuur, nooit uit de vraag
@@ -671,7 +671,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     toets('11z opnieuw met schone pagina: label socev: Shopper opnieuw', r.status === 200 && starts.length === 1 && starts[0].label === 'socev: Shopper opnieuw', r);
     toets('11za opdracht: zonder grondwetblok of zonder geldige start_id geen opdracht', S.nieuwOpdracht({ grondwet: 'x', start_id: 'abcdefabcdef' }) === null && S.nieuwOpdracht({ grondwet: 'GRONDWET-KERN v1', start_id: '../x' }) === null);
     // server.js: route nieuw met tellers, poort en label
-    const src11 = fs.readFileSync('server.js', 'utf8'), b0 = src11.indexOf('const shopper = (function () {'), b1 = src11.indexOf('// ── einde OVIS Shopper ──');
+    const src11 = require(require('path').resolve('test/server-bron.js')).plat(), b0 = src11.indexOf('const shopper = (function () {'), b1 = src11.indexOf('// ── einde OVIS Shopper ──');
     const blok11 = src11.slice(b0, b1);
     toets('11zb server.js: POST /app/shopper/nieuw met 6/uur en 12/dag, poort = patiëntpoort, staat shopper-nieuw.json, alleen twee labels', /route === 'POST \/app\/shopper\/nieuw'/.test(blok11)
       && /appTeller\('shopper_nieuw', 6, 3600000\)/.test(blok11) && /appTeller\('shopper_nieuw_dag', 12, 86400000\)/.test(blok11) && /intake', 'patientpoort\.js'/.test(blok11) && /poort: poort/.test(blok11)
@@ -855,7 +855,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
         && SV.marktItem('https://www.ebay.de/p/2326106066') && !SV.marktItem('https://www.ebay.co.uk/sch/i.html?_nkw=x') && SV.marktItem('https://www.kleinanzeigen.de/s-anzeige/x/1'));
     }
     // server.js en uitrol
-    const src = fs.readFileSync('server.js', 'utf8'), s0 = src.indexOf('const shopper = (function () {'), s1 = src.indexOf('// ── einde OVIS Shopper ──'), bl = src.slice(s0, s1);
+    const src = require(require('path').resolve('test/server-bron.js')).plat(), s0 = src.indexOf('const shopper = (function () {'), s1 = src.indexOf('// ── einde OVIS Shopper ──'), bl = src.slice(s0, s1);
     toets('12y server.js: POST vergelijk 10/uur, GET stand stil in het app-log, bewaar via shopper_status, staat shopper-vergelijk.json, zoek via openaiHulp.zoek; reden zonder wens',
       /route === 'POST \/app\/shopper\/vergelijk'/.test(bl) && /appTeller\('shopper_vergelijk', 10, 3600000\)/.test(bl) && /soort === 'vergelijk-stand'[^)]*\) && u\.status === 200\) res\._app\.stil = true/.test(bl)
       && /shopper-vergelijk\.json/.test(bl) && /openaiHulp\.zoek\(z\)/.test(bl) && /res\._app\.reden = 'shopper ' \+ soort \+ \(m \? ' ' \+ \(\/\^\[0-9a-f\]\{12\}\$\/\.test\(m\[1\]\)/.test(bl)
@@ -981,7 +981,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     const m13b = S.maak({ vault: V13, vv: VV, scorePad: SP, vergelijk: vg });
     const sv2 = m13b.vergelijk.stand(ok13.body.vergelijk.id).body.vergelijk;
     toets('13u Snel vergelijken via shopper.js: score per optie; de module zelf blijft zonder score', sv2.opties[0].winkelscore.bronnen[0].bron === 'Kiyoh' && sv.opties[0].winkelscore === undefined, sv2.opties[0]);
-    const src13 = fs.readFileSync('server.js', 'utf8'), b0 = src13.indexOf('const shopper = (function () {'), b1 = src13.indexOf('// ── einde OVIS Shopper ──'), bl13 = src13.slice(b0, b1);
+    const src13 = require(require('path').resolve('test/server-bron.js')).plat(), b0 = src13.indexOf('const shopper = (function () {'), b1 = src13.indexOf('// ── einde OVIS Shopper ──'), bl13 = src13.slice(b0, b1);
     toets('13v server.js: GET /app/shopper/winkels vóór de id-route, stil in het app-log, scorePad shopper-winkelscore.json, script kaal en begrensd; uitrol-lijst',
       bl13.indexOf("route === 'GET /app/shopper/winkels'") > 0 && bl13.indexOf("route === 'GET /app/shopper/winkels'") < bl13.indexOf("soort = 'zoektocht'") && /soort === 'winkels'( \|\| soort === 'aankopen')?\) && u\.status === 200\) res\._app\.stil = true/.test(bl13)
       && /shopper-winkelscore\.json/.test(bl13) && /'winkel-score\.py'/.test(bl13) && /timeout: 180000/.test(bl13) && /env: \{ PATH: process\.env\.PATH \|\| '\/usr\/bin:\/bin', LANG: 'C\.UTF-8', HOME: '\/tmp' \}/.test(bl13)
@@ -1148,7 +1148,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     const ast = JSON.parse(fs.readFileSync(AP14, 'utf8'));
     toets('14q aanwijsteller: alleen {maand: aantal} in Nederlandse tijd, 0600; info() geeft het aantal van deze maand', a1.status === 200 && JSON.stringify(ast) === JSON.stringify({ '2026-11': 2, '2026-12': 1 })
       && (fs.statSync(AP14).mode & 0o777) === 0o600 && m14.info().aanwijzen_maand === 1 && m14z.aanwijs().status === 404, [ast, m14.info()]);
-    const src14 = fs.readFileSync('server.js', 'utf8'), bl14 = src14.slice(src14.indexOf('const shopper = (function () {'), src14.indexOf('// ── einde OVIS Shopper ──'));
+    const src14 = require(require('path').resolve('test/server-bron.js')).plat(), bl14 = src14.slice(src14.indexOf('const shopper = (function () {'), src14.indexOf('// ── einde OVIS Shopper ──'));
     toets('14r server.js: POST /app/shopper/aanwijs met eigen teller (60/uur); prijshistorie.py kaal (alleen PATH/LANG/HOME), productnaam via stdin, 90 s; klokken-paden; uitrol-lijst',
       /route === 'POST \/app\/shopper\/aanwijs'/.test(bl14) && /appTeller\('shopper_aanwijs', 60, 3600000\)/.test(bl14) && /'prijshistorie\.py'/.test(bl14)
       && /execFile\('python3', \['-I', prijsScript\], \{ timeout: 90000[^}]*env: \{ PATH: process\.env\.PATH \|\| '\/usr\/bin:\/bin', LANG: 'C\.UTF-8', HOME: '\/tmp' \}/.test(bl14)
@@ -1273,7 +1273,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     const r16b = await S.maak({ vault: V16, vv: vvVol, nu: () => klok, opnieuwPad: path.join(W, 'opnieuw16b.json'), grondwet: () => 'GRONDWET-KERN v1', poort: POORT, agentStart: async () => startAntwoord, agentStand: () => 'loopt' }).antwoord(id16b, { antwoord: '80 x 120' });
     toets('16k vol onder het slot: 409, wacht_op_jou blijft, antwoord niet afgekapt weggeschreven', r16b.status === 409 && /wacht_op_jou: "maat\?"/.test(fs.readFileSync(P16b, 'utf8')) && !/80 x 120/.test(fs.readFileSync(P16b, 'utf8')), r16b);
     toets('16i opnieuw-opdracht zonder geldige id: link naar Shopper zelf', S.opnieuwOpdracht({ grondwet: 'GRONDWET-KERN v1', pad: 'a.md', entiteit: 'prive', wens: 'x', eisen: [] }).includes('[Open Shopper](/?app=shopper)'));
-    const src16 = fs.readFileSync('server.js', 'utf8'), bl16 = src16.slice(src16.indexOf('const shopper = (function () {'), src16.indexOf('// ── einde OVIS Shopper ──'));
+    const src16 = require(require('path').resolve('test/server-bron.js')).plat(), bl16 = src16.slice(src16.indexOf('const shopper = (function () {'), src16.indexOf('// ── einde OVIS Shopper ──'));
     toets('16j server.js: routes antwoord (status- en opnieuw-teller) en bedrag (statusteller)', /\\\/antwoord\$\/[\s\S]{0,200}shopper_status[\s\S]{0,200}shopper_opnieuw[\s\S]{0,200}shopper\.antwoord\(m\[1\], d\)/.test(bl16)
       && /\\\/bedrag\$\/[\s\S]{0,200}shopper_status[\s\S]{0,200}shopper\.bedrag\(m\[1\], d\)/.test(bl16));
   }
@@ -1363,7 +1363,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
       && Object.values(st17).flat().every((x) => JSON.stringify(Object.keys(x).sort()) === JSON.stringify(['a', 'p', 't', 'tot', 'w'])), st17);
     const m17z = S.maak({ vault: V17, vv: VV, nu: () => klok17 });
     toets('17o zonder Pakjes-koppeling: geen vraag, route 404', m17z.lijst().body.zoektochten.every((x) => !x.bestelling) && m17z.bestelling(kP.id, { pakje: 'aaaaaaaaaab1', antwoord: 'nee' }).status === 404);
-    const src17 = fs.readFileSync('server.js', 'utf8'), bl17 = src17.slice(src17.indexOf('const shopper = (function () {'), src17.indexOf('// ── einde OVIS Shopper ──'));
+    const src17 = require(require('path').resolve('test/server-bron.js')).plat(), bl17 = src17.slice(src17.indexOf('const shopper = (function () {'), src17.indexOf('// ── einde OVIS Shopper ──'));
     toets('17p server.js: route bestelling (statusteller), bestellingen uit pakjes en bestellingPad in de klokken-map', /\\\/bestelling\$\/[\s\S]{0,200}shopper_status[\s\S]{0,200}shopper\.bestelling\(m\[1\], d\)/.test(bl17)
       && /bestellingen: function \(sinds\) \{ return typeof pakjes !== 'undefined' && pakjes && typeof pakjes\.bestellingen === 'function'/.test(bl17) && /'shopper-bestelling\.json'/.test(bl17));
     pdb.close(); pk.sluit();
@@ -1494,7 +1494,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     r = m18.gekocht(zid18, { winkel: 'Ergens', datum: '2026-11-26' });
     toets('18u elders zonder link: geen sectie, geen link-veld, geen waarom_niet', r.status === 200 && !/Waarom niet gevonden|link:/.test(leesZ()) && r.body.waarom_niet === undefined
       && m18.zoektocht(zid18).body.zoektocht.elders_winkel === null);
-    const src18 = fs.readFileSync('server.js', 'utf8'), bl18 = src18.slice(src18.indexOf('async function appShopper'), src18.indexOf('// ── einde OVIS Shopper ──'));
+    const src18 = require(require('path').resolve('test/server-bron.js')).plat(), bl18 = src18.slice(src18.indexOf('async function appShopper'), src18.indexOf('// ── einde OVIS Shopper ──'));
     toets('18v server.js: POST winkels/aan en winkels/erbij vóór de id-routes, met de statusteller', /'POST \/app\/shopper\/winkels\/aan' \|\| route === 'POST \/app\/shopper\/winkels\/erbij'[\s\S]{0,300}shopper_status[\s\S]{0,200}shopper\.winkelAan : shopper\.winkelErbij/.test(bl18)
       && bl18.indexOf("'POST /app/shopper/winkels/aan'") < bl18.indexOf('\\/status$'));
     toets('18w shopper.js zegt niet meer dat de winkelpagina nooit geschreven wordt', !/De pagina zelf wordt nooit geschreven/.test(fs.readFileSync('shopper.js', 'utf8')));
@@ -1567,7 +1567,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
     const m19b = S.maak({ vault: V19, vv: VV, nu: () => new Date('2026-11-27T12:00:00Z'), bestellingen: () => [], facturenPad: () => null, bankUitgaven: async () => { throw new Error('x'); } });
     const r19b = (await m19b.aankopen()).body;
     toets('19l Facturen weg en bank faalt: ok met bron.facturen/bank false, lege lijst', r19b.ok && r19b.bron.facturen === false && r19b.bron.bank === false && r19b.regels.length === 0, r19b);
-    const src19 = fs.readFileSync('server.js', 'utf8'), bl19 = src19.slice(src19.indexOf('async function appShopper'), src19.indexOf('// ── einde OVIS Shopper ──'));
+    const src19 = require(require('path').resolve('test/server-bron.js')).plat(), bl19 = src19.slice(src19.indexOf('async function appShopper'), src19.indexOf('// ── einde OVIS Shopper ──'));
     toets('19m server.js: GET /app/shopper/aankopen vóór de id-route, stil in het app-log; bank via bankKind zoek (lokaal), alleen uitgaven, 5 min in het geheugen',
       bl19.indexOf("route === 'GET /app/shopper/aankopen'") > 0 && bl19.indexOf("route === 'GET /app/shopper/aankopen'") < bl19.indexOf("soort = 'zoektocht'") && /soort === 'aankopen'\) && u\.status === 200\) res\._app\.stil = true/.test(bl19)
       && /bankUitgaven: shopperBankUitgaven/.test(src19) && /bankKind\(\['zoek', '--van'/.test(src19) && /x\.bedrag < 0 && x\.type === 'uitgave' && !x\.intern_met/.test(src19) && /BANK_LOKAAL = \[[^\]]*'zoek'/.test(src19));

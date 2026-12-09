@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const K = require('../facturen-kaart.js');
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
 
 function knip(naam) {   // een functie (sync of async) uit server.js, tot de sluitende } op kolom 0
   const i = src.search(new RegExp('^(async )?function ' + naam + '\\(', 'm'));

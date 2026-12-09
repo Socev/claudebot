@@ -353,7 +353,7 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
     toets('5b verhuisde pagina = één BB2 verhuisd, geen BB5', /BB2-TG-verhuisd/.test(vid) && !/BB5/.test(vid), vid);
   }
   // ── 6. koppeling in server.js (blok in een functie met nepomgeving) ──
-  { const src = fs.readFileSync('server.js', 'utf8');
+  { const src = require(require('path').resolve('test/server-bron.js')).plat();
     const b = src.indexOf('// ── OVIS-register (wv979'), e = src.indexOf('// ── einde OVIS-register ──');
     toets('6 blok staat in server.js', b > 0 && e > b);
     toets('6 health.ovis en startScript gekoppeld', /ovis: typeof ovisInfo === 'function' \? ovisInfo\(\)/.test(src) && /startScript: ovisStartScript/.test(src));
@@ -413,7 +413,7 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
   }
 
   // ── 7. kaarten (wv1253): bundel, kritiek, Bibliothecaris, Anders, uitkomst, haak ──
-  { const src = fs.readFileSync('server.js', 'utf8');
+  { const src = require(require('path').resolve('test/server-bron.js')).plat();
     // wv2433: de echte appGevoelig (met hulpconstanten en uitzonderingen) uit server.js knippen, niet alleen de lijst
     const ga = src.indexOf('// wv135 (bouwplan § 4.4d'), gb = src.indexOf('\n}\n', src.indexOf('function appGevoelig(', ga)) + 3;
     const gevoelig = new Function(src.slice(ga, gb) + '\nreturn appGevoelig;')();

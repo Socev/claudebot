@@ -11,7 +11,7 @@ node --no-warnings - <<'JS'
 const fs = require('fs'), path = require('path'), os = require('os');
 let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 400) + ']' : '')); }
-const S = fs.readFileSync('server.js', 'utf8');
+const S = require(require('path').resolve('test/server-bron.js')).plat();
 const m = S.match(/^function nzaWachterMag\(stand, loopt\) \{[^\n]*\}$/m);
 toets('server.js heeft nzaWachterMag (één regel)', !!m);
 if (!m) { console.log('\n' + goed + ' groen, ' + fouten + ' rood'); process.exit(1); }

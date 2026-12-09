@@ -14,7 +14,7 @@ let fouten = 0, goed = 0;
 function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 500) + ']' : '')); }
 // BSN-masker: de echte appBsnMasker uit server.js (wv3399, B119: geen eigen toetskopie met een afwijkende regex meer)
 const bsnMasker = (function () {
-  const sv = fs.readFileSync('server.js', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat();
   const knip = (a, z) => { const i = sv.indexOf(a), j = sv.indexOf(z, i); if (i < 0 || j < 0) throw new Error('niet gevonden in server.js: ' + a); return sv.slice(i, j); };
   return new Function(knip('const APP_BSN_MASKER', '\n') + '\n' + knip('function appElfproef(', '\nfunction appBsnAchtig(') + '\nreturn function (t) { return appBsnMasker(t, \'[BSN]\'); };')();
 })();
@@ -405,7 +405,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
   }
 
   // ── 5. server.js ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const beheer = /const APP_BEHEER_ROUTES = new Set\(\[([\s\S]*?)\]\);/.exec(src)[1];
   const slotVrij = /const APP_SLOT_VRIJ = new Set\(\[([^\]]*)\]\)/.exec(src)[1];
   toets('5 delen in APP_BEHEER_ROUTES (schakelaar APP_VAST_BEHEER_DICHT, wv2547), intrekken in APP_SLOT_VRIJ', beheer.indexOf("'POST /app/docs/delen'") >= 0 && slotVrij.indexOf("'POST /app/docs/intrekken'") >= 0 && slotVrij.indexOf('docs/delen') < 0);
@@ -562,7 +562,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
     r8 = await zonder.app('POST /app/docs/mailconcept', { slug: s8 }, tel);
     toets('8 pod zonder mailluik-koppeling: 503', r8.status === 503, r8);
     // koppeling in server.js
-    const src8 = fs.readFileSync('server.js', 'utf8');
+    const src8 = require(require('path').resolve('test/server-bron.js')).plat();
     toets('8 server.js: mailconcept via bandjesMailConcept, verse vingerafdruk (403 vers_nodig), eigen teller, vingerafdruk verbruikt',
       /mailconcept: function \(c\) \{ return typeof bandjesMailConcept === 'function' \? bandjesMailConcept\(c\)/.test(src8) &&
       /route === 'POST \/app\/docs\/mailconcept'\) \{\n\s+if \(!appTeller\('docs-mail', 12, 3600000\)\)[^\n]*\n\s+if \(!appVersOk\(a, s\)\) \{[^\n]*vers_nodig: true/.test(src8) &&
@@ -571,7 +571,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
 
   // ── 7. B137: server.js meldt een kapot opslagbestand één keer in de box (foutOfKapot) en geeft hem aan Harvester, AIX, Docs en de sluitlijst ──
   {
-    const src7 = fs.readFileSync('server.js', 'utf8');
+    const src7 = require(require('path').resolve('test/server-bron.js')).plat();
     const f7 = src7.slice(src7.indexOf('function foutOfKapot('), src7.indexOf('\nfunction ovisBoxRij('));
     const box7 = [], log7 = [];
     const foutOfKapot = new Function('logError', 'ovisBoxRij', f7 + '\nreturn foutOfKapot;')((w) => log7.push(w), (t) => { box7.push(t); return true; });

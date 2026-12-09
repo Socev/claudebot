@@ -61,7 +61,7 @@ const hook = http.createServer((req, res) => { let b = ''; req.on('data', (c) =>
 function maakServer(naam, poort, extraEnv) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  let s = fs.readFileSync('server.js', 'utf8');
+  let s = require(require('path').resolve('test/server-bron.js')).plat();
   [['const AGENT_START_SPREIDING_MS = 20 * 1000;', 'const AGENT_START_SPREIDING_MS = 300;'],
    ['const EIND_POLL_MS = 15 * 1000;', 'const EIND_POLL_MS = 300;'],
    ['const EIND_BEZINK_MS = 5 * 1000;', 'const EIND_BEZINK_MS = 200;']].forEach(([x, y]) => { s = s.split(x).join(y); });

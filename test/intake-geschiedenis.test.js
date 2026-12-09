@@ -280,7 +280,7 @@ test('vault-veilig: verplaats volgt geen symlink, weigert een bestaand doel en e
 });
 
 test('server.js (wv2618): routes geschiedenis en verwijder; verwijder alleen primair en alleen via de werklijst (geen eigen wisser)', () => {
-  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const srv = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const f = srv.slice(srv.indexOf('async function appIntakeRouter'), srv.indexOf('function intakeRouterInfo()'));
   assert.match(f, /route === 'POST \/app\/intake\/geschiedenis'/); assert.match(f, /route === 'POST \/app\/intake\/verwijder'\) \{[^\n]*\n\s+if \(!rolPrimair\(\)\)/);
   const v = srv.slice(srv.indexOf('async function intakeVerwijderVraag'), srv.indexOf('function intakeRouterInfo()'));

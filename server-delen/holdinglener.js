@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, VASTGOED_BANK, VAULT, VV, appBewaar, appSbRpc, appStaat, appStuur, appTeller, appWeiger, crypto, dlRegister, facturenMagOpenen, finD1, fs, logError, osintRun, ovisBoxRij, path, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): OSINT_SCRIPT, omzetter
+  const { SERVER_ECHT, VASTGOED_BANK, VAULT, VV, appBewaar, appSbRpc, appStaat, appStuur, appTeller, appWeiger, crypto, dlRegister, facturenMagOpenen, fs, logError, osintRun, ovisBoxRij, path, rolPrimair, sbBeheerQuery, serverPad, serverProefDeel } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): finD1, OSINT_SCRIPT, omzetter
 // ── OVIS HoldingLener fase 1 (wv4440, David 30-11-2026 11:13 "Bouwen maar!"; plan vault "01_Ontwikkeling/OVIS HoldingLener - herbouwplan v2
 // (Fable 5.2, 30-11-2026)" § 7–8) ──
 // Eén register van Davids leningen (privé, privé met Cynthia, Holding, Tolgaarde, Groenhouten, Praktijkhouders BV, de mensen om hem heen en
@@ -252,7 +252,7 @@ async function holdinglenerRapport(d, bestanden) {
   let jr = null, jrFout = null;
   if (inv.soort === 'aansluiting' && inv.fin) {
     try {
-      const r = await finD1([{ sql: 'SELECT entiteit, boekjaar, jaar, sectie, pagina, post, bedrag FROM jaarrekening_post WHERE entiteit = ? AND boekjaar = ? AND jaar = ?', params: [inv.fin, inv.jaar, inv.jaar] }], 15000);
+      const r = await S.finD1([{ sql: 'SELECT entiteit, boekjaar, jaar, sectie, pagina, post, bedrag FROM jaarrekening_post WHERE entiteit = ? AND boekjaar = ? AND jaar = ?', params: [inv.fin, inv.jaar, inv.jaar] }], 15000);
       jr = (r && r[0] && r[0].results) || [];
       if (!jr.length) { jr = null; jrFout = 'de jaarrekening ' + inv.jaar + ' staat niet in de financiële databank'; }
     } catch (e) { jr = null; jrFout = 'de financiële databank antwoordt nu niet'; logError('holdinglener-rapport', new Error('fin niet te lezen')); }

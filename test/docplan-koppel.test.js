@@ -186,7 +186,7 @@ test('wv2531 GET: werklijst of opzoeker faalt → lijst blijft 200, nieuw-naam z
 // server.js: de werklijstrij zelf (knipsel docplanNieuw* in een vm met nep-rpc; verzonnen namen)
 test('wv2531 server.js: één rij per uur, label met Amsterdams uur, niet vóór het volgende hele uur, herkomst david alleen bij een nieuwe rij, geen naam in prompt of log', async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path'), crypto = require('crypto');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const a = src.indexOf("const DOCPLAN_NIEUW_STAAT = "), b = src.indexOf("return { ok: true, id: z.id, bestond: !!z.bestond };\n}", a);
   assert.ok(a > 0 && b > a, 'knipsel gevonden');
   const knip = src.slice(a, b) + "return { ok: true, id: z.id, bestond: !!z.bestond };\n}\nthis.zet = docplanNieuwZet; this.opz = docplanNieuwOpzoeker;";

@@ -31,7 +31,7 @@ test('wv4566: de bundelkaart is Socev zelf en staat in Onderhoud OVIS', function
 
 // appVjSamen uit server.js (knipsel): weekbundel eerst, "dezelfde zaak" daarna zonder de weekvragen
 function knip(naam) {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const i = s.indexOf('function ' + naam + '(');
   assert.ok(i >= 0, naam + ' niet gevonden');
   let d = 0, j = s.indexOf('{', i);

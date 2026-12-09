@@ -201,7 +201,7 @@ function nepSb(o) {
   toets('register buiten de vorm → fout', gooide);
 
   // ── koppeling in server.js ──
-  const sv = fs.readFileSync('server.js', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('server.js: nachtketen-stap sb2-berichten ná intake-voorstel, alleen met de schakelaar', /naam: 'sb2-berichten', start_na: \[2, 43\], na: \['intake-voorstel'\], limiet_min: 10, pogingen: 2, inProces: true/.test(sv) && /if \(!sb2BerichtenAan\(\)\) return \{ ok: true, al_gedaan: true/.test(sv));
   toets('server.js: sb2-synapsen ná sb2-berichten', /naam: 'sb2-synapsen', start_na: \[2, 43\], na: \['intake-voorstel', 'sb2-berichten'\]/.test(sv));
   toets('server.js: schakelaar scripts-staat/sb2-berichten/aan.json (eigen uid, gewoon bestand), eigen adressen uit router.json', /const SB2_BER_DIR = '\/opt\/data\/scripts-staat\/sb2-berichten'/.test(sv) && /st\.uid !== process\.getuid\(\)\)\) return null/.test(sv) && /eigenAdressen: function \(\) \{ const j = intakeRouterStand\(\); return j && Array\.isArray\(j\.eigen_adressen\)/.test(sv));

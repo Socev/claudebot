@@ -110,7 +110,7 @@ toets('3i passieve pod sluit niets', u.gesloten === 0 && u.niets === 0);
 Date.now = echtNu;
 
 // ── 4. sluiters uit server.js (geknipt) ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const knip = (naam) => { const i = src.indexOf('async function ' + naam + '('); if (i < 0) throw new Error('niet gevonden: ' + naam); let d = 0, j = src.indexOf('{', i); for (let x = j; x < src.length; x++) { if (src[x] === '{') d++; else if (src[x] === '}') { d--; if (d === 0) return src.slice(i, x + 1); } } };
 const kkDm = /function kkDm\([^]*?\n/.exec(src)[0];
 const tabel = [];

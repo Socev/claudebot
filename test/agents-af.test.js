@@ -85,7 +85,7 @@ test('gevraagd: stand-volgorde en losse opdrachten', () => {
 });
 
 test('server.js: eindregel vraagt de uitkomstregel, /app/agents geeft uitkomst en gevraagd, uitrol neemt de module mee', () => {
-  const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const i = s.indexOf('const AGENT_EINDREGEL'), j = s.indexOf(';', s.indexOf("'Begin je eindrapport", i));
   assert.ok(i > 0 && /Begin je eindrapport met één regel "Uitkomst: …"/.test(s.slice(i, j + 1)), 'eindregel');
   assert.ok(/uitkomst: \(function \(\) \{ const u = appAgentUitkomst\(/.test(s), 'uitkomst per agent');

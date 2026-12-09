@@ -306,7 +306,7 @@ weiger('IBAN ongeldig → geweigerd', basis({ rekening: { iban: 'x' } }), /geldi
 
 // ── 7. statisch: niet via /smal/bank, wel lokaal; modules puur ──
 (function () {
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   const op = /const BANK_OPDRACHTEN = \[([^\]]*)\]/.exec(s)[1], lok = /const BANK_LOKAAL = \[([^\]]*)\]/.exec(s)[1];
   toets('server.js: pot-afschrift niet in BANK_OPDRACHTEN (niet via /smal/bank), wel in BANK_LOKAAL', op.indexOf('pot-afschrift') < 0 && lok.indexOf("'pot-afschrift'") >= 0 && lok.indexOf("'pot-afschrift-maanden'") >= 0);
   ['pot-afschrift.js', 'mt940-lezer.js'].forEach((f) => {
@@ -318,7 +318,7 @@ weiger('IBAN ongeldig → geweigerd', basis({ rekening: { iban: 'x' } }), /geldi
 // ── 8. maandronde (server.js potAfschriftRonde + het POT-deel van het app-blok, vm-context, nagebootst kind en RPC) ──
 (async function () {
   const vm = require('vm');
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
   const p1 = src.indexOf('// ── wv787: POT-afschriften (App'), p2 = src.indexOf('// ── Projecten (wv373');
   const BD = path.join(W, 'ronde-bank'); fs.mkdirSync(BD, { mode: 0o700 });

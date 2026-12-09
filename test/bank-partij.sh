@@ -177,7 +177,7 @@ const T = BE.maak({ rpc, vault, lees: (p) => fs.readFileSync(p, 'utf8'), facture
     /^[0-9a-f]{12}$/.test(tgd.eigen_geld.leveranciers[0].sleutel) && tgd.bank === null && (await TG.detail('org:ah', false)).j.weet.eigen_geld === undefined, tgd.eigen_geld);
   toets('7k eigen entiteit zonder bankrekening in de pod (VB): leeg blok, geen fout', JSON.stringify((await T.detail('VB', false)).j.weet.eigen_geld) === '{"bron":null,"posten":0,"geld":null,"leveranciers":[]}');
 
-  const srv = fs.readFileSync('server.js', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat();
   toets('6 server.js geeft het bankpad mee', /bankPad: path\.join\(process\.env\.BANK_DIR \|\| '\/opt\/data\/bank', 'transacties\.sqlite'\),   \/\/ wv3298/.test(srv));
   toets('6b uitrol.sh, Dockerfile en CI kennen bank-partij', /RELEASE_OPTIONEEL="[^"]*\bbank-partij\.js\b/.test(fs.readFileSync('uitrol.sh', 'utf8')) &&
     /COPY bank-partij\.js \/app\/release-bootstrap\/bank-partij\.js/.test(fs.readFileSync('Dockerfile', 'utf8')) && /test\/bank-partij\.sh/.test(fs.readFileSync('.github/workflows/build.yml', 'utf8')));

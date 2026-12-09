@@ -163,7 +163,7 @@ srv.listen(0, '127.0.0.1', async function () {
     d.close();
 
     // 7. server.js: uur-stuk van het Tibber-blok in een vm
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const b1 = ssrc.indexOf('// ── wv2625: Tibber Data API'), b2 = ssrc.indexOf('// ── einde Tibber ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     toets('server.js: uur-stuk binnen het Tibber-blok en na de bankronde', b1 > 0 && b2 > b1 && ssrc.slice(b1, b2).indexOf('function tibberUurNaBankRonde') > 0 &&

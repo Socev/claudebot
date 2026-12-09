@@ -14,7 +14,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const HIER = process.argv[2], T = process.argv[3];
 let ok = 0, fout = 0;
 function toets(naam, waar, extra) { if (waar) { ok++; console.log('ok   ' + naam); } else { fout++; console.log('FOUT ' + naam + (extra ? '  [' + extra + ']' : '')); } }
-const bron = fs.readFileSync(path.join(HIER, 'server.js'), 'utf8');
+const bron = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);
 const a = bron.indexOf('/* gewenstWacht:begin */'), b = bron.indexOf('/* gewenstWacht:einde */');
 if (a < 0 || b < 0) { console.log('FOUT blok gewenstWacht ontbreekt in server.js'); process.exit(1); }
 const blok = bron.slice(a, b) + '\n;({ gewenstWacht: gewenstWacht, gewenstInfo: gewenstInfo });';

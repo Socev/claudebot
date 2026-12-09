@@ -11,7 +11,7 @@ test('elke eigen module van server.js staat in de releaselijst', function () {
   const lijst = new Set();
   u.split('\n').forEach(function (r) { const m = /^RELEASE_(?:BESTANDEN|OPTIONEEL)="([^"]*)"$/.exec(r); if (m) m[1].split(/\s+/).forEach(function (x) { if (x) lijst.add(x); }); });
   assert.ok(lijst.size > 50, 'lijsten gelezen');
-  const s = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+  const s = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
   const namen = new Set();
   let m;
   const re1 = /path\.join\(__dirname, '([a-z0-9-]+\.js)'\)/g, re2 = /require\('\.\/([a-z0-9-]+\.js)'\)/g;

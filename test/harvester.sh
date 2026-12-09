@@ -357,7 +357,7 @@ Tekst onder de tabel.
   toets('9 vul: kaart op broedstoof met idee 19 (Fable #5)', vn === 1 && M.lijst().kaarten.some((k) => k.titel === 'Bestaand op de bus' && k.status === 'broedstoof' && k.idee_nr === 19));
 
   // ── 10. server.js-koppeling (vm, nagebootste omgeving) ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const s1 = src.indexOf('// ── Harvester (wv820'), s2 = src.indexOf('// ── einde harvester ──');
   toets('10 server.js: blok Harvester gevonden', s1 > 0 && s2 > s1);
   toets('10 server.js: tellers harvester en harvester-bron bestaan in appStaat (anders faalt appTeller)', /tellers: \{[^}]*harvester: \[\], 'harvester-bron': \[\][,} ]/.test(src));

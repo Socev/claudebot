@@ -135,7 +135,7 @@ function verzoek(o) { return Object.assign({ lijf_b64: lijf.toString('base64'), 
   toets('1 health met kapotte staat', maak({ tellers: 5, laatste: 'x' }).health().laatste.length === 0);
 
   // ── 2. server-blok ──
-  const src = fs.readFileSync('server.js', 'utf8');
+  const src = require(require('path').resolve('test/server-bron.js')).plat();
   const a = src.indexOf('// ── wv3668 (besluitenpagina nr 3, C06 deel 2)'), b = src.indexOf('// ── einde wv3668 ──');
   toets('2 blok gevonden', a > 0 && b > a);
   toets('2 route in BERICHT_RE en naUit en dispatch', /sms-pas\|sms-ingang\)\)\?\$\//.test(src) && src.includes("p === '/bericht/sms-ingang';") && src.includes("if (p === '/bericht/sms-ingang') return smsIngangRoute(res, d);"));

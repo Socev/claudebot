@@ -436,7 +436,7 @@ const M = {
     }
 
     // ── server: paypalRonde (bankblok uit server.js, echte bank-lezer.js als kind, nagebootst lees-luik) ──
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const sa = ssrc.indexOf('// ── wv680: bankluis'), sb = ssrc.indexOf('// ── einde bankluis ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
     const BD2 = path.join(W, 'bank2');

@@ -182,7 +182,7 @@ sb.listen(0, '127.0.0.1', async () => {
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN; delete process.env.SOCEV_AGENT_RUN; delete process.env.ANTHROPIC_MODEL;
   fs.writeFileSync(path.join(d, 'runtime.json'), JSON.stringify({ default: 'claude', fallback: '', models: { claude: 'claude-opus-5-5' } }));
   const SRV = path.join(d, 'server.js');
-  fs.writeFileSync(SRV, fs.readFileSync('server.js', 'utf8') + '\n;global.__proefRunClaude = runClaude;\n');
+  fs.writeFileSync(SRV, require(require('path').resolve('test/server-bron.js')).plat() + '\n;global.__proefRunClaude = runClaude;\n');
   for (const m of ['beurt-stroom.js', 'beurt-stappen.js']) if (fs.existsSync(m)) fs.copyFileSync(m, path.join(d, m));
   for (const m of fs.readdirSync('.')) if (/\.js$/.test(m) && !fs.existsSync(path.join(d, m))) { try { fs.symlinkSync(path.resolve(m), path.join(d, m)); } catch (e) {} }
   try { fs.symlinkSync(path.resolve('node_modules'), path.join(d, 'node_modules')); } catch (e) {}

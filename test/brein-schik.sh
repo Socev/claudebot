@@ -104,7 +104,7 @@ function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok
   k = await sb.app('GET /app/secondbrain', {}, {});
   toets('21 onleesbare schikking → geen plekken, kaart werkt', k.status === 200 && k.j.plek3 === undefined);
   // server.js en uitrol
-  const srv = fs.readFileSync('server.js', 'utf8'), ui = fs.readFileSync('uitrol.sh', 'utf8');
+  const srv = require(require('path').resolve('test/server-bron.js')).plat(), ui = fs.readFileSync('uitrol.sh', 'utf8');
   toets('22 server.js: nachtstap secondbrain-schik ná secondbrain-kaart, inProces', /naam: 'secondbrain-schik', start_na: \[3, 52\], na: \['secondbrain-kaart'\], limiet_min: 5, pogingen: 2, inProces: true/.test(srv) && srv.indexOf("naam: 'secondbrain-schik'") > srv.indexOf("naam: 'secondbrain-kaart'"));
   toets('23 uitrol.sh: brein-schik.js in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bbrein-schik\.js\b/.test(ui));
   fs.rmSync(W, { recursive: true, force: true });

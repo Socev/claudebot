@@ -321,7 +321,7 @@ const k = K.maak({ staatMap: ${JSON.stringify(echt)}, ams: () => ({ datum: '2026
   toets('sb2-nacht keten: onderhoud = overgeslagen (de keten wacht)', u && u.overgeslagen === 'onderhoud', u);
 
   // 12. koppeling in server.js en uitrol.sh
-  const sv = fs.readFileSync('server.js', 'utf8'), ur = fs.readFileSync('uitrol.sh', 'utf8');
+  const sv = require(require('path').resolve('test/server-bron.js')).plat(), ur = fs.readFileSync('uitrol.sh', 'utf8');
   toets('server.js: oude klokken zwijgen met de vlag (6 tikken + secondbrain + ovisTik)', (sv.match(/if \(nachtketenActief\(\)\) return;   \/\/ wv1868/g) || []).length === 6 && /!nachtketenActief\(\)\) secondbrain\.nacht\(/.test(sv) && /const keten = nachtketenActief\(\);/.test(sv));
   toets('server.js: vlag NACHTKETEN=uit wint, aan.json standaard uit', /process\.env\.NACHTKETEN === 'uit'\) return false/.test(sv) && /j\.aan === true/.test(sv));
   toets('server.js: keten tikt elke minuut, alleen echt + primair + vlag', /if \(!nachtketen \|\| !SERVER_ECHT \|\| !rolPrimair\(\) \|\| !nachtketenAan\(\)\) return;/.test(sv) && /nachtketenTik\(\); \}, 60000\)/.test(sv));

@@ -243,7 +243,7 @@ r = await R0.app('POST /app/bandjes/aanlever', D, ctx(PROEF_WAV));
 toets('7 zonder uitschrijver in de koppeling: 503', r.status === 503, r);
 
 // ── 8. server.js-koppeling ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('// ── Bandjes (wv743'), e = src.indexOf('// ── einde bandjes ──');
 const blok = src.slice(a, e);
 toets('8 server.js: mailConcept en uitschrijf in de deps; mailluik = AI - Mailconcept naar Gmail (POT_AF_MAILWF), uitschrijven = appWhisper',

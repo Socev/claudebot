@@ -232,7 +232,7 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
     }
 
     // ── server.js: bankRonde en bankKaarten (vm, nagebootste Supabase) ──
-    const src = fs.readFileSync('server.js', 'utf8');
+    const src = require(require('path').resolve('test/server-bron.js')).plat();
     const a = src.indexOf('// ── wv680: bankluis'), b = src.indexOf('// ── einde bankluis ──');
     const k1 = src.indexOf('function smalKind('), k2 = src.indexOf('async function smalSbRpc(');
     const VJ = {}, HS = [], RPC = [], logs = [];
@@ -410,7 +410,7 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
     kluisFout = false;
     const alles = logs.join('\n') + fs.readFileSync(BOX, 'utf8');
     toets('geen sleutel in logregels of box', alles.indexOf(PEM.split('\n')[1]) < 0 && alles.indexOf(BSLEUTEL) < 0, null);
-    const srv = fs.readFileSync('server.js', 'utf8');
+    const srv = require(require('path').resolve('test/server-bron.js')).plat();
     toets('route /bank-ronde(/uitkomst): secret met timingSafeEqual, leeg SECRET weigert, achter rolPoort', /req\.url === '\/bank-ronde\/uitkomst'\)\)[\s\S]{0,120}rolPoort[\s\S]{0,200}!SECRET \|\|[\s\S]{0,200}timingSafeEqual/.test(srv), null);
     toets('ronde niet via /smal/bank (geen Socev-sleutel)', !/BANK_OPDRACHTEN = \[[^\]]*'ronde'/.test(srv), null);
   } catch (e) { fouten++; console.log('ROOD  uitzondering: ' + (e && e.stack || e)); }

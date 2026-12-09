@@ -161,7 +161,7 @@ const uuid = () => crypto.randomUUID();
   fs.rmSync(D, { recursive: true, force: true });
 
   // ── a: landing van de tik (server.js appSeintjeTab) ──
-  const s = fs.readFileSync('server.js', 'utf8');
+  const s = require(require('path').resolve('test/server-bron.js')).plat();
   const blok = (kop) => {
     const i = s.indexOf(kop); if (i < 0) return '';
     let j = s.indexOf('{', i), d = 0;

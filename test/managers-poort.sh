@@ -334,7 +334,7 @@ function omgeving() {
     toets('8 UI-code: maak-socev-app.cjs', c['ui-manager'].code.includes('/d/mk-scripts/design-manager/nep/maak-socev-app.cjs'));
   }
   // ── 9. server.js en uitrol.sh ──
-  { const s = fs.readFileSync('server.js', 'utf8');
+  { const s = require(require('path').resolve('test/server-bron.js')).plat();
     toets('9 sessielijst server.js = config', /MANAGER_POORT_SESSIES = new Set\(\['ciso', 'data-manager', 'design-manager', 'ui-manager', 'mrlean', 'model-manager'\]\)/.test(s));
     const pj = s.slice(s.indexOf('async function processJob('), s.indexOf('async function processAgent('));   // hele functie (wv1001: 6000 tekens was te krap)
     const iPoort = pj.indexOf('MANAGER_POORT_SESSIES.has('), iRun = pj.indexOf('runMetFallback('), iRunning = pj.indexOf("j.status = 'running'");

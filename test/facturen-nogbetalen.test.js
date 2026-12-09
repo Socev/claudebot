@@ -298,7 +298,7 @@ test('voorbereid: LET OP bij een zwak bekend IBAN (alleen bankhistorie, < 2 afsc
 // ───────────────────────────── serverronde ─────────────────────────────
 
 function serverRonde(t, o) {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = src.indexOf('// ── wv3369: betaalverzoek naar Cynthia'), j = src.indexOf('setInterval(function () { nbTik()', i);
   assert.ok(i > 0 && j > i);
   const k = src.indexOf('function sdVenster('), venster = src.slice(k, src.indexOf('\n', k));

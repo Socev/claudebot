@@ -31,7 +31,7 @@ const starts = () => { try { return fs.readFileSync(path.join(W, 'starts.log'), 
 function server(naam, poort, extraEnv) {
   const d = path.join(W, naam);
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-  fs.copyFileSync('server.js', path.join(d, 'server.js'));
+  fs.copyFileSync('server.js', path.join(d, 'server.js')); fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4735: delen mee
   const env = Object.assign({}, process.env, {
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
     JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),

@@ -46,7 +46,7 @@ const lijst = T.opLijst({ 'A2:0123456789ab': { op: 'x' }, 'A1:aaaaaaaaaaaa': { o
 toets('stand op de lijst: open met vanaf, gedaan, gezet (niet gelezen), kapot weg', lijst['A2:0123456789ab'].stand === 'open' && lijst['A2:0123456789ab'].vanaf === '2026-11-23T11:30:00Z' &&
   lijst['A1:aaaaaaaaaaaa'].stand === 'gedaan' && lijst['A5:bbbbbbbbbbbb'].stand === 'gezet' && !lijst.kapot, lijst);
 // ── koppelingen in server.js ──
-const srv = fs.readFileSync('server.js', 'utf8');
+const srv = require(require('path').resolve('test/server-bron.js')).plat();
 toets('server.js: drie routes', /route === 'GET \/app\/financien\/teller'\) return appFinTeller/.test(srv) && /route === 'GET \/app\/financien\/oppak'\) return appFinOppakLijst/.test(srv) && /route === 'POST \/app\/financien\/oppak'\) return appFinOppak/.test(srv));
 toets('server.js: gezien schrijft de sleutels en bewaart de tikken', /signalen: signalen, oppak: b\.oppak/.test(srv) && /if \(b\.onleesbaar\) return appWeiger\(res, 503, 'bewaren lukte nu niet', 'fin-gezien onleesbaar'\)/.test(srv));
 toets('server.js: teller 0 vóór het eerste bezoek met teller', /if \(!b\.signalen\) return appStuur\(res, 200, \{ ok: true, totaal: 0/.test(srv));

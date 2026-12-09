@@ -506,11 +506,11 @@ srv.listen(0, '127.0.0.1', async function () {
     toets('kruisproef: zonder veldfilter staat de BSN wel in de databank (toets kan rood)', kz.j && kz.j.ok === true && ruweBytes(KDIR).indexOf(BSN) >= 0, kz.j);
 
     // 11. server.js: route, smal, kluis via de Management-API, logs zonder code/state/token, signalenbericht
-    const ssrc = fs.readFileSync('server.js', 'utf8');
+    const ssrc = require(require('path').resolve('test/server-bron.js')).plat();
     const b1 = ssrc.indexOf('// ── wv2797: Nmbrs'), b2 = ssrc.indexOf('// ── einde Nmbrs ──');
     const k1 = ssrc.indexOf('function smalKind('), k2 = ssrc.indexOf('async function smalSbRpc(');
-    toets('server.js: Nmbrs-blok, route, smal, ronde en health aangehaakt', b1 > 0 && b2 > b1 && /if \(nmbrsIsPad\(req\)\) return nmbrsTerug\(req, res\);/.test(ssrc) && /actie === 'nmbrs'\) return nmbrsSmal\(d, wie\)/.test(ssrc) &&
-      /\bnmbrs: 60\b/.test(ssrc) && /nmbrsNaBankRonde\(\);/.test(ssrc) && /nmbrs: nmbrsInfo\(\)/.test(ssrc) && /\n  'nmbrs',\s+\/\/ wv2797/.test(ssrc));
+    toets('server.js: Nmbrs-blok, route, smal, ronde en health aangehaakt', b1 > 0 && b2 > b1 && /if \((typeof nmbrsIsPad === 'function' && )?nmbrsIsPad\(req\)\) return nmbrsTerug\(req, res\);/.test(ssrc) && /actie === 'nmbrs'\) return nmbrsSmal\(d, wie\)/.test(ssrc) &&
+      /\bnmbrs: 60\b/.test(ssrc) && /nmbrsNaBankRonde\(\);/.test(ssrc) && /nmbrs: (typeof nmbrsInfo === 'function' \? )?nmbrsInfo\(\)/.test(ssrc) && /\n  'nmbrs',\s+\/\/ wv2797/.test(ssrc));
     const DIR2 = path.join(W, 'nmbrs2');
     const logs = [], berichten = [], kluis = { nmbrs_client_id: 'cid-proef-0001', nmbrs_client_secret: 'geheim-proef-0001', nmbrs_subscription_key: SUB };
     let mgmt = 0;

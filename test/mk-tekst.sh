@@ -127,7 +127,7 @@ if (fs.existsSync('/opt/data/AI_SecondBrain/00_Systeem/Grondwet-kern.md') && fs.
 }
 
 // ── server.js ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 function stuk(begin, eind) { const i = src.indexOf(begin); const j = src.indexOf(eind, i); if (i < 0 || j < 0) throw new Error('niet gevonden: ' + begin); return src.slice(i, j); }
 function laadMk(moduleAanwezig, geheugen) {
   const logs = [];

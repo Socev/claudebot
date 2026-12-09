@@ -50,7 +50,7 @@ const v2 = L.werkruimtesVoorApparaat({ versie: 1, sets: { geld: { tabs: ['factur
 toets('8b eigen apparaat: ongewijzigd', v2.sets.geld.tabs.join() === 'facturen,financien' && v2.sets.geld.naast.join() === 'facturen,financien', v2);
 
 // ── server.js: de route in een eigen context ──
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'werkruimtes-'));
 const p0 = src.indexOf('const APP_PRIVE_MODULES'), p1 = src.indexOf('\n', p0);
 function lees(f, leeg) { let t; try { t = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return leeg; throw e; } return JSON.parse(t); }

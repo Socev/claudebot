@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
 const M = require('../vj-moment.js');
 const T = require('../te-lezen.js');
 const wortel = path.join(__dirname, '..');
-const src = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
+const src = require(path.join(wortel, 'test', 'server-bron.js')).plat(wortel);
 const ms = (s) => Date.parse(s);
 const iso = (t) => new Date(t).toISOString();
 

@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'hervat-'));
 let fout = 0;
 const toets = (naam, ok, extra) => { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra && !ok ? '  [' + extra + ']' : '')); if (!ok) fout++; };
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 const a = src.indexOf('/* uitrolBundelHervat:begin */'), b = src.indexOf('/* uitrolBundelHervat:einde */');
 if (a < 0 || b < 0) { console.log('ROOD  markers uitrolBundelHervat niet gevonden'); process.exit(1); }
 const RIJ = path.join(W, 'rij'), SCRIPT = path.join(W, 'nep.sh'), UIT = path.join(W, 'uit');

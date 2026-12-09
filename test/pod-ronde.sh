@@ -13,7 +13,7 @@ print('UI-MANAGER 2026-11-07: 10 checks, 0 niet vast te stellen, 7 open (6 nieuw
 PY
 node - "$T" <<'JS'
 const fs = require('fs'), vm = require('vm'), path = require('path'), { spawn } = require('child_process');
-const T = process.argv[2]; const s = fs.readFileSync('server.js', 'utf8');
+const T = process.argv[2]; const s = require(require('path').resolve('test/server-bron.js')).plat();
 let groen = 0, rood = 0;
 function toets(n, ok, x) { if (ok) { groen++; console.log('  ok   ' + n); } else { rood++; console.log('  ROOD ' + n + (x ? ' — ' + String(x).slice(0, 300) : '')); } }
 function knip(kop) { const i = s.indexOf(kop); if (i < 0) throw new Error('niet gevonden: ' + kop); const j = s.indexOf('\n}\n', i); return s.slice(i, j + 3); }

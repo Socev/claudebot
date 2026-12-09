@@ -232,7 +232,7 @@ test('vol antwoord (25) op de lijstzoekvraag: per week opnieuw zoeken, oudere li
 // ── wv4027 (besluit 2C57): knop "Maak concept aan pa" — de echte server.js-functies (facturenBonjachtConcept + facturenSpecMailluik) met een
 // nep-lees-luik en een nep-mailluik (fetch). Niets gaat naar Gmail. Alle data verzonnen.
 function serverFn(naam) {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = require(path.join(ROOT, 'test', 'server-bron.js')).plat(ROOT);
   const i = src.indexOf('async function ' + naam + '(');
   assert.ok(i >= 0, naam + ' in server.js');
   const j = src.indexOf('\n}\n', i);

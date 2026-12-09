@@ -79,7 +79,7 @@ fs.writeFileSync(cap, '## Kanaal\n| Sleutel | Capaciteit |\n|---|---|\n| `x` | W
 toets('4e kanalen volgen een gewijzigd register', JSON.stringify(m.kanalen()) === '["WhatsApp Nederland"]', m.kanalen());
 
 // 5 koppeling in server.js
-const src = fs.readFileSync('server.js', 'utf8');
+const src = require(require('path').resolve('test/server-bron.js')).plat();
 toets('5a dispatch GET /app/ringkaart', /route === 'GET \/app\/ringkaart'\) return typeof appRingkaart === 'function'/.test(src));
 const b = src.slice(src.indexOf('// ── Ringkaart (wv888'), src.indexOf('// ── einde ringkaart ──'));
 toets('5b zonder module 404', /if \(!ringkaart\) return appWeiger\(res, 404/.test(b));
