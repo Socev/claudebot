@@ -104,8 +104,11 @@ if (fs.existsSync('/opt/data/AI_SecondBrain/00_Systeem/Grondwet-kern.md') && fs.
 // ── wv4708 (systeemreview B2): Davids lijnen vooraan bij elke partij, omlijsting uit de release ──
 {
   const ins = M.args('mk', { vault: V, geheugen: G, geheugenOk: true })[3];
-  toets('wv4708: LIJNEN begint met DAVIDS LIJNEN v1, 8 genummerde regels, geen BSN/filterregel (wacht op Davids kaart)',
-    M.LIJNEN.indexOf('DAVIDS LIJNEN v1') === 0 && (M.LIJNEN.match(/^\d+\. /gm) || []).length === 8 && !(M.LIJNEN.match(/^\d+\. .*$/gm) || []).some(function (r) { return /filter|masker|BSN/i.test(r); }), M.LIJNEN.slice(0, 80));
+  toets('wv4695: LIJNEN begint met DAVIDS LIJNEN v1, 12 genummerde regels, regel 1 = niets filteren naar David, regel 12 = botsregel',
+    M.LIJNEN.indexOf('DAVIDS LIJNEN v1') === 0 && (M.LIJNEN.match(/^\d+\. /gm) || []).length === 12 && /^1\. David is de enige gebruiker[\s\S]*filter, masker/m.test(M.LIJNEN) &&
+    /^12\. Botst een regel hiermee/m.test(M.LIJNEN) && M.LIJNEN.indexOf('wachten op Davids eigen besluit') < 0, M.LIJNEN.slice(0, 80));
+  toets('wv4695: kern regel 3 bakent af (derden/naar buiten; naar David niets filteren), kop v1 ongewijzigd',
+    M.GRONDWET.indexOf('GRONDWET-KERN v1 — geldt') === 0 && /Regel 1 en 3\n   gaan over wat naar derden, publiek of naar buiten gaat; naar David zelf/.test(M.GRONDWET), '');
   toets('wv4708: mk-instructie bevat de lijnen ná de grondwet, zonder @@', ins.indexOf(M.LIJNEN) > ins.indexOf(M.GRONDWET) && ins.indexOf('@@') < 0);
   toets('wv4708: subagentregel noemt grondwet-blok én Davids lijnen', /het grondwet-blok en Davids lijnen hieronder/.test(ins));
   toets('wv4708: regel stroom-naar-david.py vóór oplevering', /stroom-naar-david\.py/.test(ins) && /wat erbij komt en wat ervoor weggaat/.test(ins));
