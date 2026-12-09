@@ -1,7 +1,7 @@
 {
   "id": "holdinglener",
   "naam": "HoldingLener",
-  "opmerking": "Proefkaartje C1c (wv4727, 9-12-2026). Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js, en draai node tools/apps-manifest.js --schrijf.",
+  "opmerking": "Proefkaartje C1c (wv4727) en C1c-2 (wv4730), 9-12-2026. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet de catalogusregel (modules.ts), het icoon (Icoon.tsx) of de skillgroep (ringkaart.ts) in socev-app. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
   "code_apps": {
     "groep": "app",
     "wat": "Al Davids leningen op één plek, vanuit elke positie (privé, Holding, BV's, Groep): saldo, schema, beide kanten",
@@ -38,7 +38,17 @@
   "vj_groep": "geld",
   "app": {
     "tegel": "holdinglener",
+    "plek": "apps",
+    "kort": "Leningen",
+    "uitleg": "Al je leningen op één plek: privé, samen met Cynthia, de Holding, de BV's en de mensen om je heen. Kies vanuit welke positie je kijkt; elke lening heeft twee kanten.",
+    "icoon": [
+      "M4 7h16v10H4z",
+      "M12 9.5v5",
+      "M10.5 10.5h2.2a1 1 0 0 1 0 2h-1.4a1 1 0 0 0 0 2h2.2",
+      "M7 4l-3 3 3 3",
+      "M17 14l3 3-3 3"
+    ],
     "skill": "holdinglener-lezen",
-    "plek": "apps"
+    "skill_groep": "Geld"
   }
 }

@@ -13,7 +13,8 @@
 //           node tools/apps-manifest.js --toets     (exit 1 bij een fout of als --schrijf iets zou wijzigen; schrijft niets)
 //           node tools/apps-manifest.js --droog     (toon wat --schrijf zou doen)
 //           --wortel <map>  (andere repo-wortel, voor de toets)
-// Grens: routes in server.js, test/socev-app-poort.sh, de app-kant (modules.ts, Icoon.tsx …) en de vault zijn nog handwerk (C1c-2, C1g).
+// Grens: routes in server.js, test/socev-app-poort.sh en de vault zijn nog handwerk (C1g). De app-kant (modules.ts, Icoon.tsx, ringkaart.ts)
+// komt sinds C1c-2 (wv4730) uit het app-blok, via socev-app scripts/apps-kaartjes.mjs; App.tsx, api.ts en styles.css blijven schermcode.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -76,6 +77,26 @@ function keurKaartje(k, bestandsnaam, wortel) {
     Object.keys(k.uitleg_release).some(function (b) { return (k.release || []).indexOf(b) < 0; }))) f.push('uitleg_release: alleen bestanden uit release');
   if (k.vj_groep !== undefined && VJ_GROEPEN.indexOf(k.vj_groep) < 0) f.push('vj_groep ongeldig: ' + k.vj_groep + ' (' + VJ_GROEPEN.join('|') + ')');
   if (k.app !== undefined && (typeof k.app !== 'object' || Array.isArray(k.app))) f.push('app moet een object zijn');
+  else if (k.app !== undefined) f.push.apply(f, valideerApp(k.app));
+  return f;
+}
+
+// C1c-2 (wv4730): het app-blok voedt in socev-app de catalogusregel (modules.ts), het icoon (Icoon.tsx) en de skillgroep (ringkaart.ts);
+// de generator staat daar (scripts/apps-kaartjes.mjs). Hier alleen de vorm, zodat een typfout al op de pod rood is.
+const APP_VELDEN = ['tegel', 'plek', 'kort', 'uitleg', 'stuurbaar', 'standaard_vast', 'icoon', 'skill', 'skill_groep'];
+const APP_PLEKKEN = ['overzicht', 'intake', 'apps', 'brain', 'code', 'machinekamer'];
+const PAD_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$/;
+function valideerApp(a) {
+  const f = [];
+  Object.keys(a).forEach(function (x) { if (APP_VELDEN.indexOf(x) < 0) f.push('app: onbekend veld ' + x + ' (toegestaan: ' + APP_VELDEN.join(', ') + ')'); });
+  if (a.tegel !== undefined && !/^[a-z][a-z0-9-]{1,29}$/.test(String(a.tegel))) f.push('app.tegel ongeldig: ' + a.tegel);
+  if (a.plek !== undefined && APP_PLEKKEN.indexOf(a.plek) < 0) f.push('app.plek ongeldig: ' + a.plek + ' (' + APP_PLEKKEN.join('|') + ')');
+  ['kort', 'uitleg', 'skill_groep'].forEach(function (x) { if (a[x] !== undefined && (typeof a[x] !== 'string' || !a[x].trim() || /[\n\r]/.test(a[x]))) f.push('app.' + x + ' moet een niet-lege regel tekst zijn'); });
+  if (a.uitleg !== undefined && a.plek === undefined) f.push('app.uitleg zonder app.plek: de catalogusregel heeft een plek nodig');
+  ['stuurbaar', 'standaard_vast'].forEach(function (x) { if (a[x] !== undefined && typeof a[x] !== 'boolean') f.push('app.' + x + ' moet true of false zijn'); });
+  if (a.icoon !== undefined && (!Array.isArray(a.icoon) || !a.icoon.length || a.icoon.some(function (d) { return typeof d !== 'string' || !PAD_RE.test(d); }))) f.push('app.icoon: lijst SVG-paden (alleen padletters, cijfers, spatie, punt, komma, min)');
+  if (a.skill !== undefined && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(String(a.skill))) f.push('app.skill ongeldig: ' + a.skill);
+  if (a.skill_groep !== undefined && a.skill === undefined) f.push('app.skill_groep zonder app.skill');
   return f;
 }
 
@@ -202,5 +223,5 @@ function hoofd(argv) {
   return rood ? 1 : 0;
 }
 
-module.exports = { verwerk: verwerk, keurKaartje: keurKaartje, codeRegel: codeRegel, dump: dump, HANDWERK: HANDWERK, ID_RE: ID_RE, VJ_GROEPEN: VJ_GROEPEN };
+module.exports = { verwerk: verwerk, keurKaartje: keurKaartje, valideerApp: valideerApp, codeRegel: codeRegel, dump: dump, HANDWERK: HANDWERK, ID_RE: ID_RE, VJ_GROEPEN: VJ_GROEPEN };
 if (require.main === module) process.exitCode = hoofd(process.argv);

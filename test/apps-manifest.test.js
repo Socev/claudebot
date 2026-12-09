@@ -135,3 +135,13 @@ test('fouten in een kaartje: onbekend veld, cijfer in id, bestaand bestand, dubb
   assert.match(r2.uit, /pma heeft een kaartje en staat nog in HANDWERK/);
   assert.ok(goed.id === 'holdinglener');
 });
+
+test('app-blok (C1c-2, wv4730): de velden voor socev-app worden op de pod al gekeurd', function () {
+  const goed = JSON.parse(fs.readFileSync(path.join(WORTEL, 'apps', 'holdinglener.json'), 'utf8')).app;
+  assert.deepStrictEqual(AM.valideerApp(goed), []);
+  const f = AM.valideerApp({ tegl: 'x', tegel: 'X!', plek: 'ergens', uitleg: 'a\nb', stuurbaar: 'ja', icoon: ['<script>'], skill_groep: 'Geld' }).join('\n');
+  ['onbekend veld tegl', 'app.tegel ongeldig', 'app.plek ongeldig', 'app.uitleg moet', 'app.stuurbaar', 'app.icoon', 'skill_groep zonder app.skill'].forEach(function (w) {
+    assert.ok(f.indexOf(w) >= 0, w + ' ontbreekt in: ' + f);
+  });
+  assert.match(AM.valideerApp({ uitleg: 'x' }).join('\n'), /uitleg zonder app\.plek/);
+});
