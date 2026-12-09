@@ -78,11 +78,12 @@ test('server.js: elke verzendplek geeft een soort mee (poets en proef niet), de 
   const stuur = SRC.split('\n').filter((r) => /appPushStuur\(/.test(r) && !/^\s*(async )?function /.test(r));
   for (const r of stuur) {
     if (/'poets'|'proef'|appPushStuur\(id, reden, null, extra\)/.test(r)) continue;
+    if (/'later ' \+/.test(r)) { assert.match(r, /\{ soort: x\.soort, onderwerp: x\.ow/); continue; }   // wv4740: Later-herhaling houdt het soort van het eerste seintje
     assert.match(r, /soort: '(storing|antwoord|vraag|machinekamer)'/, 'zonder soort: ' + r.trim());
   }
   const alle = SRC.split('\n').filter((r) => /appPushAlle\(/.test(r) && !/^\s*(async )?function /.test(r));
   assert.ok(alle.length >= 3, 'drie appPushAlle-plekken');
   for (const r of alle) assert.match(r, /soort|extra\)/, 'appPushAlle zonder soort: ' + r.trim());
   assert.match(SRC, /uit\.soorten = h\.soorten/);
-  assert.match(SRC, /if \(soort\) appSeintjeSoortNoteer\(id, soort\);[^\n]*\n\s*try \{\n\s*\/\/ meldingen/);   // vóór de fetch
+  assert.match(SRC, /if \(soort\) \{\n[^\n]*\n\s*appSeintjeSoortNoteer\(id, soort, ow \?[^\n]*\n\s*\}\n\s*try \{\n\s*\/\/ meldingen/);   // vóór de fetch (wv4740: met onderwerp/Later)
 });
