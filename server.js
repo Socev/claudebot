@@ -4840,8 +4840,9 @@ function handleRequest(req, res) {
   if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
     const spaces = {};
     for (const k in WORKSPACES) spaces[k] = { dir: WORKSPACES[k].dir, exists: fs.existsSync(WORKSPACES[k].dir) };
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({
+    // wv4735 (C1g-2): eerst de hele JSON, dan de kop. Vroeger ging writeHead(200) vóór JSON.stringify: één fout in een Info()-functie
+    // (bv. een deel dat niet laadde) liet /health dan hangen (kop al weg, de route-vangst schrijft geen 500 meer); nu wordt het een 500.
+    const healthLijf = JSON.stringify({
       ok: true, service: 'claude-api', vault: VAULT, workspaces: spaces,
       // uitwijk stap 3: ok blijft true als de pod passief is (de supervisor-bootcheck leunt op ok; passief is geen defect)
       kant: ROL_KANT, rol: rol.rol, uitwijk: rolInfo(),
@@ -5012,7 +5013,9 @@ function handleRequest(req, res) {
       inlog_koppelingen: koppelingInfo(),
       // wv3227: OVIS Code — register geladen (aan), laatste stand-meting, lopende beurten
       ovis_code: typeof CODE_POD !== 'undefined' && CODE_POD ? CODE_POD.codeStandInfo() : { aan: false }
-    }));
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(healthLijf);
   }
 
   // ── Tweede brein: de schakelaar lezen en zetten ───────────────────────────
@@ -30036,7 +30039,7 @@ const server = http.createServer(function (req, res) {
       if (intake) return intake.verwerk(req, res);
       req.resume(); res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end('{"ok":false,"uitkomst":"geweigerd","reden":"onbekend"}');
     }
-    if (mailmanIsPad(req)) return mailmanRoute(req, res);
+    if (typeof mailmanIsPad === 'function' && mailmanIsPad(req)) return mailmanRoute(req, res);   // wv4735: deel niet geladen → door
     if (herinneringKaartIsPad(req)) return herinneringKaartRoute(req, res);   // wv3905: herinnering als Voor jou-kaart (Socev-sleutel of pod-geheim)
     if (voorwerkDeadlinesIsPad(req)) return voorwerkDeadlinesRoute(req, res);   // wv3707: n8n AI - Voorwerk leest de rijpe [jij]-deadlines (pod-geheim)
     if (bijlageFilterIsPad(req)) return bijlageFilterRoute(req, res);   // wv4501: meeleespod-bijlagefilter voor Outlook-bijlagen van de werk-pc (n8n; pod-geheim)
