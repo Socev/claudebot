@@ -27,6 +27,12 @@ toets('7 twee volledige (handmatige herhaling): alleen de jongste, zoals vroeger
 toets('8 mislukte aanvulling (ok false) telt niet: vroeg blijft', ids([m(J(1), '2026-11-30T04:35:00Z', VROEG), m(J(2), '2026-11-30T06:03:00Z', AANV, { ok: false })]) === J(1));
 toets('9 kenmerk exact (Opmaak-regel na md-omzetting)', H.BRIEFING_VROEG_RE.test('*De rest van je ochtendbericht volgt om 07:00.*') && !H.BRIEFING_VROEG_RE.test('De rest volgt later.'));
 toets('10 vroeg + toch een volledig bericht om 07:00 (rij kwam niet aan): alleen het volledige', ids([m(J(1), '2026-11-30T04:35:00Z', VROEG), m(J(2), '2026-11-30T06:03:00Z', VOL)]) === J(2));
+// wv4696: het kleine ochtendbericht — antwoord is kort, volledig is de tekst zoals hij kwam; de herkenning leest de volle tekst
+const KLEIN_AANV = '**🌅 Ochtendbericht, aanvulling**\n\nVerder: 3 voor later › [open](https://app.socev.dev/?app=overzicht)';
+const VOL_K = '**🌅 Ochtendbericht**\n\n**Goedemorgen David**\n\nVerder: 2 voor later › [open](x)';
+toets('11 vroeg + kleine aanvulling (volledig erbij): beide', ids([m(J(1), '2026-11-30T04:35:00Z', VROEG), m(J(2), '2026-11-30T06:03:00Z', KLEIN_AANV, { volledig: AANV })]) === J(1) + ',' + J(2));
+toets('12 vroeg + klein volledig bericht (Vandaag alleen in volledig): alleen het volledige', ids([m(J(1), '2026-11-30T04:35:00Z', VROEG), m(J(2), '2026-11-30T06:03:00Z', VOL_K, { volledig: VOL.replace('De drie van vandaag', 'Vandaag') })]) === J(2));
+toets('13 kleine vroege versie: kenmerk ook via volledig', ids([m(J(1), '2026-11-30T04:35:00Z', 'kort', { volledig: VROEG }), m(J(2), '2026-11-30T06:03:00Z', AANV)]) === J(1) + ',' + J(2));
 console.log(rood ? 'ROOD: ' + rood : 'alles groen');
 process.exit(rood ? 1 : 0);
 JS

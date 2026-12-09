@@ -403,7 +403,7 @@ test('wv4514: server.js voorvertoning + delen herkennen Vandaag, aanvulling staa
   const vm = require('vm'), ctx = { APP_BRIEFING_REGELS: 4, appKort: function (s, n) { return String(s).slice(0, n); }, appYmd: function (ms) { return new Date(ms).toISOString().slice(0, 10); },
     BRIEFING_VROEG_RE: /De rest van je ochtendbericht volgt om 07:00\./ };
   vm.createContext(ctx);
-  vm.runInContext([knip('appBriefingPlat'), knip('appBriefingVorm'), knip('appBriefingIsBericht'), knip('appBriefingDelen')].join('\n') + '\nthis.V = appBriefingVorm; this.D = appBriefingDelen;', ctx);
+  vm.runInContext([knip('appBriefingTekst'), knip('appBriefingPlat'), knip('appBriefingVorm'), knip('appBriefingIsBericht'), knip('appBriefingDelen')].join('\n') + '\nthis.V = appBriefingVorm; this.D = appBriefingDelen;', ctx);
   const b = ctx.V({ job_id: 'a', t: '2026-12-02T06:00:00Z', antwoord: TAKKEN });
   assert.strictEqual(JSON.stringify(b.regels.slice(0, 3)), JSON.stringify(['• Nepbakker: bestelling vóór morgen doorgeven', '• Proefclub wacht vandaag op je antwoord, zie de bakker voor de rest.', '❓ Je vraag van vandaag: Zal ik de proef bewaren? *(Ja/Nee onderaan)*']));
   const x = function (id, t, a) { return { soort: 'socev', bron: 'briefing', klasse: 'normaal', job_id: id, t: t, antwoord: a }; };

@@ -10360,7 +10360,7 @@ function appBriefingPlat(r) {
 // kop: een regel met "Goedemorgen", anders de eerste vetgedrukte regel met een weekdag, anders geen (Fable wv891 #11). Tussenkoppen
 // (een hele regel vet, een #-kop of een kort woord zonder punt zoals "Vandaag") tellen niet als inhoud.
 function appBriefingVorm(x) {
-  const ruw = String(x.antwoord || '').split('\n').map(function (r) { return r.trim(); }).filter(Boolean);
+  const ruw = appBriefingTekst(x).split('\n').map(function (r) { return r.trim(); }).filter(Boolean);
   const start = Math.max(0, ruw.findIndex(function (r) { return /ochtendbericht/i.test(r); }) + 1);
   const l = ruw.slice(start);
   const isKop = function (r) { return /^#/.test(r) || /^\*\*[^*]+\*\*:?$/.test(r); };
@@ -10386,6 +10386,9 @@ function appBriefingVorm(x) {
 // briefing van de dag zijn, oudste eerst — de jongste briefing, en staat er dezelfde dag een vroege versie vóór (en is de jongste zelf
 // geen vroege versie), die ervoor. Andere eerdere briefings van die dag (handmatige herhaling) blijven er zoals vroeger buiten.
 const BRIEFING_VROEG_RE = /De rest van je ochtendbericht volgt om 07:00\./;
+// wv4696 (systeemreview A1): sinds het kleine ochtendbericht staat in de logrij antwoord = wat David in het gesprek ziet en volledig = de tekst
+// zoals hij kwam. Overzicht, tikken, Actie-Bewaker, Onderweg en aankomstkaart lezen de volle tekst (zoals vóór wv4696).
+function appBriefingTekst(x) { return String((x && (typeof x.volledig === 'string' && x.volledig.trim() ? x.volledig : x.antwoord)) || ''); }
 function appBriefingIsBericht(x) {
   return !!(x && x.soort === 'socev' && x.bron === 'briefing' && x.klasse !== 'stil' && x.ok !== false && /^[a-f0-9]{16}$/.test(String(x.job_id || '')) && String(x.antwoord || '').trim());
 }
@@ -10396,13 +10399,14 @@ function appBriefingDelen(l) {
   const laatste = l[i];
   // een vroege versie zelf, of een volledig bericht (eigen kop De drie van vandaag: de rij briefing_vroeg kwam om 07:00 niet aan) staat alleen
   // wv4514: ook de kop Vandaag (twee takken); een aanvulling (kop "Ochtendbericht, aanvulling") staat nooit alleen, ook als het model er toch Vandaag in zet
-  if (BRIEFING_VROEG_RE.test(String(laatste.antwoord)) || (/^\s*\*\*\s*(?:De drie van vandaag|Vandaag)\s*\*\*:?\s*$/im.test(String(laatste.antwoord)) && !/^\s*\*\*[^*\n]*ochtendbericht, aanvulling\s*\*\*/im.test(String(laatste.antwoord)))) return [laatste];
+  const lt = appBriefingTekst(laatste);   // wv4696
+  if (BRIEFING_VROEG_RE.test(lt) || (/^\s*\*\*\s*(?:De drie van vandaag|Vandaag)\s*\*\*:?\s*$/im.test(lt) && !/^\s*\*\*[^*\n]*ochtendbericht, aanvulling\s*\*\*/im.test(lt))) return [laatste];
   const dag = appYmd(Date.parse(laatste.t));
   for (let j = i - 1; j >= 0; j--) {
     const x = l[j];
     if (!appBriefingIsBericht(x)) continue;
     if (appYmd(Date.parse(x.t)) !== dag) break;
-    if (BRIEFING_VROEG_RE.test(String(x.antwoord))) return [x, laatste];
+    if (BRIEFING_VROEG_RE.test(appBriefingTekst(x))) return [x, laatste];
   }
   return [laatste];
 }
@@ -10433,7 +10437,7 @@ async function appBriefingLaad() {
   if (delen.length) {
     const x = delen[0];
     b = appBriefingVorm(x);
-    b.tekst = delen.length === 1 ? appMoetBericht(x.antwoord) : appMoetBericht(delen.map(function (d) { return String(d.antwoord).trim(); }).join('\n\n'));
+    b.tekst = delen.length === 1 ? appMoetBericht(appBriefingTekst(x)) : appMoetBericht(delen.map(function (d) { return appBriefingTekst(d).trim(); }).join('\n\n'));   // wv4696: volle tekst
     if (delen.length > 1) b.delen = delen.length;
     b.p = appBriefingPuntenVan(b.tekst, b.dag);
   }
@@ -10449,7 +10453,7 @@ async function appBriefingVanDag(dag) {
   const l = (await appLogLees('hoofd')).filter(function (x) { const t = Date.parse(x && x.t); return isFinite(t) && appYmd(t) <= dag; });
   const delen = appBriefingDelen(l);
   if (!delen.length || appYmd(Date.parse(delen[0].t)) !== dag) return null;
-  const tekst = delen.length === 1 ? appMoetBericht(delen[0].antwoord) : appMoetBericht(delen.map(function (x) { return String(x.antwoord).trim(); }).join('\n\n'));
+  const tekst = delen.length === 1 ? appMoetBericht(appBriefingTekst(delen[0])) : appMoetBericht(delen.map(function (x) { return appBriefingTekst(x).trim(); }).join('\n\n'));   // wv4696
   return { dag: dag, tekst: tekst, p: appBriefingPuntenVan(tekst, dag) };
 }
 // wv4506: /smal/briefing-acties (Actie-Bewaker, beurtpas). dag = JJJJ-MM-DD (standaard gisteren, Amsterdam; hooguit 7 dagen terug).
@@ -20581,6 +20585,21 @@ function berichtAppMisluktRegel(tekst, naam) {
   const kop = String(tekst || '').split('\n').map(function (r) { return r.trim(); }).filter(Boolean)[0] || 'Agent mislukt';
   return appEenRegel(kop, 200) + ' — het hele rapport staat in OVIS Code › ' + appEenRegel(naam, 60) + '.';
 }
+// wv4696: meting van het kleine ochtendbericht (dagstand/weekcijfer leest dit; geen box-rij per dag). 60 dagen, per bericht één regel.
+const BRIEFING_KLEIN_UIT = '/opt/data/briefing-klein-uit';
+const BRIEFING_KLEIN_LOG = path.join(APP_DATA, 'briefing-klein.json');
+function briefingKleinNoteer(dag, id, k) {
+  let m = {};
+  try { m = appLeesJson(BRIEFING_KLEIN_LOG, {}) || {}; } catch (e) { m = {}; }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
+  const rij = { bericht: id, t: new Date().toISOString(), aanvulling: !!k.aanvulling, stil: !!k.stil, woorden_zicht: k.woorden_zicht, woorden_vol: k.woorden_vol,
+    vandaag: k.vandaag, beschermd: k.beschermd || 0, weten: k.weten, verder: k.verder, ingegrepen: !!k.ingegrepen, woorden_weg: k.woorden_weg || 0 };
+  (m[dag] = Array.isArray(m[dag]) ? m[dag] : []).push(rij);
+  const grens = appYmdPlus(dag, -60);
+  Object.keys(m).forEach(function (d) { if (!(d >= grens)) delete m[d]; });
+  appSchrijfJson(BRIEFING_KLEIN_LOG, m);
+  schrijfLog(berichtLogTijd() + ' briefing-klein ' + velden({ dag: dag, bericht: id, zicht: k.woorden_zicht, vol: k.woorden_vol, vandaag: k.vandaag, weten: k.weten, ingegrepen: k.ingegrepen ? 'ja' : 'nee', stil: k.stil ? 'ja' : 'nee' }));
+}
 async function berichtNieuw(res, d) {
   const kanaal = String(d.kanaal || ''), bron = String(d.bron || ''), klasse = String(d.klasse || 'normaal');
   if (!BERICHT_KANALEN[kanaal]) return berichtStuur(res, 400, { ok: false, fout: 'onbekend kanaal' });
@@ -20616,6 +20635,13 @@ async function berichtNieuw(res, d) {
   if (/socev-autovragen/.test(tekst) && typeof BP !== 'undefined' && BP && typeof BP.autovragen === 'function') {
     try { const av = BP.autovragen(tekst); if (av.blokken) { tekst = av.tekst; autov = av; } } catch (e) { logError('briefing-autovragen', e); }
     if (!tekst.trim()) return berichtStuur(res, 400, { ok: false, fout: 'geen tekst' });
+  }
+  // wv4696 (systeemreview 8-12, A1): het ochtendbericht klein in het gesprek (BP.klein: Vandaag ≤ 5, Goed om te weten ≤ 3, ≤ 150 woorden, één
+  // regel "Verder: … › open"); de volle tekst blijft in de logrij (volledig) en het Overzicht toont hem zoals altijd. Nooit weigeren: een
+  // fout hier = het bericht zoals het kwam. Uit: bestand /opt/data/briefing-klein-uit.
+  let briefKlein = null;
+  if (bron === 'briefing' && kanaal === 'hoofd' && klasse !== 'stil' && typeof BP !== 'undefined' && BP && typeof BP.klein === 'function' && !fs.existsSync(BRIEFING_KLEIN_UIT)) {
+    try { const k = BP.klein(tekst, { dag: appYmd(Date.now()) }); if (k && k.veranderd && String(k.antwoord || '').trim()) briefKlein = k; } catch (e) { logError('briefing-klein', e); briefKlein = null; }
   }
   const idx = berichtIndex(), nu = Date.now();
   const sl = d.sleutel ? appSha('bericht:' + d.sleutel) : null;
@@ -20657,7 +20683,7 @@ async function berichtNieuw(res, d) {
   try { appDoel = berichtAppDoel(kanaal, bron, agentJob, tekst, !!vraag, typeof agentsReg === 'object' ? agentsReg : null, CODE_APPS); }
   catch (e) { logError('bericht-app', e); appDoel = null; }
   let doelKanaal = appDoel ? appDoel.kanaal : kanaal;
-  const soort = meldSoort(kanaal, bron, klasse, !!vraag, !!ag, opKaart && d.soort === 'vraag' ? undefined : d.soort, agentJob), seintje = meldSeintje(kanaal, soort);   // wv804 (ontwerp § 1)
+  const soort = briefKlein && briefKlein.stil && !vraag ? 'archief' : meldSoort(kanaal, bron, klasse, !!vraag, !!ag, opKaart && d.soort === 'vraag' ? undefined : d.soort, agentJob), seintje = meldSeintje(kanaal, soort);   // wv804 (ontwerp § 1); wv4696: aanvulling zonder nieuws zoemt niet
   if (vraag) {
     try { const v = appVragen(); v[vsl] = appVraagRij(vraag, tekst, kanaal, t, { soort: 'socev' }); appVragenSchrijf(v); }   // wv4179: + eigen knoppen
     catch (e) { logError('bericht-vragen', e); return berichtStuur(res, 500, { ok: false, fout: 'vragenregister niet schrijfbaar', terugval: true }); }
@@ -20671,10 +20697,11 @@ async function berichtNieuw(res, d) {
     if (smsV) agk[id].sms = smsV;   // wv3664: de ✅ verstuurt dan deze sms (appSmsKnop) in plaats van Agenda-knoppen aan te roepen
     if (!appAgendaKnoppenBewaar()) { delete agk[id]; return berichtStuur(res, 500, { ok: false, fout: 'agendaknop niet op te slaan', terugval: true }); }
   }
-  const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: tekst, ok: true,
+  const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: briefKlein ? briefKlein.antwoord : tekst, ok: true,
     vraag_hash: vraag ? vraag.hash : undefined, agent_job: agentJob, bron_job: bronJob, bestanden: [], meld: soort };   // wv804: meld = soort (fase 4 c)
   // wv4175 (3C75): het merkje van de klus mee in de logregel (30 dagen), want het agentregister houdt maar ± 50 klare klussen vast
   if (agentJob && agentsReg && Object.prototype.hasOwnProperty.call(agentsReg, agentJob) && agentsReg[agentJob] && agentsReg[agentJob].slot) regel.slot = agentsReg[agentJob].slot;
+  if (briefKlein) regel.volledig = tekst;   // wv4696
   let goed = await appLogSchrijf(doelKanaal, regel);
   if (!goed && appDoel) {   // wv3316: bezorging bij de app mislukt → het hele rapport naar de machinekamer, zoals vroeger
     logError('bericht-app', new Error('app-log ' + doelKanaal + ' niet schrijfbaar; rapport naar de machinekamer'));
@@ -20703,6 +20730,7 @@ async function berichtNieuw(res, d) {
   // wv4151 (3C81): het lijstje staat sinds 27-11-2026 in de briefing (rijen gaan om 07:01 open, het bericht van 07:05 is alleen nog vangnet),
   // dus ook bij de briefing het geheugen van Vandaag te doen weg
   if ((bron === 'actielijst' || bron === 'briefing') && appStaat.vandaag) appStaat.vandaag.data = null;
+  if (briefKlein) { try { briefingKleinNoteer(appYmd(nu), id, briefKlein); } catch (e) { logError('briefing-klein', e); } }   // wv4696
   res._log = { bericht: id, kanaal: doelKanaal, bron: bron, klasse: klasse, soort: soort, agenda: ag ? ag.soort : undefined, op_kaart: opKaart ? opKaart.sleutel : undefined,
     autovragen: autov ? autov.vragen.length + (autov.fouten.length ? '/' + autov.fouten.length + ' fout' : '') : undefined };   // wv4016
   if (bron === 'briefing' && doelKanaal === 'hoofd' && klasse !== 'stil' && typeof BRIEFING_VROEG_RE !== 'undefined' && BRIEFING_VROEG_RE.test(tekst)) {   // wv4161

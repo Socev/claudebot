@@ -490,5 +490,163 @@ function actiesVoorWachter(model, dag, standen, lijst) {
   return uit.slice(0, ACTIES_MAX);
 }
 
+// ── wv4696 (systeemreview 8-12, voorstel 1 / bouwlijst A1): het ochtendbericht klein in het gesprek, de rest één tik verderop ─────────
+// Gemeten 25-11 t/m 8-12: 1.325 woorden en 45 punten per ochtend; David tikt alleen onder Vandaag. Vaste regel, geen taalmodel: in het
+// gesprek (logrij.antwoord, ook het seintje) staat alleen wat zijn dag vandaag raakt — de kop, de weerregel, Vandaag / Nieuw sinds vanochtend
+// (samen ≤ 5), Goed om te weten (≤ 3), de VRAAG AAN DAVID-regel en de slotregel van de vroege versie — plus één regel "Verder: … › open"
+// met tellers. Al het andere (Later, Ter info, Socev zelf, Je acties, Uit je Apps, Geld, Gambia, rechtgezet, onbekende koppen) staat in de
+// volle tekst (logrij.volledig): het Overzicht toont die zoals altijd, met die takken dicht. Niets valt weg; het bericht gaat altijd door.
+// Bewaking (r2c § 6): zichtbaar > 150 platte woorden → bolletjes van achteraf (eerst Goed om te weten, dan Vandaag) naar Verder; altijd ≥ 1
+// Vandaag-bolletje. Herkomstzinnen "(gezien … in …)" alleen uit het zichtbare deel. Puur; server.js vangt elke fout (dan de tekst zoals hij kwam).
+const KLEIN_VANDAAG_MAX = 5, KLEIN_WETEN_MAX = 3, KLEIN_WOORDEN_MAX = 150;
+const KLEIN_LINK = 'https://app.socev.dev/?app=overzicht';
+const KLEIN_HERKEN = /^(vandaag|nieuw sinds vanochtend|goed om te weten|later|ter info|socev zelf)$/i;
+const KLEIN_VROEG_RE = /De rest van je ochtendbericht volgt om 07:00\./;
+const KLEIN_NAAR_SOCEV = /^\s*(?:↩️\s*Gisteren rechtgezet|Let op: de WhatsApp-berichten van vannacht)/u;
+const KLEIN_PUNT_RE = /^\s*(?:[•\-*–]|\d{1,2}[.)])\s+\S/;
+function kleinKop(r) {
+  const t = String(r || '').trim();
+  if (!(/^#{1,6}\s+\S/.test(t) || /^\*\*[^*\n]+\*\*:?$/.test(t))) return null;
+  return t.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:\s*$/, '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+}
+// zone van een kop: zichtbaar (boven, vandaag, weten) of een Verder-soort
+function kleinZone(naam) {
+  const n = naam.toLowerCase();
+  if (/^ochtendbericht\b/.test(n) || /^goedemorgen\b/.test(n)) return 'boven';
+  if (/^(vandaag|nieuw sinds vanochtend|van gisteren|ook vandaag|de drie van vandaag)$/.test(n)) return 'vandaag';
+  if (/^goed om te weten$/.test(n)) return 'weten';
+  if (/^later$/.test(n)) return 'later';
+  if (/^(ter info|uit je apps|geld deze maand)$/.test(n)) return 'info';
+  if (/^socev zelf$/.test(n)) return 'socev';
+  if (/^je acties van vandaag\b/.test(n)) return 'acties';
+  if (/^gambia-weekreview$/.test(n)) return 'gambia';
+  return 'anders';
+}
+const KLEIN_GEZIEN_RE = /\s*\(\s*(?:(?:promedico\s+)?gezien\s[^()\n]{3,160}|niet na te kijken[^()\n]{0,80})\)/gi;
+function kleinWoorden(r) {
+  const t = String(r || '').replace(KLEIN_GEZIEN_RE, '').replace(/\(\s*\[\[[^\]\n]*\]\]\s*\)/g, '').replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, function (m, x) { return String(x).split('/').pop(); })
+    .replace(/\[([^\]\n]*)\]\([^)\s]*\)/g, '$1').replace(/\*\*|__|`/g, '');
+  return t.split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length;
+}
+const KLEIN_DEEL = [['vandaag', 'meer voor vandaag'], ['weten', 'meer om te weten'], ['later', 'voor later'], ['acties', 'op je lijstje'], ['info', 'ter info'],
+  ['gambia', 'uit Gambia'], ['anders', 'overig'], ['socev', 'van Socev']];
+function kleinRegel(verder, link) {
+  const d = KLEIN_DEEL.filter(function (x) { return verder[x[0]] > 0; }).map(function (x) { return verder[x[0]] + ' ' + x[1]; });
+  return d.length ? 'Verder: ' + d.join(' · ') + ' › [open](' + (link || KLEIN_LINK) + ')' : '';
+}
+// Codex-ontwerpreview MOET 1: een termijn mag niet achter Verder verdwijnen. Vaste datumregel (dezelfde als wv4514 in de app en Spreektekst):
+// een Later-bolletje met een datum vooraan t/m overmorgen (of voorbij) en een regel uit Je acties met "uiterlijk <datum>" t/m overmorgen staan
+// zichtbaar onder Vandaag (beschermd: geen grens haalt ze weg; hooguit 7 dagen voorbij), tenzij hetzelfde punt daar al staat. Zo'n punt geeft ook de aanvulling een seintje.
+const KLEIN_VERSTREKEN_DAGEN = 7;   // een termijn die langer dan een week voorbij is, is geen nieuws meer: die staat in het lijstje (Verder)
+const KLEIN_UITERLIJK_RE = /uiterlijk\s+(?:(?:ma|di|wo|do|vr|za|zo)\.?\s+)?(\d{1,2}-\d{1,2}(?:-\d{4})?)(?!\d)/i;
+function klein(tekst, o) {
+  o = o || {};
+  const max = { vandaag: o.vandaag_max || KLEIN_VANDAAG_MAX, weten: o.weten_max || KLEIN_WETEN_MAX, woorden: o.woorden_max || KLEIN_WOORDEN_MAX };
+  const bron = String(tekst || '');
+  const r = bron.split('\n');
+  const koppen = r.map(kleinKop);
+  if (!koppen.some(function (k) { return k && KLEIN_HERKEN.test(k); })) return { veranderd: false, reden: 'geen takken' };
+  const aanvulling = koppen.some(function (k) { return k && /^ochtendbericht,\s*aanvulling$/i.test(k); });
+  const dag = /^\d{4}-\d{2}-\d{2}$/.test(String(o.dag || '')) ? o.dag : null;
+  const bijnaVan = function (t) { if (!dag) return false; const n = dagenTot(String(t).replace(/^\s*(?:[•\-*–]|\d{1,3}[.)])\s+/, ''), dag); return n !== null && n <= BIJNA_DAGEN && n >= -KLEIN_VERSTREKEN_DAGEN; };
+  // 1. elke regel een zone; bolletjes in vandaag/weten worden items (met hun vervolgregels)
+  const zicht = new Array(r.length).fill(false), zoneVan = new Array(r.length).fill('boven');
+  const verder = { vandaag: 0, weten: 0, later: 0, acties: 0, info: 0, gambia: 0, anders: 0, socev: 0 };
+  const items = { vandaag: [], weten: [] }, kopVan = { vandaag: [], weten: [] }, bijna = [];
+  let zone = 'boven', item = null, vraag = false, actiesKop = null, laterItem = null;
+  r.forEach(function (x, i) {
+    const k = koppen[i];
+    if (k !== null) {
+      zone = kleinZone(k); item = null; laterItem = null; zoneVan[i] = zone;
+      if (zone === 'boven') zicht[i] = true;
+      else if (zone === 'vandaag' || zone === 'weten') kopVan[zone].push(i);
+      else if (zone === 'acties') { const m = /\((\d{1,3})\)/.exec(k); actiesKop = m ? Number(m[1]) : null; }
+      return;
+    }
+    zoneVan[i] = zone;
+    if (/VRAAG AAN DAVID:/.test(x)) { zicht[i] = true; zoneVan[i] = 'slot'; vraag = true; item = null; return; }
+    if (KLEIN_VROEG_RE.test(x)) { zicht[i] = true; zoneVan[i] = 'slot'; item = null; return; }
+    if (KLEIN_NAAR_SOCEV.test(x)) { verder.socev++; item = null; return; }
+    if (!x.trim()) { if (zone === 'boven') zicht[i] = true; laterItem = null; return; }
+    if (zone === 'boven') { zicht[i] = true; return; }
+    if (zone === 'vandaag' || zone === 'weten') {
+      if (KLEIN_PUNT_RE.test(x)) { item = { regels: [i], woorden: kleinWoorden(x) }; items[zone].push(item); }
+      else if (item) { item.regels.push(i); item.woorden += kleinWoorden(x); }
+      else { item = { regels: [i], woorden: kleinWoorden(x), los: true }; items[zone].push(item); }
+      return;
+    }
+    if (zone === 'acties') {
+      if (!/^\s*\d{1,3}[.)]\s+\S/.test(x)) return;
+      const u = KLEIN_UITERLIJK_RE.exec(x);
+      if (u && bijnaVan(u[1])) bijna.push({ regels: [i], woorden: kleinWoorden(x), tekst: x.replace(/^\s*\d{1,3}[.)]\s+/, '• ') });
+      else verder.acties++;
+      return;
+    }
+    if (zone === 'later' && KLEIN_PUNT_RE.test(x) && bijnaVan(x)) { laterItem = { regels: [i], woorden: kleinWoorden(x) }; bijna.push(laterItem); return; }
+    if (zone === 'later' && laterItem && !KLEIN_PUNT_RE.test(x)) { laterItem.regels.push(i); laterItem.woorden += kleinWoorden(x); return; }
+    laterItem = null;
+    if (KLEIN_PUNT_RE.test(x)) verder[zone]++;
+    else if (zone === 'socev' || zone === 'anders') verder[zone] += /^\s*[_*][^_*\n]{1,30}[_*]\s*:?\s*$/.test(x) ? 0 : 1;   // losse zin = één punt; soortkopje niet
+  });
+  if (actiesKop !== null && !verder.acties && !bijna.some(function (b) { return zoneVan[b.regels[0]] === 'acties'; })) verder.acties = actiesKop;
+  // 2. grenzen: Vandaag ≤ 5, Goed om te weten ≤ 3 (losse tekstregels zonder bolletje tellen niet als punt)
+  const houd = { vandaag: [], weten: [] }, weg = { vandaag: [], weten: [] };
+  ['vandaag', 'weten'].forEach(function (z) {
+    let n = 0;
+    items[z].forEach(function (it) { if (it.los) { houd[z].push(it); return; } if (n < max[z]) { houd[z].push(it); n++; } else weg[z].push(it); });
+  });
+  // een beschermd punt dat al onder Vandaag staat (zelfde zaak) niet dubbel; anders zichtbaar, buiten de grenzen om
+  const vw = items.vandaag.filter(function (it) { return !it.los; }).map(function (it) { return actieWoorden(it.regels.map(function (i) { return r[i]; }).join(' ')); });
+  const extra = bijna.filter(function (b) {
+    const w = actieWoorden(b.tekst || b.regels.map(function (i) { return r[i]; }).join(' '));
+    const dub = vw.some(function (v) { return actieLijkt(w, v); });
+    if (dub) { if (zoneVan[b.regels[0]] === 'acties') verder.acties++; else verder.later++; }
+    return !dub;
+  });
+  // 3. woordgrens op het zichtbare deel (platte woorden, zonder herkomstzin/links): eerst Goed om te weten, dan Vandaag van achteraf
+  const vast = r.reduce(function (s, x, i) { return s + (zicht[i] ? kleinWoorden(x) : 0); }, 0)
+    + kopVan.vandaag.concat(kopVan.weten).reduce(function (s, i) { return s + kleinWoorden(r[i]); }, 0)
+    + extra.reduce(function (s, b) { return s + b.woorden; }, 0);
+  const som = function () { return vast + houd.vandaag.concat(houd.weten).reduce(function (s, it) { return s + it.woorden; }, 0); };
+  const echte = function (z) { return houd[z].filter(function (it) { return !it.los; }); };
+  let ingegrepen = weg.vandaag.length + weg.weten.length > 0, woordenWeg = 0;
+  while (som() > max.woorden) {
+    const z = echte('weten').length ? 'weten' : echte('vandaag').length > (extra.length ? 0 : 1) ? 'vandaag' : null;
+    if (!z) break;
+    const l = echte(z), it = l[l.length - 1];
+    houd[z].splice(houd[z].indexOf(it), 1); weg[z].unshift(it); woordenWeg += it.woorden; ingegrepen = true;
+  }
+  verder.vandaag = weg.vandaag.length; verder.weten = weg.weten.length;
+  ['vandaag', 'weten'].forEach(function (z) {
+    houd[z].forEach(function (it) { it.regels.forEach(function (i) { zicht[i] = true; }); });
+    if (echte(z).length) kopVan[z].forEach(function (i) { zicht[i] = true; });
+  });
+  // 4. de zichtbare tekst in vaste volgorde: boven, Vandaag (+ beschermde punten), Goed om te weten, losse slotregels, Verder, VRAAG
+  const schoon = function (x) { return String(x).replace(KLEIN_GEZIEN_RE, '').replace(/[ \t]+$/, ''); };
+  const deel = function (z) { const l = []; r.forEach(function (x, i) { if (zicht[i] && zoneVan[i] === z && x.trim()) l.push(schoon(x)); }); return l; };
+  const boven = [];
+  r.forEach(function (x, i) { if (zicht[i] && zoneVan[i] === 'boven') { const y = schoon(x); if (y.trim() || (boven.length && boven[boven.length - 1] !== '')) boven.push(y); } });
+  while (boven.length && !boven[boven.length - 1].trim()) boven.pop();
+  const vd = deel('vandaag');
+  if (extra.length) {
+    if (!echte('vandaag').length) vd.splice(0, vd.length, '**Vandaag**');   // geen eigen Vandaag-kop meer zichtbaar: losse regels blijven er niet onder hangen
+    extra.forEach(function (b) { b.regels.forEach(function (i, j) { vd.push(schoon(j === 0 && b.tekst ? b.tekst : r[i])); }); });
+    if (!echte('vandaag').length) houd.vandaag.filter(function (it) { return it.los; }).forEach(function (it) { it.regels.forEach(function (i) { vd.push(schoon(r[i])); }); });
+  }
+  const slot = [], vragen = [];
+  r.forEach(function (x, i) { if (zicht[i] && zoneVan[i] === 'slot') (/VRAAG AAN DAVID:/.test(x) ? vragen : slot).push(schoon(x)); });
+  const regel = kleinRegel(verder, o.link);
+  const blokken = [boven, vd, deel('weten'), slot, regel ? [regel] : [], vragen].filter(function (b) { return b.length; });
+  const antwoord = blokken.map(function (b) { return b.join('\n'); }).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  const nVandaag = echte('vandaag').length + extra.length, nWeten = echte('weten').length;
+  return {
+    veranderd: antwoord !== bron.trim(), antwoord: antwoord, aanvulling: aanvulling,
+    stil: aanvulling && nVandaag === 0 && !vraag,   // aanvulling zonder nieuws, termijn of vraag: geen seintje
+    woorden_zicht: kleinWoorden(regel ? antwoord.replace(regel, '') : antwoord), woorden_vol: kleinWoorden(bron), woorden_weg: woordenWeg,
+    vandaag: nVandaag, beschermd: extra.length, weten: nWeten, verder: verder, ingegrepen: ingegrepen, regel: regel,
+  };
+}
+
 module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt };
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
+  klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };
