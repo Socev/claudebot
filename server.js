@@ -4858,13 +4858,13 @@ function handleRequest(req, res) {
       nmbrs: typeof nmbrsInfo === 'function' ? nmbrsInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft   // wv2797: Nmbrs (module in de release?, laatste ronde in aantallen, noodkopie, dood; geen tokens of namen)
       bankarchief_fout: bankArchiefFoutStand && bankArchiefFoutStand.laatste ? bankArchiefFoutStand.laatste.tijd : null,   // wv687: laatste schrijffout (tekst in api.log en de box)
       bank_verrijk_ai: typeof bankVerrijkStand === 'function' ? bankVerrijkStand(true) : null,   // wv740: stand van de AI-indeling (alleen aantallen en tijden); peilen hoeft niet meer via /smal/bank
-      elevenlabs: elevenCreditsInfo(),   // wv2751: credits van Davids ElevenLabs-bundel (gebruikt/limiet/over, rem bij 5 %)
-      studio: studioInfo(),   // wv707: tab Studio (studio.js in deze release? taken vandaag, bezig, in de rij; geen inhoud)
+      elevenlabs: typeof elevenCreditsInfo === 'function' ? elevenCreditsInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft   // wv2751: credits van Davids ElevenLabs-bundel (gebruikt/limiet/over, rem bij 5 %)
+      studio: typeof studioInfo === 'function' ? studioInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft   // wv707: tab Studio (studio.js in deze release? taken vandaag, bezig, in de rij; geen inhoud)
       pot_verzend: typeof potVzInfo === 'function' ? potVzInfo() : { aan: false },
       pot_antwoord: typeof potAwInfo === 'function' ? potAwInfo() : { aan: false },   // wv3677: antwoorden op de decembermail (schakelaar, laatste tik, tellingen; geen inhoud)
       pot_maand: typeof potMaandInfo === 'function' ? potMaandInfo() : { aan: false },   // wv2762: OVIS POT maandronde (schakelaar, bundel, laatste tik; geen inhoud)   // wv911: POT-app nota's als Gmail-concept (schakelaar, laatste tik, aantallen; geen inhoud)
       pot_afschrift: potAfInfo(),   // wv787: App POT-afschriften (pot-afschrift.js in deze release?, laatste maandronde; geen inhoud)
-      bandjes: bandjesInfo(),
+      bandjes: typeof bandjesInfo === 'function' ? bandjesInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft
       pma: typeof pmaInfo === 'function' ? pmaInfo() : { aan: false },   // wv3037: OVIS PMA (alleen aantallen: exports, regels, dagen, kwartalen)
       vastgoed: typeof vastgoedInfo === 'function' ? vastgoedInfo() : { aan: false },
       server_delen: laadDeel.stand || {},   // wv4733 (C1g): delen uit server-delen/ en of ze geladen zijn
@@ -30026,7 +30026,7 @@ const server = http.createServer(function (req, res) {
   try {
     if (autoIsOtaPad(req)) return autoProxyHttp(req, res);
     if (autoIsInternPad(req)) return autoIntern(req, res);
-    if (sleutelportaalIsPad(req)) return sleutelportaal(req, res);
+    if (typeof sleutelportaalIsPad === 'function' && sleutelportaalIsPad(req)) return sleutelportaal(req, res);   // wv4735: deel niet geladen → door
     if (appIsPad(req)) return handleApp(req, res);
     if (facturenIngangIsPad(req)) {   // wv856: smalle ingang Facturen (praktijkmanager); zonder module 404, nooit door naar handleRequest
       if (facturenIngang) return facturenIngang.verwerk(req, res);
