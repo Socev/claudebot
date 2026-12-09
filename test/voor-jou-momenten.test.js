@@ -11,13 +11,19 @@ const src = fs.readFileSync(path.join(wortel, 'server.js'), 'utf8');
 const ms = (s) => Date.parse(s);
 const iso = (t) => new Date(t).toISOString();
 
-test('momenten in de winter (UTC+1) en zomer (UTC+2)', function () {
+test('momenten in de winter (UTC+1) en zomer (UTC+2); wv4702: ochtend 07:00, dinsdag 06:45', function () {
   // maandag 23-11-2026 01:17 NL = 00:17 UTC
   assert.strictEqual(iso(M.laatsteMoment(ms('2026-11-23T00:17:00Z'))), '2026-11-22T16:15:00.000Z');   // gisteren 17:15
-  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-23T00:17:00Z'))), '2026-11-23T06:15:00.000Z');   // 07:15
-  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-23T06:15:00Z'))), '2026-11-23T11:30:00.000Z');   // precies 07:15 → 12:30
-  assert.strictEqual(iso(M.laatsteMoment(ms('2026-11-23T06:15:00Z'))), '2026-11-23T06:15:00.000Z');   // op het moment zelf = dat moment
+  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-23T00:17:00Z'))), '2026-11-23T06:00:00.000Z');   // maandag 07:00
+  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-23T06:00:00Z'))), '2026-11-23T11:30:00.000Z');   // precies 07:00 → 12:30
+  assert.strictEqual(iso(M.laatsteMoment(ms('2026-11-23T06:00:00Z'))), '2026-11-23T06:00:00.000Z');   // op het moment zelf = dat moment
+  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-23T20:00:00Z'))), '2026-11-24T05:45:00.000Z');   // maandagavond → dinsdag 06:45
+  assert.strictEqual(iso(M.volgendMoment(ms('2026-11-24T20:00:00Z'))), '2026-11-25T06:00:00.000Z');   // dinsdagavond → woensdag 07:00
+  assert.strictEqual(iso(M.laatsteMoment(ms('2026-11-24T06:00:00Z'))), '2026-11-24T05:45:00.000Z');   // dinsdag 07:00 → het moment was 06:45
   assert.strictEqual(iso(M.volgendMoment(ms('2027-06-01T14:00:00Z'))), '2027-06-01T15:15:00.000Z');   // zomer: 17:15 = 15:15 UTC
+  assert.strictEqual(iso(M.volgendMoment(ms('2027-06-01T00:00:00Z'))), '2027-06-01T04:45:00.000Z');   // zomer, dinsdag 06:45 = 04:45 UTC
+  assert.deepStrictEqual(M.momentenVan(2), [[6, 45], [12, 30], [17, 15]]);
+  assert.deepStrictEqual(M.momentenVan(0), [[7, 0], [12, 30], [17, 15]]);
   // wisseldag 28-3-2027 (02:00 → 03:00): 07:15 zomertijd = 05:15 UTC; de dag ervoor 06:15 UTC
   assert.strictEqual(iso(M.nlMs(2027, 3, 28, 7, 15)), '2027-03-28T05:15:00.000Z');
   assert.strictEqual(iso(M.nlMs(2027, 3, 27, 7, 15)), '2027-03-27T06:15:00.000Z');
@@ -25,19 +31,19 @@ test('momenten in de winter (UTC+1) en zomer (UTC+2)', function () {
 });
 
 test('momentstap: alleen in het venster vóór het moment, één keer per moment', function () {
-  const m = ms('2026-11-23T06:15:00Z');
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T06:08:00Z'), null), null);   // 7 min ervoor: nog niet
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T06:09:30Z'), null), m);      // 5,5 min ervoor
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T06:10:00Z'), null), m);
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T06:10:00Z'), m), null);      // al gedaan
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T06:14:45Z'), null), null);   // < 30 s ervoor: te laat (de kaarten worden dan vanzelf zichtbaar)
-  assert.strictEqual(M.stapMoment(ms('2026-11-23T11:25:00Z'), m), ms('2026-11-23T11:30:00Z'));   // 12:30 ondanks gedaan 07:15
+  const m = ms('2026-11-23T06:00:00Z');
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T05:53:00Z'), null), null);   // 7 min ervoor: nog niet
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T05:54:30Z'), null), m);      // 5,5 min ervoor
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T05:55:00Z'), null), m);
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T05:55:00Z'), m), null);      // al gedaan
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T05:59:45Z'), null), null);   // < 30 s ervoor: te laat (de kaarten worden dan vanzelf zichtbaar)
+  assert.strictEqual(M.stapMoment(ms('2026-11-23T11:25:00Z'), m), ms('2026-11-23T11:30:00Z'));   // 12:30 ondanks gedaan 07:00
 });
 
 test('momenttekst en machinekamer-herkomst', function () {
   const nu = ms('2026-11-23T09:00:00Z');
   assert.strictEqual(M.momentTekst(ms('2026-11-23T11:30:00Z'), nu), '12:30');
-  assert.strictEqual(M.momentTekst(ms('2026-11-24T06:15:00Z'), nu), 'morgen 07:15');
+  assert.strictEqual(M.momentTekst(ms('2026-11-24T05:45:00Z'), nu), 'morgen 06:45');
   assert.strictEqual(M.momentTekst(ms('2026-11-25T16:15:00Z'), nu), 'wo 17:15');
   assert.strictEqual(M.isMk({ wv: [3967] }), true);
   assert.strictEqual(M.isMk({ wv: [1], module: 'facturen' }), false);   // dag-module
@@ -95,7 +101,14 @@ test('databank en pod: dezelfde Socev-regel (wv4366)', { skip: !fs.existsSync('/
 
 test('databank en pod gebruiken dezelfde momenten en dag-modules', function () {
   const sql = fs.readFileSync('/opt/data/mk-scripts/wv3967/nieuw.sql', 'utf8');
-  assert.match(sql, /array\[time '07:15', time '12:30', time '17:15'\]/);
+  // wv4702: de momenten staan sinds A4 in systeemreview-0812/bouw/a4/momenten.sql (07:00, dinsdag 06:45, 12:30, 17:15)
+  const a4 = '/opt/data/mk-scripts/systeemreview-0812/bouw/a4/momenten.sql';
+  if (fs.existsSync(a4)) {
+    const m = fs.readFileSync(a4, 'utf8');
+    assert.match(m, /case when extract\(isodow from d\) = 2 then time '06:45' else time '07:00' end, time '12:30', time '17:15'/);
+    assert.deepStrictEqual(M.MOMENTEN, [[7, 0], [12, 30], [17, 15]]);
+    assert.deepStrictEqual(M.OCHTEND_DINSDAG, [6, 45]);
+  } else assert.match(sql, /array\[time '07:15', time '12:30', time '17:15'\]/);
   M.DAG_MODULES.forEach(function (m) { assert.ok(sql.includes("'" + m + "'"), m); });
 }, { skip: !fs.existsSync('/opt/data/mk-scripts/wv3967/nieuw.sql') });
 

@@ -10,7 +10,7 @@
 //     wv4471: { …, vrij: true, afspraak: true } = een afspraak die alleen informeert (kennismaking, vergadering): na de datum staat hij in de
 //     app onder Afgehandeld en voorbij in plaats van rood als verlopen. Zonder afspraak blijft elke herinnering open tot hij afgehandeld is.
 //     Bestaat de kaart al: niets nieuws (open → 'al open'; Later met de uiterste datum morgen of eerder → weer open; dicht → 'al dicht', dan
-//     zwijgt de heartbeat). Een nieuwe kaart is meteen zichtbaar (spoed: de heartbeat koos het moment al) en de registerregel krijgt
+//     zwijgt de heartbeat). Een nieuwe kaart is meteen zichtbaar (de heartbeat koos het moment al) en de registerregel krijgt
 //     "**GESEIND d-m HH:MM (in Voor jou).**" (zelfde merkteken als het actielijstje: de heartbeat seint hem dan pas weer de avond vóór de datum).
 //  2. De tik gaat terug in het register met de sluitroute van wv3707 (deadline-lijstje.js pasToe/schrijf, plek 'Voor jou'), pas als de
 //     ↩️-minuut van Voor jou voorbij is (150 s): Gedaan / Niet meer nodig = regel naar ## Afgehandeld › Afgehandeld via Voor jou; Later =
@@ -34,7 +34,7 @@ const RUST_MS = DL.TIK_RUST_MS;              // 150 s: Voor jou neemt ↩️ tot
 const TERUG_DAGEN = 4;                       // tikken van hooguit 4 dagen geleden (na een storing inhalen), niet de hele geschiedenis
 const TOON_NA_DAGEN = 7;                     // vrije herinnering: datum verder vooruit dan dit = niet meteen in Voor jou
 const TOON_WERKDAGEN = 3;                    // … maar zoveel werkdagen vóór de datum
-const TOON_KLOK = 7;                         // om 07:00 Nederlandse tijd (vóór het seintje van 07:15)
+const TOON_KLOK = 7;                         // om 07:00 Nederlandse tijd (het ochtendseintje van 07:00 telt hem mee; dinsdag 06:45: dat van 12:30)
 const WEEKDAG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
 
 function dagNr(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null; }
@@ -112,11 +112,10 @@ function kaart(item, vandaag, toon) {
     prive: /priv|gezin|famil|gezondheid/i.test(String(item.entiteit || '')),
     volgorde: item.datum <= plus(vandaag, 1) ? 5 : 30,
     herkomst: { module: 'kalender', handmatig: 'herinnering', herinnering: vrij ? (item.afspraak === true ? { vrij: true, afspraak: true } : { vrij: true }) : { deadline: item.sleutel, datum: item.datum, titel: String(item.titel).slice(0, 200) } },
-    spoed: 'herinnering',
-  };
+  };   // wv4702 (systeemreview A4): geen spoed meer ("herinnering ≠ spoed"); een datum vandaag of eerder krijgt in de databank "deadline vandaag"
   // wv4518: niet spoed (de databank wist toon_vanaf bij spoed); herkomst.herinnering.toon = hetzelfde tijdstip, merk voor de pod (Overzicht,
   // seintje): alleen een toon_vanaf dat precies dit tijdstip is, is het geplande moment (Codex ZOU 1: Davids Vanavond op die dag niet)
-  if (toon) { delete k.spoed; k.toon_vanaf = nlOchtend(toon); k.herkomst.herinnering = Object.assign({}, k.herkomst.herinnering, { toon: k.toon_vanaf }); }
+  if (toon) { k.toon_vanaf = nlOchtend(toon); k.herkomst.herinnering = Object.assign({}, k.herkomst.herinnering, { toon: k.toon_vanaf }); }
   return k;
 }
 

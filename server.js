@@ -14279,7 +14279,7 @@ async function appVoorJouRoute(req, res, a, kanaal) {
     teLezen.punten.forEach(function (p) { sleutels.push(p.sleutel); });
   }
   appMoetGezienOpruim(punten, nu, vandaag);
-  appStuur(res, 200, Object.assign(basisAntwoord, { moet_iets: moet, moet_fout: moetFout, gezien: appMoetGezien(sleutels) }, teLezen ? { te_lezen: teLezen } : {}));
+  appStuur(res, 200, Object.assign(basisAntwoord, { moet_iets: moet, moet_fout: moetFout, gezien: appMoetGezien(sleutels), gezien_laatst: appGezienLaatst() }, teLezen ? { te_lezen: teLezen } : {}));   // wv4702: gezien_laatst
 }
 // ── wv594: één meldingenkanaal fase 4 (bouwplan "Eén meldingenkanaal" § 4.5; fase 3 punt a, ontwerp wv804 § 0) ──
 // Moet iets: open app-vragen (< 72 u, onbeantwoord, niet naar Telegram, geen Telegram-beurt; soort leeg of socev, dus geen
@@ -14605,11 +14605,24 @@ function appMoetGezienOpruim(punten, nu, vandaag) {
     (punten || []).forEach(function (p) { if (p && p.id != null) ids[String(p.id)] = 1; });
     if (Object.keys(ids).length) Object.keys(g.punten).forEach(function (k) { const m = /^k:(\d+)(:over)?$/.exec(k); if (m && !ids[m[1]]) weg.push(k); });
     if (!weg.some(function (k) { return g.punten[k]; })) return;
-    weg.forEach(function (k) { delete g.punten[k]; });
+    weg.forEach(function (k) {
+      const x = Date.parse(g.punten[k] || '');   // wv4702: wat weggaat, telt nog voor "niets nieuws sinds …"
+      if (Number.isFinite(x) && !(Date.parse(g.laatst || '') >= x)) g.laatst = new Date(x).toISOString();
+      delete g.punten[k];
+    });
     appSchrijfJson(APP_GEZIEN_DAVID, g);
   } catch (e) { logError('gezien-david', e); }
 }
 // Gezien door David (gezien-david.json, fase 3) voor de sleutels die Voor jou nu toont; null = bestand onleesbaar (app: onbekend).
+// wv4702 (systeemreview A4, "niets nieuws sinds <moment>" bovenaan): wanneer David voor het laatst iets nieuws zag (gezien-david.json laatst,
+// of anders het jongste punt dat er nog staat); null = onbekend
+function appGezienLaatst() {
+  const g = appGezienDavid();
+  if (!g) return null;
+  let t = Date.parse(g.laatst || '');
+  Object.keys(g.punten).forEach(function (k) { const x = Date.parse(g.punten[k]); if (Number.isFinite(x) && !(x <= t)) t = x; });
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
 function appMoetGezien(sleutels) {
   const g = appGezienDavid();
   if (!g) return null;
@@ -18606,8 +18619,61 @@ async function appPushAlle(soort, reden, filter, extra) {
   try { p = appPushLees(); } catch (e) { logError('app-push', e); return []; }
   const ids = Object.keys(p.apparaten).filter(function (id) { return !p.apparaten[id].verlopen && (p.apparaten[id].soorten || []).indexOf(soort) >= 0 && (!filter || filter(id)); });
   const uit = [];
-  for (const id of ids) uit.push(await appPushStuur(id, reden, null, extra));
+  let rust = 0;
+  for (const id of ids) {
+    // wv4702 (A4): rust — het vorige seintje ligt nog onbeantwoord op dit scherm; niet nog eens zoemen (het staat gewoon in de app)
+    if (appSeintjeRust(p.apparaten[id], extra)) { rust++; appAudit({ route: 'push-stil', m: 'POST', status: 0, apparaat: id, reden: 'rust ' + String(reden || '').slice(0, 34), soort: extra && extra.soort }); continue; }
+    uit.push(await appPushStuur(id, reden, null, extra));
+  }
+  if (rust) uit.rust = rust;
   return uit;
+}
+// ── wv4702 (systeemreview 8-12, bouwlijst A4): wachtlus en rust (seintje-rust.js). Alleen het zoemen verandert; alles staat in de app. ──
+let SEINTJE_RUST_MOD;
+const SEINTJE_RUST_UIT = '/opt/data/seintje-rust-uit';   // terug zonder uitrol: dit bestand = oud gedrag (geen wachtlus, geen rust)
+function SRUST() {
+  if (fs.existsSync(SEINTJE_RUST_UIT)) return null;
+  if (SEINTJE_RUST_MOD === undefined) { try { SEINTJE_RUST_MOD = require(path.join(__dirname, 'seintje-rust.js')); } catch (e) { logError('seintje-rust', e); SEINTJE_RUST_MOD = null; } }
+  return SEINTJE_RUST_MOD;
+}
+const APP_PUSH_POD_START = Date.now();   // rust alleen voor seintjes van deze pod (aanwezig staat alleen in het geheugen)
+// Het laatste teken van David: echte invoer op een apparaat (POST /app/aanwezig; vaste plek alleen met open slot) of een zichtbare app
+// op de telefoon (de goedkeurder pollt /app/nieuw alleen zichtbaar). 0 = niets bekend.
+function appLaatsteInvoer() {
+  let t = 0;
+  const aw = appStaat.aanwezig || {};
+  Object.keys(aw).forEach(function (id) { if (aw[id] > t) t = aw[id]; });
+  try { const g = appGoedkeurder(appRegister()), k = g ? berichtNieuwLaatst()[g.id] || 0 : 0; if (k > t) t = k; } catch (e) {}
+  return t;
+}
+function appSeintjeRust(s, extra) {
+  const SR = SRUST();
+  if (!SR) return false;
+  try {
+    return SR.rustOverslaan({ soort: extra && extra.soort, rust: extra && extra.rust, laatst: s && s.laatst, podStart: APP_PUSH_POD_START, nu: Date.now(),
+      actiefSinds: function (op) { return appLaatsteInvoer() > op; } });
+  } catch (e) { logError('seintje-rust', e); return false; }
+}
+// Wachtlus na een beurt waarin David bezig was: elke 30 s; gezien = stil, weg (2 min, vaste plek 15 min) of 30 min = stuur().
+// Alleen in het geheugen: een herstart ertussen = geen seintje (het antwoord staat in de app; restrisico, ontwerp A4).
+function appPushWachtlus(jobId, start, vragerVast, stuur) {
+  const SR = SRUST();
+  const tik = function () {
+    const k = jobs[jobId];
+    if (!k || !k.app || k.app.noodstop) return;
+    const nu = Date.now(), gz = k.app.gezien || {};
+    let gezien = Object.keys(gz).length > 0;
+    if (!gezien) try { gezien = berichtGezienDoorDavid(k.app.kanaal, Number(k.done_at) || start); } catch (e) {}
+    let b;
+    try { b = SR.wachtBeslis({ start: start, nu: nu, gezien: gezien, laatsteInvoer: appLaatsteInvoer(), vragerVast: vragerVast, bezigNu: !!berichtDavidBezig(nu) }); }
+    catch (e) { logError('seintje-rust', e); b = 'stuur'; }
+    if (b === 'stil') { appAudit({ route: 'push-stil', m: 'POST', status: 0, reden: 'gezien antwoord ' + String(k.app.kanaal || '').slice(0, 24) }); return; }
+    if (b === 'stuur') return stuur();
+    const t = setTimeout(tik, SR.WACHT_TIK_MS);
+    if (t && t.unref) t.unref();
+  };
+  const t = setTimeout(tik, SR.WACHT_TIK_MS);
+  if (t && t.unref) t.unref();
 }
 // wv1243: de app haalde op, maar het gesprek is niet in beeld (paneel rechts ingeklapt, of David typt elders): niet als gezien tellen
 function appNietGezien(req) { return !!(req && req.headers && req.headers['x-app-niet-gezien'] === '1'); }
@@ -18629,7 +18695,18 @@ function appPushNaBeurt(jobId) {
     if (iemand && gz[vrager]) return;
     // wv804 (ontwerp § 3): alleen wie mag (de Pixel, of zoem aan); een pc-vrager zonder zoem krijgt niets (de Pixel zag het = David zag het)
     const ss = SS(), soort = ss ? ss.soortVanBeurt(k.app.kanaal, !!k.app.vraag) : undefined;   // wv4121
-    appPushAlle('antwoord', 'antwoord ' + k.app.kanaal, function (id) { return (!iemand || id === vrager) && appPushMag(id); }, soort ? { soort: soort } : undefined).catch(function (e) { logError('app-push', e); });
+    // wv4702 (A4, Codex MOET 1): een antwoord op Davids eigen vraag valt nooit onder de rust (rust: false)
+    const stuur = function () {
+      const k2 = jobs[jobId] || k, gz2 = k2.app.gezien || {}, iemand2 = Object.keys(gz2).length > 0;
+      appPushAlle('antwoord', 'antwoord ' + k2.app.kanaal, function (id) { return (!iemand2 || id === vrager) && appPushMag(id); }, soort ? { soort: soort, rust: false } : { rust: false }).catch(function (e) { logError('app-push', e); });
+    };
+    // wv4702 (A4): David bezig (telefoon-app zichtbaar, of invoer elders < 2 min) = niet meteen zoemen maar de wachtlus
+    let bezig = 0;
+    try { bezig = SRUST() ? berichtDavidBezig(Date.now()) : 0; } catch (e) { bezig = 0; }
+    if (!bezig) return stuur();
+    let vast = false;
+    try { const va = appRegister().apparaten.find(function (x) { return x.id === vrager; }); vast = !!va && va.soort === 'vast'; } catch (e) {}
+    appPushWachtlus(jobId, Date.now(), vast, stuur);
   }, APP_PUSH_WACHT_MS);
   if (t && t.unref) t.unref();
 }
@@ -18653,7 +18730,8 @@ const APP_POETS_MS = 2 * 60 * 1000;
 function appGezienDavid() {
   try {
     const g = appLeesStreng(APP_GEZIEN_DAVID, {});
-    return { versie: 1, tabs: g.tabs && typeof g.tabs === 'object' ? g.tabs : {}, punten: g.punten && typeof g.punten === 'object' ? g.punten : {}, bron: g.bron && typeof g.bron === 'object' ? g.bron : {} };
+    return { versie: 1, tabs: g.tabs && typeof g.tabs === 'object' ? g.tabs : {}, punten: g.punten && typeof g.punten === 'object' ? g.punten : {}, bron: g.bron && typeof g.bron === 'object' ? g.bron : {},
+      laatst: typeof g.laatst === 'string' && Number.isFinite(Date.parse(g.laatst)) ? g.laatst : undefined };   // wv4702: laatst = wanneer David voor het laatst iets nieuws in Voor jou zag
   } catch (e) { logError('gezien-david', e); return null; }
 }
 function appGezienDavidZet(a, tab, t, punten) {
@@ -18661,6 +18739,7 @@ function appGezienDavidZet(a, tab, t, punten) {
   if (!g) return false;
   const iso = new Date(t).toISOString();
   if (tab === 'vandaag') (punten || []).forEach(function (p) { g.punten[p] = iso; });
+  if (tab === 'vandaag' && (punten || []).length && !(Date.parse(g.laatst || '') >= t)) g.laatst = iso;   // wv4702 (A4): "niets nieuws sinds …" (blijft na het opruimen van punten)
   else if (!g.tabs[tab] || Date.parse(g.tabs[tab]) < t) g.tabs[tab] = iso;   // nooit terug
   g.bron[tab] = a.id;
   const grens = Date.now() - APP_GEZIEN_DAVID_PUNT_MS;
@@ -20587,7 +20666,7 @@ async function berichtPushNu(kanaal, ids) {
   const verstuurd = uit.filter(function (r) { return r && r.ok; }).length;
   // wv292 (Fable wv263 #7): faalden alle pushdiensten, dan het volgende bericht niet bundelen (n8n ziet het dan na 1 min)
   berichtPushStaat(kanaal).mislukt = verstuurd === 0 && (uit.length > 0 || (gooide && berichtPushGewenst() > 0));   // Fable wv292 #6
-  berichtPushZet(ids, { klaar: true, verstuurd: verstuurd, pogingen: uit.length });
+  berichtPushZet(ids, Object.assign({ klaar: true, verstuurd: verstuurd, pogingen: uit.length }, uit.rust ? { rust: uit.rust } : {}));   // wv4702: rust = niet gezoemd (vorig seintje lag er nog)
 }
 function berichtPlanTimer(kanaal, tot) {
   const k = berichtPushStaat(kanaal);
@@ -24227,7 +24306,7 @@ const studio = (function () {
       box: function (kop, regels) { return werkerBoxRij(kop, regels); }, wisBewaard: appStudioWisBewaard,
       // wv4173 (2C84 a): seintje na een lange Studio-taak — de gewone lege push naar de apparaten die seintjes aan hebben; reden 'studio <taak>'
       // laat een tik in Studio bij dat resultaat landen (appSeintjeTab). Stille uren en één keer per taak regelt studio.js. Nooit Telegram.
-      seintje: function (taakId) { return /^[a-f0-9]{16}$/.test(String(taakId)) ? appPushAlle('antwoord', 'studio ' + taakId, function (id) { return appPushMag(id); }, { soort: 'antwoord' }) : null; },
+      seintje: function (taakId) { return /^[a-f0-9]{16}$/.test(String(taakId)) ? appPushAlle('antwoord', 'studio ' + taakId, function (id) { return appPushMag(id); }, { soort: 'antwoord', rust: false }) : null; },
       merk: path.join(IMAGINE_DIR, 'incognito-merk.json') });   // wv2984: OVIS Imagine incognito (alleen prompt-id's; herstart-opruiming)
   } catch (e) { logError('studio', e); return null; }
 })();
@@ -24384,7 +24463,7 @@ const imagineApp = (function () {
       log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: function (w) { logError(w, new Error('imagine')); },
       // wv4092 (L17): één seintje als de filmstapel leeg is — de gewone push zonder inhoud ("Socev heeft iets voor je"), alleen naar de
       // apparaten die seintjes aan hebben; stille uren regelt imagine.js (dan alleen de regel bovenaan in Imagine). Nooit Telegram.
-      seintje: function () { return appPushAlle('antwoord', 'imagine', function (id) { return appPushMag(id); }, { soort: 'antwoord' }); } });   // wv4121
+      seintje: function () { return appPushAlle('antwoord', 'imagine', function (id) { return appPushMag(id); }, { soort: 'antwoord', rust: false }); } });   // wv4121
   } catch (e) { logError('imagine', new Error('laden faalde')); return null; }
 })();
 async function appImagine(req, res, a, s, route, d) {

@@ -6,7 +6,13 @@
 //   - 5 minuten vóór elk moment kiest de momentstap (mk_voor_jou_moment) hooguit 5 nieuwe punten, hooguit 8 in beeld (Socev zelf: hooguit 5, wv4366);
 //   - een vraag uit het machinekamer-gesprek en een klusrapport in Te lezen tellen pas na het eerstvolgende moment.
 
-const MOMENTEN = [[7, 15], [12, 30], [17, 15]];
+// wv4702 (systeemreview 8-12, A4): ochtend 07:15 → 07:00, dinsdag 06:45 (dan begint het spreekuur om 07:00; 07:15 viel erin en werd
+// mediaan 38 min later geopend). 12:30 en 17:15 blijven (het derde moment is Davids keuze). De databank (mk_voor_jou_moment,
+// voor_jou_moment_na) houdt dezelfde momenten aan.
+const MOMENTEN = [[7, 0], [12, 30], [17, 15]];
+const OCHTEND_DINSDAG = [6, 45];
+// De momenten van een dag; weekdag 0 = zondag … 2 = dinsdag
+function momentenVan(weekdag) { return weekdag === 2 ? [OCHTEND_DINSDAG, MOMENTEN[1], MOMENTEN[2]] : MOMENTEN; }
 const STAP_VOOR_MS = 5 * 60 * 1000;     // de stap loopt 5 min vóór het moment (de pod tikt elke minuut)
 const STAP_VENSTER_MS = 6 * 60 * 1000;  // ... in het venster [M − 6 min, M − 30 s]
 // Dag-modules: wat over Davids dag gaat (zelfde lijst als machinekamer.voor_jou_dag_module)
@@ -32,7 +38,7 @@ function rond(nu) {
   const w = wand(nu), uit = [];
   for (let dd = -1; dd <= 2; dd++) {
     const dag = new Date(Date.UTC(w.y, w.mo - 1, w.d + dd));
-    MOMENTEN.forEach(function (m) { uit.push(nlMs(dag.getUTCFullYear(), dag.getUTCMonth() + 1, dag.getUTCDate(), m[0], m[1])); });
+    momentenVan(dag.getUTCDay()).forEach(function (m) { uit.push(nlMs(dag.getUTCFullYear(), dag.getUTCMonth() + 1, dag.getUTCDate(), m[0], m[1])); });
   }
   return uit;
 }
@@ -47,7 +53,7 @@ function stapMoment(nu, gedaan) {
   const voor = m - nu;
   return voor <= STAP_VENSTER_MS && voor >= 30 * 1000 ? m : null;
 }
-// "12:30", "morgen 07:15" of "ma 07:15" (voor de regel "N wachten op …")
+// "12:30", "morgen 07:00" of "di 06:45" (voor de regel "N wachten op …")
 function momentTekst(ms, nu) {
   const w = wand(ms), n = wand(nu);
   const klok = String(w.h).padStart(2, '0') + ':' + String(w.mi).padStart(2, '0');
@@ -71,5 +77,5 @@ function isSocev(herkomst) {
 // Oude naam (wv3967: de bundel "Machinekamer"); zelfde regel
 const isMk = isSocev;
 
-module.exports = { MOMENTEN: MOMENTEN, DAG_MODULES: DAG_MODULES, STAP_VOOR_MS: STAP_VOOR_MS, laatsteMoment: laatsteMoment, volgendMoment: volgendMoment,
+module.exports = { MOMENTEN: MOMENTEN, OCHTEND_DINSDAG: OCHTEND_DINSDAG, momentenVan: momentenVan, DAG_MODULES: DAG_MODULES, STAP_VOOR_MS: STAP_VOOR_MS, laatsteMoment: laatsteMoment, volgendMoment: volgendMoment,
   stapMoment: stapMoment, momentTekst: momentTekst, isMk: isMk, isSocev: isSocev, SOCEV_BRONNEN: SOCEV_BRONNEN, nlMs: nlMs };
