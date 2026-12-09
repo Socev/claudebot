@@ -20980,12 +20980,17 @@ async function klusArchiefKaart(job, ms) {
 // wv4698 vangnet: een rapport wacht op David zonder kaart van dezelfde klus. Het blijft een gewoon bericht; de machinekamer krijgt een box-rij.
 function klusArchiefVangnet(job, tekst) {
   try {
+    // hooguit één box-rij per dag (stilte is de default); de rest staat in het podlog (klusarchief uitkomst=vangnet)
+    const vandaag = appYmd(Date.now());
+    if (appStaat.klusVangnetDag === vandaag) return;
+    appStaat.klusVangnetDag = vandaag;
     const e = job && agentsReg && Object.prototype.hasOwnProperty.call(agentsReg, job) ? agentsReg[job] : null;
     const k = ovisAms().klok;
     ovisBoxRij('\n## [week] ' + k + ' — Vangnet: klusrapport wacht op David zonder kaart (automatisch, wv4698) #klusarchief-vangnet\n' +
       '- status: open\n- van: pod (klusarchief)\n- klus: ' + (job || '-') + (e && e.label ? ' (' + appEenRegel(e.label, 120) + ')' : '') + '\n' +
       '- slotregel: ' + appEenRegel(klusArchief.slotTekst(tekst) || '-', 200) + '\n' +
-      '- te doen: kaart zetten als David echt iets moet doen (of de agent corrigeren); het rapport staat zichtbaar in de machinekamer\n');
+      '- te doen: kaart zetten als David echt iets moet doen (of de agent corrigeren); het rapport staat zichtbaar in de machinekamer. ' +
+      'Meer van vandaag: podlog, regels "klusarchief … uitkomst=vangnet" (hooguit één box-rij per dag)\n');
   } catch (e) { logError('klusarchief-vangnet', e); }
 }
 async function berichtVraagKaartLees(zin, klusJobs, ms) {

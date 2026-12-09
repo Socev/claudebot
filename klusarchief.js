@@ -24,7 +24,7 @@ function slotTekst(tekst) {
 }
 // Wacht de klus op het systeem (en niet op David)? Alleen als de wachttekst MET een systeemwacht begint en nergens David of iets van hem noemt
 // (Codex ronde 1 MOET 1: een systeemwoord alleen bewijst niet wie aan zet is; twijfel = op David = zichtbaar).
-const SYSTEEM_BEGIN = /^wacht\s*[:：—–-]?\s*(?:op\s+)?(?:de\s+|het\s+|een\s+)?(?:uitrol|bundel|tikker|nacontrole|natoets|nameting|agent|achtergrondagent|review|codex|herstart|dagstand|rij\b|vervolgrij|werkvoorraad|productierun|n8n-run|ci\b|bouw\b|build)/i;
+const SYSTEEM_BEGIN = /^wacht\s*[:：—–-]?\s*(?:op\s+)?(?:de\s+|het\s+|een\s+)?(?:pod-uitrol|app-uitrol|uitrol|pod-herstart|bundel|tikker|eerste nacht|nachtronde|nacht\b|nacontrole|natoets|nameting|agent|achtergrondagent|review|codex|herstart|dagstand|rij\b|vervolgrij|werkvoorraad|productierun|n8n-run|ci\b|bouw\b|build)/i;
 const DAVID_WOORD = /\b(david|je|jij|jou|jouw|kaart|ja|nee|akkoord|goedkeur\w*|keuze|kies\w*|antwoord\w*|toestemming|vingerafdruk|besluit\w*|beslis\w*|knop)\b/i;
 function wachtOpSysteem(slot) {
   const t = String(slot || '').trim();

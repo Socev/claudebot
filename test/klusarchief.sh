@@ -29,7 +29,7 @@ const BRON = process.env.KA_BRON || 'server.js';
   const b = (o) => K.besluit(o).uitkomst;
   toets('A1 Niets / geen slotregel / Probeer → archief', b({ tekst: r('Niets doen'), label: 'machinekamer:x' }) === 'archief' && b({ tekst: 'hallo' }) === 'archief' && b({ tekst: r('Probeer het: Apps › Energie') }) === 'archief');
   toets('A2 vraag → vraag; dagstand → uitzondering', b({ tekst: r('Niets doen'), vraag: true }) === 'vraag' && b({ tekst: r('Niets doen'), label: 'machinekamer:systeemreview-dagstand' }) === 'uitzondering');
-  toets('A3 Wacht: uitrol / op de uitrol → archief (systeemwacht)', b({ tekst: r('Wacht: uitrol') }) === 'archief' && b({ tekst: r('Wacht: op de uitrol (± 1 uur)') }) === 'archief');
+  toets('A3 Wacht: uitrol / op de uitrol / pod-uitrol → archief (systeemwacht)', b({ tekst: r('Wacht: pod-uitrol (daarna één regel in de app)') }) === 'archief' && b({ tekst: r('Wacht: uitrol') }) === 'archief' && b({ tekst: r('Wacht: op de uitrol (± 1 uur)') }) === 'archief');
   toets('A4 Codex MOET 1: systeemwoord met David erin → kaart nodig', b({ tekst: r('Wacht: David moet de uitrol goedkeuren') }) === 'kaart-nodig' && b({ tekst: r('Wacht: uitrol of zijn kaart') }) === 'kaart-nodig');
   toets('A5 wacht op David: kaart → archief, geen kaart of fout → vangnet', b({ tekst: r('Wacht: zijn kaart'), heeftKaart: true }) === 'archief' && b({ tekst: r('Wacht: zijn kaart'), heeftKaart: false }) === 'vangnet' && b({ tekst: r('Wacht: jouw keuze'), heeftKaart: 'fout' }) === 'vangnet');
   toets('A6 slotregel in een codeblok telt niet', b({ tekst: '```\nVoor David: Wacht: jouw kaart\n```\nVoor David: Niets doen' }) === 'archief');
@@ -126,7 +126,7 @@ sb.listen(0, '127.0.0.1', async () => {
     'cccccccccccc0001': ag('cccccccccccc0001', 'machinekamer:proef-niets'), 'cccccccccccc0002': ag('cccccccccccc0002', 'machinekamer:systeemreview-dagstand'),
     'cccccccccccc0003': ag('cccccccccccc0003', 'machinekamer:proef-kaart'), 'cccccccccccc0004': ag('cccccccccccc0004', 'machinekamer:proef-zonder-kaart'),
     'cccccccccccc0005': ag('cccccccccccc0005', 'machinekamer:proef-uitrol'), 'cccccccccccc0006': ag('cccccccccccc0006', 'machinekamer:crisis-proef'),
-    'cccccccccccc0007': ag('cccccccccccc0007', 'machinekamer:proef-probeer'), 'cccccccccccc0008': ag('cccccccccccc0008', 'machinekamer:proef-vraag') }));
+    'cccccccccccc0007': ag('cccccccccccc0007', 'machinekamer:proef-probeer'), 'cccccccccccc0008': ag('cccccccccccc0008', 'machinekamer:proef-vraag'), 'cccccccccccc0009': ag('cccccccccccc0009', 'machinekamer:proef-zonder-kaart-2') }));
   fs.mkdirSync(path.join(d, 'vault', '00_Systeem', 'Meldingen'), { recursive: true });
   const BOX = path.join(d, 'vault', '00_Systeem', 'Meldingen', 'machinekamer.md');
   fs.writeFileSync(BOX, '# Box\n\n## [week] 2026-12-01 10:00 — oude rij\n- status: open\n');
@@ -158,7 +158,8 @@ sb.listen(0, '127.0.0.1', async () => {
     const b6 = await bericht('cccccccccccc0006', rap('crisis proef', 'Probeer het: OVIS Crisis › Start'));
     const b7 = await bericht('cccccccccccc0007', rap('proef probeer', 'Probeer het: Apps › Energie (wv4691)'));
     const b8 = await bericht('cccccccccccc0008', rap('proef vraag', 'Niets doen', '\n\nVRAAG AAN DAVID: Mag de proefknop blijven staan?'));
-    toets('B0 alle /bericht 200', [b1, b2, b3, b4, b5, b6, b7, b8].every((x) => x._status === 200), [b1, b2, b3, b4, b5, b6, b7, b8].map((x) => x._status + ' ' + (x.fout || '')));
+    const b10 = await bericht('cccccccccccc0009', rap('proef zonder kaart twee', 'Wacht: je tweede keuze'));
+    toets('B0 alle /bericht 200', [b1, b2, b3, b4, b5, b6, b7, b8, b10].every((x) => x._status === 200), [b1, b2, b3, b4, b5, b6, b7, b8, b10].map((x) => x._status + ' ' + (x.fout || '')));
     const mk = leesLog('machinekamer'), rij = (b) => mk.find((x) => x.job_id === b.id);
     toets('B1 "Niets doen" → archief: true (regel staat wel in het log)', rij(b1) && rij(b1).archief === true, rij(b1));
     toets('B2 dagstand-uitzondering → geen archief', rij(b2) && rij(b2).archief === undefined);
@@ -169,9 +170,9 @@ sb.listen(0, '127.0.0.1', async () => {
     toets('B7 vraag → geen archief, vraag geregistreerd', rij(b8) && rij(b8).archief === undefined && !!rij(b8).vraag_hash, rij(b8));
     await slaap(400);
     const box = fs.readFileSync(BOX, 'utf8');
-    toets('B8 vangnet: één box-rij met de klus en de slotregel', (box.match(/#klusarchief-vangnet/g) || []).length === 1 && /cccccccccccc0004/.test(box) && /jouw keuze over de knop/.test(box), box.slice(0, 600));
+    toets('B8 vangnet: één box-rij per dag (tweede vangnet niet), met de klus en de slotregel', rij(b10) && rij(b10).archief === undefined && !/cccccccccccc0009/.test(box) && (box.match(/#klusarchief-vangnet/g) || []).length === 1 && /cccccccccccc0004/.test(box) && /jouw keuze over de knop/.test(box), box.slice(0, 600));
     const api = fs.readFileSync(path.join(d, 'api.log'), 'utf8');
-    toets('B9 api.log: klusarchief-regel per rapport (8) met uitkomst', (api.match(/ klusarchief bericht=/g) || []).length === 8 && /uitkomst=vangnet/.test(api) && /uitkomst=uitzondering/.test(api) && /uitkomst=vraag/.test(api), (api.match(/klusarchief[^\n]*/g) || []));
+    toets('B9 api.log: klusarchief-regel per rapport (9) met uitkomst', (api.match(/ klusarchief bericht=/g) || []).length === 9 && /uitkomst=vangnet/.test(api) && /uitkomst=uitzondering/.test(api) && /uitkomst=vraag/.test(api), (api.match(/klusarchief[^\n]*/g) || []));
     // ── C ──
     const g = await req('GET', '/app/geschiedenis/machinekamer', null, K());
     const ids = (x) => (x.items || []).map((i) => i.job_id);
@@ -186,7 +187,7 @@ sb.listen(0, '127.0.0.1', async () => {
     toets('C5 ankervenster (zoektreffer) toont het archiefrapport', gv._status === 200 && ids(gv).includes(b1.id), [gv._status, ids(gv)]);
     // ── D ──
     const tijden = await global.__proef.appLogTijden('machinekamer', false);
-    toets('D1 nieuw-teller telt archiefrijen niet (4 van 8 rapporten zichtbaar)', Array.isArray(tijden) && tijden.length === mk.length - 4, [tijden && tijden.length, mk.length]);
+    toets('D1 nieuw-teller telt archiefrijen niet (5 van 9 rapporten zichtbaar)', Array.isArray(tijden) && tijden.length === mk.length - 4, [tijden && tijden.length, mk.length]);
     // schakelaar uit = oud gedrag
     fs.writeFileSync(process.env.KLUSARCHIEF_UIT, '');
     const gu = await req('GET', '/app/geschiedenis/machinekamer', null, K());
