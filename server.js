@@ -12903,8 +12903,11 @@ function appActieRegel(r, nu) {
     // ziet de app dat deze pod de Later-keuzes en de besluitknoppen kent. vraag: 'besluit' (3e keer of vaker) | 'verlopen' (uiterlijk voorbij).
     aanbod: Number.isInteger(Number(r.aanbod)) && Number(r.aanbod) > 0 ? Number(r.aanbod) : null,
     aanbod_sinds: /^\d{4}-\d{2}-\d{2}$/.test(String(r.aanbod_sinds)) ? r.aanbod_sinds : null,
-    vraag: r.vraag === 'besluit' || r.vraag === 'verlopen' ? r.vraag : null,
+    // wv4700 (A1b): ook 'gedaan' (lijkt al gedaan: dezelfde knoppen als verlopen, Gebeurd / Kan alsnog / Vervalt)
+    vraag: r.vraag === 'besluit' || r.vraag === 'verlopen' || r.vraag === 'gedaan' ? r.vraag : null,
     gisteren: r.gisteren === true,
+    // wv4700 (A1b, systeemreview 8-12): week | vraag (daglijst) of geparkeerd | wacht | socev (dichte groepen in de app); null = rij van vóór wv4700
+    groep: ['week', 'vraag', 'geparkeerd', 'wacht', 'socev'].indexOf(r.groep) >= 0 ? r.groep : null,
     hard: /^\d{4}-\d{2}-\d{2}$/.test(String(r.hard)) ? r.hard : null,
     notitie: k === 'later' && (r.notitie === 'wacht op iemand' || r.notitie === 'doorgegeven') ? r.notitie : null,
     // wv452: geen Telegram-message_id meer nodig (het lijstje van 07:05 staat sinds 12-10 alleen in de app; Rij toetsen eist hem alleen bij een tik in Telegram)
@@ -12916,19 +12919,23 @@ function appActies(rijen, vandaag, nu) {
   const binnen = (rijen || []).filter(function (r) { return r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.datum)) && r.datum <= vandaag; });
   // wv3710: de weekstapel (kolom week) hoort niet bij het daglijstje; die staat apart in stapel
   const geldig = binnen.filter(function (r) { return r.week !== true; });
-  const stapel = appActiesStapel(binnen, vandaag, nu);
+  const dagDatum = geldig.length ? geldig.reduce(function (m, r) { return r.datum > m ? r.datum : m; }, '') : null;
+  const dezeDag = dagDatum ? geldig.filter(function (r) { return r.datum === dagDatum; }) : [];
+  // wv4700 (Codex MOET 2): een daglijst met kolom groep heeft zijn eigen groepen van dezelfde ochtend; geen groepsrijen die dag = geen groepen
+  // (nooit die van een eerdere dag). Oude rijen zonder groep: de weekstapel zoals sinds wv3710.
+  const stapel = appActiesStapel(binnen, vandaag, nu, dezeDag.some(function (r) { return ['week', 'vraag', 'geparkeerd', 'wacht', 'socev'].indexOf(r.groep) >= 0; }) ? dagDatum : null);
   if (!geldig.length && !stapel) return null;
-  const datum = geldig.length ? geldig.reduce(function (m, r) { return r.datum > m ? r.datum : m; }, '') : stapel.datum;
-  const deze = geldig.filter(function (r) { return r.datum === datum; }).sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); });
+  const datum = dagDatum || stapel.datum;
+  const deze = dezeDag.sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); });
   return { datum: datum, items: deze.slice(0, 10).map(function (r) { return appActieRegel(r, nu); }), teller: appActiesTeller(rijen, deze, vandaag, nu), stapel: stapel };
 }
 // wv3710 (3C121, David Ja 21-11 13:09): de weekstapel van maandag (AI - Voorwerk, Kies portie: week true, positie 11…), de hele week te
 // bekijken (datum ≥ maandag van deze week). Een kaartje zonder keuze waarvan dezelfde klus (bron + sleutel) daarna elders een keuze kreeg
 // (daglijstje of een ander kaartje) staat als 'al afgehandeld' zonder knoppen, zodat één klus niet twee keer bijgewerkt wordt.
-function appActiesStapel(rijen, vandaag, nu) {
+function appActiesStapel(rijen, vandaag, nu, dagDatum) {
   const wd = new Date(vandaag + 'T12:00:00Z').getUTCDay();
   const maandag = appYmdPlus(vandaag, -((wd + 6) % 7));
-  const week = rijen.filter(function (r) { return r.week === true && r.datum >= maandag; });
+  const week = rijen.filter(function (r) { return r.week === true && (dagDatum ? r.datum === dagDatum : r.datum >= maandag); });
   if (!week.length) return null;
   const datum = week.reduce(function (m, r) { return r.datum > m ? r.datum : m; }, '');
   const deze = week.filter(function (r) { return r.datum === datum; }).sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); }).slice(0, 90);
@@ -12945,7 +12952,11 @@ function appActiesStapel(rijen, vandaag, nu) {
     if (!APP_KEUZE[r.keuze] && g && g.nonce !== r.nonce && g.t >= (Date.parse(r.verzonden_op || '') || Date.parse(r.datum + 'T00:00:00Z'))) { x.stand = 'al afgehandeld'; x.knoppen = false; }
     return x;
   });
-  return { datum: datum, items: items, open: items.filter(function (x) { return x.knoppen; }).length, totaal: items.length };
+  // wv4700: per groep hoeveel er open staan (alleen als de rijen een groep hebben; de app toont dan dichte groepen i.p.v. kaartjes)
+  const metGroep = items.some(function (x) { return x.groep; });
+  const groepen = metGroep ? { geparkeerd: 0, wacht: 0, socev: 0 } : null;
+  if (groepen) items.forEach(function (x) { if (x.knoppen && Object.hasOwn(groepen, x.groep)) groepen[x.groep]++; });
+  return { datum: datum, items: items, open: items.filter(function (x) { return x.knoppen; }).length, totaal: items.length, groepen: groepen };
 }
 // wv3709 (3C92): de kop van Vandaag te doen ("3 van 36 · deze week 2 afgerond, 1 vervallen"), uit dezelfde tabel als de lijst.
 // nog = wat er vanochtend voor David lag (kolom stapel van Kies portie; null = geen stapel op de rijen, dan toont de app "N open") min wat
