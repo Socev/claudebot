@@ -177,7 +177,7 @@ sb.listen(0, '127.0.0.1', async () => {
     const ids = (x) => (x.items || []).map((i) => i.job_id);
     toets('C1 gesprek: archief eruit; dagstand, vangnet en vraag erin', g._status === 200 && !ids(g).includes(b1.id) && !ids(g).includes(b3.id) && !ids(g).includes(b5.id) && !ids(g).includes(b7.id) &&
       ids(g).includes(b2.id) && ids(g).includes(b4.id) && ids(g).includes(b8.id), ids(g));
-    toets('C2 telling: vandaag 4 in de machinekamer', g.archief && g.archief.vandaag === 4 && g.archief.sinds_7d === 4, g.archief);
+    toets('C2 telling: vandaag 4 in de machinekamer; beurt_stop bekend', g.beurt_stop === true && g.archief && g.archief.vandaag === 4 && g.archief.sinds_7d === 4, g.archief);
     const ga = await req('GET', '/app/geschiedenis/machinekamer/archief', null, K());
     toets('C3 /archief: precies de vier archiefrijen, met archief: true, zonder lopend', ga._status === 200 && ga.archief_lijst === true && ids(ga).sort().join() === [b1.id, b3.id, b5.id, b7.id].sort().join() && ga.items.every((i) => i.archief === true) && ga.lopend.length === 0, ids(ga));
     const gc = await req('GET', '/app/geschiedenis/code-crisis', null, K());

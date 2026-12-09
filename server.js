@@ -9958,6 +9958,7 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   if (anker) { uit.anker = anker; uit.meer_nieuw = meerNieuw; }
   if (archiefTel) uit.archief = archiefTel;   // wv4698: {vandaag, sinds_7d, laatst}; oude pod = geen veld = geen regel in de app
   if (archiefLijst) uit.archief_lijst = true;
+  uit.beurt_stop = true;   // wv4698: de app toont Stop alleen als de pod POST /app/beurt/stop kent
   appStuur(res, 200, uit);
 }
 
