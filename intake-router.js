@@ -3066,12 +3066,14 @@ function maak(o) {
     // wv4712: Davids vorige keuze voor precies dit afzenderadres wordt het voorstel (blijft een voorstel: Klopt is zijn tik). Alleen waar het
     // voorstel kennis of niet bewaren is (nooit bij geld: facturen/keten/deadlines), niet bij mogelijk medisch, niet bij door David
     // doorgestuurde of aangeleverde stukken (afzender = David zelf).
+    const eigenSignaal = tw.map(function (b) { return b.doel; }).concat([sam.entiteit, vn ? vn.uitkomst : null, vnb.vermoeden], sam.label_route || []).filter(Boolean);
     const lk = laatstePerAdres && !uit.mogelijk_medisch && !sam.aangeleverd_door ? laatstePerAdres.get(adresVan(meta.van || '')) : null;
     if (lk && (!uit.voorstel || uit.voorstel.lens === 'kennis' || uit.voorstel.lens === 'geen') && !(tw.length && ['kennis', 'geen', 'vragen'].indexOf(tw[0].lens) < 0)
       && lenzenLive().indexOf(lk.lens) >= 0
       // een eigen plek-signaal van het stuk (regel of model wijst een andere Brain-plek aan) wint van de historie: terugtoets 1 goed / 1 mis,
       // en anders zou zo'n stuk in een adresbundel belanden (wv4205 ZOU 1). Wel kennis ↔ niet bewaren en een voorstel zonder plek.
-      && !(uit.voorstel && uit.voorstel.lens === 'kennis' && uit.voorstel.entiteit && lk.lens === 'kennis' && lk.entiteit !== uit.voorstel.entiteit)) {
+      && !(uit.voorstel && uit.voorstel.lens === 'kennis' && uit.voorstel.entiteit && lk.lens === 'kennis' && lk.entiteit !== uit.voorstel.entiteit
+        && eigenSignaal.indexOf(uit.voorstel.entiteit) >= 0)) {   // review ZOU 1: alleen een plek uit regel/model/samenvatting, niet uit oudere historie
       const zelfde = uit.voorstel && uit.voorstel.lens === lk.lens && (uit.voorstel.entiteit || null) === lk.entiteit;
       if (lk.lens === 'kennis') voeg(lk.entiteit);
       if (!zelfde) {

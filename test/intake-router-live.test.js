@@ -1237,7 +1237,7 @@ test('wv4100 review ZOU 1: zonder enige keuze van David toch drie plekken (vaste
 
 // ── wv4712 (systeemreview B5): Davids vorige keuze voor dit afzenderadres is het voorstel ──
 test('wv4712 B5: vorige keuze voor hetzelfde adres wordt het voorstel met reden; ander adres, eigen adres en schakelaar uit niet', async () => {
-  const E = nkOmgeving([ONB, ONB, ONB, ONB, ONB, ONB, ONB]);
+  const E = nkOmgeving(Array.from({ length: 14 }, () => ONB));
   const a = E.mail('a@ander.example', 'Een'); await E.r.ronde();
   await E.volgende(); const n = E.mail('n@reclame.example', 'Aanbieding'); await E.r.ronde();
   await E.volgende(); const z = E.mail('David@Voorbeeld.example', 'Eigen'); await E.r.ronde();
@@ -1258,6 +1258,12 @@ test('wv4712 B5: vorige keuze voor hetzelfde adres wordt het voorstel met reden;
   assert.equal(s(n2).reden, 'Vorige keer koos je bij deze afzender Niet bewaren');
   assert.ok(!/Vorige keer/.test(s(z2).reden || ''), 'eigen adres heeft geen afzenderhistorie');
   assert.ok(!/Vorige keer/.test(s(x).reden || ''));
+  // review ZOU 1: drie oudere keuzes GH (keuzesPerAfzender) tegenover één laatste keuze TG voor hetzelfde adres → TG
+  for (let i = 0; i < 3; i++) { await E.volgende(); const m = E.mail('m@meer.example', 'Oud ' + i); await E.r.ronde(); assert.equal((await E.r.appKeuze({ stuk_id: m, keuze: 'bestemming', lens: 'kennis', entiteit: 'GH' }, 'app:proef')).status, 200); }
+  await E.volgende(); const m4 = E.mail('m@meer.example', 'Nieuw'); await E.r.ronde(); assert.equal((await E.r.appKeuze({ stuk_id: m4, keuze: 'bestemming', lens: 'kennis', entiteit: 'TG' }, 'app:proef')).status, 200);
+  await E.volgende(); const m5 = E.mail('m@meer.example', 'Volgende'); await E.r.ronde();
+  ov = await E.r.appOverzicht(50);
+  assert.deepEqual(s(m5).voorstel, { lens: 'kennis', entiteit: 'TG' }); assert.match(s(m5).reden, /^Vorige keer koos je bij deze afzender /);
   // na 90 dagen telt een keuze niet meer
   const t0 = E.klok.t; E.klok.t += 91 * 864e5;
   ov = await E.r.appOverzicht(50); assert.ok(!/Vorige keer/.test(s(n2).reden || '')); E.klok.t = t0;
