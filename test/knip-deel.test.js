@@ -108,6 +108,21 @@ test('kruisproeven toets: eigen S in een deel, TDZ in server.js', () => {
   assert.strictEqual(t.rc, 1, t.uit); assert.match(t.uit, /'blokRoute' gebruikt vóór de definitie/);
 });
 
+// wv4735 Codex MOET 2/3: S.<getter> in tekst/commentaar (plat() zou het terugschrijven) en een getter-aanroep op een functie met this
+test('kruisproeven toets: S.<getter> in commentaar; getter-functie met this', () => {
+  const w = maakRepo();
+  assert.strictEqual(draai(w, ['--knip', 'blok', '--van', '7', '--tot', '13', '--schrijf']).rc, 0);
+  const pd = path.join(w, 'server-delen', 'blok.js'), ps = path.join(w, 'server.js');
+  const deel = fs.readFileSync(pd, 'utf8'), server = fs.readFileSync(ps, 'utf8');
+  fs.writeFileSync(pd, deel.replace('function blokRoute(a) {', 'function blokRoute(a) {   // telt S.laat mee'));
+  let t = draai(w, ['--toets']);
+  assert.strictEqual(t.rc, 1, t.uit); assert.match(t.uit, /S\.laat staat 1× in tekst/);
+  fs.writeFileSync(pd, deel.replace('function blokRoute(a) {', 'function blokRoute(a) {\n  S.laatF();').replace('// via S.<naam> (verandert of bestaat pas later in server.js): laat', '// via S.<naam> (verandert of bestaat pas later in server.js): laat, laatF'));
+  fs.writeFileSync(ps, server.replace('const laat = 5;', 'const laat = 5;\nfunction laatF() { return this; }').replace('get laat() { return laat; }', 'get laat() { return laat; }, get laatF() { return laatF; }'));
+  t = draai(w, ['--toets']);
+  assert.strictEqual(t.rc, 1, t.uit); assert.match(t.uit, /S\.laatF\(\) — laatF gebruikt this/);
+});
+
 test('echte repo: server.js en de delen zijn groen', () => {
   const t = draai(path.join(__dirname, '..'), ['--toets']);
   assert.strictEqual(t.rc, 0, t.uit);

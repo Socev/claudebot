@@ -293,6 +293,35 @@ function maakGetter(deel, naam) {
   return { deel: t.join('\n'), server: server.join('\n'), plekken: plekken.length, pd, ps };
 }
 
+// wv4735 (Codex MOET 3): een getter-aanroep S.f() geeft f als this het S-object i.p.v. undefined. Gebruikt f zelf this, dan verandert het
+// gedrag: --toets is dan rood. Functiedeclaraties met this in hun eigen lichaam (pijlfuncties tellen mee, gewone functies erin niet):
+function functiesMetThis(body) {
+  const uit = new Set();
+  const gebruiktThis = function (n) {
+    let ja = false;
+    (function loop(x) {
+      if (ja || !x || typeof x.type !== 'string') return;
+      if (x.type === 'ThisExpression') { ja = true; return; }
+      if (x.type === 'FunctionDeclaration' || x.type === 'FunctionExpression') return;
+      for (const k of Object.keys(x)) { if (k === 'loc' || k === 'range') continue; const v = x[k]; if (Array.isArray(v)) v.forEach(loop); else if (v && typeof v.type === 'string') loop(v); }
+    })(n);
+    return ja;
+  };
+  for (const s of body) if (s.type === 'FunctionDeclaration' && s.id && gebruiktThis(s.body)) uit.add(s.id.name);
+  return uit;
+}
+// Alle S.<naam>-knopen (niet berekend) in een AST: [{ naam, aanroep }]
+function sLeden(ast) {
+  const uit = [];
+  (function loop(n, ouder, sleutel) {
+    if (!n || typeof n.type !== 'string') return;
+    if (n.type === 'MemberExpression' && !n.computed && n.object.type === 'Identifier' && n.object.name === 'S' && n.property.type === 'Identifier')
+      uit.push({ naam: n.property.name, aanroep: !!(ouder && ouder.type === 'CallExpression' && sleutel === 'callee') });
+    for (const k of Object.keys(n)) { if (k === 'loc' || k === 'range') continue; const v = n[k]; if (Array.isArray(v)) v.forEach(function (c) { loop(c, n, k); }); else if (v && typeof v.type === 'string') loop(v, n, k); }
+  })(ast, null, null);
+  return uit;
+}
+
 // ── toets ──
 function delen() {
   const d = path.join(WORTEL, DELEN);
@@ -314,6 +343,14 @@ function toets(halen) {
     } catch (e) { /* parsefout meldt de deeltoets hieronder */ }
   }
   ['require', 'module', 'exports', '__dirname', '__filename'].forEach(function (k) { delete deelDecl[k]; });   // de kop van elk deel schaduwt die bewust
+  const metThis = functiesMetThis(parse(server).body);
+  for (const f of delen()) {
+    try {
+      const a = parse(fs.readFileSync(path.join(WORTEL, DELEN, f), 'utf8'));
+      const m = a.body.find(function (x) { return x.type === 'ExpressionStatement' && x.expression.type === 'AssignmentExpression' && x.expression.right.type === 'FunctionExpression'; });
+      if (m) functiesMetThis(m.expression.right.body.body).forEach(function (n) { metThis.add(n); });
+    } catch (e) { /* parsefout meldt de deeltoets */ }
+  }
   onbekend(server, false, deelDecl).forEach(function (v) { fouten.push('server.js:' + v.line + ": '" + v.naam + "' bestaat niet (no-undef)"); });
   if (!/^function laadDeel\(/m.test(server) && delen().length) fouten.push('server.js heeft geen function laadDeel');
   voorDefinitie(server).forEach(function (v) { fouten.push('server.js:' + v.line + ": '" + v.naam + "' gebruikt vóór de definitie (top-level; TDZ bij het opstarten): maak er in het S-object een getter van"); });
@@ -327,6 +364,17 @@ function toets(halen) {
       const m = a.body.find(function (x) { return x.type === 'ExpressionStatement' && x.expression.type === 'AssignmentExpression' && x.expression.right.type === 'FunctionExpression'; });
       const sRegels = m ? bindtS(m.expression.right, m.expression.right) : [];
       if (sRegels.length) fouten.push(DELEN + '/' + f + ":" + sRegels.join(',') + ": declareert zelf een 'S' (schaduwt de S van het deel); hernoem hem");
+      // Codex MOET 2: test/server-bron.js plat() vouwt S.<getter> tekstueel terug; dat mag alleen echte verwijzingen raken
+      const via = (/^ {2}\/\/ via S\.<naam> \([^)]*\): (.*)$/m.exec(t) || [])[1];
+      const leden = m ? sLeden(m.expression.right.body) : [];
+      (via ? via.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []).forEach(function (g) {
+        const tekst = (t.match(new RegExp('(^|[^\\w$.])S\\.' + g.replace(/\$/g, '\\$') + '(?![\\w$])', 'g')) || []).length;
+        const echt = leden.filter(function (x) { return x.naam === g; }).length;
+        if (tekst !== echt) fouten.push(DELEN + '/' + f + ": S." + g + ' staat ' + (tekst - echt) + '× in tekst/commentaar/regex; plat() zou dat terugschrijven: herformuleer die plek');
+      });
+      leden.filter(function (x) { return x.aanroep && metThis.has(x.naam); }).forEach(function (x) {
+        fouten.push(DELEN + '/' + f + ': S.' + x.naam + '() — ' + x.naam + ' gebruikt this; als getter-aanroep wordt this het S-object (gebruik (0, S.' + x.naam + ')() of maak hem een waarde)');
+      });
     } catch (e) { fouten.push(DELEN + '/' + f + ': parse: ' + e.message); }
     const n = server.split("laadDeel('" + naam + "',").length - 1;
     if (n !== 1) fouten.push(DELEN + '/' + f + ': server.js laadt hem ' + n + ' keer (moet 1)');

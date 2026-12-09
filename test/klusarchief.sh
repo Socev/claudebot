@@ -133,6 +133,7 @@ sb.listen(0, '127.0.0.1', async () => {
   process.env.KLUSARCHIEF_UIT = path.join(d, 'klusarchief-uit');
   const KDP = path.join(DATA, 'klusdag.json');   // standaardpad (geen env): de pod moet zonder KLUSDAG_PAD starten
   fs.writeFileSync(SRV, fs.readFileSync(BRON, 'utf8') + '\n;global.__proef = { appLogTijden: appLogTijden, klusDagRonde: klusDagRonde };\n');
+  { const sd = path.join(path.dirname(path.resolve(BRON)), 'server-delen'); if (fs.existsSync(sd)) fs.cpSync(sd, path.join(d, 'server-delen'), { recursive: true }); }   // wv4735: delen mee
   for (const m of fs.readdirSync('.')) if (/\.js$/.test(m) && !fs.existsSync(path.join(d, m))) { try { fs.symlinkSync(path.resolve(m), path.join(d, m)); } catch (e) {} }
   try { fs.symlinkSync(path.resolve('node_modules'), path.join(d, 'node_modules')); } catch (e) {}
   require(SRV);
