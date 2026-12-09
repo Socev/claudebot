@@ -1,4 +1,5 @@
 # Filterwacht-basis (test/filterwacht.sh): <regels met filtertaal> <bestand> [# reden]. Alleen met reden ophogen.
+1 agenda-potlood.js # commentaar 'geen patiëntfilter' (juist géén filter); basis eerder zonder LANG geteld, ë niet herkend (wv4722)
 3 aix.js
 1 app-nieuws.js
 2 app-open.js
@@ -36,21 +37,21 @@
 7 personeelsscherm.js
 4 run.sh
 32 secondbrain.js
-127 server.js
+128 server.js # +1 = commentaar 'geen patiëntfilter' (juist géén filter); basis eerder zonder LANG geteld, ë niet herkend (wv4722)
 36 socev-loper.js
 17 socev-rechten.sh
 3 socev-voorbereiding.sh
 11 studio-beeld.py
 1 studio.js
 1 tabula-loket.js
-10 tabula-oogst.js
+11 tabula-oogst.js # +1 = commentaar 'geen patiëntfilter' (juist géén filter); basis eerder zonder LANG geteld, ë niet herkend (wv4722)
 5 tools/facturen-gebruiker.js
 3 tools/tunnel-inrichten.js
 2 vault-veilig.js
 1 vault_veilig.py
 1 vj-uitgang.js
 1 wachter-kaarten.js
-2 wachter-voorwerk.js
+3 wachter-voorwerk.js # +1 = commentaar 'geen patiëntfilter' (juist géén filter); basis eerder zonder LANG geteld, ë niet herkend (wv4722)
 7 weer-ochtend.js
 2 zoek-overal.js
 30 zoek-snel.js

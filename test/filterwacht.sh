@@ -8,6 +8,7 @@
 # Heuristiek (restrisico): een filter zonder deze woorden glipt erdoor; 'afscherm' komt ook voor bij bestandsrechten (dan basis + reden).
 # Minder regels dan de basis = groen (verlaag de basis gerust). Basis opnieuw schrijven: bash test/filterwacht.sh --schrijf-basis.
 set -u
+export LC_ALL=C.UTF-8   # wv4722: zonder LANG (de pod) ziet grep de ë in pati[eë]nt niet en is de wacht stil groen; CI heeft C.UTF-8
 cd "$(dirname "$0")/.." || exit 1
 PATROON='masker|maskeer|redact|anonimis|anonymis|pseudonim|afscherm|pati[eë]nt.?filter|patient.?filter|privacy.?filter'
 BASIS=test/filterwacht-basis.txt
