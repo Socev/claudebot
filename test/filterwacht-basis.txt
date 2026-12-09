@@ -37,6 +37,7 @@
 7 personeelsscherm.js
 4 run.sh
 32 secondbrain.js
+1 seintje-onderwerp.js # naar derden: vergrendelscherm/horloge (anderen in spreekkamer en auto) — geen namen van derden, geen bedragen (David Ja K4, 9-12); de regel zelf zegt 'verder niets afschermen' voor David (wv4740)
 128 server.js # +1 = commentaar 'geen patiëntfilter' (juist géén filter); basis eerder zonder LANG geteld, ë niet herkend (wv4722)
 36 socev-loper.js
 17 socev-rechten.sh
