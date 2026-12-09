@@ -715,6 +715,10 @@ jobs:
       - name: "gmail-opdracht kring (wv4720, B4d)"
         if: ${{ !cancelled() }}
         run: node --test test/gmail-opdracht-kring.test.js
+      # wv4723 (systeemreview C2): Terugdraaien per regel onder Socev besloot zelf (+ de Stop-route van A2, wv4697).
+      - name: "besloot zelf: Stop en Terugdraaien (wv4697 A2, wv4723 C2)"
+        if: ${{ !cancelled() }}
+        run: node --test test/kaarten-a2.test.js test/terugdraaien-c2.test.js
       # wv2991: OVIS Personeelsscherm fase 0 — proefscherm tekenen, koppelen met IP-eis, intrekken, tik en meldingen (nep-D1, nep-Cloudflare).
       - name: "personeelsscherm (wv2991, OVIS Personeelsscherm fase 0)"
         if: ${{ !cancelled() }}
