@@ -139,7 +139,7 @@ const POD = [
     model: 'geen', hartslag: ['syncthing'], uitkomst: 'vault op de apparaten', uitzetbaar: false, bron: 'server.js (wv1277)' },
   { id: 'pot-verzending', klokken: ['server.js:potVzTik'], naam: 'POT-verzending (SLOEL-nota\'s)', soort: 'routine', trigger: 'pod', rooster: 'op de verzenddatum die David koos',
     model: 'geen', hartslag: [], uitkomst: 'één mail per nota naar het factuuradres (grondwet 1, uitzondering)', bron: 'server.js potVzTik' },
-  { id: 'app-meldingen', klokken: ['server.js:appPushMeldTik'], naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',
+  { id: 'app-meldingen', klokken: ['server-delen/meldingen-fase3.js:appPushMeldTik'], naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',
     model: 'geen', hartslag: [], uitkomst: 'seintje op de telefoon', uitzetbaar: false, bron: 'server.js appPushMeldTik' },
   // wv3190 (DM12, 16-11-2026): pod-klokken en weekreeksen in de werkvoorraad die al stempelden zonder werker
   { id: 'beleggen-nieuws', klokken: ['server.js:beleggenNieuwsTik'], naam: 'OVIS Beleggen (nieuws ophalen + weekbericht)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke dag 06:40 (ophalen), zondag 09:00 (weekronde)',
@@ -173,6 +173,10 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'labels in Gmail zoals Socev ze zette', bron: 'server-delen/gmail-labels.js rolPrimair' },
   { id: 'aix-ronde', klokken: ['server-delen/ideeenbeurs.js:rolPrimair'], naam: 'Ideeënbeurs → AIX (uur- en weekronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elk uur; weekronde zondag vanaf 11:00',
     model: 'geen', hartslag: [], uitkomst: 'AIX-ronde; box-rij', bron: 'server-delen/ideeenbeurs.js rolPrimair' },
+  { id: 'intake-tik', klokken: ['server-delen/intake-facturen.js:intakeTik'], naam: 'OVIS Intake (router: wat de Facturen-app wil weten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min (eerste na 2 min)',
+    model: 'geen', hartslag: [], uitkomst: 'intake-routerstand bij', bron: 'server-delen/intake-facturen.js intakeTik' },
+  { id: 'lessen-box', klokken: ['server-delen/intake-facturen.js:lessenBoxTik'], naam: 'Werklessen naar de box', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 15 min (eerste na 2,5 min)',
+    model: 'geen', hartslag: [], uitkomst: 'box-rij bij een nieuwe werkles', bron: 'server-delen/intake-facturen.js lessenBoxTik' },
   { id: 'holdinglener-tik', klokken: ['server-delen/holdinglener.js:holdinglenerTik'], naam: 'OVIS HoldingLener (bank-stip en rente)', soort: 'wachter', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke 15 min; één ronde per vak na 07:30 en na 18:30 (tot 22:00), ECB-rente eens per dag',
     model: 'geen', hartslag: [], uitkomst: 'Voor jou-kaart bij een gemiste termijn of rentewijziging (holdinglener-rood-, holdinglener-rente-), box-rij bij een verouderde ECB-reeks',
     bron: 'server-delen/holdinglener.js holdinglenerTik → holdinglener.js (wv4441, wv4445; klok geduid in wv4733)' },
@@ -255,6 +259,7 @@ const OVERIG = [
 // klokken-handwerk.txt (van vóór 9-12, mag alleen krimpen). Toets: node tools/klokken.js --toets (CI + snelle kern). Een klok die op een
 // tijdstip of rooster iets doet voor David of het systeem is een werker, geen huishouden.
 const KLOK_INTERN = {
+  'server-delen/mailman.js:mailmanContactVers': 'contactenlijst van de MailMan-poort vers houden (elk uur, na een fout elke 5 min)',   // wv4735: was handwerk
   'bank-lezer.js:fs.utimesSync': 'slotbestand vers houden zolang een bankronde loopt',
   'beurt-stappen.js:tik': 'stappen van een lopende beurt volgen',
   'codex-mk.js:dood': 'wachthond van een lopende Codex-run',

@@ -25,11 +25,8 @@ server.js:hartslagAlarmTik
 server.js:herinneringenTik
 server.js:herinneringenVerhaalTik
 server.js:huTik
-server.js:intakeTik
 server.js:koppelTik
-server.js:lessenBoxTik
 server.js:loketAvondTik
-server.js:mailmanContactVers
 server.js:mailmanTik
 server.js:mapTik
 server.js:meldOpnieuwTik
