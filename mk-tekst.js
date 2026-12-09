@@ -297,7 +297,26 @@ function lijnenDrift(o) {
   return uit;
 }
 
-module.exports = { GRONDWET, LIJNEN, OMLIJSTING, MK_INSTRUCTIE, UITSLUIT_OVERAL, instructie, geheugenToets, args, blokUitPagina, grondwetDrift, lijnenDrift };
+// wv4715 (systeemreview B2b, 9-12-2026): een mk-rij krijgt grondwet-blok.txt vóór zijn opdracht (werkvoorraad.py met_blok, pod-rijen), terwijl
+// de vaste tekst (--append-system-prompt) dezelfde Grondwet-kern en Davids lijnen al letterlijk bevat: ± 4,2k tekens dubbel per rij. Alleen een
+// blok dat exact gelijk is aan de constante gaat eruit (eerste treffer), vervangen door één regel. Alleen voor de argv van een mk-run; de
+// databank, /result en jobs houden de volledige prompt. Geen treffer = prompt ongewijzigd. { prompt, weg: ['grondwet', 'lijnen'] }
+const ONTDUBBEL_REGEL = {
+  grondwet: '(Grondwet-kern v1: staat letterlijk in je vaste tekst; hier weggelaten om hem niet twee keer te lezen.)',
+  lijnen: '(Davids lijnen v1: staan letterlijk in je vaste tekst; hier weggelaten.)'
+};
+function ontdubbel(prompt) {
+  let p = String(prompt == null ? '' : prompt);
+  const weg = [];
+  [['grondwet', GRONDWET], ['lijnen', LIJNEN]].forEach(function (x) {
+    const blok = '```\n' + x[1] + '\n```';
+    const i = p.indexOf(blok);
+    if (i >= 0) { p = p.slice(0, i) + ONTDUBBEL_REGEL[x[0]] + p.slice(i + blok.length); weg.push(x[0]); }
+  });
+  return { prompt: p, weg: weg };
+}
+
+module.exports = { GRONDWET, LIJNEN, OMLIJSTING, MK_INSTRUCTIE, UITSLUIT_OVERAL, instructie, geheugenToets, args, blokUitPagina, grondwetDrift, lijnenDrift, ontdubbel };
 
 // CLI: node mk-tekst.js toets [geheugenpad]   |   node mk-tekst.js args mk|smal [vault] [geheugenpad]
 if (require.main === module) {

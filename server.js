@@ -329,7 +329,7 @@ const CODEX_MK_VERBRUIK = serverPad('codex_verbruik', process.env.CODEX_VERBRUIK
 const CODEX_MK_BEWAAR = serverPad('codex_mk_uitkomst', process.env.CODEX_MK_UITKOMST_DIR, '/opt/data/scripts-staat/codex-mk-uitkomst', serverProefDeel('codex-mk-uitkomst'));
 const WERKVOORRAAD_PY = process.env.WERKVOORRAAD_PY || '/opt/data/mk-scripts/werkvoorraad.py';
 const terraSleutels = Object.create(null);   // jobsleutel (GET /mk/n8n-lees) → job-id, alleen zolang die Terra-run loopt
-const mkTekstStand = { mk_runs: 0, smal_runs: 0, zonder_geheugen: 0, geheugen: MK_TEKST ? null : 'dicht: module ontbreekt', geheugen_t: null, drift: null, drift_t: 0 };
+const mkTekstStand = { mk_runs: 0, smal_runs: 0, zonder_geheugen: 0, ontdubbeld: 0, geheugen: MK_TEKST ? null : 'dicht: module ontbreekt', geheugen_t: null, drift: null, drift_t: 0 };
 let mkTekstLaatsteReden = '';
 const mkTekstBoxDag = {};
 // Box-rij (hooguit 1x/dag per soort): mk-tekst.js ontbreekt, of het eigen geheugen is niet in orde (Fable diffreview wv1001 #1).
@@ -384,7 +384,7 @@ function mkTekstHealth() {
     catch (e) { mkTekstStand.lijnen = { drift: true, fout: 'niet te meten' }; }
   }
   return { module: !!MK_TEKST, geheugen_pad: MK_GEHEUGEN, geheugen: mkTekstStand.geheugen, geheugen_t: mkTekstStand.geheugen_t, mk_runs: mkTekstStand.mk_runs,
-    smal_runs: mkTekstStand.smal_runs, zonder_geheugen: mkTekstStand.zonder_geheugen, grondwet_drift: mkTekstStand.drift ? !!mkTekstStand.drift.drift : null,
+    smal_runs: mkTekstStand.smal_runs, zonder_geheugen: mkTekstStand.zonder_geheugen, ontdubbeld: mkTekstStand.ontdubbeld, grondwet_drift: mkTekstStand.drift ? !!mkTekstStand.drift.drift : null,
     grondwet: mkTekstStand.drift, lijnen: mkTekstStand.lijnen || null };
 }
 const managersPoortBoxDag = {};
@@ -1681,6 +1681,10 @@ function runClaude(prompt, sessionId, outdir, cwd, model, opts) {
     if (opts && opts.disallowedTools) args.push('--disallowedTools', opts.disallowedTools);
     if (opts && opts.advisor) args.push('--advisor', opts.advisor);   // wv479: alleen achtergrondagents, waarde al getoetst (ontleedAdviseur)
     args.push.apply(args, mkTekstArgs(opts));   // wv1001: welke instructiebestanden en welk geheugen (opts.tekst mk | smal)
+    // wv4715: grondwet en Davids lijnen staan in de vaste mk-tekst; het letterlijk gelijke blok vooraan in een rij-opdracht hoeft niet nog eens
+    if (opts && opts.tekst === 'mk' && MK_TEKST && typeof MK_TEKST.ontdubbel === 'function') {
+      try { const o = MK_TEKST.ontdubbel(prompt); if (o.weg.length) { prompt = o.prompt; mkTekstStand.ontdubbeld++; } } catch (e) { logError('mk-ontdubbel', e); }
+    }
     args.push('--', prompt);
     const extra = { OUTDIR: outdir };
     if (model) extra.ANTHROPIC_MODEL = model;

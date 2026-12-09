@@ -182,6 +182,21 @@ Promise.all([ctx2.runBrein('codex', 'p', '', '/o', V, '', { tekst: 'mk' }), ctx2
     pa.indexOf('runOpts.tekst =') < pa.indexOf('await runMetFallback('));
   const rc = stuk('function runClaude(', '\n}\n');
   toets('runClaude: mkTekstArgs vóór het prompt-scheidingsteken', rc.indexOf('mkTekstArgs(opts)') > 0 && rc.indexOf('mkTekstArgs(opts)') < rc.indexOf("args.push('--', prompt)"));
+  // wv4715: grondwet en lijnen één keer (vaste tekst), het gelijke blok uit de rij-opdracht weg; alleen exacte treffer, alleen mk
+  const blokTekst = '```\n' + M.GRONDWET + '\n```\n\n```\n' + M.LIJNEN + '\n```\n\nREVIEW (…)\n---\nBouw punt X.\n[Werkvoorraad, item wv1] SLOTREGEL';
+  const od = M.ontdubbel(blokTekst);
+  toets('ontdubbel: grondwet en lijnen weg, één regel ervoor in de plaats', od.weg.join(',') === 'grondwet,lijnen' && od.prompt.indexOf('GRONDWET-KERN v1 — geldt') < 0 &&
+    od.prompt.indexOf('DAVIDS LIJNEN v1 —') < 0 && /Grondwet-kern v1: staat letterlijk in je vaste tekst/.test(od.prompt), od);
+  toets('ontdubbel: opdracht, slotregel en scheiding blijven byte-gelijk', od.prompt.endsWith('REVIEW (…)\n---\nBouw punt X.\n[Werkvoorraad, item wv1] SLOTREGEL') && blokTekst.length - od.prompt.length > 3500,
+    blokTekst.length - od.prompt.length);
+  const afwijk = blokTekst.replace('1. NIETS NAAR BUITEN.', '1. NIETS NAAR  BUITEN.');
+  const od2 = M.ontdubbel(afwijk);
+  toets('ontdubbel: afwijkende grondwet blijft staan (alleen exact gelijk), lijnen wel weg', od2.weg.join(',') === 'lijnen' && od2.prompt.indexOf('1. NIETS NAAR  BUITEN.') >= 0, od2.weg);
+  toets('ontdubbel: zonder blok ongewijzigd, ook null', M.ontdubbel('Gewone opdracht').prompt === 'Gewone opdracht' && M.ontdubbel('x').weg.length === 0 && M.ontdubbel(null).prompt === '');
+  try { const echt = fs.readFileSync('/opt/data/mk-scripts/grondwet-blok.txt', 'utf8');
+    toets('ontdubbel: het echte grondwet-blok.txt raakt beide', M.ontdubbel(echt + '\n---\nx').weg.length === 2); } catch (e) { console.log('(geen /opt/data/mk-scripts/grondwet-blok.txt: echte-bloktoets overgeslagen)'); }
+  toets('runClaude: ontdubbel alleen bij tekst mk en vóór het prompt-scheidingsteken', /if \(opts && opts\.tekst === 'mk' && MK_TEKST && typeof MK_TEKST\.ontdubbel === 'function'\)/.test(rc) &&
+    rc.indexOf('MK_TEKST.ontdubbel(prompt)') > rc.indexOf('mkTekstArgs(opts)') && rc.indexOf('MK_TEKST.ontdubbel(prompt)') < rc.indexOf("args.push('--', prompt)"));
   const ag = stuk('function autoGrondwet()', '\n}\n');
   toets('autoGrondwet leest de vault niet meer', ag.indexOf('readFileSync') < 0 && ag.indexOf('MK_TEKST') > 0);
   toets('/health heeft mk_tekst', /mk_tekst: mkTekstHealth\(\)/.test(src));
