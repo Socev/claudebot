@@ -6121,7 +6121,7 @@ function appTeller(soort, max, venster) {
 // wv3084: in welke algemene teller een app-verzoek telt (null = geen: concept en seintje-stand hebben een eigen grens; wv159, wv804)
 function appGrensSoort(m, p) {
   const r = m + ' ' + p;
-  if (r === 'POST /app/concept' || r === 'GET /app/seintje-stand') return null;
+  if (r === 'POST /app/concept' || r === 'GET /app/seintje-stand' || r === 'POST /app/seintje-later') return null;   // wv4740: Later heeft een eigen teller
   return APP_LICHTE_ROUTES.has(r) ? 'licht' : 'alles';
 }
 // wv3084: hoeveel seconden tot er in deze teller weer plek is (het oudste verzoek valt uit het venster); minstens 1
@@ -13470,7 +13470,7 @@ async function appVjSeintTik(nu, terugvalM) {
     const klaar = function (extra) { appSchrijfJson(APP_VJ_SEINT_PAD, Object.assign({ moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() }, extra || {})); };
     if (!zin || !vjGroep.ZIN_RE.test(zin)) { klaar(); return { zin: null }; }
     appStaat.vjSeintZin = { zin: zin, op: nu };
-    const r = await appPushAlle('antwoord', 'voor jou ' + vjMoment.momentTekst(m, nu), function (id) { return appPushMag(id); }, { soort: 'voorjou' });
+    const r = await appPushAlle('antwoord', 'voor jou ' + vjMoment.momentTekst(m, nu), function (id) { return appPushMag(id); }, { soort: 'voorjou', onderwerp: SOW() && zin.length <= 40 ? zin : undefined, later: SOW() ? { kanaal: null } : undefined });   // wv4740: Later = over een uur nog eens
     // Codex wv4471 MOET 2: pas als verwerkt noteren als minstens één apparaat het seintje kreeg (of er geen apparaat is); mislukt alles, dan
     // probeert de volgende tik (elke minuut, binnen 5 min na het moment) het opnieuw
     const ok = r.filter(function (x) { return x && x.ok; }).length;
@@ -17160,17 +17160,92 @@ function SS() {
   if (SEINTJE_SOORT_MOD === undefined) { try { SEINTJE_SOORT_MOD = require(path.join(__dirname, 'seintje-soort.js')); } catch (e) { logError('seintje-soort', e); SEINTJE_SOORT_MOD = null; } }
   return SEINTJE_SOORT_MOD;
 }
-function appSeintjeSoortNoteer(id, soort) {
+function appSeintjeSoortNoteer(id, soort, info) {
   const m = SS();
   if (!m || !m.geldig(soort)) return;
   const st = appStaat.seintjeSoort || (appStaat.seintjeSoort = {});
-  st[id] = m.noteer(st[id], soort, Date.now());
+  st[id] = m.noteer(st[id], soort, Date.now(), info || undefined);   // wv4740: info = { ow, later }
 }
 function appSeintjeSoortHaal(id) {
   const m = SS();
   const st = appStaat.seintjeSoort || {};
   if (!m || !st[id]) return null;
   return m.haal(st[id], Date.now());
+}
+// ── wv4740 (systeemreview K4, David Ja 9-12-2026): onderwerp en Later-knop bij een seintje uit zichzelf (seintje-onderwerp.js). ──
+// Terug zonder uitrol: bestand /opt/data/seintje-onderwerp-uit = geen onderwerp en geen Later (het seintje zoals voor K4).
+let SEINTJE_ONDERWERP_MOD;
+const SEINTJE_ONDERWERP_UIT = '/opt/data/seintje-onderwerp-uit';
+const APP_SEINTJE_LATER_MS = 60 * 60 * 1000;        // Later = over een uur nog eens (in 23–07: 07:00)
+const APP_SEINTJE_LATER_GELDIG_MS = 6 * 3600 * 1000; // = APP_PUSH_TTL_S: zolang kan het seintje op het scherm staan
+const APP_SEINTJE_LATER_PER_UUR = 6;
+function SOW() {
+  if (fs.existsSync(SEINTJE_ONDERWERP_UIT)) return null;
+  if (SEINTJE_ONDERWERP_MOD === undefined) { try { SEINTJE_ONDERWERP_MOD = require(path.join(__dirname, 'seintje-onderwerp.js')); } catch (e) { logError('seintje-onderwerp', e); SEINTJE_ONDERWERP_MOD = null; } }
+  return SEINTJE_ONDERWERP_MOD;
+}
+// Namenlijst (contacten + medewerkers, zelfde bron als docs-delen.js) alleen voor een expliciet onderwerp-veld; onleesbaar = null (fail-closed).
+function seintjeNamen() {
+  const O = SOW();
+  if (!O) return null;
+  return O.namenUitCache(function () {
+    return O.bouwNamen(VAULT, function (x) { return VV().lees(x, 'utf8'); }, require(path.join(__dirname, 'docs-delen.js')).bouwNamen);
+  });
+}
+// Bij aankomst van een bericht: onderwerp (≤ 40) en of Later mag. Later mag niet bij storing/dringend, en niet als het bericht een vraag of
+// knoppen heeft met een gevoelige handeling (zelfde klasse als de vingerafdruk, wv4738). Fout = geen onderwerp, geen Later.
+function seintjeOnderwerpBij(bron, klasse, soort, tekst, veld, knoppen) {
+  const O = SOW();
+  if (!O) return null;
+  try {
+    const o = O.onderwerp({ bron: bron, tekst: tekst, onderwerp: typeof veld === 'string' ? veld.slice(0, 200) : undefined }, typeof veld === 'string' && veld.trim() ? seintjeNamen() : null);
+    const handeling = soort === 'vraag' || !!knoppen;
+    const later = O.laterMag({ bron: bron, klasse: klasse, tekst: tekst }, function (t) { return handeling ? (appVraagHandeling(t) || appGevoelig(t)) : null; });
+    return { ow: o.tekst, via: o.via, later: later };
+  } catch (e) { logError('seintje-onderwerp', e); return null; }
+}
+// Eén eenmalig Later-token per seintje per apparaat (alleen in het geheugen; herstart = Later vervalt, het bericht staat in de app).
+function appSeintjeLaterToken(apparaat, info) {
+  const st = appStaat.seintjeLater || (appStaat.seintjeLater = {});
+  const nu = Date.now();
+  Object.keys(st).forEach(function (k) { if (nu - st[k].op > APP_SEINTJE_LATER_GELDIG_MS) delete st[k]; });
+  const t = crypto.randomBytes(16).toString('hex');
+  st[t] = { apparaat: apparaat, op: nu, kanaal: info.kanaal || null, soort: info.soort, ow: info.ow, doel: info.doel || undefined };
+  return t;
+}
+function appSeintjeLaterTijd(nu) {
+  const t = nu + APP_SEINTJE_LATER_MS;
+  const u = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)));
+  if (u >= 23 || u < 7) return nu + berichtTot7(nu);
+  return t;
+}
+// POST /app/seintje-later (alleen apparaatcookie, zoals de stand: de service worker heeft geen sessie). Verandert niets aan een kaart of
+// bericht: plant één herhaalseintje (zelfde onderwerp) dat alleen komt als David intussen niets in de app deed en het kanaal niet zag.
+function appSeintjeLater(req, res, reg, d) {
+  res._app.stil = true;
+  const a = appApparaat(req, reg);
+  if (!a) return appWeiger(res, 401, 'onbekend apparaat', 'seintje-later apparaat');
+  res._app.apparaat = a.id;
+  const tl = 'seintje-later:' + a.id;
+  if (!appStaat.tellers[tl]) appStaat.tellers[tl] = [];
+  if (!appTeller(tl, APP_SEINTJE_LATER_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens seintje-later');
+  const tok = String((d && d.t) || '');
+  const st = appStaat.seintjeLater || {};
+  const x = /^[a-f0-9]{32}$/.test(tok) && Object.hasOwn(st, tok) ? st[tok] : null;
+  if (!x || x.apparaat !== a.id || Date.now() - x.op > APP_SEINTJE_LATER_GELDIG_MS) return appWeiger(res, 404, 'dit seintje kan niet meer op later', 'seintje-later token');
+  delete st[tok];   // eenmalig
+  const nu = Date.now(), om = appSeintjeLaterTijd(nu);
+  const tm = setTimeout(function () {
+    if (fs.existsSync(APP_UIT)) return;
+    let gezien = appLaatsteInvoer() > nu;
+    if (!gezien && x.kanaal) { try { gezien = berichtGezienDoorDavid(x.kanaal, nu); } catch (e) {} }
+    if (gezien) { appAudit({ route: 'push-stil', m: 'POST', status: 0, apparaat: a.id, reden: 'later gezien' }); return; }
+    appPushStuur(a.id, 'later ' + String(x.kanaal || x.soort || '').slice(0, 30), null, { soort: x.soort, onderwerp: x.ow, later: { kanaal: x.kanaal }, doel: x.doel })
+      .catch(function (e) { logError('app-push', e); });
+  }, Math.max(1000, om - nu));
+  if (tm && tm.unref) tm.unref();
+  appAudit({ route: 'seintje-later', m: 'POST', status: 200, apparaat: a.id, reden: 'later ' + new Date(om).toISOString().slice(11, 16) + 'Z' });
+  return appStuur(res, 200, { ok: true, om: new Date(om).toISOString() });
 }
 // Eén seintje naar één apparaat. Alleen naar een actief apparaat uit het register, nooit tijdens een noodstop.
 // wv804 (ontwerp § 5): poets = {voor: iso}: een lege push (TTL 600, Urgency low, Topic socev) die een nog niet bezorgd echt seintje
@@ -17203,7 +17278,11 @@ async function appPushStuur(id, reden, poets, extra) {
   const po = appStaat.pushOnderweg || (appStaat.pushOnderweg = {});
   if (!poets) po[id] = (po[id] || 0) + 1;
   const soort = !poets && extra && SS() && SS().geldig(extra.soort) ? extra.soort : undefined;   // wv4121
-  if (soort) appSeintjeSoortNoteer(id, soort);   // vóór de fetch, zoals onderweg
+  // wv4740 (K4): onderwerp en Later-token alleen bij een seintje uit zichzelf (extra.onderwerp); een antwoord op Davids vraag noteert zonder
+  if (soort) {
+    const ow = SOW() && extra && typeof extra.onderwerp === 'string' && extra.onderwerp ? extra.onderwerp.slice(0, 41) : null;
+    appSeintjeSoortNoteer(id, soort, ow ? { ow: ow, later: extra.later ? appSeintjeLaterToken(id, { kanaal: extra.later.kanaal, soort: soort, ow: ow, doel: extra.doel }) : undefined } : null);
+  }
   try {
     // meldingen: kort houdbaar en niet dringend, zodat een telefoon die offline was niet na 22:00 alsnog zoemt (K6)
     const meld = reden === 'meldingen';
@@ -17425,6 +17504,7 @@ function handleApp(req, res) {
       const verder = function (slotKlaar) {
         if (route === 'GET /app/status') return appStatus(req, res, reg, lichaam);
         if (route === 'GET /app/seintje-stand') return appSeintjeStand(req, res, reg);   // wv804: alleen apparaatcookie (service worker)
+        if (route === 'POST /app/seintje-later') return appSeintjeLater(req, res, reg, d);   // wv4740 (K4): alleen apparaatcookie (service worker), eigen teller
         if (route === 'POST /app/koppel/code') return appKoppelCode(req, res, reg);
         if (route === 'POST /app/koppel/aanvraag') return appKoppelAanvraag(req, res, reg, d);
         if (route === 'GET /app/koppel/stand') return appKoppelStand(req, res);
@@ -18748,6 +18828,14 @@ async function berichtPushNu(kanaal, ids) {
   let soort;   // wv4121: vraag gaat voor; dringend zonder vraag = storing (zie seintje-soort.js)
   try { const ss = SS(), idx = berichtIndex(); soort = ss ? ss.soortVanBerichten(kanaal, (ids || []).map(function (id) { return idx[id]; })) : undefined; } catch (e) { logError('seintje-soort', e); }
   const extra = doel || soort ? { doel: doel || undefined, soort: soort } : undefined;
+  // wv4740 (K4): onderwerp (vast sjabloon per bron, ≤ 40) en Later alleen als elk bericht in de bundel Later toestaat
+  try {
+    const O = SOW(), idx = berichtIndex(), rijen = (ids || []).map(function (id) { return idx[id]; }).filter(Boolean);
+    if (O && extra && rijen.length) {
+      const ow = O.bundel(rijen);
+      if (ow) { extra.onderwerp = ow; if (rijen.every(function (r) { return r.ow_later === true; })) extra.later = { kanaal: kanaal }; }
+    }
+  } catch (e) { logError('seintje-onderwerp', e); }
   try { uit = await appPushAlle('antwoord', 'antwoord ' + kanaal, function (id) { return appPushMag(id); }, extra); } catch (e) { logError('bericht-push', e); gooide = true; }   // wv804: alleen-Pixel
   const verstuurd = uit.filter(function (r) { return r && r.ok; }).length;
   // wv292 (Fable wv263 #7): faalden alle pushdiensten, dan het volgende bericht niet bundelen (n8n ziet het dan na 1 min)
@@ -18924,6 +19012,7 @@ async function berichtNieuw(res, d) {
   if (typeof d.tekst !== 'string' || !d.tekst.trim()) return berichtStuur(res, 400, { ok: false, fout: 'geen tekst' });
   if (d.tekst.length > BERICHT_TEKST_MAX) return berichtStuur(res, 413, { ok: false, fout: 'tekst langer dan ' + BERICHT_TEKST_MAX, terugval: true });
   if (d.knoppen !== undefined && typeof d.knoppen !== 'boolean') return berichtStuur(res, 400, { ok: false, fout: 'knoppen is true of false' });
+  if (d.onderwerp !== undefined && (typeof d.onderwerp !== 'string' || d.onderwerp.length > 200)) return berichtStuur(res, 400, { ok: false, fout: 'onderwerp is tekst (hooguit 200 tekens)' });   // wv4740
   if (d.sleutel !== undefined && (typeof d.sleutel !== 'string' || !d.sleutel || d.sleutel.length > 200)) return berichtStuur(res, 400, { ok: false, fout: 'ongeldige sleutel' });
   if (d.agent_job !== undefined && d.agent_job !== '' && !APP_JOB_RE.test(String(d.agent_job))) return berichtStuur(res, 400, { ok: false, fout: 'ongeldige agent_job' });
   // wv4128 (3C29): een gemiste managerronde (zin van n8n) onthouden voor de kaart bij "te laat"; alleen kanaal machinekamer, nooit blokkerend
@@ -19061,6 +19150,8 @@ async function berichtNieuw(res, d) {
     return berichtStuur(res, 500, { ok: false, fout: 'app-log niet schrijfbaar', terugval: true });
   }
   idx[id] = { t: t, kanaal: doelKanaal, bron: bron, klasse: klasse, soort: soort, sleutel: sl || undefined, vraag_hash: vraag ? vraag.hash : undefined, agent_job: agentJob, push: null, getikt: null, knoppen: d.knoppen === true };
+  { const sow = seintjeOnderwerpBij(bron, klasse, soort, tekst, d.onderwerp, d.knoppen === true || !!ag);   // wv4740 (K4)
+    if (sow) { idx[id].ow = sow.ow; idx[id].ow_via = sow.via; idx[id].ow_later = sow.later === true; } }
   const plan = berichtPushPlan(id, kanaal, klasse, seintje);   // bewaart de index
   if (!idx[id].push) berichtIndexBewaar();
   const gewenst = berichtPushGewenst();

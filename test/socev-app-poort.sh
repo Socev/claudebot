@@ -534,7 +534,7 @@ const ctxGlobals = (o) => Object.assign({ require, fs, path, crypto, Buffer, con
   reqPath: (req) => { const u = req.url || ''; const i = u.indexOf('?'); return i === -1 ? u : u.slice(0, i); } }, o || {});
 const ctx = vm.createContext(ctxGlobals());
 const CTX_LOG0 = { schrijfLog: ctx.schrijfLog, nu: ctx.nu, velden: ctx.velden };   // wv4320: secties die ze tijdelijk vervangen, zetten deze terug (niet delete)
-vm.runInContext(blok + '\n;globalThis.__h = { berichtVraagOpKaart, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
+vm.runInContext(blok + '\n;globalThis.__h = { berichtVraagOpKaart, appSeintjeSoortNoteer, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
 { const a2 = src.indexOf('// ── Sleutelportaal'), b2 = src.indexOf('// ── einde sleutelportaal');
   if (a2 < 0 || b2 < 0) { console.log('ROOD: sleutelportaalblok niet gevonden'); process.exit(1); }
   vm.runInContext(src.slice(a2, b2) + '\n;globalThis.__sp = { spSchrijfTaak, spStaat };', ctx, { filename: 'server.js#sleutelportaal' }); }
@@ -7199,6 +7199,73 @@ async function bewijs(o) {
         await aanwezig(LT); rDD = await gezienDD(LT, 'hoofd');
         await slaap(150);
         toets('23d wv804 M3 Pixel vroeg nooit seintje-stand (oude SW): geen poets-push', rDD.j.door_david === true && pix().length === 1 && poetsen().length === 0, JSON.stringify([pix().length, poetsen().length]));
+
+        // ── wv4740 (systeemreview K4): onderwerp + Later bij een seintje uit zichzelf. Verzonnen namen en bedragen. ──
+        {
+          // de modules kunnen eerder (vóór __dirname gezet was) als 'ontbreekt' onthouden zijn: opnieuw laden uit deze werkboom
+          vm.runInContext('SEINTJE_SOORT_MOD = undefined; SEINTJE_ONDERWERP_MOD = undefined;', ctx);
+          toets('23k4 wv4740 modules laadbaar in de toets', vm.runInContext('!!SS() && !!SOW()', ctx), logs.filter((l) => /seintje/.test(l)).join(' | '));
+          zetPJ((p) => { p.apparaten[pId].sw_vraagt = new Date().toISOString(); });
+          H.appStaat.tellers['seintje-stand:' + pId] = undefined;
+          H.appStaat.seintjeSoort = {};
+          const later = (jar, t) => vraag('POST', '/app/seintje-later', { t: t }, { pot: jar });
+          const GEEN = /Pietje|Puk|Jansma|€|12,50|25,-|190/;
+          await rust(); await slaap(350); pushes.length = 0;
+          await bq('/bericht', B({ kanaal: 'hoofd', bron: 'pakjes', tekst: '📦 Pakje van Pietje Puk is bezorgd. Kosten € 12,50.' }));
+          await slaap(BUNDEL23 + 300);
+          let r4 = await stand(P.jar);
+          const ow4 = r4.j.onderwerpen && r4.j.onderwerpen.antwoord, tk4 = r4.j.later && r4.j.later.antwoord;
+          toets('23k4 wv4740 bron-bericht pakjes: stand geeft onderwerp uit het sjabloon (geen naam, geen bedrag) + Later-token', pix().length === 1 && ow4 === 'Pakje is bezorgd' && /^[a-f0-9]{32}$/.test(String(tk4)) && !GEEN.test(JSON.stringify(r4.j)), JSON.stringify([pix().length, r4.j]));
+          // vrije tekst van Socev (socev-spreekt) komt nooit op het scherm: groepswoord
+          await rust(); await slaap(350); pushes.length = 0;
+          await bq('/bericht', B({ kanaal: 'hoofd', bron: 'socev-spreekt', tekst: 'Gesprek met jansma over 25,- en £50 staat klaar.' }));
+          await slaap(BUNDEL23 + 300);
+          let r5 = await stand(P.jar);
+          toets('23k4 wv4740 vrije tekst (socev-spreekt) -> alleen het groepswoord "Socev"; nooit naam of bedrag in de stand', r5.j.onderwerpen && r5.j.onderwerpen.antwoord === 'Socev' && !GEEN.test(JSON.stringify(r5.j)) && !/£/.test(JSON.stringify(r5.j)), JSON.stringify(r5.j));
+          // expliciet onderwerp-veld met een naam in kleine letters of een bedrag (Codex MOET 1/2): namenlijst niet leesbaar in de toets = fail-closed
+          await rust(); await slaap(350); pushes.length = 0;
+          await bq('/bericht', B({ kanaal: 'hoofd', bron: 'nieuwsbrief', onderwerp: 'gesprek met jan', tekst: 'iets' }));
+          await slaap(BUNDEL23 + 300);
+          let r6 = await stand(P.jar);
+          toets('23k4 wv4740 expliciet onderwerp zonder leesbare namenlijst -> groepswoord (fail-closed)', r6.j.onderwerpen && r6.j.onderwerpen.antwoord === 'Nieuwsbrieven', JSON.stringify(r6.j));
+          let rb = await bq('/bericht', B({ kanaal: 'hoofd', bron: 'nieuwsbrief', onderwerp: 12, tekst: 'x' }));
+          toets('23k4 wv4740 onderwerp geen tekst -> 400', rb.status === 400, JSON.stringify(rb.j));
+          // Later: verkeerd token, ander apparaat, goed, hergebruik
+          let l1 = await later(P.jar, 'a'.repeat(32));
+          let l2 = await later(LT, tk4 || 'x');
+          let l3 = await later(P.jar, tk4 || 'x');
+          let l4 = await later(P.jar, tk4 || 'x');
+          toets('23k4 wv4740 Later: onbekend token 404, ander apparaat 404, eigen token 200 (plant), hergebruik 404', l1.status === 404 && l2.status === 404 && l3.status === 200 && !!l3.j.om && l4.status === 404, JSON.stringify([l1.status, l2.status, l3.status, l3.j, l4.status]));
+          let l5 = await vraag('POST', '/app/seintje-later', { t: tk4 }, {});
+          toets('23k4 wv4740 Later zonder apparaatcookie -> 401', l5.status === 401, JSON.stringify([l5.status]));
+          // gevoelige vraag (agenda/versturen) of storing: geen Later-token, wel onderwerp
+          await rust(); await slaap(350); pushes.length = 0;
+          await bq('/bericht', B({ kanaal: 'hoofd', bron: 'agenda', soort: 'vraag', knoppen: true, tekst: 'Bevestig in je agenda:\nAfspraak met Pietje Puk verplaatsen naar vrijdag?' }));
+          await slaap(BUNDEL23 + 300);
+          let r7 = await stand(P.jar);
+          toets('23k4 wv4740 gevoelige vraag (agenda verplaatsen): onderwerp "Bevestig in je agenda", GEEN Later-token', r7.j.onderwerpen && r7.j.onderwerpen.vraag === 'Bevestig in je agenda' && !(r7.j.later && r7.j.later.vraag) && !GEEN.test(JSON.stringify(r7.j)), JSON.stringify(r7.j));
+          await rust(); await slaap(350); pushes.length = 0;
+          await bq('/bericht', B({ kanaal: 'hoofd', bron: 'stiltewachter-david', klasse: 'dringend', tekst: 'Aanvoer stil' }));
+          await slaap(BUNDEL23 + 300);
+          let r8 = await stand(P.jar);
+          const so8 = (r8.j.soorten || [])[0];
+          toets('23k4 wv4740 storing: onderwerp "Aanvoer stil", geen Later', so8 === 'storing' && r8.j.onderwerpen && r8.j.onderwerpen.storing === 'Aanvoer stil' && !(r8.j.later && r8.j.later.storing), JSON.stringify(r8.j));
+          // antwoord op Davids eigen vraag noteert zonder onderwerp: daarna geen onderwerp voor dat soort (vaste tekst zoals vroeger)
+          H.appSeintjeSoortNoteer(pId, 'antwoord');
+          let r9 = await stand(P.jar);
+          toets('23k4 wv4740 seintje zonder onderwerp (antwoord op Davids vraag) wist het onderwerp van dat soort', (r9.j.soorten || []).indexOf('antwoord') >= 0 && !(r9.j.onderwerpen && r9.j.onderwerpen.antwoord) && !(r9.j.later && r9.j.later.antwoord), JSON.stringify(r9.j));
+          // terug zonder uitrol: schakelbestand = geen onderwerp
+          await rust(); await slaap(350); pushes.length = 0;
+          const SOWUIT = '/opt/data/seintje-onderwerp-uit';
+          let kanUit = false; try { fs.writeFileSync(SOWUIT, ''); kanUit = true; } catch (e) {}
+          if (kanUit) {
+            await bq('/bericht', B({ kanaal: 'hoofd', bron: 'pakjes', tekst: 'Pakje van bol is bezorgd.' }));
+            await slaap(BUNDEL23 + 300);
+            const r10 = await stand(P.jar); fs.unlinkSync(SOWUIT);
+            toets('23k4 wv4740 schakelbestand seintje-onderwerp-uit -> geen onderwerp, geen Later', !r10.j.onderwerpen && !r10.j.later, JSON.stringify(r10.j));
+          }
+          H.appStaat.tellers['seintje-stand:' + pId] = undefined;
+        }
 
         // M1: David typt op de laptop maar ziet hoofd niet -> uitstel (hooguit 3×), daarna toch het seintje
         await rust(); await slaap(350); pushes.length = 0;

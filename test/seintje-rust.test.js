@@ -62,7 +62,8 @@ test('server.js: rust in appPushAlle, wachtlus in appPushNaBeurt, eigen antwoord
   assert.match(src, /appPushAlle\('antwoord', 'imagine', function \(id\) \{ return appPushMag\(id\); \}, \{ soort: 'antwoord', rust: false \}\)/);
   // de Voor jou-momenten en berichten krijgen geen rust:false (die mogen rusten)
   const vj = src.slice(src.indexOf('async function appVjSeintTik('), src.indexOf('async function appVjSeintTik(') + 3000);
-  assert.match(vj, /\{ soort: 'voorjou' \}\);/);
+  assert.match(vj, /\{ soort: 'voorjou'[^\n]*\}\);/);   // wv4740: + onderwerp/later
+  assert.doesNotMatch(vj.split('\n').filter((r) => /soort: 'voorjou'/.test(r)).join('\n'), /rust: false/);
   // berichtPushNu: een rust-overslag is niet mislukt
   assert.match(src, /uit\.rust \? \{ rust: uit\.rust \} : \{\}/);
 });

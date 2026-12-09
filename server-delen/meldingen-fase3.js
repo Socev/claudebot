@@ -102,7 +102,8 @@ function appSeintjeStand(req, res, reg) {
     } catch (e) { logError('app-push', e); return appStuur(res, 200, { ok: true, toon: true }); }
     const uit = { ok: true, toon: appSeintjeToon(a.id, s) };
     // wv4121: welke soorten sinds de vorige vraag van deze service worker (alleen vaste woorden; de tekst staat in sw.js)
-    try { const h = appSeintjeSoortHaal(a.id); if (h) { uit.soorten = h.soorten; if (h.herhaal) uit.herhaal = true; } } catch (e) { logError('seintje-soort', e); }
+    // wv4740 (K4): bij een seintje uit zichzelf ook het onderwerp (≤ 40, vast sjabloon) en het eenmalige Later-token per soort
+    try { const h = appSeintjeSoortHaal(a.id); if (h) { uit.soorten = h.soorten; if (h.herhaal) uit.herhaal = true; if (h.onderwerpen) uit.onderwerpen = h.onderwerpen; if (h.later) uit.later = h.later; } } catch (e) { logError('seintje-soort', e); }
     // wv4471: de zin van het Voor jou-seintje (alleen groepsnamen en aantallen; vj-groep.ZIN_RE), hooguit 6 uur oud
     const vz = appStaat.vjSeintZin;
     if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;

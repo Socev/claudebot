@@ -36,13 +36,30 @@ function soortVanBerichten(kanaal, rijen) {
 // Vlak vóór de push: het soort onthouden (vóór de fetch, want de service worker kan de stand al vragen voordat de pushdienst
 // antwoordt). Eén registratie per soort (Codex MOET 1: twintig antwoorden verdringen een vraag niet) met een oplopend volgnummer
 // als cursor (Codex MOET 2: geen gelijke milliseconden). st = { n, gehaald, jongste, per: { soort: { op, n } } }; geeft st terug.
-function noteer(st, soort, nu) {
+// wv4740 (K4): info = { ow, later } van een seintje uit zichzelf: het onderwerp (≤ 40, al door seintje-onderwerp.js) en het eenmalige
+// Later-token. Een seintje zonder info (antwoord op Davids eigen vraag) wist het onderwerp van dat soort: dan de vaste tekst, zoals vroeger.
+function noteer(st, soort, nu, info) {
   st = st && typeof st === 'object' ? st : {};
   if (!st.per || typeof st.per !== 'object') st.per = {};
   if (typeof st.n !== 'number') st.n = 0;
   if (typeof st.gehaald !== 'number') st.gehaald = 0;
-  if (geldig(soort)) { st.n += 1; st.per[soort] = { op: nu, n: st.n }; st.jongste = soort; }
+  if (geldig(soort)) {
+    st.n += 1;
+    st.per[soort] = { op: nu, n: st.n };
+    if (info && typeof info.ow === 'string' && info.ow && info.ow.length <= 41) st.per[soort].ow = info.ow;
+    if (info && typeof info.later === 'string' && /^[a-f0-9]{32}$/.test(info.later)) st.per[soort].later = info.later;
+    st.jongste = soort;
+  }
   return st;
+}
+// wv4740: onderwerp en Later-token bij de soorten die haal() teruggeeft (alleen wat er is)
+function extraBij(st, soorten) {
+  const ow = {}, later = {};
+  (soorten || []).forEach(function (s) { const x = st && st.per && st.per[s]; if (!x) return; if (x.ow) ow[s] = x.ow; if (x.later) later[s] = x.later; });
+  const uit = {};
+  if (Object.keys(ow).length) uit.onderwerpen = ow;
+  if (Object.keys(later).length) uit.later = later;
+  return uit;
 }
 
 // De service worker vraagt de stand: alle soorten die sinds zijn vorige vraag zijn verstuurd (op voorrang, elk één keer). Niets
@@ -53,8 +70,8 @@ function haal(st, nu) {
   const vers = SOORTEN.filter(function (s) { const x = st.per[s]; return x && typeof x.op === 'number' && nu - x.op < BEWAAR_MS; });
   const nieuw = vers.filter(function (s) { return st.per[s].n > (st.gehaald || 0); });
   st.gehaald = typeof st.n === 'number' ? st.n : 0;
-  if (nieuw.length) return { soorten: nieuw, herhaal: false };
-  if (vers.indexOf(st.jongste) >= 0) return { soorten: [st.jongste], herhaal: true };
+  if (nieuw.length) return Object.assign({ soorten: nieuw, herhaal: false }, extraBij(st, nieuw));
+  if (vers.indexOf(st.jongste) >= 0) return Object.assign({ soorten: [st.jongste], herhaal: true }, extraBij(st, [st.jongste]));
   return { soorten: [], herhaal: false };
 }
 
