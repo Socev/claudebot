@@ -29182,6 +29182,20 @@ const boxArchief = (function () {
     } };
   } catch (e) { logError('box-archief', e); return null; }
 })();
+// ── Systeemoverzicht-indelen (wv4729, systeemreview 8-12 C1e): het Systeemoverzicht is sinds 9-12-2026 een kern + archiefpagina's per
+// onderwerp; nieuwe bouwnotities die agents onderaan de kern schrijven, verhuizen elke nacht ongewijzigd naar hun archiefpagina.
+// Waarom en regels in systeemoverzicht.js. Nachtketen-stap systeemoverzicht-indelen (in-process, geen staat; niets te doen = al_gedaan).
+const systeemoverzicht = (function () {
+  const p = path.join(__dirname, 'systeemoverzicht.js');
+  if (!fs.existsSync(p)) return null;
+  try {
+    const m = require(p);
+    return { ronde: function (ctx) {
+      return m.ronde({ vault: VAULT, VV: VV(), vandaag: ctx.datum,
+        log: function (o) { schrijfLog(nu() + ' systeemoverzicht ' + JSON.stringify(o).slice(0, 600)); } });
+    } };
+  } catch (e) { logError('systeemoverzicht', e); return null; }
+})();
 // ── AVG-spiegel (wv2526; bouwplan vault "01_Ontwikkeling/AVG-stukken per praktijk in GitHub (bouwplan 5-11-2026).md") ──
 // Nachtketen-stap: spiegelt 10_Zakelijk/<Praktijk>/Privacy naar de privé-repo Socev/avg-<praktijk> (eenrichting; logica, BSN-elfproef en
 // grenzen in mk-scripts/avg-spiegel/spiegel.py). Kaal kindproces (geen socev-run: die meldt zelf met een bericht; hier meldt alleen de keten
@@ -29557,6 +29571,12 @@ const nachtketen = (function () {
       { naam: 'box-archief', start_na: [4, 20], limiet_min: 5, pogingen: 2, inProces: true, meldtZelf: false, doe: async function (ctx) {
         if (!boxArchief) return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
         return boxArchief.ronde(ctx);
+      } },
+      // wv4729 (systeemreview C1e): nieuwe notities onderaan het Systeemoverzicht naar hun archiefpagina; ok false als de kern > 100 kB
+      // blijft (iemand schreef boven het merkteken). Een fout meldt de keten (meldtZelf false).
+      { naam: 'systeemoverzicht-indelen', start_na: [4, 22], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false, doe: async function (ctx) {
+        if (!systeemoverzicht) return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
+        return systeemoverzicht.ronde(ctx);
       } },
       // wv4178 (C52): werkbomen + gemergde takken opruimen (opruim.py; regels in het script); kindproces met harde grens 540 s;
       // een fout meldt de keten (meldtZelf false), nieuwe overgeslagen mappen meldt de stap zelf in één box-rij.

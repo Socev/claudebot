@@ -841,6 +841,9 @@ jobs:
       - name: "box-archief (wv2902, MrLean ML7/ML8: wekelijkse archiefstap box + Open vragen)"
         if: ${{ !cancelled() }}
         run: bash test/box-archief.sh
+      - name: "systeemoverzicht (wv4729, C1e: kern + archiefpagina's, nachtstap indelen)"
+        if: ${{ !cancelled() }}
+        run: bash test/systeemoverzicht.sh
       - name: "db-luik (wv3180, sleutelluik eigen databank: sleutels, rol, prefix, Profile, grenzen, log)"
         if: ${{ !cancelled() }}
         run: bash test/db-luik.sh
