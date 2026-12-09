@@ -170,8 +170,10 @@ function naloopVan(wachter, r, vandaag) {
   else tekst = weg((r.medewerker ? r.medewerker + ': ' : '') + (r.omschrijving || r.type || ''));
   if (tekst.length < 6) return null;
   const sinds = dagNr(String(r.createdAt || r.aangemaakt || '').slice(0, 10));
-  const rust = [r.geduld_tot, r.volgende_check].map(function (x) { return /^\d{4}-\d{2}-\d{2}/.test(String(x || '')) ? String(x).slice(0, 10) : ''; })
-    .filter(function (x) { return x > vandaag; }).sort().pop() || null;
+  // rust = geduld_tot (wachter wacht bewust op een ander, of David koos rust); volgende_check is alleen het eigen herkijkritme van de wachter
+  // (gemeten 9-12: 27 van de 34 punten > 30 d hadden een volgende_check binnen 7 dagen) en telt dus niet
+  const g = /^\d{4}-\d{2}-\d{2}/.test(String(r.geduld_tot || '')) ? String(r.geduld_tot).slice(0, 10) : '';
+  const rust = g > vandaag ? g : null;
   return { rij: sl, tekst: tekst, sinds: sinds === null ? null : nrIso(sinds), dagen: sinds === null ? 0 : dagNr(vandaag) - sinds, rust: rust };
 }
 function naloopIngang(wachter, n, vandaag, door) {

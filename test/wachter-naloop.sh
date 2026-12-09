@@ -44,6 +44,8 @@ t('bericht: registerstap staat in de opdracht', /concepthulp\.py register --conc
   t('naloopVan: link en wikilink weg, dagen', n && n.tekst.indexOf('http') < 0 && n.tekst.indexOf('[[') < 0 && n.dagen === 100 && n.rust === null, n);
   n = M.naloopVan('actie', { actie_id: 'a1', status: 'open', actie: 'Proefoverleg plannen', createdAt: OUD, geduld_tot: '2026-12-20' }, V);
   t('naloopVan: rust tot na vandaag', n.rust === '2026-12-20', n);
+  n = M.naloopVan('actie', { actie_id: 'a1', status: 'open', actie: 'Proefoverleg plannen', createdAt: OUD, volgende_check: '2026-12-14' }, V);
+  t('naloopVan: volgende_check (herkijkritme) is geen rust', n.rust === null, n);
   t('naloopVan: dichte rij = null', M.naloopVan('actie', { actie_id: 'a1', status: 'afgerond', actie: 'x proef', createdAt: OUD }, V) === null);
   n = M.naloopVan('correspondentie', { thread_id: 'abcdef0123456789', status: 'gemeld', type: 'belofte_david', tegenpartij: 'Proefbedrijf', onderwerp: 'offerte', createdAt: OUD }, V);
   t('naloopVan: belofte = jouw toezegging', /^Jouw toezegging aan Proefbedrijf/.test(n.tekst), n);
