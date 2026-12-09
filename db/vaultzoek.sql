@@ -63,11 +63,23 @@ create table if not exists verbruik (
 -- Zoeken: hybride (vector + Postgres-tekstzoeken op dezelfde brokken), gecombineerd met reciprocal rank fusion (k = 60).
 -- p_vec = '[f1,…,f1024]' (tekst) of null (dan alleen tekst); p_vraag = de vraag; p_n = aantal brokken terug.
 -- Alleen lezen (STABLE); score = cosinus-gelijkenis van het vectordeel (0 als het brok alleen via tekst binnenkwam).
+--
+-- TWEE TRAPPEN (wv4721, systeemreview 8-12 B6b). Het mail- en chatarchief (30_Conversaties/, ± 77 % van de brokken) verdrong de
+-- kennispagina's: op 15 echte vragen van David stond de juiste pagina maar 9 keer in de eerste 8, en 35 % van de plekken was archief
+-- (bij één vraag alle 8 uit één maandbestand). Drie ingrepen, gemeten op de meetset (mk-scripts/systeemreview-0812/bouw/b6b):
+--   1. trap 1: naast de gewone vectorlijst een tweede vectorlijst met alleen brokken buiten het archief (hnsw iterative scan), zodat
+--      kennispagina's altijd kandidaat zijn, ook als de eerste 40 buren allemaal archief zijn;
+--   2. gewicht op de RRF-score: archief (30_Conversaties/, WhatsApp-archief/-export) × 0,7, bronstukken (…/Bronnen/) × 0,8,
+--      kennispagina's × 1 — archief blijft vindbaar als het echt het beste antwoord is (trap 2), het bezet alleen niet meer alles;
+--   3. per pagina eerst hooguit 2 brokken (de rest achteraan), zodat één groot bestand de lijst niet vult.
+-- Meting: juiste pagina in de eerste 8 9 → 11 van 15, in de eerste 3 6 → 11, archief in de top 8 35 % → 11 %, tijd gelijk (± 0,4 s).
+-- Terug: de vorige versie van deze functie uit git opnieuw toepassen (idempotent).
 create or replace function vaultzoek.zoek(p_vec text, p_vraag text, p_n int, p_tekstgewicht real default 0.25)
 returns table (pad text, nr int, kop text, tekst text, score real, rrf real, via text)
 language plpgsql stable
 set search_path = vaultzoek, public, pg_catalog
 set hnsw.ef_search = 100
+set hnsw.iterative_scan = relaxed_order
 as $f$
 #variable_conflict use_column
 declare
@@ -87,9 +99,18 @@ begin
     where qv is not null
     order by x.embedding <=> qv
     limit greatest(p_n * 4, 40)
+  ), va as (
+    select b.pad, b.nr, v.sim from v join brok b on b.hash = v.hash
+    union all
+    -- trap 1: de dichtstbijzijnde brokken buiten het archief (iterative scan zoekt door tot er genoeg zijn)
+    select * from (
+      select b.pad, b.nr, (1 - (x.embedding <=> qv))::real as sim
+      from vector x join brok b on b.hash = x.hash
+      where qv is not null and b.pad not like '30\_Conversaties/%'
+      order by x.embedding <=> qv
+      limit greatest(p_n * 4, 40)) k
   ), vb as (
-    select b.pad, b.nr, v.sim, row_number() over (order by v.sim desc, b.pad, b.nr) as r
-    from v join brok b on b.hash = v.hash
+    select pad, nr, max(sim) as sim, row_number() over (order by max(sim) desc, pad, nr) as r from va group by pad, nr
   ), t as (
     select b.pad, b.nr, row_number() over (order by ts_rank_cd(b.zoek, tq) desc, b.pad, b.nr) as r
     from brok b
@@ -98,13 +119,20 @@ begin
     limit greatest(p_n * 4, 40)
   ), samen as (
     select coalesce(vb.pad, t.pad) as pad, coalesce(vb.nr, t.nr) as nr, coalesce(vb.sim, 0)::real as sim,
-           (coalesce(1.0 / (60 + vb.r), 0) + p_tekstgewicht * coalesce(1.0 / (60 + t.r), 0))::real as rrf,
+           ((coalesce(1.0 / (60 + vb.r), 0) + p_tekstgewicht * coalesce(1.0 / (60 + t.r), 0)) * case
+              when coalesce(vb.pad, t.pad) like '30\_Conversaties/%' or coalesce(vb.pad, t.pad) like '%/WhatsApp-archief %'
+                or coalesce(vb.pad, t.pad) like '%WhatsApp-export%' then 0.7
+              when coalesce(vb.pad, t.pad) like '%/Bronnen/%' or coalesce(vb.pad, t.pad) like '%/bronnen/%' then 0.8
+              else 1.0 end)::real as rrf,
            case when vb.pad is not null and t.pad is not null then 'beide' when vb.pad is not null then 'vector' else 'tekst' end as via
     from vb full join t on t.pad = vb.pad and t.nr = vb.nr
+  ), per as (
+    select s.*, row_number() over (partition by s.pad order by s.rrf desc, s.sim desc, s.nr) as rp from samen s
   )
   select s.pad, s.nr, b.kop, b.tekst, s.sim, s.rrf, s.via
-  from samen s join brok b on b.pad = s.pad and b.nr = s.nr
-  order by s.rrf desc, s.sim desc
+  from per s join brok b on b.pad = s.pad and b.nr = s.nr
+  -- derde en volgende brok van dezelfde pagina achteraan, niet weg: zo komen er altijd p_n terug als er zoveel kandidaten zijn
+  order by (s.rp > 2), s.rrf desc, s.sim desc
   limit p_n;
 end
 $f$;
