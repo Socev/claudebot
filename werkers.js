@@ -104,29 +104,29 @@ const POD = [
     model: 'per opdracht', hartslag: [], uitkomst: 'Agent-rapport (machinekamer of hoofd); lijst in Agents', bron: 'server.js /agent, agent_jobs.json' },
   { id: 'bibliothecaris', naam: 'Bibliothecaris', soort: 'manager', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:30',
     model: 'geen', hartslag: ['bibliothecaris'], uitkomst: 'box-rij bij nieuwe bevindingen (BB1–BB8)', manager: 'bibliothecaris', bron: 'ovis-run.js bibliothecaris' },
-  { id: 'ovis-compiler', naam: 'OVIS-compiler', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke 5 min (databank), nacht 01:00 (pagina\'s)',
+  { id: 'ovis-compiler', klokken: ['server.js:ovisTik'], naam: 'OVIS-compiler', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke 5 min (databank), nacht 01:00 (pagina\'s)',
     model: 'geen', hartslag: [], uitkomst: 'secondbrain.knoop + gegenereerd blok in de entiteitpagina\'s', bron: 'ovis-register.js compileer' },
-  { id: 'sb2-linter', naam: 'SB2 frontmatter-linter', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:00–02:29',
+  { id: 'sb2-linter', klokken: ['server.js:sb2NachtTik'], naam: 'SB2 frontmatter-linter', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:00–02:29',
     model: 'geen', hartslag: ['sb2_linter'], uitkomst: 'vault-manifest + box bij fouten', bron: 'sb2-nacht.js → socev-scripts linter.py' },
   // wv2177 (DM12): de nachtketen zelf (één slotstempel) en de zoekstappen erin stempelden zonder werker
-  { id: 'sb2-nachtketen', naam: 'SB2-nachtketen (nachtstappen in volgorde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht tot 07:40',
+  { id: 'sb2-nachtketen', klokken: ['server.js:nachtketenTik'], naam: 'SB2-nachtketen (nachtstappen in volgorde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht tot 07:40',
     model: 'geen', hartslag: ['sb2_nachtketen'], uitkomst: 'slotstempel + box-rij bij een mislukte of onvolledige stap', uitzetbaar: false, bron: 'nachtketen.js, server.js NK_MOD' },
   // wv3190 (DM12): sb2-datumcontrole (wv2839) is een vierde sb2ZoekKlok in dezelfde nachtketen
-  { id: 'sb2-zoeken', naam: 'SB2 zoeken (feitenlijst, zoekindex, zoekleer, datumcontrole)', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke nacht 05:00–07:00 (in de nachtketen)',
+  { id: 'sb2-zoeken', klokken: ['server.js:sb2ZoekKlokTik'], naam: 'SB2 zoeken (feitenlijst, zoekindex, zoekleer, datumcontrole)', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke nacht 05:00–07:00 (in de nachtketen)',
     model: 'geen', hartslag: ['sb2-feitenlijst', 'sb2-zoekindex', 'sb2-zoekleer', 'sb2-datumcontrole'], uitkomst: 'secondbrain.identifier + zoekindex voor Zoek snel; datumkandidaten op de tijdlijn + meetstandregel in Meldingen',
     bron: 'server.js sb2ZoekKlok → socev-scripts feitenlijst.py, zoekindex.py, zoekleer.py, datumcontrole.py' },
-  { id: 'socev-run-veeg', naam: 'Opruimronde crash-vangnet', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:50–04:49',
+  { id: 'socev-run-veeg', klokken: ['server.js:scriptsVeegTik'], naam: 'Opruimronde crash-vangnet', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:50–04:49',
     model: 'geen', hartslag: ['socev-run-veeg'], uitkomst: 'opgeruimde runs', bron: 'sb2-nacht.js → socev-run --veeg' },
-  { id: 'ovis-kalender', naam: 'OVIS Calendar (externe kalenders)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 06:35–07:34',
+  { id: 'ovis-kalender', klokken: ['server.js:ovisKalenderTik'], naam: 'OVIS Calendar (externe kalenders)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 06:35–07:34',
     model: 'geen', hartslag: ['ovis-kalender'], uitkomst: 'kalenderfeeds in de databank', bron: 'sb2-nacht.js → kalender_feed.py' },
-  { id: 'ovis-agenda', naam: 'OVIS Calendar (spiegel Google-agenda\'s)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 03:30–03:59',
+  { id: 'ovis-agenda', klokken: ['server.js:ovisAgendaTik'], naam: 'OVIS Calendar (spiegel Google-agenda\'s)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 03:30–03:59',
     model: 'geen', hartslag: ['ovis-agenda'], uitkomst: 'agenda\'s alleen-lezen in de tijdlijn', bron: 'sb2-nacht.js → kalender_spiegel.py' },
-  { id: 'ovis-deadlines', naam: 'OVIS Calendar (deadline-register op de tijdlijn)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:45–03:59',
+  { id: 'ovis-deadlines', klokken: ['server.js:ovisDeadlinesTik'], naam: 'OVIS Calendar (deadline-register op de tijdlijn)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:45–03:59',
     model: 'geen', hartslag: ['ovis-deadlines'], uitkomst: 'deadlines in de databank + tijdlijn-momentopname voor de agenda-wachter', bron: 'sb2-nacht.js → kalender_deadlines.py' },
-  { id: 'offsite', naam: 'Offsite-back-ups (podstaat, health-pod, Supabase)', soort: 'routine', trigger: 'pod', rooster: 'elke nacht, eerste wekkertik na middernacht / 02:40 / 03:00',
+  { id: 'offsite', klokken: ['server.js:offsiteTik'], naam: 'Offsite-back-ups (podstaat, health-pod, Supabase)', soort: 'routine', trigger: 'pod', rooster: 'elke nacht, eerste wekkertik na middernacht / 02:40 / 03:00',
     model: 'geen', hartslag: ['podstaat_offsite', 'healthpod_offsite', 'supabase_offsite', 'pg_dump_offsite'], uitkomst: 'versleuteld op Drive', uitzetbaar: false,
     bron: 'bin/vault-offsite.sh (sinds 16-11 ook bin/pgdump-offsite.sh: pg_dump van de eigen databank, wv3187; in het register sinds wv3871)' },
-  { id: 'vaultzoek', naam: 'Zoeken op betekenis (eigen index)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:10–04:49',
+  { id: 'vaultzoek', klokken: ['server.js:vaultzoekTik'], naam: 'Zoeken op betekenis (eigen index)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:10–04:49',
     model: 'geen (embeddings bge-m3 via Workers AI, gratis dagtegoed)', hartslag: ['vaultzoek'], uitkomst: 'brokken + vectoren in de eigen databank (schema vaultzoek) voor vault-rag en Brain op betekenis',
     bron: 'server.js vaultzoekTik → vaultzoek-index.py (wv3295)' },
   // wv4164 (28-11-2026, besluitenpagina nr 26 / C13, David Ja 25-11): 'vault-r2' (sync-naar-r2.sh vanuit de droomronde) is gestopt; AI Search
@@ -135,35 +135,39 @@ const POD = [
   { id: 'uitwijk', naam: 'Uitwijk-sync en R230-nachtronde', soort: 'routine', trigger: 'pod', rooster: 'elke nacht',
     model: 'geen', hartslag: ['uitwijk_sync', 'r230_nachtcheck', 'uitwijk_cred', 'uitwijk_sleutelkopie'], uitkomst: 'uitwijkserver bij (ook de versleutelde n8n-credentials, 03:10); versleutelde uitwijksleutels ook op Drive en de NAS thuis (03:15)', uitzetbaar: false,
     bron: 'bouwplan uitwijk § 4.3 en § 13.7; uitwijk-cred.js en uitwijk-sleutelkopie.js (nachtketen)' },
-  { id: 'syncthing', naam: 'Syncthing (vault ↔ thuis, laptop, werk-pc)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 30 min',
+  { id: 'syncthing', klokken: ['server.js:stMeet'], naam: 'Syncthing (vault ↔ thuis, laptop, werk-pc)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 30 min',
     model: 'geen', hartslag: ['syncthing'], uitkomst: 'vault op de apparaten', uitzetbaar: false, bron: 'server.js (wv1277)' },
-  { id: 'pot-verzending', naam: 'POT-verzending (SLOEL-nota\'s)', soort: 'routine', trigger: 'pod', rooster: 'op de verzenddatum die David koos',
+  { id: 'pot-verzending', klokken: ['server.js:potVzTik'], naam: 'POT-verzending (SLOEL-nota\'s)', soort: 'routine', trigger: 'pod', rooster: 'op de verzenddatum die David koos',
     model: 'geen', hartslag: [], uitkomst: 'één mail per nota naar het factuuradres (grondwet 1, uitzondering)', bron: 'server.js potVzTik' },
-  { id: 'app-meldingen', naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',
+  { id: 'app-meldingen', klokken: ['server.js:appPushMeldTik'], naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',
     model: 'geen', hartslag: [], uitkomst: 'seintje op de telefoon', uitzetbaar: false, bron: 'server.js appPushMeldTik' },
   // wv3190 (DM12, 16-11-2026): pod-klokken en weekreeksen in de werkvoorraad die al stempelden zonder werker
-  { id: 'beleggen-nieuws', naam: 'OVIS Beleggen (nieuws ophalen + weekbericht)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke dag 06:40 (ophalen), zondag 09:00 (weekronde)',
+  { id: 'beleggen-nieuws', klokken: ['server.js:beleggenNieuwsTik'], naam: 'OVIS Beleggen (nieuws ophalen + weekbericht)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke dag 06:40 (ophalen), zondag 09:00 (weekronde)',
     model: 'claude-sonnet-5-5', hartslag: ['beleggen-ophaal'], uitkomst: 'weekbericht aan David (hoofd) + box-rij bij een bron die drie dagen faalt', bron: 'server.js beleggenNieuwsTik → beleggen-nieuws.js (wv2993)' },
-  { id: 'beleggen-mail', naam: 'OVIS Beleggen (aankopen uit de DEGIRO-mail + ochtendvraag)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elk uur 07–23 (mail lezen), 08–21 één ochtendvraag per dag na een aankoop',
+  { id: 'beleggen-mail', klokken: ['server.js:beleggenMailTik'], naam: 'OVIS Beleggen (aankopen uit de DEGIRO-mail + ochtendvraag)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elk uur 07–23 (mail lezen), 08–21 één ochtendvraag per dag na een aankoop',
     model: 'geen', hartslag: [], uitkomst: 'transactie in Beleggen; vraag "waarom?" aan David (hoofd)', bron: 'server.js beleggenMailTik → beleggen-mail.js (wv3758)' },
-  { id: 'ovis-nza-wachter', naam: 'OVIS NZa-wachter', soort: 'wachter', trigger: 'pod-tijdklok', rooster: 'elke dag één ronde tussen 07:50 en 09:49',
+  { id: 'ovis-nza-wachter', klokken: ['server.js:nzaWachterTik'], naam: 'OVIS NZa-wachter', soort: 'wachter', trigger: 'pod-tijdklok', rooster: 'elke dag één ronde tussen 07:50 en 09:49',
     model: 'geen', hartslag: ['ovis-nza-wachter'], uitkomst: 'NZa-bibliotheek + index, Nieuw op het scherm; bericht aan David alleen bij een nieuwe beschikking, beleidsregel, bezwaarbeslissing of CBb-uitspraak',
     bron: 'server.js nzaWachterTik → mk-scripts/ovis-nza/wachter.py ronde (wv3113)' },
-  { id: 'cijfermeester-week', naam: 'Cijfer-Meester weekronde', soort: 'routine', trigger: 'tikker', rooster: 'zondag 06:15 (werkvoorraadrij; het script zet zelf de rij van volgende week)',
+  { id: 'cijfermeester-week', reeks: 'machinekamer:cijfermeester-week', naam: 'Cijfer-Meester weekronde', soort: 'routine', trigger: 'tikker', rooster: 'zondag 06:15 (werkvoorraadrij; het script zet zelf de rij van volgende week)',
     model: 'claude-sonnet-5-5', hartslag: ['cijfermeester_week'], uitkomst: 'zorgdata bijgewerkt (bronwachter + vaste CBS-recepten); box-rij alleen bij nieuws', bron: 'mk-scripts/cijfer-meester/week.py run (wv3080)' },
-  { id: 'nhg-wachter', naam: 'NHG-wachter (bronnen OVIS Spoed)', soort: 'wachter', trigger: 'tikker', rooster: '1e van de maand 06:30 (werkvoorraadrij; het script zet zelf de rij van volgende maand)',
+  { id: 'nhg-wachter', reeks: 'machinekamer:nhg-wachter', naam: 'NHG-wachter (bronnen OVIS Spoed)', soort: 'wachter', trigger: 'tikker', rooster: '1e van de maand 06:30 (werkvoorraadrij; het script zet zelf de rij van volgende maand)',
     model: 'claude-sonnet-5-5', hartslag: ['nhg_wachter'], uitkomst: 'stil bij gelijk; vraag aan David (knoppen) bij een gewijzigde NHG-bron; box-regel bij onleesbaar', bron: 'mk-scripts/wv-spoed/nhg-wachter.py run (wv2926)' },
-  { id: 'leusdocs-ronde', naam: 'Leusdocs GGZ-aanmeldstop (weekronde)', soort: 'wachter', trigger: 'tikker', rooster: 'maandag 05:30 (werkvoorraadrij; het script zet zelf de rij van volgende week)',
+  { id: 'leusdocs-ronde', reeks: 'machinekamer:leusdocs-ronde', naam: 'Leusdocs GGZ-aanmeldstop (weekronde)', soort: 'wachter', trigger: 'tikker', rooster: 'maandag 05:30 (werkvoorraadrij; het script zet zelf de rij van volgende week)',
     model: 'claude-sonnet-5-5 (oordeel gpt-5.5)', hartslag: ['leusdocs_ronde'], uitkomst: 'aanmeldstopvelden op leusdocs.nl bijgewerkt; twijfel als Voor jou-kaart; één regel aan David per week bij wijzigingen',
     bron: 'mk-scripts/leusdocs-ggz/ronde.py run (wv2862)' },
-  { id: 'leusdocs-fto', naam: 'Leusdocs FTO-medicatieafspraken (dagcontrole)', soort: 'wachter', trigger: 'tikker', rooster: 'elke dag 07:00 (werkvoorraadrij; het script zet zelf de rij van morgen)',
+  { id: 'leusdocs-fto', reeks: 'machinekamer:leusdocs-fto', naam: 'Leusdocs FTO-medicatieafspraken (dagcontrole)', soort: 'wachter', trigger: 'tikker', rooster: 'elke dag 07:00 (werkvoorraadrij; het script zet zelf de rij van morgen)',
     model: 'claude-sonnet-5-5', hartslag: ['leusdocs_fto'], uitkomst: 'stil bij gelijk; vraag aan David (knoppen) bij een wijziging; box (dag 1) en David (dag 3) bij onleesbaar', bron: 'mk-scripts/leusdocs-fto/ronde.py run (wv2869)' },
   // wv3871 (DM12): weekcontrole van OVIS Crisis stempelde sinds 21-11 zonder werker
-  { id: 'crisis-bronnen', naam: 'OVIS Crisis weekcontrole (bronnen en interne nummers)', soort: 'wachter', trigger: 'tikker', rooster: 'elke maandag 06:00 (werkvoorraadrij)',
+  { id: 'crisis-bronnen', reeks: 'machinekamer:crisis-bewaking', naam: 'OVIS Crisis weekcontrole (bronnen en interne nummers)', soort: 'wachter', trigger: 'tikker', rooster: 'elke maandag 06:00 (werkvoorraadrij)',
     model: 'claude-sonnet-5-5', hartslag: ['crisis_bronnen'], uitkomst: 'stil bij gelijk; box-rij of vraag aan David bij een verschil', bron: 'mk-scripts/crisis-bewaking/ronde.py run (wv3726)' },
   // wv4416 (DM12): de Strateeg (OVIS Beleggen, fictief geld) stempelt 'strateeg-dag' sinds 23-11 zonder werker
-  { id: 'strateeg', naam: 'OVIS Beleggen › Strateeg (oefenen met fictief geld)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke minuut; dagronde 07:00, kwartier 09:01–22:01, avond 22:05',
+  { id: 'strateeg', klokken: ['server.js:strateegKlokWacht'], naam: 'OVIS Beleggen › Strateeg (oefenen met fictief geld)', soort: 'routine', module: 'financien', trigger: 'pod-tijdklok', rooster: 'elke minuut; dagronde 07:00, kwartier 09:01–22:01, avond 22:05',
     model: 'geen', hartslag: ['strateeg-dag'], uitkomst: 'fictieve boeken in de eigen strateeg-databank (nooit een echte order); box-rij bij een fout', bron: 'server.js strateegApp → strateeg.js (wv3993)' },
+  // wv4731 (C1d): reeks in de werkvoorraad die zichzelf herplant, stond nog niet in het register (gemeten 9-12-2026)
+  { id: 'intake-nakijkronde', reeks: 'machinekamer:intake-nakijkronde', naam: 'Intake nakijkronde (wat vanzelf een plek kreeg)', soort: 'wachter', module: 'intake', trigger: 'tikker',
+    rooster: 'eerste maandag van de maand 07:00 (werkvoorraadrij; het script zet zelf de rij van volgende maand)',
+    model: 'claude-sonnet-5-5', hartslag: [], uitkomst: 'lijst "Even nakijken" in Intake; geen bericht als niets afwijkt', bron: 'mk-scripts/intake-nakijkronde/ronde.py (David 25-11-2026, nr 477)' },
 ];
 
 // ── actieve n8n-workflows die geen werker zijn (kanaal, luik, JIMMY) ──
@@ -215,6 +219,55 @@ const OVERIG = [
   {"n8n": "HY55oGtbeTZKFz7q", "naam": "JIMMY - Heartbeat", "soort": "jimmy", "bewust_uit": true},
   {"n8n": "hVr3SeSsfyxXfXdp", "naam": "JIMMY - Wachters", "soort": "jimmy", "bewust_uit": true},
 ];
+
+// ── wv4731 (systeemreview C1d): huishoudtimers in de pod-code die niets plannen (wachthond, opruimen, meten, een lopende taak volgen) ──
+// Elke setInterval-plek in de pod-code hoort bij een werker (veld klokken: sleutel <bestand>:<naam>), staat hier met reden, of staat nog op
+// klokken-handwerk.txt (van vóór 9-12, mag alleen krimpen). Toets: node tools/klokken.js --toets (CI + snelle kern). Een klok die op een
+// tijdstip of rooster iets doet voor David of het systeem is een werker, geen huishouden.
+const KLOK_INTERN = {
+  'bank-lezer.js:fs.utimesSync': 'slotbestand vers houden zolang een bankronde loopt',
+  'beurt-stappen.js:tik': 'stappen van een lopende beurt volgen',
+  'codex-mk.js:dood': 'wachthond van een lopende Codex-run',
+  'datums.js:veeg': 'geheugen van de datumlezer opruimen',
+  'imagine.js:incRonde': 'werkrij van Imagine afwerken (wat in de rij staat, geen rooster)',
+  'imagine.js:opruim': 'oude Imagine-bestanden opruimen',
+  'omzet.js:rss': 'geheugenwacht van een omzet-kindproces',
+  'ophalen.js:mapGrootte': 'downloadgrootte bewaken tijdens het ophalen',
+  'personeelsscherm.js:t': 'browsercode van de tv-pagina (draait op het scherm, niet op de pod)',
+  'schijfdruk.js:nvTik': 'schijfdrukmeter (eigen proces), meten',
+  'schijfdruk.js:tik': 'schijfdrukmeter (eigen proces), meten',
+  'shopper-vergelijk.js:opruimen': 'oude vergelijkingen uit het geheugen opruimen',
+  'socev-loper.js:opruimen': 'afgeronde taken van de loper opruimen',
+  'studio.js:k.kill': 'Stop-knop tijdens een ffmpeg-taak bewaken',
+  'studio.js:vrijRonde': 'werkrij van Studio afwerken (wat in de rij staat, geen rooster)',
+  'supervisor.js:DB_NEVEN.forEach': 'uit-schakelaar van de nevenprocessen bewaken',
+  'supervisor.js:clearInterval': 'wachten tot het kindproces gestopt is',
+  'tabula-loket.js:nu': 'verbinding met het loket levend houden (ping)',
+  'tabula-loket.js:tik': 'vangnet van de loketverbinding',
+  'server.js:proefOuderNu': 'proefserver stopt als de ouder weg is',
+  'server.js:transcriptMtime': 'wachthond van een lopende beurt',
+  'server.js:gespreksMtime': 'wachthond van een lopend gesprek',
+  'server.js:appLopendLeeft': 'wachthond van een lopende app-beurt',
+  'server.js:h.huidig': 'eerste teken van een lopende voorpost meten',
+  'server.js:ms': 'eventloop-meter voor /health',
+  'server.js:schijfdrukVraag': 'schijfdruk meten voor /health',
+  'server.js:dbVraag': 'databank meten voor /health',
+  'server.js:loperPing': 'loper meten voor /health en storing',
+  'server.js:Object.keys': 'verlopen sessies en uitdagingen uit het geheugen opruimen',
+  'server.js:telOpruim': 'telefoonkoppeling: verlopen codes en wachtende vragen opruimen',
+  'server.js:appBestandenOpruim': 'app-bestanden ouder dan de bewaartermijn opruimen',
+  'server.js:appLuisterOpruimen': 'luisterrij van de app opruimen',
+  'server.js:opruimJobs': 'afgeronde agent-taken uit het geheugen opruimen',
+  'server.js:berichtVeeg': 'oude berichtsporen opruimen',
+  'server.js:weesRonde': 'agents zonder ouder (na een herstart) herkennen',
+  'server.js:podKlok.tik': 'de pod-klok zelf; het rooster staat in pod-klok.js KLOKKEN (elke klok is een n8n-werker)',
+  'server.js:podKlok.opruimen': 'log van de pod-klok inkorten',
+  'server.js:podKlokMeetN8n': 'meten of de n8n-workflow van een pod-klok uit staat',
+  'server.js:argvDetTick': 'opdrachtregel van een kindproces volgen',
+  'server.js:tunnelWacht': 'tunnel meten voor /health',
+  'server.js:autoWacht': 'wachtrij van automatische berichten afwerken',
+  'server.js:autoWachtTik': 'wachtrij van automatische berichten afwerken',
+};
 
 const WERKERS = N8N.map(function (w) { return Object.assign({ trigger: 'n8n' }, w); }).concat(POD);
 const PER_ID = {};
@@ -394,6 +447,42 @@ const PAUZE_MS = 60 * 60 * 1000;
 // ── 00_Systeem/Ploeg.md (gegenereerd; zelfde patroon als de Datakaart) ──
 const AMS_TIJD = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const cel = function (s) { return String(s == null ? '' : s).replace(/\|/g, '/').replace(/\s+/g, ' ').trim(); };
+// ── wv4731 (systeemreview C1d): één planner-register. Per werker langs welke van de vier manieren hij gepland wordt, en één tabel
+// "wat wanneer draait" over alle vier. Rooster komt uit stand() (n8n live, pod-klok, pod-code en werkvoorraad als tekst).
+const MANIER = { 'n8n': 'n8n-rooster', 'pod-klok': 'pod-klok', 'pod': 'pod-code', 'werkvoorraad': 'werkvoorraad-reeks' };
+const AFROEP = /^(op afroep|bij een bericht|door een andere workflow|bij een fout|geen rooster|uit in n8n|\(n8n niet gemeten\))/;
+function manierVan(k) {
+  if (k.trigger === 'tikker') return k.id === 'agents' ? null : 'werkvoorraad';
+  if (k.trigger === 'pod' || k.trigger === 'pod-tijdklok') return 'pod';
+  if (/^pod-klok/.test(String(k.rooster || ''))) return 'pod-klok';
+  if (k.actief === false || AFROEP.test(String(k.rooster || '')) || !k.rooster) return null;
+  return 'n8n';
+}
+function planners(st) {
+  const alle = [];
+  SOORTEN.forEach(function (s) { (st.groepen[s] || []).forEach(function (k) { const m = manierVan(k); if (m) alle.push({ k: k, m: m }); }); });
+  const per = {}; alle.forEach(function (x) { per[x.m] = (per[x.m] || 0) + 1; });
+  const klokWerker = WERKERS.reduce(function (a, w) { return a + (w.klokken || []).length; }, 0);
+  const r = ['## Planners: wat wanneer draait', '',
+    '> Eén register voor de vier manieren van plannen (wv4731). Nieuwe klok = nieuwe werker in `claudebot-src/werkers.js`: n8n-workflow (de',
+    '> Data Manager meldt elke actieve workflow buiten het register), pod-klok (`pod-klok.js`, elke klok is een n8n-werker), een klok in de',
+    '> pod-code (veld `klokken`; `node tools/klokken.js --toets` in CI en de uitrolpoort weigert een setInterval buiten het register) of een',
+    '> werkvoorraad-reeks (veld `reeks`).', '',
+    '**Stand:** ' + ['n8n', 'pod-klok', 'pod', 'werkvoorraad'].map(function (m) { return (per[m] || 0) + ' ' + MANIER[m]; }).join(', ') +
+      '. Klokken in de pod-code: ' + klokWerker + ' bij een werker, ' + Object.keys(KLOK_INTERN).length + ' soorten huishoudtimers (wachthond, opruimen, meten);' +
+      ' de rest van vóór 9-12 staat op `klokken-handwerk.txt` en mag alleen krimpen.', '',
+    '| Manier | Werker | Rooster |', '|---|---|---|'];
+  const volg = { 'n8n': 0, 'pod-klok': 1, 'pod': 2, 'werkvoorraad': 3 };
+  alle.sort(function (a, b) { return volg[a.m] - volg[b.m] || String(a.k.naam).localeCompare(String(b.k.naam), 'nl'); });
+  let pk = {};
+  try { require('./pod-klok').KLOKKEN.forEach(function (k) { pk[k.id] = k.cron; }); } catch (e) { pk = {}; }
+  alle.forEach(function (x) {
+    const rooster = x.m === 'pod-klok' && x.k.n8n && pk[x.k.n8n] ? cronTekst(pk[x.k.n8n]) + ' (n8n staat bewust uit)' : x.k.rooster;
+    r.push('| ' + [MANIER[x.m], x.k.naam, rooster].map(cel).join(' | ') + ' |');
+  });
+  r.push('');
+  return r;
+}
 function markdown(st, datum) {
   const r = ['---', 'type: systeem', 'onderwerp: Ploeg — alle agents, wachters, managers en routines (gegenereerd)', 'updated: ' + datum,
     'bron: claudebot-src/werkers.js (register) + n8n (rooster, aan/uit) + machinekamer.hartslag', '---', '',
@@ -404,6 +493,7 @@ function markdown(st, datum) {
     '; daarnaast ' + st.overig.aantal + ' kanalen, luiken en JIMMY-stromen in n8n. ' +
     (c.n8n_actief == null ? 'n8n niet gemeten.' : c.n8n_actief + ' actieve n8n-workflows, ' + c.ontbreekt.length + ' niet in het register, ' +
       c.niet_actief.length + ' uit of weg.') + (c.hartslag_zonder_werker && c.hartslag_zonder_werker.length ? ' Hartslag zonder werker: ' + c.hartslag_zonder_werker.join(', ') + '.' : ''), '');
+  planners(st).forEach(function (x) { r.push(x); });
   SOORTEN.forEach(function (s) {
     r.push('## ' + SOORT_NAAM[s] + ' (' + st.groepen[s].length + ')', '', '| Werker | Module | Rooster | Model | Hartslag | Uitkomst | Uitzetbaar |', '|---|---|---|---|---|---|---|');
     st.groepen[s].forEach(function (k) {
@@ -515,7 +605,7 @@ async function cli(argv) {
   return st.check.ontbreekt.length || st.check.niet_actief.length || (st.check.hartslag_zonder_werker || []).length ? 1 : 0;
 }
 
-module.exports = { WERKERS: WERKERS, OVERIG: OVERIG, SOORTEN: SOORTEN, PER_ID: PER_ID, rooster: rooster, intervalTekst: intervalTekst, oordeel: oordeel,
-  stand: stand, check: check, markdown: markdown, kaal: kaal, schakelKeuze: schakelKeuze, schakelPerWerker: schakelPerWerker, PAUZE_MS: PAUZE_MS };
+module.exports = { WERKERS: WERKERS, OVERIG: OVERIG, KLOK_INTERN: KLOK_INTERN, SOORTEN: SOORTEN, PER_ID: PER_ID, rooster: rooster, intervalTekst: intervalTekst, oordeel: oordeel,
+  stand: stand, check: check, markdown: markdown, planners: planners, manierVan: manierVan, kaal: kaal, schakelKeuze: schakelKeuze, schakelPerWerker: schakelPerWerker, PAUZE_MS: PAUZE_MS };
 
 if (require.main === module) cli(process.argv.slice(2)).then(function (c) { process.exitCode = c; }, function (e) { process.stderr.write(String(e && e.stack || e) + '\n'); process.exitCode = 2; });

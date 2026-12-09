@@ -126,7 +126,18 @@ toets('4s wv4617 zonder pod-klok blijft n8n uit een bevinding', spk0.check.niet_
 const md = W.markdown(st, '2026-11-02');
 toets('5a kop en vier groepen', /^---\n/.test(md) && W.SOORTEN.every((s) => md.indexOf('## ' + { agent: 'Agents', wachter: 'Wachters', manager: 'Managers', routine: 'Routines' }[s] + ' (') >= 0));
 toets('5b ontbrekende workflow in een eigen kopje', md.indexOf('## Niet in het register') >= 0 && md.indexOf('Zzzzzzzzzzzzzzz9') >= 0);
-toets('5c geen | in een cel breekt de tabel', md.split('\n').filter((r) => /^\| /.test(r) && !/^\|---/.test(r)).every((r) => r.split(' | ').length === 7));
+// wv4731: de Planners-tabel (3 kolommen) staat vóór de vier groepen (7 kolommen)
+const mdPl = md.slice(md.indexOf('## Planners'), md.indexOf('## Agents')), mdGr = md.slice(md.indexOf('## Agents'));
+toets('5c geen | in een cel breekt de tabel', mdGr.split('\n').filter((r) => /^\| /.test(r) && !/^\|---/.test(r)).every((r) => r.split(' | ').length === 7)
+  && mdPl.split('\n').filter((r) => /^\| /.test(r) && !/^\|---/.test(r)).every((r) => r.split(' | ').length === 3));
+toets('5d wv4731 Planners-sectie vóór de groepen, met stand per manier', md.indexOf('## Planners: wat wanneer draait') > 0 && md.indexOf('## Planners') < md.indexOf('## Agents')
+  && /\*\*Stand:\*\* \d+ n8n-rooster, \d+ pod-klok, \d+ pod-code, \d+ werkvoorraad-reeks/.test(md));
+toets('5e wv4731 manier per werker', W.manierVan({ trigger: 'tikker', id: 'x' }) === 'werkvoorraad' && W.manierVan({ trigger: 'tikker', id: 'agents' }) === null
+  && W.manierVan({ trigger: 'pod-tijdklok' }) === 'pod' && W.manierVan({ trigger: 'n8n', rooster: 'pod-klok (n8n staat bewust uit)', actief: true }) === 'pod-klok'
+  && W.manierVan({ trigger: 'n8n', rooster: 'op afroep', actief: true }) === null && W.manierVan({ trigger: 'n8n', rooster: 'elke dag 04:45', actief: true }) === 'n8n'
+  && W.manierVan({ trigger: 'n8n', rooster: 'elke dag 04:45', actief: false }) === null);
+toets('5f wv4731 klokken alleen bij pod-werkers, reeks alleen bij de tikker', W.WERKERS.filter((w) => w.klokken).every((w) => !w.n8n)
+  && W.WERKERS.filter((w) => w.reeks).every((w) => w.trigger === 'tikker') && Object.keys(W.KLOK_INTERN).length > 0);
 toets('5d tijd in Nederlandse tijd', md.indexOf('2-11 12:00') >= 0 || md.indexOf('2-11, 12:00') >= 0, md.split('\n').find((r) => r.indexOf(kHs.naam) >= 0));
 
 // 6 koppeling in server.js, image en CI

@@ -558,6 +558,13 @@ jobs:
         run: |
           node tools/apps-manifest.js --toets
           node --test test/apps-manifest.test.js
+      # Eén planner-register (wv4731, systeemreview C1d): elke setInterval-plek in de pod-code hoort bij een werker (werkers.js klokken), is een
+      # huishoudtimer (KLOK_INTERN) of staat op klokken-handwerk.txt (van vóór 9-12, per sleutel alleen krimpen t.o.v. tools/klokken-basis-0912.json).
+      - name: "klokken (wv4731, één planner-register)"
+        if: ${{ !cancelled() }}
+        run: |
+          node tools/klokken.js --toets
+          node --test test/klokken.test.js
       # Promedico-agenda-ontvanger (wv3132): geheim (401), strikte vorm (400), grootte, volgorde per datum, tekstzeef, pagina, plus 6 kruisproeven.
       - name: "promedico-agenda (wv3132, ontvanger Chrome-extensie)"
         if: ${{ !cancelled() }}
