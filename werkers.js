@@ -184,7 +184,7 @@ const OVERIG = [
   {"n8n": "uuWKUlbTnPaP1K78", "naam": "Bericht aan David", "soort": "kanaal", "uitzetbaar": false},
   {"n8n": "rNAH29kzj0PxqWb9", "naam": "Cijfermeester Bot", "soort": "kanaal", "sessie": "cijfermeester"},
   {"n8n": "MiWuPjabqip7dCNo", "naam": "Facturen-verzender", "soort": "luik"},
-  {"n8n": "YvuAcDCy14yxKkxm", "naam": "Files-portaal", "soort": "luik", "sessie": "hoofd"},
+  {"n8n": "YvuAcDCy14yxKkxm", "naam": "Files-portaal", "soort": "luik", "sessie": "hoofd", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
   {"n8n": "3KSm6ON7lQFxdBve", "naam": "Foutmelder", "soort": "kanaal", "uitzetbaar": false},
   {"n8n": "Pxl1HeB7woGqcXzF", "naam": "Injectie-canary (Jev)", "soort": "luik"},
   {"n8n": "9a6vZy16RncxlQ8A", "naam": "Injectielabel (Jev)", "soort": "luik"},
@@ -198,18 +198,18 @@ const OVERIG = [
   {"n8n": "daBOTmx9VdovlvtV", "naam": "Poortwachter (Jev)", "soort": "luik"},
   {"n8n": "ZmtqbIKwoKp4UTHe", "naam": "Secret-invoerluik", "soort": "luik"},
   {"n8n": "3oiAigcCz6LNmeBd", "naam": "Socev Agenda", "soort": "luik"},
-  {"n8n": "p79ai87zzTjMIuYq", "naam": "Verbeterlog (webhook)", "soort": "luik"},
+  {"n8n": "p79ai87zzTjMIuYq", "naam": "Verbeterlog (webhook)", "soort": "luik", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
   {"n8n": "Bl2ZEi8H36CbSu48", "naam": "Voorlezen (Gemini-stem)", "soort": "luik"},
   {"n8n": "j9pYhfuDIZ5W4dTV", "naam": "Promedico-agenda ontvanger", "soort": "luik"},   // wv3190 (DM12): doorgeefluik extensie → pod /promedico-agenda/stand (wv3132)
   {"n8n": "L2ODO5KsHlwiw4x1", "naam": "Voorwerk-blok (fase D)", "soort": "luik"},
   {"n8n": "SLYiYwqAabFlC8H3", "naam": "Voorwerk-knoppen", "soort": "luik"},
-  {"n8n": "8SohM1ujMQqybT5p", "naam": "Werkkamer-bijlage", "soort": "luik"},
-  {"n8n": "ca3ptS5xxeR6Tmbh", "naam": "Werkkamer-toegang", "soort": "luik"},
+  {"n8n": "8SohM1ujMQqybT5p", "naam": "Werkkamer-bijlage", "soort": "luik", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
+  {"n8n": "ca3ptS5xxeR6Tmbh", "naam": "Werkkamer-toegang", "soort": "luik", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
   {"n8n": "z7RCo4tFgVARf3UO", "naam": "Werkrooster Tolgaarde", "soort": "luik"},
   {"n8n": "GIuod668nbn9YPXI", "naam": "WhatsApp Chat Reader (webhook)", "soort": "luik"},
   {"n8n": "02Jga3TIAEigwgw0", "naam": "WhatsApp Chats Zoeken (webhook)", "soort": "luik"},
-  {"n8n": "nDj2qyAC5hJL5eUU", "naam": "Claude Debug via Telegram", "soort": "kanaal", "sessie": "telegram-debug", "uitzetbaar": false},
-  {"n8n": "OfQgM9h4qGY2dFm8", "naam": "Claude via Telegram", "soort": "kanaal", "sessie": "hoofd", "uitzetbaar": false},
+  {"n8n": "nDj2qyAC5hJL5eUU", "naam": "Claude Debug via Telegram", "soort": "kanaal", "sessie": "telegram-debug", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
+  {"n8n": "OfQgM9h4qGY2dFm8", "naam": "Claude via Telegram", "soort": "kanaal", "sessie": "hoofd", "bewust_uit": true},   // wv4695 (systeemreview 8-12, keuze 5): uit sinds 9-12-2026, 0 runs in de bewaarde ± 14 dagen en geen aanroeper (David Ja op de keuzekaart 9-12 08:18); archiveren na 16-12
   {"n8n": "yeF9UZ6t7Z7PfBH1", "naam": "FV2 - 5 Dashboard + Status + SEPA-pagina (web)", "soort": "luik", "bewust_uit": true},
   {"n8n": "nbtGLStSN0sQ4ns3", "naam": "FV2 - 7 Bankimport (handmatig, uploadformulier)", "soort": "luik", "bewust_uit": true},
   {"n8n": "rA3bpcRfShuLXIk2", "naam": "FV2 - Hulp - Backtest Harvest (eenmalig, handmatig)", "soort": "luik", "bewust_uit": true},
