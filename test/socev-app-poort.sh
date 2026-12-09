@@ -5956,6 +5956,8 @@ async function bewijs(o) {
       const js = JSON.stringify(r.j || {});
       toets('22c GET /app/code/apps: 70 apps in groepen, texere met gesprek, chip wacht_op_jou (open vraag), geen podpad/label/voorvoegsel', r.status === 200 && r.j.apps.length >= 70 && r.j.groepen.length === 4 && tx && tx.gesprek.laatste && tx.chip === 'wacht_op_jou' &&
         js.indexOf('/opt/data') < 0 && js.indexOf('voorvoegsels') < 0 && js.indexOf('machinekamer:') < 0 && r.j.tegelijk.max === 2, js.slice(0, 300));
+      { const zonder = r.j && r.j.apps && r.j.apps.find((x) => x.id !== 'texere' && !x.gesprek.laatste);   // wv4705 (A5): David typte in texere; een app zonder log = nooit
+        toets('22c gesprek.david: texere true (Davids bericht in het log), app zonder log false', tx && tx.gesprek.david === true && zonder && zonder.gesprek.david === false, JSON.stringify(tx && tx.gesprek) + ' ' + JSON.stringify(zonder && zonder.gesprek)); }
       ctx.RUNTIMES_LIJST = ['claude', 'codex']; ctx.chatSessions = { 'ovis-code-texere': 'sessie-1', 'codex:ovis-code-texere': 'sessie-2', 'ovis-code-pot': 'blijft' };
       ctx.sessieSleutel = (k, rt) => (rt && rt !== 'claude' ? rt + ':' + k : k); let bewaard = 0; ctx.saveSessions = () => { bewaard++; }; ctx.sessieResetOp = {};
       r = await vraag('POST', '/app/code/nieuw', { id: 'texere' }, { pot: P.jar });

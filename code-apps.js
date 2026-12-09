@@ -374,6 +374,17 @@ function pod(S) {
     try { const b = Buffer.alloc(65536); const n = fs.readSync(fd, b, 0, b.length, 0); return S.CODE_WERK.uitkomstUit(b.slice(0, n).toString('utf8')); }
     catch (e) { return null; } finally { fs.closeSync(fd); }
   }
+  // wv4705: of David ooit in een app-gesprek typte of tikte, per kanaal onthouden op mtime + grootte (het scherm ververst zolang het open is).
+  // Eenmaal true blijft true (het log groeit alleen); bij een leesfout false (de app toont hem dan onder "Nooit gebruikt", niets weg).
+  const codeDavidCache = Object.create(null);
+  function codeDavidIn(k, st) {
+    const c = codeDavidCache[k];
+    if (c && (c.david || (c.mtime === st.mtimeMs && c.grootte === st.size))) return c.david;
+    let david = false;
+    try { david = davidInLog(fs.readFileSync(S.appLogPad(k), 'utf8')); } catch (e) { david = false; }
+    codeDavidCache[k] = { mtime: st.mtimeMs, grootte: st.size, david: david };
+    return david;
+  }
   async function appCodeApps(req, res, a) {
     res._app.stil = true;   // ververst zolang de plek open is
     let klussen = {}, klusFout = null;
@@ -383,11 +394,11 @@ function pod(S) {
     try { logs = fs.readdirSync(S.APP_LOG_DIR); } catch (e) { logs = []; }
     S.CODE_IDS.forEach(function (id) {
       const k = S.CODE_APPS.KANAAL_VOOR + id;
-      let laatste = null;
-      if (logs.indexOf(k + '.jsonl') >= 0) { try { laatste = new Date(fs.statSync(S.appLogPad(k)).mtimeMs).toISOString(); } catch (e) {} }
+      let laatste = null, david = false;
+      if (logs.indexOf(k + '.jsonl') >= 0) { try { const st = fs.statSync(S.appLogPad(k)); laatste = new Date(st.mtimeMs).toISOString(); david = codeDavidIn(k, st); } catch (e) {} }
       let loopt = false, inRij = 0;
       Object.keys(S.jobs).forEach(function (jid) { const j = S.jobs[jid]; if (!j.app || j.app.kanaal !== k) return; if (j.status === 'running' || (j.status === 'pending' && j.app.gestart)) loopt = true; else if (j.status === 'pending') inRij++; });
-      gesprek[id] = { loopt: loopt, in_rij: inRij, laatste: laatste };
+      gesprek[id] = { loopt: loopt, in_rij: inRij, laatste: laatste, david: david };   // wv4705: david = David typte of tikte hier ooit
     });
     try {
       const v = S.appVragen(), nu_ = Date.now();
@@ -730,6 +741,17 @@ function controle(stand, nuMs) {
   return uit;
 }
 module.exports.controle = controle;
+// wv4705 (systeemreview 8-12, A5 "Schrappen"): staat er in een app-log ooit een regel van David (soort bericht = getypt, knop = knopdruk)?
+// Agentrapporten zijn soort socev. Leest alleen; een kapotte regel telt niet.
+function davidInLog(tekst) {
+  const r = String(tekst || '').split('\n');
+  for (let i = 0; i < r.length; i++) {
+    if (r[i].indexOf('"soort"') < 0) continue;
+    try { const o = JSON.parse(r[i]); if (o && (o.soort === 'bericht' || o.soort === 'knop')) return true; } catch (e) { /* kapotte regel */ }
+  }
+  return false;
+}
+module.exports.davidInLog = davidInLog;
 module.exports.CONTROLE_MAX_UUR = CONTROLE_MAX_UUR;
 
 if (require.main === module) {
