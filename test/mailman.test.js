@@ -3251,8 +3251,20 @@ test('wv2455 zaakregister: zou_weg in de schaduw, Nooit per afzender, gemist en 
   const v1 = mm.voorwerkBron({ draad: vraag.threadId })[0];
   assert.equal(v1.afzender, 'iemand@voorbeeld.invalid'); assert.equal(v1.onderwerp, 'Kun je dit tekenen?'); assert.equal(v1.jev.actie_anders, 0.95);
   assert.equal(v1.slot, false); assert.equal(v1.inbox, 'ja'); assert.equal(v1.besluit, rij(mm, vraag.id).id); assert.equal(v1.tekst, undefined);
+  // wv4720 (B4d): kringBron — alleen de gevraagde afzenders (hoofdletterongevoelig), elke laag, poortwaarden over de hele draad
+  const sindsK = new Date(klok - 3 * 86400000).toISOString();
+  const kb = mm.kringBron({ afzenders: ['IEMAND@voorbeeld.invalid', 'noreply@dienst.invalid', 'geen adres'], sinds: sindsK });
+  assert.deepEqual(kb.map(function (z) { return z.draad; }).sort(), [vraag.threadId, sec.threadId].sort());
+  const k1 = kb.find(function (z) { return z.draad === vraag.threadId; });
+  assert.equal(k1.afzender, 'iemand@voorbeeld.invalid'); assert.equal(k1.gmail_id, vraag.id); assert.equal(k1.slot, false); assert.ok(k1.injectie < 0.5);
+  assert.equal(k1.onderwerp, 'Kun je dit tekenen?'); assert.equal(k1.tekst, undefined); assert.ok(k1.ontvangen);
+  assert.deepEqual(mm.kringBron({ afzenders: [], sinds: sindsK }), []);
+  assert.deepEqual(mm.kringBron({ afzenders: ['iemand@voorbeeld.invalid'], sinds: new Date(klok + 86400000).toISOString() }), [], 'sinds telt');
+  mm._db.prepare('UPDATE besluit SET jev = ? WHERE gmail_id = ?').run(JSON.stringify({ actie: 0.9, injectie: 0.7 }), vraag.id);
+  assert.equal(mm.kringBron({ afzenders: ['iemand@voorbeeld.invalid'], sinds: sindsK })[0].injectie, 0.7, 'injectie uit de draad');
   mm._db.prepare('UPDATE besluit SET marker = 1 WHERE gmail_id = ?').run(vraag.id);
   assert.equal(mm.voorwerkBron({ draad: vraag.threadId })[0].slot, true, 'patiëntmarker = slotje');
+  assert.equal(mm.kringBron({ afzenders: ['iemand@voorbeeld.invalid'], sinds: sindsK })[0].slot, true, 'marker = slot (kring)');
   assert.deepEqual(mm.voorwerkBron({ draad: 'geen' }), []);
   zakenToestaan(dir, {});
   assert.deepEqual(mm.voorwerkBron({ draad: vraag.threadId }), [], 'lijst uit = geen bron');

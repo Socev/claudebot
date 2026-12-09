@@ -27400,7 +27400,7 @@ function conceptLeerInfo() { if (!conceptLeer) return { module: false }; try { c
 // /opt/data/gmail-opdracht/stand.json {"aan": false} = uit (ontbreekt = aan). De pod schrijft niets in Gmail; het label eraf na afloop gaat via
 // MailMan (wv4283, soort opdracht_weg, aan zodra labelset2["gmail:david"].ids de drie Socev-labels kent).
 const GMAIL_OPDRACHT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail'];
+const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring'];   // wv4720: + vaste kring (B4d)
 function gmailOpdrachtAan() {
   try { const j = JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'stand.json'), 'utf8')); return !(j && j.aan === false); }
   catch (e) { return !(e && e.code !== 'ENOENT'); }   // ontbreekt = aan; onleesbaar = uit (dicht)
@@ -27433,6 +27433,9 @@ const gmailOpdracht = (function () {
         luik: function (body) { return appAgendaApi(body, { timeoutMs: 20000 }); },
         grondwet: function () { return typeof autoGrondwet === 'function' ? autoGrondwet() : null; },
         jev: function (draad) { const z = mailman && typeof mailman.voorwerkBron === 'function' ? mailman.voorwerkBron({ draad: draad }) : []; return z && z[0] && z[0].jev || null; },
+        // wv4720 (systeemreview B4d): vaste kring. kring.json {aan, sinds, adressen {adres: rol}} (ontbreekt/onleesbaar = uit); bron = MailMan-zaken
+        kring: function () { try { return JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'kring.json'), 'utf8')); } catch (e) { return null; } },
+        kringBron: function (d) { return mailman && typeof mailman.kringBron === 'function' ? mailman.kringBron(d) : null; },
         conceptNa: gmailOpdrachtConceptNa,
         agentStand: function (job) {
           const a = agentsReg && agentsReg[job];

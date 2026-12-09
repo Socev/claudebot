@@ -711,6 +711,10 @@ jobs:
       - name: "gmail-opdracht (wv4105, 2C62)"
         if: ${{ !cancelled() }}
         run: node --test test/gmail-opdracht.test.js
+      # wv4720 (systeemreview B4d): vaste kring — poort, kring.json, één per draad/dag, terugdraaien, labelWeg sluit kring uit.
+      - name: "gmail-opdracht kring (wv4720, B4d)"
+        if: ${{ !cancelled() }}
+        run: node --test test/gmail-opdracht-kring.test.js
       # wv2991: OVIS Personeelsscherm fase 0 — proefscherm tekenen, koppelen met IP-eis, intrekken, tik en meldingen (nep-D1, nep-Cloudflare).
       - name: "personeelsscherm (wv2991, OVIS Personeelsscherm fase 0)"
         if: ${{ !cancelled() }}

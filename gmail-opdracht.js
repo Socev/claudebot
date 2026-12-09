@@ -36,9 +36,16 @@ const path = require('path');
 const SOORTEN = {
   antwoord: { label: 'Socev/Antwoord', zoek: 'label:socev-antwoord', agent: 'socev: Antwoord uit Gmail' },
   zoek_uit: { label: 'Socev/Zoek uit', zoek: 'label:socev-zoek-uit', agent: 'socev: Zoek uit vanuit Gmail' },
-  todo: { label: 'Socev/Todo', zoek: 'label:socev-todo', agent: 'socev: Todo uit Gmail' }
+  todo: { label: 'Socev/Todo', zoek: 'label:socev-todo', agent: 'socev: Todo uit Gmail' },
+  // wv4720 (systeemreview 8-12 B4d, "zie mail van X" omdraaien): geen Gmail-label; de pod start zelf bij nieuwe mail van de vaste kring
+  // (kring.json), bron = MailMan-zaken (poorten), zie kringKandidaat. Nooit in labelWeg; CONCEPT_KLAAR via dezelfde route.
+  kring: { label: null, zoek: null, agent: 'socev: Mail vaste kring' }
 };
-const QUERY = '{' + Object.keys(SOORTEN).map(function (k) { return SOORTEN[k].zoek; }).join(' ') + '} -in:drafts -in:spam -in:trash newer_than:30d';
+const LABEL_SOORTEN = Object.keys(SOORTEN).filter(function (k) { return !!SOORTEN[k].label; });
+const QUERY = '{' + LABEL_SOORTEN.map(function (k) { return SOORTEN[k].zoek; }).join(' ') + '} -in:drafts -in:spam -in:trash newer_than:30d';
+// wv4720: vaste kring — hooguit KRING_DAG starts per dag, één per draad per KRING_DRAAD_MS (6 u: een levendige draad start niet bij elk bericht), alleen mail van ≤ KRING_LEEFTIJD_MS oud
+const KRING_DAG = 4, KRING_DRAAD_MS = 6 * 3600000, KRING_LEEFTIJD_MS = 24 * 3600000, KRING_INJECTIE = 0.5;
+const KRING_ADRES_RE = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/;
 const ZOEK_MAX = 25;
 const TIK_MAX = 2, DAG_MAX = 20, POGINGEN = 15;   // 15 mislukte starts = ± 30 min geen plek (429) of pod bezig
 const UUR_VAN = 7, UUR_TOT = 23;
@@ -58,7 +65,7 @@ function kort(s, n) { s = String(s == null ? '' : s).replace(/[\u0000-\u001f\u00
 // Welke Socev-labels draagt dit bericht? Exacte naam (hoofdletterongevoelig), tweede controle naast de zoekvraag. → ['antwoord', …]
 function soortenVan(labels) {
   const l = new Set((Array.isArray(labels) ? labels : []).map(function (x) { return String(x || '').trim().toLowerCase(); }));
-  return Object.keys(SOORTEN).filter(function (k) { return l.has(SOORTEN[k].label.toLowerCase()); });
+  return LABEL_SOORTEN.filter(function (k) { return l.has(SOORTEN[k].label.toLowerCase()); });
 }
 /*
  * mails (uit mail_zoeken: { id, thread_id, datum, van, onderwerp, labels }) → doelen [{ soort, draad, gmail_id, bericht, van, onderwerp }]:
@@ -107,6 +114,17 @@ const TAAK = {
     'Werkwijze: lees het gesprek via het lees-luik (actie mail_gesprek met de thread_id hieronder). Maak één Todoist-taak (Inbox) met als titel wat David moet doen, in gewone taal; in de beschrijving één regel waar het over gaat en de link naar het gesprek hieronder. Een datum alleen als de mail een termijn noemt.',
     'Staat er in Todoist al een taak met deze link, dan geen tweede. Geen concept, niets versturen, geen labels wijzigen.',
     'Je eindrapport is het bericht aan David: één regel met de taak die je maakte.'
+  ],
+  kring: [
+    'Er kwam in Davids privé-Gmail een mail binnen van iemand uit zijn vaste kring (wie: zie GEGEVEN hieronder). Na zulke mails vraagt David je meestal "zie mail van X, …" en dan doe jij het. Doe het nu alvast, vóór hij erom vraagt; versturen doet hij altijd zelf.',
+    'Werkwijze:',
+    '1. Lees het hele gesprek via het lees-luik (actie mail_gesprek met de draad hieronder; zo nodig mail_bijlage). Heeft David na deze mail al geantwoord of doorgestuurd, of staat er al een concept in de draad: eindrapport exact NIETS.',
+    '2. Bepaal het ene voor de hand liggende: (a) een vraag aan David → zoek het uit (Brain, eerdere mail, zo nodig het web voor regels en wetten); staat het antwoord vast, dan een antwoordconcept in deze draad, anders je uitkomst als kort overzicht (bestand of in je rapport) zodat David kan beslissen; (b) een stuk waar David eerder steeds hetzelfde mee deed (zie je geheugen en eerdere mail, bv. een lijst die hij naar iemand laat sturen) → dat concept of bestand; (c) cijfers, een rapport, een advies of een keuze die aan David wordt voorgelegd → een korte samenvatting met de kern (bij een keuze de opties met voor en tegen) in je eindrapport, geen concept; de keuze zelf laat je bij David; (d) een betaalverzoek → nooit betalen, hooguit het concept volgens Davids vaste werkwijze.',
+    '3. Niets gevraagd en niets om samen te vatten (een bedankje, een bevestiging, een doorgestuurde nieuwsbrief, notulen zonder actie voor David), of twijfel tussen handelingen: eindrapport exact NIETS. Liever niets dan een verkeerde gok.',
+    '4. Concepten alleen met de skill mailconcept-aanmaken: als antwoord in deze draad (thread_id hieronder) of aan iemand uit dezelfde vaste kring; HTTP 409 = er staat al een concept: geen tweede. Bestanden in je OUTDIR.',
+    '5. Reken niets uit en verzin niets: elk bedrag, elke datum en elk rekeningnummer in een concept of bestand komt letterlijk uit een stuk; noem in je rapport per waarde de bron. Wat je niet vond: [nog in te vullen: …].',
+    '6. Nooit: versturen, ondertekenen namens David, een keuze of toezegging namens hem, betalen, agenda, Todoist, labels wijzigen, iets naar derden.',
+    'Je eindrapport is het bericht aan David: eerste regel "Mail van <wie> over <wat>: ik heb <wat> klaargezet." (of bij c: "Mail van <wie> over <wat>:" met de kern), daarna hooguit 3 korte regels met wat hij moet nakijken of aanvullen. Of exact NIETS.'
   ]
 };
 /*
@@ -123,7 +141,37 @@ function opdrachtTekst(soort, d, grondwet, waarschuw) {
     'link naar het gesprek: ' + GMAIL_LINK + d.draad,
     'afzender: ' + (kort(d.van, 160) || '(onbekend)'),
     'onderwerp: ' + (kort(d.onderwerp, 160) || '(geen onderwerp)'));
+  if (soort === 'kring') r.push('wie (vaste kring): ' + (kort(d.rol, 160) || '(onbekend)'));
   return r.join('\n');
+}
+/*
+ * wv4720 — mag de pod voor deze MailMan-zaak (mailman.kringBron) vanzelf een kring-agent starten? → { ok, reden }. adressen = { adres: rol }.
+ * Poorten: adres exact in de lijst; ≤ 24 u oud en na `sinds` (geen inhaalgolf); slot/marker ergens in de draad (Codex MOET 2); Jev-injectie
+ * ergens in de draad ≥ 0,5; factuur/verkoop (Facturen doet het); nieuwsbrief; al afgehandeld of beantwoord door David.
+ */
+function kringKandidaat(z, nuMs, sinds, adressen) {
+  if (!isObj(z) || !ID_RE.test(String(z.draad || '')) || !ID_RE.test(String(z.gmail_id || ''))) return { ok: false, reden: 'geen_bericht' };
+  const adr = String(z.afzender || '').trim().toLowerCase();
+  if (!adr || !isObj(adressen) || !Object.prototype.hasOwnProperty.call(adressen, adr)) return { ok: false, reden: 'niet_kring' };
+  const t = Date.parse(z.ontvangen || z.laatste || ''), s = Date.parse(sinds || '');
+  if (!Number.isFinite(t) || !Number.isFinite(s) || t < s || nuMs - t > KRING_LEEFTIJD_MS || t > nuMs + 600000) return { ok: false, reden: 'tijd' };
+  if (z.slot) return { ok: false, reden: 'slotje' };
+  if (!(Number(z.injectie) < KRING_INJECTIE)) return { ok: false, reden: 'injectie' };
+  if (z.stroom === 'factuur' || z.stroom === 'verkoop' || z.reden === 'hard_factuur' || z.reden === 'factuur_alias') return { ok: false, reden: 'factuur' };
+  if (z.afmeld) return { ok: false, reden: 'nieuwsbrief' };
+  if (z.afgehandeld) return { ok: false, reden: 'afgehandeld' };
+  if (z.beantwoord && Date.parse(z.beantwoord) >= t) return { ok: false, reden: 'beantwoord' };
+  return { ok: true, reden: 'kring', rol: kort(adressen[adr], 160) };
+}
+// kring.json → { aan, sinds, adressen } (onleesbaar of aan ≠ true = uit)
+function kringLijst(j) {
+  if (!isObj(j) || j.aan !== true || !Number.isFinite(Date.parse(j.sinds || '')) || !isObj(j.adressen)) return { aan: false, sinds: null, adressen: {} };
+  const a = {};
+  for (const k of Object.keys(j.adressen).slice(0, 50)) {
+    const adr = String(k).trim().toLowerCase();
+    if (KRING_ADRES_RE.test(adr) && typeof j.adressen[k] === 'string' && j.adressen[k].trim()) a[adr] = kort(j.adressen[k], 160);
+  }
+  return { aan: Object.keys(a).length > 0, sinds: new Date(Date.parse(j.sinds)).toISOString(), adressen: a };
 }
 function amsUur(ms) { try { return Number(new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hour12: false })) % 24; } catch (e) { return new Date(ms).getUTCHours(); } }
 function amsDag(ms) { try { return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
@@ -170,15 +218,40 @@ function maak(o) {
       if (st === 'loopt') continue;
       if (st == null && nu() - Date.parse(r.gestart) < KWIJT_MS) continue;
       let c = false;
-      if (r.soort === 'antwoord') { try { c = io.conceptNa(r.thread_id, r.gestart) === true; } catch (e) { fout('gmail-opdracht', e); c = false; } }
+      if (r.soort === 'antwoord' || r.soort === 'kring') { try { c = io.conceptNa(r.thread_id, r.gestart) === true; } catch (e) { fout('gmail-opdracht', e); c = false; } }
       const nieuw = c ? 'concept' : (st === 'klaar' ? 'klaar' : 'mislukt');
       d.prepare('UPDATE opdracht SET status = ?, klaar = ?, reden = ? WHERE id = ?').run(nieuw, iso(), st == null ? 'kwijt' : st, r.id);
       log('gmail-opdracht afloop soort=' + r.soort + ' status=' + nieuw + ' job=' + r.job_id);
     }
   }
-  function vandaag() {
-    const dag = amsDag(nu());
-    return open().prepare("SELECT gestart FROM opdracht WHERE gestart >= ?").all(iso(nu() - 2 * DAG)).filter(function (r) { return amsDag(Date.parse(r.gestart)) === dag; }).length;
+  function vandaag(soort) {
+    const dag = amsDag(nu()), st = open().prepare('SELECT gestart FROM opdracht WHERE gestart >= ?' + (soort ? ' AND soort = ?' : ''));
+    const rij = soort ? st.all(iso(nu() - 2 * DAG), soort) : st.all(iso(nu() - 2 * DAG));
+    return rij.filter(function (r) { return amsDag(Date.parse(r.gestart)) === dag; }).length;
+  }
+  /*
+   * wv4720 — vaste kring: lees kring.json (io.kring) en MailMans zaken (io.kringBron), zet nieuwe rijen (kring, gmail-id) op wacht.
+   * Eén rij per draad per KRING_DRAAD_MS. → { ok (bron gelezen), nieuw, meta: gmail_id → { van, onderwerp, rol }, reden: gmail_id → poortreden }
+   */
+  function kringStap(d, t) {
+    const uit = { ok: false, nieuw: 0, meta: new Map(), reden: new Map() };
+    let k = null;
+    try { k = kringLijst(typeof io.kring === 'function' ? io.kring() : null); } catch (e) { k = null; }
+    if (!k || !k.aan || typeof io.kringBron !== 'function') { if (k && !k.aan) uit.ok = true; return uit; }   // uit: wachtende kring-rijen vallen af
+    let bron;
+    try { bron = io.kringBron({ afzenders: Object.keys(k.adressen), sinds: iso(Math.max(Date.parse(k.sinds), nu() - KRING_LEEFTIJD_MS)) }); }
+    catch (e) { fout('gmail-opdracht', e); return uit; }
+    if (!Array.isArray(bron)) return uit;
+    uit.ok = true;
+    for (const z of bron) {
+      const kk = kringKandidaat(z, nu(), k.sinds, k.adressen);
+      if (!kk.ok) { if (z && z.gmail_id) uit.reden.set(String(z.gmail_id), kk.reden); continue; }
+      uit.meta.set(String(z.gmail_id), { van: kort((z.naam ? z.naam + ' ' : '') + '<' + z.afzender + '>', 160), onderwerp: kort(z.onderwerp, 160), rol: kk.rol });
+      if (d.prepare("SELECT 1 FROM opdracht WHERE soort = 'kring' AND thread_id = ? AND gezien >= ? LIMIT 1").get(String(z.draad), iso(nu() - KRING_DRAAD_MS))) continue;
+      const n = Number(d.prepare('INSERT OR IGNORE INTO opdracht (soort, thread_id, gmail_id, bericht, gezien) VALUES (?, ?, ?, ?, ?)').run('kring', String(z.draad), String(z.gmail_id), String(z.gmail_id), t).changes) || 0;
+      if (n) { uit.nieuw += n; log('gmail-opdracht kring nieuw'); }
+    }
+    return uit;
   }
   async function tik() {
     if (bezig) return { ok: true, stand: 'bezig' };
@@ -191,13 +264,15 @@ function maak(o) {
       if (!aan) return { ok: true, stand: 'uit' };
       const uur = amsUur(nu());
       if (uur < UUR_VAN || uur >= UUR_TOT) return { ok: true, stand: 'buiten-uren' };
-      let mails;
-      try { mails = await Z.zoek(io, QUERY, ZOEK_MAX, { metId: true }); }
-      catch (e) { laatst.fout = iso(); laatst.zoek = String(e && e.code || 'fout').slice(0, 40); return { ok: false, stand: 'luik', fout: laatst.zoek }; }
-      laatst.zoek = 'ok ' + mails.length;
+      let mails = null, luikFout = null;
+      try { mails = await Z.zoek(io, QUERY, ZOEK_MAX, { metId: true }); laatst.zoek = 'ok ' + mails.length; }
+      catch (e) { laatst.fout = iso(); laatst.zoek = luikFout = String(e && e.code || 'fout').slice(0, 40); mails = null; }
       const d = open(), t = iso();
       let nieuw = 0;
-      for (const x of doelen(mails)) {
+      // wv4720: vaste kring uit MailMan (lokaal; werkt ook als het luik even niet antwoordt)
+      const km = kringStap(d, t);
+      nieuw += km.nieuw;
+      for (const x of doelen(mails || [])) {
         // wv4283: haalde MailMan het label van dit gesprek al weg en staat het er nu weer (langer dan OPNIEUW_MS na het weghalen), dan gaf David
         // het opnieuw: dezelfde rij gaat terug naar wacht (hooguit KEER_MAX keer). Zo start een label dat het weghalen miste geen tweede agent op
         // een ouder bericht van de draad (rij per soort + draad zodra er één weggehaald is).
@@ -214,30 +289,40 @@ function maak(o) {
         }
         nieuw += Number(d.prepare('INSERT OR IGNORE INTO opdracht (soort, thread_id, gmail_id, bericht, gezien) VALUES (?, ?, ?, ?, ?)').run(x.soort, x.draad, x.gmail_id, x.bericht, t).changes) || 0;
       }
-      const meta = new Map(doelen(mails).map(function (x) { return [x.soort + ' ' + x.gmail_id, x]; }));
-      let gestart = 0, al = vandaag();
+      const meta = new Map(doelen(mails || []).map(function (x) { return [x.soort + ' ' + x.gmail_id, x]; }));
+      let gestart = 0, al = vandaag(), kringAl = vandaag('kring');
       const g = (typeof io.grondwet === 'function' ? io.grondwet() : null);
       for (const r of d.prepare("SELECT * FROM opdracht WHERE status = 'wacht' ORDER BY gezien, id LIMIT 20").all()) {
         if (gestart >= TIK_MAX || al >= DAG_MAX) break;
         if (d.prepare("SELECT 1 FROM opdracht WHERE thread_id = ? AND status = 'loopt' LIMIT 1").get(r.thread_id)) continue;   // één agent per draad
-        const m = meta.get(r.soort + ' ' + r.gmail_id) || { draad: r.thread_id, gmail_id: r.gmail_id, van: '', onderwerp: '' };
+        let m = meta.get(r.soort + ' ' + r.gmail_id) || { draad: r.thread_id, gmail_id: r.gmail_id, van: '', onderwerp: '' };
+        if (r.soort === 'kring') {
+          // poort opnieuw op de stand van nu (David kan intussen geantwoord of afgehandeld hebben); bron onleesbaar = wachten
+          if (!km.ok) continue;
+          const z = km.meta.get(r.gmail_id);
+          if (!z) { d.prepare("UPDATE opdracht SET status = 'opgegeven', klaar = ?, reden = ? WHERE id = ?").run(iso(), 'poort ' + (km.reden.get(r.gmail_id) || 'weg'), r.id); continue; }
+          if (kringAl >= KRING_DAG) continue;
+          m = { draad: r.thread_id, gmail_id: r.gmail_id, van: z.van, onderwerp: z.onderwerp, rol: z.rol };
+        }
         let j = null;
         try { j = typeof io.jev === 'function' ? io.jev(r.thread_id) : null; } catch (e) { j = null; }
         const waarschuw = !!(j && (Number(j.injectie) >= 0.5 || Number(j.aan_ai) >= 0.5));
-        const tekst = opdrachtTekst(r.soort, { draad: r.thread_id, gmail_id: r.gmail_id, van: m.van, onderwerp: m.onderwerp }, g, waarschuw);
+        if (r.soort === 'kring' && waarschuw) { d.prepare("UPDATE opdracht SET status = 'opgegeven', klaar = ?, reden = 'poort injectie' WHERE id = ?").run(iso(), r.id); continue; }
+        const tekst = opdrachtTekst(r.soort, { draad: r.thread_id, gmail_id: r.gmail_id, van: m.van, onderwerp: m.onderwerp, rol: m.rol }, g, waarschuw);
         if (!tekst) { laatst.fout = iso(); laatst.zoek = 'geen grondwet'; break; }   // zonder grondwet-blok start er niets (blijft wacht, telt geen poging)
         d.prepare('UPDATE opdracht SET pogingen = pogingen + 1, waarschuw = ? WHERE id = ?').run(waarschuw ? 1 : 0, r.id);
         let a = null;
         try { a = await io.startAgent(tekst, SOORTEN[r.soort].agent); } catch (e) { a = null; fout('gmail-opdracht', e); }
         if (a && a.ok && /^[0-9a-f]{16}$/.test(String(a.job_id))) {
           d.prepare("UPDATE opdracht SET status = 'loopt', job_id = ?, gestart = ? WHERE id = ?").run(String(a.job_id), iso(), r.id);
-          gestart++; al++;
+          gestart++; al++; if (r.soort === 'kring') kringAl++;
           log('gmail-opdracht start soort=' + r.soort + ' job=' + a.job_id + (waarschuw ? ' waarschuw=1' : ''));
         } else if (r.pogingen + 1 >= POGINGEN) {
           d.prepare("UPDATE opdracht SET status = 'opgegeven', klaar = ?, reden = ? WHERE id = ?").run(iso(), 'start ' + String(a && a.status || 'fout'), r.id);
         } else break;   // geen plek: de rest wacht op de volgende tik
       }
       d.prepare('DELETE FROM opdracht WHERE gezien < ? AND status != ?').run(iso(nu() - BEWAAR_MS), 'loopt');
+      if (luikFout) return { ok: false, stand: 'luik', fout: luikFout, nieuw, gestart };
       return { ok: true, stand: 'gekeken', treffers: mails.length, nieuw, gestart };
     } catch (e) { fout('gmail-opdracht', e); laatst.fout = iso(); return { ok: false, stand: 'fout' }; }
     finally { bezig = false; }
@@ -259,7 +344,7 @@ function maak(o) {
       return open().prepare(`SELECT soort, gmail_id, thread_id FROM opdracht WHERE label_weg IS NULL AND weg_pogingen < ? AND klaar >= ?
           AND (status IN ('concept', 'klaar') OR (status = 'mislukt' AND reden = 'mislukt')) ORDER BY klaar, id LIMIT 50`)
         .all(WEG_POGINGEN, iso(nu() - CONCEPT_BRON_MS))
-        .filter(function (r) { return SOORTEN[r.soort] && ID_RE.test(r.gmail_id) && ID_RE.test(r.thread_id); })
+        .filter(function (r) { return SOORTEN[r.soort] && SOORTEN[r.soort].label && ID_RE.test(r.gmail_id) && ID_RE.test(r.thread_id); })
         .map(function (r) { return { gmail_id: r.gmail_id, draad: r.thread_id, label: SOORTEN[r.soort].label, soort: r.soort }; });
     } catch (e) { fout('gmail-opdracht', e); return []; }
   }
@@ -268,7 +353,7 @@ function maak(o) {
   function labelWegUitkomst(x) {
     try {
       if (!isObj(x) || !ID_RE.test(String(x.gmail_id || ''))) return 0;
-      const soort = Object.keys(SOORTEN).find(function (k) { return SOORTEN[k].label === x.label; });
+      const soort = LABEL_SOORTEN.find(function (k) { return SOORTEN[k].label === x.label; });
       if (!soort) return 0;
       const d = open(), waar = ' WHERE soort = ? AND gmail_id = ? AND label_weg IS NULL';
       if (x.uitkomst === 'aangeboden') return Number(d.prepare('UPDATE opdracht SET weg_pogingen = weg_pogingen + 1' + waar).run(soort, String(x.gmail_id)).changes) || 0;
@@ -287,11 +372,13 @@ function maak(o) {
       let aan = false; try { aan = io.aan() === true; } catch (e) { aan = false; }
       const w = d.prepare(`SELECT COALESCE(sum(label_weg >= ?), 0) weg_24u, COALESCE(sum(label_weg IS NULL AND weg_pogingen >= ?), 0) weg_opgegeven,
         COALESCE(sum(label_weg IS NULL AND status IN ('mislukt', 'opgegeven') AND COALESCE(reden, '') != 'mislukt'), 0) label_blijft FROM opdracht`).get(iso(nu() - DAG), WEG_POGINGEN);
-      return { aan, u24: t, vandaag: vandaag(), laatste_tik: laatst.tik, laatste_zoek: laatst.zoek, laatste_fout: laatst.fout,
+      let kr = { aan: false }; try { kr = kringLijst(typeof io.kring === 'function' ? io.kring() : null); } catch (e) { kr = { aan: false }; }
+      const ku = {}; for (const r of d.prepare("SELECT status, count(*) n FROM opdracht WHERE soort = 'kring' AND gezien >= ? GROUP BY 1").all(iso(nu() - DAG))) ku[r.status] = r.n;
+      return { aan, kring: { aan: !!kr.aan, adressen: kr.aan ? Object.keys(kr.adressen).length : 0, vandaag: vandaag('kring'), u24: ku }, u24: t, vandaag: vandaag(), laatste_tik: laatst.tik, laatste_zoek: laatst.zoek, laatste_fout: laatst.fout,
         label_eraf: { open: labelWeg().length, weg_24u: Number(w.weg_24u) || 0, opgegeven: Number(w.weg_opgegeven) || 0, blijft: Number(w.label_blijft) || 0 } };
     } catch (e) { return { fout: true }; }
   }
   return { tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, _db: open };
 }
 
-module.exports = { maak, soortenVan, doelen, opdrachtTekst, SOORTEN, QUERY, STATUS, TIK_MAX, DAG_MAX, POGINGEN, WEG_POGINGEN, OPNIEUW_MS, KEER_MAX };
+module.exports = { maak, soortenVan, doelen, opdrachtTekst, kringKandidaat, kringLijst, KRING_DAG, SOORTEN, QUERY, STATUS, TIK_MAX, DAG_MAX, POGINGEN, WEG_POGINGEN, OPNIEUW_MS, KEER_MAX };

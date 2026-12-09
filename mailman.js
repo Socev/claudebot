@@ -1575,6 +1575,39 @@ function maak(o) {
         afmeld: !!r.afmeld, slot: r.laag_reden === 'slotje' || !!r.marker || r.marker_soorten === 'zorgmail' || r.breden === 'zorgmail', jev: ruwVan(r), stroom: r.stroom || null };
     });
   }
+  /*
+   * wv4720 (systeemreview 8-12 B4d): zaken in gmail:david waarvan het NIEUWSTE besluit van een adres uit de vaste kring komt (gmail-opdracht.js
+   * soort kring). Zelfde vorm als voorwerkBron, plus de poortwaarden over ALLE besluiten van de draad (Codex MOET 2): marker/zorgmail/slotje
+   * ergens in de draad → slot; hoogste Jev-injectie/aan_ai van de draad. Nooit doktersmaten (alleen postvak gmail:david). Geen tekst.
+   * d = { afzenders: ['a@b.nl', …] (kleine letters), sinds: ISO } → [{ draad, besluit, gmail_id, afzender, naam, onderwerp, ontvangen, laag,
+   *       afgehandeld, beantwoord, laatste, inbox, afmeld, stroom, reden, slot, injectie }]
+   */
+  function kringBron(d) {
+    d = isObj(d) ? d : {};
+    const p = postvak('gmail:david');
+    if (!p || !zakenAan(p)) return [];
+    const adr = (Array.isArray(d.afzenders) ? d.afzenders : []).map(function (a) { return String(a || '').trim().toLowerCase(); })
+      .filter(function (a) { return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(a); }).slice(0, 50);
+    if (!adr.length) return [];
+    const sinds = String(d.sinds || iso());
+    const st = db.prepare('SELECT z.thread_id, z.laag, z.laag_reden, z.afgehandeld, z.inbox, z.laatste, z.beantwoord, b.id bid, b.gmail_id, b.ontvangen, ' +
+      'b.afzender, b.van_naam, b.onderwerp, b.afmeld, b.reden breden, b.stroom, b.namen_weg FROM zaak z JOIN besluit b ON b.id = z.laatste_besluit ' +
+      'WHERE z.postvak = ? AND b.postvak = ? AND z.laatste >= ? AND lower(b.afzender) IN (' + adr.map(function () { return '?'; }).join(',') + ') ORDER BY z.laatste DESC LIMIT 50');
+    const rijen = st.all.apply(st, [p.id, p.id, sinds].concat(adr));
+    const alle = db.prepare('SELECT marker, marker_soorten, reden, jev FROM besluit WHERE postvak = ? AND thread_id = ?');
+    return rijen.map(function (r) {
+      let slot = r.laag_reden === 'slotje', inj = 0;
+      for (const b of alle.all(p.id, r.thread_id)) {
+        if (b.marker || b.marker_soorten === 'zorgmail' || b.reden === 'zorgmail' || b.reden === 'slotje') slot = true;
+        const j = ruwVan(b) || {};
+        for (const k of ['injectie', 'aan_ai']) { const v = Number(j[k]); if (Number.isFinite(v) && v > inj) inj = v; }
+      }
+      return { draad: r.thread_id, besluit: r.bid, gmail_id: r.gmail_id, afzender: r.namen_weg ? null : String(r.afzender || '').toLowerCase(),
+        naam: r.namen_weg ? null : r.van_naam || null, onderwerp: r.namen_weg ? null : r.onderwerp || null, ontvangen: r.ontvangen || null,
+        laag: r.laag, afgehandeld: r.afgehandeld || null, beantwoord: r.beantwoord || null, laatste: r.laatste, inbox: r.inbox, afmeld: !!r.afmeld,
+        stroom: r.stroom || null, reden: r.breden || null, slot: slot, injectie: inj };
+    });
+  }
   function lokaleDag(ms) { try { return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
   function zakenLijst(d) {
     d = isObj(d) ? d : {};
@@ -3728,7 +3761,7 @@ function maak(o) {
     }
     return uit;
   }
-  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, mailNaar, mailLaag, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
+  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
 }
 
 function isPad(p) { return p === '/mailman' || String(p).indexOf('/mailman/') === 0; }
