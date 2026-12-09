@@ -117,6 +117,66 @@ function verlopen(items, tekst, vandaag) {
   return uit;
 }
 
+// wv4741 (David 9-12-2026: "een aparte manager, die bij vragen nog eens kritisch nakijkt … volgens een vast stramien"): vóór het
+// actielijstje gaat elke rijpe [jij]-deadline langs de Nakijker (.claude/skills/_ochtend-nakijken/nakijk.py --alleen-vault: dossier,
+// Logboek, Bronnen, WhatsApp/Signal-pagina's, actueel; lokaal, alleen lezen, dezelfde regels als de nachtwachters). Alleen het vault-oordeel
+// "gedaan" (2+ pagina's zeggen dat het rond is, uitkomst tegen, geen geld of termijn) haalt hem uit het lijstje van vandaag; het register blijft ongewijzigd (heartbeat en
+// Calendar zien hem nog). Geld en termijnen (houd_open van nakijk.py) verdwijnen nooit: een vorige termijn mag een nieuwe niet
+// wegpoetsen. Faalt de Nakijker of past de uitvoer niet: lijstje ongewijzigd (een harde datum valt nooit stil weg).
+const NK_MAX = 25;
+// Codex wv4741 (r1 MOET 2-3, r2 MOET 1-2): geld en termijnen kent alleen nakijk.py (veld houd_open, één bron voor wachters, ochtendbericht en
+// dit lijstje); een deadline gaat er alleen langs als hij aan een vaste medewerker hangt (medewerkerslink in de bronkolom: contract, rooster,
+// indiensttreding — het gemeten soort valse melding), en verdwijnt alleen bij vault "gedaan" en houd_open false.
+const NK_STOP = new Set(['deadline', 'david', 'uiterlijk', 'tijdens', 'zodra', 'worden', 'wordt', 'nieuwe', 'nieuw', 'binnen', 'gedaan',
+  'klaar', 'vooraf', 'januari', 'februari', 'maart', 'april', 'augustus', 'september', 'oktober', 'november', 'december', 'maandag',
+  'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag', 'tolgaarde', 'groenhouten', 'praktijk', 'huisartsen', 'eerst',
+  'alleen', 'moeten', 'kunnen', 'zelf', 'samen', 'graag', 'tenminste', 'daarna', 'vandaag', 'morgen', 'volgende', 'vorige']);
+function nkIso(n) { const d = new Date(n * 86400000); return d.toISOString().slice(0, 10); }
+// De naam uit de bronkolom: een wikilink naar een medewerkerspagina "…/Medewerkers/<Naam> - <functie>" (alleen daar is het zeker een persoon).
+function nkWie(bronCel) {
+  const m = /\[\[[^\]|]*\/Medewerkers\/([^\]|\\/]+?)\s+-\s+[^\]|]*(?:\\?\|[^\]]*)?\]\]/.exec(String(bronCel || ''));
+  return m ? m[1].trim().slice(0, 80) : '';
+}
+// Eén punt voor nakijk.py, of null (geld, of te weinig woorden om iets te zeggen). it = een rijp()-item met vol (bron_cel).
+function nakijkPunt(it, vandaag) {
+  const titel = kaal(it.titel);
+  const wie = nkWie(it.bron_cel);
+  if (!titel || !wie) return null;
+  const naam = new Set(norm(wie).split(' '));
+  const ws = [];
+  for (const w of norm(titel).split(' ')) {
+    if (w.length >= 5 && !/^\d+$/.test(w) && !NK_STOP.has(w) && !naam.has(w) && ws.indexOf(w) < 0) ws.push(w);
+    if (ws.length >= 3) break;
+  }
+  if (!ws.length) return null;
+  const d = dagNr(it.datum), v = dagNr(vandaag);
+  if (d === null || v === null) return null;
+  const sinds = nkIso(Math.min(d - (Number.isInteger(it.signaleer) ? it.signaleer : 7), v));
+  // de actie hoort bij het punt: houd_open (geld, termijn) kijkt ook daarnaar
+  return { punt: titel + (it.actie ? ' (' + kaal(it.actie) + ')' : ''), soort: 'anders', wie: wie, woorden: ws.join(' '), sinds: sinds };
+}
+// zoals kort(s, 200) in nakijk.py (die kort het punt in de uitvoer in; houd_open kijkt naar de volle tekst): tekens = code points
+function nkKort(s) { const c = Array.from(String(s || '').replace(/\s+/g, ' ').trim()); return c.length <= 200 ? c.join('') : c.slice(0, 199).join('') + '…'; }
+// lijst = de items die het lijstje krijgt; vol = dezelfde items met bron_cel; nakijk(punten) → de uitvoer van nakijk.py.
+// Geeft { lijst, weg: [{ sleutel, bewijs }], nagekeken } ; bij elke twijfel aan de uitvoer de lijst ongewijzigd.
+async function nakijkLijst(lijst, vol, vandaag, nakijk) {
+  const per = new Map((vol || []).map(function (i) { return [i.sleutel, i]; }));
+  const punten = [], sl = [];
+  for (const i of lijst) {
+    if (punten.length >= NK_MAX) break;
+    const p = nakijkPunt(per.get(i.sleutel) || i, vandaag);
+    if (p) { punten.push(p); sl.push(i.sleutel); }
+  }
+  if (!punten.length) return { lijst: lijst, weg: [], nagekeken: 0 };
+  const u = await nakijk(punten);
+  const pu = u && u.ok === true && Array.isArray(u.punten) ? u.punten : null;
+  if (!pu || pu.length !== punten.length || pu.some(function (x, k) { return !x || x.punt !== nkKort(punten[k].punt); })) throw new Error('nakijk: uitvoer past niet');
+  const weg = [];
+  pu.forEach(function (x, k) { if (x.vault === 'gedaan' && x.uitkomst === 'tegen' && x.houd_open === false) weg.push({ sleutel: sl[k], bewijs: String(x.bewijs || '').slice(0, 300) }); });
+  const wegSet = new Set(weg.map(function (w) { return w.sleutel; }));
+  return { lijst: lijst.filter(function (i) { return !wegSet.has(i.sleutel); }), weg: weg, nagekeken: punten.length };
+}
+
 // Zoek de ene regel (index) in ## Actueel. t = { sleutel, datum, titel }. items = verse --droog-uitvoer van dezelfde tekst.
 function zoekRegel(regels, items, t) {
   const sec = secties(regels), nt = norm(t.titel).slice(0, 60);
@@ -297,8 +357,17 @@ function maak(o) {
     const d = await o.droog();
     // wv3905: een regel met een herinneringskaart in Voor jou komt niet ook in het actielijstje (één plek per herinnering).
     // wv3711: vol (werkblok-voorstel) neemt ze wel mee: een werkblok is iets anders dan de herinnering.
-    const lijst = rijp(d.items, o.lees(), o.vandaag(), !!vol);
-    return vol ? lijst : lijst.filter(function (i) { return !i.voor_jou; });
+    const tekst = o.lees(), vandaag = o.vandaag();
+    const lijst = rijp(d.items, tekst, vandaag, !!vol);
+    if (vol) return lijst;
+    const kort = lijst.filter(function (i) { return !i.voor_jou; });
+    if (typeof o.nakijk !== 'function') return kort;
+    // wv4741: de Nakijker (zie nakijkLijst); fout = lijstje ongewijzigd, met een logregel
+    try {
+      const n = await nakijkLijst(kort, rijp(d.items, tekst, vandaag, true), vandaag, o.nakijk);
+      for (const w of n.weg) o.log('deadline-lijstje nakijk weg ' + w.sleutel.slice(0, 11) + ': ' + w.bewijs);
+      return n.lijst;
+    } catch (e) { o.log('deadline-lijstje nakijk overgeslagen: ' + String(e && e.message || e).slice(0, 200)); return kort; }
   }
   async function verwerk() {
     if (bezig) return bezig;
@@ -325,4 +394,4 @@ function maak(o) {
   return { deadlines: deadlines, verwerk: verwerk };
 }
 
-module.exports = { sluitVerlopen, AF_KOP_VERLOPEN, rijp, verlopen, AF_KOP_CAL, pasToe, teDoen, zoekRegel, weergave, cellen, maak, schrijf, kaal, norm, TIK_RUST_MS, AF_KOP, AF_KOP_VJ, MERK_RE };
+module.exports = { nakijkPunt, nakijkLijst, nkWie, sluitVerlopen, AF_KOP_VERLOPEN, rijp, verlopen, AF_KOP_CAL, pasToe, teDoen, zoekRegel, weergave, cellen, maak, schrijf, kaal, norm, TIK_RUST_MS, AF_KOP, AF_KOP_VJ, MERK_RE };

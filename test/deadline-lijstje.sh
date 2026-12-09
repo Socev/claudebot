@@ -203,6 +203,30 @@ toets('5e andere bron telt niet', DL.teDoen([rij({ bron: 'todoist', status: 'afg
     rijen: async () => [rij({ status: 'afgehandeld', keuze: 'gedaan', getikt_op: new Date(Date.now() - 200000).toISOString() })], vandaag: () => '2030-03-05', log: () => {} });
   const d3 = await r3.verwerk();
   toets('6d rol wordt passief tijdens het lezen → niets geschreven', p3 === REG && d3.gedaan === 0, d3);
+  // 9. wv4741 Nakijker: alleen deadlines met een medewerkerslink gaan erlangs; alleen vault gedaan + uitkomst tegen + houd_open false haalt
+  //    er een uit het lijstje; fout of scheve uitvoer = ongewijzigd; vol (werkblok) nooit
+  const D9 = '2030-03-14';
+  const MW = '[[10_Zakelijk/Proef/Medewerkers/Proefnaam Achternaam - assistente\\|Proefnaam]]';
+  const REG9 = REG.replace('| [[10_Zakelijk/Proef\\|proef]] |', '| ' + MW + ' |').replace(': idem | 7 | [[10_Zakelijk/Proef]] |', ': idem | 7 | ' + MW + ' |');
+  const mk = (reg, nk, logs) => DL.maak({ droog: async () => ({ items: droog(reg) }), lees: () => reg, rijen: async () => [], vandaag: () => D9, log: (s) => logs.push(s), nakijk: nk });
+  const kale = await DL.maak({ droog: async () => ({ items: droog(REG9) }), lees: () => REG9, rijen: async () => [], vandaag: () => D9, log: () => {} }).deadlines();
+  const ant = (ps, f) => ({ ok: true, punten: ps.map((p, k) => Object.assign({ punt: p.punt, bewijs: 'Logboek do 1-3' }, f(k))) });
+  let gezienP = null; const l9 = [];
+  const metGedaan = await mk(REG9, async (ps) => { gezienP = ps; return ant(ps, (k) => k === 0 ? { besluit: 'gedaan', vault: 'gedaan', uitkomst: 'tegen', houd_open: false } : { besluit: 'mogelijk', vault: 'mogelijk', uitkomst: 'twijfel', houd_open: false }); }, l9).deadlines();
+  toets('9a REG9 heeft 2 punten met medewerkerslink; vault gedaan + tegen + geen geld → weg, twijfel blijft', REG9 !== REG && gezienP && gezienP.length === 2 && kale.length >= 3 && metGedaan.length === kale.length - 1 && l9.some((s) => /nakijk weg dl:/.test(s)), [REG9 !== REG, gezienP && gezienP.length, kale.length, metGedaan.length, l9]);
+  toets('9b punt: soort anders, wie uit de link, sinds = datum − signaleer, woorden uit de titel, actie in het punt', gezienP && gezienP[0].soort === 'anders' && gezienP[0].wie === 'Proefnaam Achternaam' && gezienP[0].sinds === '2030-03-03' && /kwartaalopgave/.test(gezienP[0].woorden) && /opgave invullen/.test(gezienP[0].punt) && !gezienP.some((p) => /david/.test(p.woorden)), gezienP);
+  const houd = await mk(REG9, async (ps) => ant(ps, () => ({ besluit: 'gedaan', vault: 'gedaan', uitkomst: 'tegen', houd_open: true })), []).deadlines();
+  const zonder = await mk(REG9, async (ps) => ant(ps, () => ({ besluit: 'gedaan', vault: 'gedaan', uitkomst: 'tegen' })), []).deadlines();
+  const mailGedaan = await mk(REG9, async (ps) => ant(ps, () => ({ besluit: 'gedaan', vault: 'mogelijk', uitkomst: 'tegen', houd_open: false })), []).deadlines();
+  toets('9c houd_open (geld/termijn), ontbrekend houd_open of alleen mail-gedaan → blijft', houd.length === kale.length && zonder.length === kale.length && mailGedaan.length === kale.length, [houd.length, zonder.length, mailGedaan.length]);
+  const l9d = [];
+  const metFout = await mk(REG9, async () => { throw new Error('kapot'); }, l9d).deadlines();
+  const scheef = await mk(REG9, async (ps) => ({ ok: true, punten: ps.slice(1).map((p) => ({ punt: p.punt, vault: 'gedaan', uitkomst: 'tegen', houd_open: false })) }), []).deadlines();
+  toets('9d fout of scheve uitvoer → lijstje ongewijzigd, met logregel', metFout.length === kale.length && scheef.length === kale.length && l9d.some((s) => /overgeslagen/.test(s)), [metFout.length, scheef.length]);
+  let geroepen = 0;
+  const zonderLink = await mk(REG, async (ps) => { geroepen++; return ant(ps, () => ({ vault: 'gedaan', uitkomst: 'tegen', houd_open: false })); }, []).deadlines();
+  const volNk = await mk(REG9, async () => { geroepen++; throw new Error('mag niet'); }, []).deadlines(true);
+  toets('9e zonder medewerkerslink en bij vol (werkblok) geen Nakijker', geroepen === 0 && zonderLink.length >= 3 && volNk.length >= kale.length, [geroepen, zonderLink.length, volNk.length]);
   console.log(fout ? fout + ' ROOD' : 'alles groen');
   process.exit(fout ? 1 : 0);
 })();

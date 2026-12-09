@@ -12568,7 +12568,22 @@ const dlLijstje = DL_LIJSTJE && DL_LIJSTJE.maak({
   rijen: function () { return appN8nRijen(APP_PORTIE_TABEL, null, 200); },   // wv4503: stapel elke werkdag, ± 40 rijen per dag
   vandaag: function () { return appYmd(Date.now()); },
   log: function (s) { schrijfLog(nu() + ' ' + s); },
+  nakijk: dlNakijk,   // wv4741: de Nakijker vóór het actielijstje (zie deadline-lijstje.js, nakijkLijst)
 });
+// wv4741: nakijk.py --alleen-vault (lokaal, alleen lezen, geen netwerk); punten op stdin, één JSON-regel terug
+function dlNakijk(punten) {
+  const v = appProjVault(), py = path.join(v, '.claude', 'skills', '_ochtend-nakijken', 'nakijk.py');
+  return new Promise(function (ok, nee) {
+    const k = require('child_process').execFile('python3', ['-I', py, '--alleen-vault'], { cwd: v, timeout: 30000, maxBuffer: 2 * 1024 * 1024,
+      env: Object.assign({}, process.env, { NAKIJK_VAULT: v }) }, function (e, uit) {
+      if (e) return nee(new Error('nakijk.py: ' + String(e.message || e).slice(0, 200)));
+      let j; try { j = JSON.parse(String(uit)); } catch (x) { return nee(new Error('nakijk.py: geen json')); }
+      ok(j);
+    });
+    k.stdin.on('error', function () {});
+    k.stdin.end(JSON.stringify(punten));
+  });
+}
 // wv4717: nachtketen-stap deadline-verlopen (zie daar). Geeft { ok, al_gedaan?, detail: { verplaatst } }.
 function deadlineVerlopenStap(ctx) {
   if (!DL_LIJSTJE || typeof DL_LIJSTJE.sluitVerlopen !== 'function') return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
