@@ -191,4 +191,21 @@ function onbetaaldPlan(x) {
   return uit;
 }
 
-module.exports = { MODULE, SLEUTEL, herkomst, kaart, bijwerken, teBeoordelen, ONBETAALD, onbetaald, incassoIds, onbetaaldPlan, onbetaaldKaart, INCASSO_BEWIJS };
+/*
+ * wv4697 (systeemreview 8-12, punt A2 "kaarten halveren"): geen dagkaart meer. Het aantal staat als getal op de tegel Facturen (loket-teller
+ * te-doen = beoordelen + signalen, wv3881); de dagkaart was een mededeling (14 in 14 dagen, David sloot er zelf geen). Open of geparkeerde
+ * dagkaarten gaan één keer dicht met dit bewijs. Terug: bestand /opt/data/tellerkaarten-aan (server.js tellerKaartenAan) = bijwerken() zoals vroeger.
+ * opruimen({ punten, nuKort }, io) → zelfde vorm als bijwerken (gesloten, fouten; nooit gezet).
+ */
+const BEWIJS_TEGEL = 'Het aantal staat nu als getal op de tegel Facturen; daar zie je wat te beoordelen is.';
+async function opruimen(x, io) {
+  const uit = { n: null, gezet: null, heropend: null, samengevoegd: [], gesloten: [], overgeslagen: 'tegel', fouten: [] };
+  const levend = (x.punten || []).filter(function (p) { return p && SLEUTEL.test(String(p.sleutel)) && (p.status === 'open' || p.status === 'later'); });
+  for (const p of levend) {
+    const r = await io.status(p.sleutel, p.status, 'gedaan', { bewijs: (x.nuKort ? x.nuKort + ': ' : '') + BEWIJS_TEGEL, reden: 'facturen-kaart: getal op de tegel (wv4697)' });
+    if (r && r.ok === true) uit.gesloten.push(p.sleutel); else uit.fouten.push(p.sleutel + ': ' + ((r && (r.fout || r.nu)) || 'geen antwoord'));
+  }
+  return uit;
+}
+
+module.exports = { MODULE, SLEUTEL, herkomst, kaart, bijwerken, opruimen, BEWIJS_TEGEL, teBeoordelen, ONBETAALD, onbetaald, incassoIds, onbetaaldPlan, onbetaaldKaart, INCASSO_BEWIJS };

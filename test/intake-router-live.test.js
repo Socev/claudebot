@@ -1416,3 +1416,28 @@ test('wv4533: schakelaar aan — Outlook-factuur → lens geen (niet in de vault
     E.r.sluit();
   }
 });
+
+test('wv4697: tellerkaarten uit = geen dagkaart; open en geparkeerde dagkaarten één keer dicht met tegel-bewijs', async () => {
+  const st = [];
+  const E = omgeving({ tellerKaarten: function () { return false; },
+    kaartStatus: async function (s, van, naar, samen, x) { st.push([s, van, naar, x && x.bewijs]); return { ok: true }; } });
+  E.open.set('intake-wacht-2026-10-27', 'open'); E.open.set('intake-wacht-2026-10-26', 'later'); E.open.set('intake-keten-abc', 'open');
+  E.zet({ marker: 'gemarkeerd', soorten: ['brieftaal'], meta: { van: 'poli@voorbeeld.example', onderwerp: 'Verslag', aan: ['david@voorbeeld.example'] },
+    delen: [{ rol: 'origineel', mime: 'message/rfc822', bytes: mail('poli@voorbeeld.example', 'Verslag', PATIENT_TEKST) }] });
+  await E.r.ronde();
+  assert.equal(E.tel.kaarten.length, 0, 'geen dagkaart gezet');
+  assert.deepEqual(st.map(function (x) { return x[0] + ':' + x[1] + '>' + x[2]; }).sort(), ['intake-wacht-2026-10-26:later>gedaan', 'intake-wacht-2026-10-27:open>gedaan']);
+  assert.ok(st.every(function (x) { return /puntje bij Intake/.test(x[3]); }));
+  await E.r.ronde();
+  assert.equal(st.length, 2, 'tweede ronde: niets meer');
+  E.r.sluit();
+});
+
+test('wv4697: tellerkaarten aan (schakelaar) = de dagkaart zoals vroeger', async () => {
+  const E = omgeving({ tellerKaarten: function () { return true; } });
+  E.zet({ marker: 'gemarkeerd', soorten: ['brieftaal'], meta: { van: 'poli@voorbeeld.example', onderwerp: 'Verslag', aan: ['david@voorbeeld.example'] },
+    delen: [{ rol: 'origineel', mime: 'message/rfc822', bytes: mail('poli@voorbeeld.example', 'Verslag', PATIENT_TEKST) }] });
+  await E.r.ronde();
+  assert.equal(E.tel.kaarten.length, 1); assert.equal(E.tel.kaarten[0].sleutel, 'intake-wacht-2026-10-28');
+  E.r.sluit();
+});

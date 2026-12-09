@@ -2832,6 +2832,20 @@ function maak(o) {
   let kaartStand = null;   // laatste { datum, twijfel, marker } die gezet is (geen herhaling bij gelijke stand)
   async function kaartenRonde(datum) {
     if (!o.kaartZet || !o.kaartOpen || !o.kaartStatus) return { uit: true };
+    // wv4697 (systeemreview A2): geen dagkaart "Intake: N stukken wachten" meer; de tab Intake toont al het stille puntje (wv4205, Davids
+    // keuze). Open of geparkeerde dagkaarten één keer dicht; terug met o.tellerKaarten() = true (bestand /opt/data/tellerkaarten-aan).
+    if (typeof o.tellerKaarten === 'function' && !o.tellerKaarten()) {
+      if (kaartStand && kaartStand.tegel) return { zelfde: true, tegel: true };
+      const open = await o.kaartOpen();
+      let n = 0;
+      for (const k of open) {
+        if ((k.status !== 'open' && k.status !== 'later') || !KAART_RE.test(k.sleutel)) continue;
+        await o.kaartStatus(k.sleutel, k.status, 'gedaan', null, { bewijs: 'Wat op je keuze wacht, zie je aan het puntje bij Intake; geen dagkaart meer.', reden: 'intake: puntje op de tab (wv4697)' });
+        n++;
+      }
+      kaartStand = { tegel: true };
+      return { tegel: true, gesloten: n };
+    }
     const w = wachtOpDavid();
     const stand = { datum, twijfel: w.twijfel.length, marker: w.vastgehouden.length };
     if (kaartStand && kaartStand.datum === stand.datum && kaartStand.twijfel === stand.twijfel && kaartStand.marker === stand.marker) return { zelfde: true };

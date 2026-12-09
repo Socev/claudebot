@@ -4791,6 +4791,7 @@ function handleRequest(req, res) {
       ghawa: typeof ghawaInfo === 'function' ? ghawaInfo() : { aan: false },   // wv2877: OVIS GHAWA (databank aanwezig?, laatste scherm en of het sluit; geen inhoud)
       gezondheid: typeof gezondheidInfo === 'function' ? gezondheidInfo() : { aan: false },   // wv937: App Gezondheid (gezondheid-app.js in deze release? tellers, geen inhoud)
       doorgeefluik: typeof doorgeefInfo === 'function' ? doorgeefInfo() : { aan: false },   // wv1267: schakelaar en laatste uitkomst (geen inhoud)
+      kaarten_a2: { doorbouw_regel: typeof appVjBeslootStop === 'function', tellerkaarten: typeof tellerKaartenAan === 'function' ? tellerKaartenAan() : null },   // wv4697: bouwmededeling = regel met Stop (doorbouw.py leest dit); tellerkaarten aan/uit
       ai_projects: typeof aipInfo === 'function' ? aipInfo() : { aan: false },   // wv4517: C:\\AI_Projects ↔ GitHub (aantallen per status, probleemmappen; geen inhoud)
       syncthing: typeof syncthingInfo === 'function' ? syncthingInfo() : { aan: false },   // wv1277: Syncthing (schakelaar, poort, map, apparaten, filtertoets; geen inhoud of sleutel)
       zoek_snel: typeof zoekSnelInfo === 'function' ? zoekSnelInfo() : { aan: false },   // wv1252: Zoek snel (module, schakelaar, laatste uitkomst en duur; geen inhoud)
@@ -6524,6 +6525,7 @@ APP_GLIJD_ROUTES.add('POST /app/voor-jou/wachter');   // wv4124: een wachterknop
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/regels');
 APP_GLIJD_ROUTES.add('POST /app/managers/afspraak/intrekken');   // wv4135: Intrekken = David die beslist   // wv4195: antwoorden per regel versturen is David die antwoordt
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/groep');   // wv4471: Verplaats naar … is David die werkt
+APP_GLIJD_ROUTES.add('POST /app/voor-jou/besloot-stop');   // wv4697: Stop bij een bouwmededeling is David die werkt
 APP_GLIJD_ROUTES.add('POST /app/voor-jou/woord');   // wv3250: een steekwoordkeuze is David die werkt   // wv832: openen of zoeken in Second Brain = David die leest (Fable K11)
 ['POST /app/ideeen/naar-ideeenbus'].forEach(function (r) { APP_GLIJD_ROUTES.add(r); });   // wv761: naar de bus = David die werkt (reageren doet hij sinds wv942 op AIX zelf)
 APP_GLIJD_ROUTES.add('POST /app/financien/rekening');   // wv2292: Bewerk in Saldi = David die werkt
@@ -13749,10 +13751,53 @@ async function appVjBesloot() {
   try {
     const r = await appSbRpc('mk_socev_besloot_lijst', { p_dagen: 7 });
     l = (Array.isArray(r) ? r : []).filter(function (x) { return x && typeof x.tekst === 'string' && typeof x.op === 'string'; })
-      .slice(0, 30).map(function (x) { return { id: Number(x.id), tekst: appKort(appVjGewoon(x.tekst), 300), op: x.op }; });
+      .slice(0, 30).map(function (x) { return { id: Number(x.id), tekst: appKort(appVjGewoon(x.tekst), 300), op: x.op, _rij: x.stop === true && !x.gestopt_op && !x.klaar_op ? Number(x.rij) : null,
+        gestopt: x.gestopt_op ? x.gestopt_op : undefined }; });
+    // wv4697: Stop alleen zolang de klus (rij of een rij eronder via ouder_id) nog open, geblokkeerd of gestart is
+    if (l.some(function (x) { return x._rij; })) {
+      let items = null;
+      try { const wv = await appWerkvoorraad(); items = (wv && wv.items) || null; } catch (e) { logError('vj-besloot', e); }
+      l.forEach(function (x) { if (x._rij && items && appVjBeslootLoopt(x._rij, items)) x.stop = true; });
+    }
+    l.forEach(function (x) { delete x._rij; });
   } catch (e) { logError('vj-besloot', e); l = null; }
   appStaat.vjBesloot = { op: Date.now(), l: l };
   return l;
+}
+// wv4697 (systeemreview 8-12, punt A2): een bouwmededeling is geen kaart meer maar een regel onder "Socev besloot zelf" met een knop Stop
+// (doorbouw.py meld → mk_socev_besloot_zet stop: true). Loopt de keten van die rij nog? (rij + afstammelingen via ouder_id; items = werkvoorraadstand)
+function appVjBeslootLoopt(rij, items) {
+  const ids = new Set([Number(rij)]);
+  for (let groei = true; groei;) {
+    groei = false;
+    items.forEach(function (x) { if (!ids.has(Number(x.id)) && x.ouder_id != null && ids.has(Number(x.ouder_id))) { ids.add(Number(x.id)); groei = true; } });
+  }
+  return items.some(function (x) { return ids.has(Number(x.id)) && ['open', 'geblokkeerd', 'gestart'].indexOf(String(x.status)) >= 0; });
+}
+// POST /app/voor-jou/besloot-stop {id}: David drukt Stop bij een bouwmededeling. De databank zet de regel één keer op gestopt (mk_socev_besloot_stop)
+// en geeft de rij; de pod stopt de keten met dezelfde functie als de oude Stop-kaart (doorbouwStop: vervallen, agent gestopt, machtiging weg) en
+// zet een box-rij voor de machinekamer (halve werkboom opruimen, niet uitrollen). Geen vingerafdruk: Stop houdt alleen iets tegen.
+async function appVjBeslootStop(req, res, d) {
+  if (!appTeller('voorjou', APP_VJ_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur (max ' + APP_VJ_PER_UUR + ')', 'grens voor-jou');
+  const id = d && Number(d.id);
+  if (!Number.isInteger(id) || id <= 0) return appWeiger(res, 400, 'id ontbreekt', 'besloot-stop id');
+  if (typeof doorbouwStop !== 'function') return appWeiger(res, 404, 'Stop zit niet in deze versie van de pod', 'besloot-stop blok');
+  let r;
+  try { r = await appSbRpc('mk_socev_besloot_stop', { p_id: id }); } catch (e) { logError('vj-besloot', e); return appWeiger(res, 503, 'de lijst is nu niet te lezen', 'besloot-stop databank'); }
+  if (!r || r.ok !== true) {
+    appStaat.vjBesloot = null;
+    return appStuur(res, 409, { ok: false, fout: (r && r.fout === 'al gestopt') ? 'al gestopt' : (r && r.fout === 'al klaar') ? 'deze klus is al klaar' : 'deze regel heeft geen Stop' });
+  }
+  const u = await doorbouwStop(Number(r.rij));
+  appStaat.vjBesloot = null; appStaat.vjCache = null;
+  const l = function (a) { return a.length ? a.map(function (n) { return 'wv' + n; }).join(', ') : 'geen'; };
+  try {
+    ovisBoxRij('\n## [direct] ' + ovisAms().klok + ' — Stop van David op de bouwmededeling van wv' + r.rij + ' (Socev besloot zelf)\n- status: open\n- van: pod server.js (wv4697)\n' +
+      '- gedaan door de pod: op vervallen ' + l(u.vervallen) + '; lopende agent gestopt bij ' + l(u.gestopt) + '; al afgerond ' + l(u.al_af) + (u.fout.length ? '; NIET gelukt: ' + u.fout.join('; ') : '') + '.\n' +
+      '- nodig: zet niets opnieuw in gang; ruim een halve werkboom van die klus op (niet uitrollen) en zet deze rij op gedaan. David ziet "gestopt" bij de regel.\n');
+  } catch (e) { logError('vj-besloot', e); }
+  res._app.reden = 'besloot-stop #' + id + ' wv' + r.rij + ' vervallen ' + u.vervallen.length + ' gestopt ' + u.gestopt.length;
+  appStuur(res, 200, { ok: true, id: id, vervallen: u.vervallen.length, gestopt: u.gestopt.length, fout: u.fout.length ? u.fout : undefined });
 }
 function appVjKort(p, vandaag) {
   return { id: p.id, soort: ['doen', 'besluit', 'proef'].indexOf(p.soort) >= 0 ? p.soort : 'doen', titel: appKort(appVjGewoon(p.titel), 120), regel2: appVjRegel2(p, vandaag),
@@ -19034,6 +19079,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/voor-jou/kanaal') return appVoorJouRoute(req, res, a, true);   // wv926 (Fable #1) / wv946: de app vraagt alleen nog deze; /app/voor-jou blijft voor een oude app in de cache
         if (route === 'GET /app/voor-jou/splitsing' || route === 'POST /app/voor-jou/splitsing') return appVjSplitsingRoute(req, res, d);   // wv4366
         if (route === 'POST /app/voor-jou/groep') return appVjGroepRoute(req, res, d);   // wv4471
+        if (route === 'POST /app/voor-jou/besloot-stop') return appVjBeslootStop(req, res, d);   // wv4697
         if (route.indexOf('GET /app/voor-jou/') === 0) return appVoorJouDetail(req, res, a, route.slice('GET /app/voor-jou/'.length));
         if (route === 'POST /app/voor-jou/keuze') return appVoorJouKeuze(req, res, a, d);
         if (route === 'POST /app/voor-jou/woord') return appVoorJouWoord(req, res, a, d);   // wv3250
@@ -25324,6 +25370,10 @@ const facturenKaartStaat = { bezig: false, opnieuw: false, timer: null, vorige: 
 // /health.facturen.kaart; nooit een fout in /health (ook niet als het Facturen-blok los in een toets-vm draait)
 function facturenKaartInfo() { try { return facturenKaartAan() ? (facturenKaartStaat.laatste || { aan: true }) : { aan: false }; } catch (e) { return undefined; } }
 function facturenKaartAan() { return !!(facturenKaartMod && facturenRoutes && SERVER_ECHT && rolPrimair() && process.env.FACTUREN_KAART !== 'uit'); }
+// wv4697 (systeemreview 8-12, punt A2): tellerkaarten (Facturen "N beoordelen", Intake "N wachten") niet meer als Voor jou-kaart; het getal
+// staat op de tegel Facturen en het puntje op de tab Intake. Terug naar de dagkaarten: bestand /opt/data/tellerkaarten-aan (geen uitrol nodig).
+const TELLERKAART_AAN_PAD = process.env.TELLERKAART_AAN_PAD || '/opt/data/tellerkaarten-aan';
+function tellerKaartenAan() { try { return fs.existsSync(TELLERKAART_AAN_PAD); } catch (e) { return false; } }
 function facturenKaartPlan(ms) {
   if (!facturenKaartAan() || facturenKaartStaat.timer) return;
   facturenKaartStaat.timer = setTimeout(function () { facturenKaartStaat.timer = null; facturenKaartRonde().catch(function (e) { logError('facturen-kaart', e); }); }, ms || 0);
@@ -25338,7 +25388,8 @@ async function facturenKaartRonde() {
     const n = facturenKaartMod.teBeoordelen(fdb);
     const j = await appSbRpc('mk_voor_jou_lijst', { p_alles: false });   // open/later + 7 dagen gesloten: de kaart van vandaag valt er altijd onder (review #7)
     const punten = ((j && j.punten) || []).map(function (p) { return { sleutel: p.sleutel, status: p.status, gesloten_door: p.gesloten_door }; });
-    const uit = await facturenKaartMod.bijwerken({ datum: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }), n: n, nuKort: bankNuKort(),
+    const tegel = typeof facturenKaartMod.opruimen === 'function' && !tellerKaartenAan();   // wv4697: getal op de tegel, geen dagkaart
+    const uit = await facturenKaartMod[tegel ? 'opruimen' : 'bijwerken']({ datum: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }), n: n, nuKort: bankNuKort(),
       punten: punten, vorige: facturenKaartStaat.vorige }, {
       zet: async function (p) { const r = await appSbRpc('mk_voor_jou_zet', { p: p }); if (!r || !r.sleutel) throw new Error('Voor jou-kaart niet gezet'); facturenKaartStaat.vorige = { sleutel: p.sleutel, n: n }; },
       status: function (sleutel, van, naar, x) {
@@ -25347,7 +25398,7 @@ async function facturenKaartRonde() {
       } });
     if (uit.gezet || uit.heropend || uit.samengevoegd.length || uit.gesloten.length) appStaat.vjCache = null;
     if (n === 0 || uit.gesloten.length) facturenKaartStaat.vorige = null;
-    facturenKaartStaat.laatste = { op: new Date().toISOString(), n: n, gezet: uit.gezet, gesloten: uit.gesloten.length, fouten: uit.fouten.length };
+    facturenKaartStaat.laatste = { op: new Date().toISOString(), n: n, gezet: uit.gezet, gesloten: uit.gesloten.length, fouten: uit.fouten.length, tegel: tegel || undefined };
     if (uit.fouten.length) logError('facturen-kaart', new Error(uit.fouten.join('; ').slice(0, 200)));
     // wv1917: vangnet niet betaald — één kaart per factuur 7 dagen na de vervaldatum zonder gekoppelde betaling (facturen-kaart.js beslist)
     if (typeof facturenKaartMod.onbetaaldPlan === 'function' && Date.now() - (facturenKaartStaat.onbetaaldOp || 0) > 30 * 60000) {
@@ -25976,9 +26027,10 @@ function intakeRouterHaal() {
       bewaarNa: function (id, ms) { return intake.bewaarNa(id, ms); },
       datum: function () { return ovisAms().datum; },
       kaartZet: async function (p) { const r = await appSbRpc('mk_voor_jou_zet', { p: p }); appStaat.vjCache = null; if (!r || !r.sleutel) throw new Error('Voor jou-kaart niet gezet'); return r; },
-      kaartStatus: async function (sleutel, van, naar, samen) { appStaat.vjCache = null; return appSbRpc('mk_voor_jou_status', { p_sleutel: sleutel, p_van: van, p_naar: naar, p_door: 'agent', p_later_tot: null,
-        p_bewijs: naar === 'gedaan' ? 'In Intake wacht niets meer op je keuze.' : null,
-        p_samengevoegd_in: samen || null, p_reden: naar === 'gedaan' ? 'intake: niets meer dat op David wacht' : 'intake: nieuwere dagkaart' }); },
+      kaartStatus: async function (sleutel, van, naar, samen, x) { appStaat.vjCache = null; return appSbRpc('mk_voor_jou_status', { p_sleutel: sleutel, p_van: van, p_naar: naar, p_door: 'agent', p_later_tot: null,
+        p_bewijs: x && x.bewijs ? x.bewijs : naar === 'gedaan' ? 'In Intake wacht niets meer op je keuze.' : null,
+        p_samengevoegd_in: samen || null, p_reden: x && x.reden ? x.reden : naar === 'gedaan' ? 'intake: niets meer dat op David wacht' : 'intake: nieuwere dagkaart' }); },
+      tellerKaarten: function () { return typeof tellerKaartenAan === 'function' && tellerKaartenAan(); },   // wv4697
       kaartOpen: async function () { const j = await appSbRpc('mk_voor_jou_lijst', { p_alles: true }); return ((j && j.punten) || []).filter(function (x) { return /^intake-(twijfel|marker|wacht)-\d{4}-\d{2}-\d{2}$/.test(String(x.sleutel || '')); }).map(function (x) { return { sleutel: x.sleutel, status: x.status }; }); },
       melding: function (t) { ovisBoxRij('\n## [log] ' + ovisAms().klok + ' — ' + t + '\n- status: open\n- van: pod:intake-router\n'); },
       // wv2004: bestemming Systeem (voor Socev) — startregels als voorstel UIT, oordeel per stuk (Sonnet, alleen na Jev onder de drempel),
