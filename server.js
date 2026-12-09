@@ -4058,7 +4058,58 @@ function weesRonde() {
   }
   // wv364: bestanden van agents die bij een herstart sneuvelden alsnog in de tab Bestanden (alleen als primair).
   if (rolPrimair()) { try { appGesneuveldRonde(nu); } catch (e) { logError('app-gesneuveld', e); } }
+  if (rolPrimair() && typeof klusDagRonde === 'function') klusDagRonde(Date.now()).catch(function (e) { logError('klusdag', e); });   // wv4698
   appVerlorenRonde();   // wv716: app-beurten die een herstart niet overleefden (alleen als primair; zelf gevangen)
+}
+
+// ── wv4698 (A3): dagregel van de klusrapporten in het archief ──
+// Eén bericht per dag in de machinekamer (bron klusdag, soort archief = geen seintje), vanaf 07:10 tot 12:00 Nederlandse tijd, alleen als er in het
+// venster iets in het archief kwam. Venster = van de bewaarde grens tot tot nu, zonder gaten of dubbel (Codex ronde 1 MOET 2, ronde 2 MOET 1): eerst
+// lopend {dag, van, tot} op schijf, dan het bericht (sleutel klusdag:<dag>, dus een herhaling na een crash is dubbel-vrij), dan pas de grens.
+function klusDagPad() { return process.env.KLUSDAG_PAD || path.join(APP_DATA, 'klusdag.json'); }   // lui: APP_DATA staat verderop
+const KLUSDAG_VAN_MIN = 7 * 60 + 10, KLUSDAG_TOT_MIN = 12 * 60, KLUSDAG_STAP_MS = 5 * 60 * 1000;
+let klusDagBezig = false, klusDagLaatst = 0;
+function klusDagMinuut(ms) {
+  const p = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = Number(x.value); });
+  return p.hour * 60 + p.minute;
+}
+async function klusDagRijen(van, tot) {
+  const kanalen = Object.keys(APP_KANALEN).filter(function (k) { return k === 'machinekamer' || /^code-/.test(k); });
+  const uit = [];
+  for (const k of kanalen) {
+    let items = [];
+    try { items = await appLogLees(k); } catch (e) { if (!(e && e.code === 'ENOENT')) throw e; }
+    items.forEach(function (x) { const t = Date.parse(x && x.t); if (x && x.archief === true && x.bron === 'agentrapport' && t > van && t <= tot) uit.push({ antwoord: x.antwoord, ok: x.ok !== false, kanaal: k }); });
+  }
+  return uit;
+}
+async function klusDagRonde(nu, opties) {
+  opties = opties || {};
+  if (klusDagBezig || !klusArchiefAan()) return null;
+  if (!opties.nu && nu - klusDagLaatst < KLUSDAG_STAP_MS) return null;
+  const min = klusDagMinuut(nu);
+  if (!opties.nu && !(min >= KLUSDAG_VAN_MIN && min < KLUSDAG_TOT_MIN)) return null;
+  klusDagBezig = true; klusDagLaatst = nu;
+  try {
+    const vandaag = appYmd(nu);
+    let st;
+    try { st = appLeesStreng(klusDagPad(), {}); } catch (e) { logError('klusdag', e); return null; }
+    if (!st || typeof st !== 'object') st = {};
+    if (st.dag === vandaag && !st.lopend) return null;
+    const v = st.lopend && st.lopend.dag && st.lopend.van && st.lopend.tot ? st.lopend
+      : { dag: vandaag, van: st.tot || new Date(nu - 24 * 3600 * 1000).toISOString(), tot: new Date(nu).toISOString() };
+    if (!st.lopend) { st.lopend = v; appSchrijfJson(klusDagPad(), st); }
+    const rijen = await klusDagRijen(Date.parse(v.van), Date.parse(v.tot));
+    const tekst = klusArchief.dagregel(rijen);
+    if (tekst) {
+      const r = await berichtIntern({ kanaal: 'machinekamer', bron: 'klusdag', klasse: 'normaal', sleutel: 'klusdag:' + v.dag, tekst: tekst });
+      if (!r || r.status !== 200) { logError('klusdag', berichtFout(r)); return { ok: false }; }   // lopend blijft staan: volgende ronde zelfde venster
+    }
+    appSchrijfJson(klusDagPad(), { dag: v.dag, tot: v.tot });
+    schrijfLog(berichtLogTijd() + ' klusdag ' + velden({ dag: v.dag, rapporten: rijen.length, bericht: tekst ? 'ja' : 'nee' }));
+    return { ok: true, rapporten: rijen.length, tekst: tekst };
+  } finally { klusDagBezig = false; }
 }
 
 // ── wv716: verloren app-antwoord na een herstart (ontwerp wv703 C, Fable-review C1–C11) ──────────────────────────────────
@@ -6511,7 +6562,7 @@ const APP_UITDAGING_MS = 2 * 60 * 1000;
 const APP_SESSIE_MS = 30 * 60 * 1000;          // glijdend
 const APP_SESSIE_VAST_MS = 5 * 60 * 1000;      // vaste plek: wie bezig is, houdt over de dagdeelgrens heen 5 min glijdend (wv488; was fase 4: 5 min glijdend)
 // Routes die de sessie verlengen (schrijvend, door David gestart). Fase 3 voegt beurt en knop toe; uitslag/geschiedenis niet.
-const APP_GLIJD_ROUTES = new Set(['POST /app/apparaat/intrekken', 'POST /app/beurt', 'POST /app/meldingen/waarom', 'POST /app/meldingen/opnieuw', 'POST /app/knop', 'POST /app/rij/terug', 'POST /app/koppel/goedkeur', 'POST /app/koppel/afwijs',
+const APP_GLIJD_ROUTES = new Set(['POST /app/apparaat/intrekken', 'POST /app/beurt', 'POST /app/beurt/stop', 'POST /app/meldingen/waarom', 'POST /app/meldingen/opnieuw', 'POST /app/knop', 'POST /app/rij/terug', 'POST /app/koppel/goedkeur', 'POST /app/koppel/afwijs',
   'POST /app/broedstoof/voorrang', 'POST /app/broedstoof/knop', 'POST /app/agents/rij', 'POST /app/harvester/broedstoof', 'POST /app/harvester/weg', 'POST /app/harvester/terug', 'POST /app/harvester/bron-nieuw',
   'POST /app/harvester/bron-zet', 'POST /app/harvester/bron-weg', 'POST /app/harvester/regel', 'POST /app/push/abonneer', 'POST /app/push/opzeggen', 'POST /app/push/soorten',
   'POST /app/apparaat/wijzig', 'POST /app/apparaat/open', 'POST /app/herstel/nieuw', 'POST /app/herstel/bevestigd', 'POST /app/modellen',
@@ -9538,6 +9589,27 @@ function appRijTerug(req, res, a, d) {
   appStuur(res, 200, { ok: true, tekst: j.app.tekst || '', invoer: j.app.invoer || [] });
 }
 
+// ── wv4698 (A3, systeemreview: "in het gesprek zit geen knop om een lopend antwoord te stoppen"): David stopt een lopende app-beurt ──
+// POST /app/beurt/stop {kanaal, job_id}: alleen een app-beurt van dat kanaal die nu loopt; dezelfde stopingang als de noodknop (wv3083:
+// procesgroep SIGTERM, daarna SIGKILL). Het antwoord wordt "Je stopte dit antwoord na N min." Een beurt in de rij heeft al Haal terug (wv628).
+function appBeurtStop(req, res, a, d) {
+  const id = String(d.job_id || ''), kanaal = String(d.kanaal || '');
+  if (!APP_JOB_RE.test(id)) return appWeiger(res, 400, 'job_id ontbreekt', 'job_id');
+  const j = jobs[id];
+  if (!j || !j.app || j.app.kanaal !== kanaal) return appWeiger(res, 404, 'dit antwoord loopt niet (meer)', 'stop onbekend');
+  if (j.status !== 'running' || !j.progress || typeof j.progress.stoppen !== 'function') {
+    res._app.reden = 'stop: niet lopend ' + id + ' (' + j.status + ')';
+    return appStuur(res, 409, { ok: false, fout: j.status === 'done' ? 'Het antwoord is al klaar.' : 'Het antwoord is nog niet begonnen; haal het terug als je het niet meer wilt.', status: j.status });
+  }
+  if (j.noodknop) return appStuur(res, 200, { ok: true, al: true });
+  const t = Date.now();
+  j.noodknop = { door: 'david', t: t };
+  try { j.progress.stoppen(); } catch (e) { logError('beurt-stop', e); delete j.noodknop; return appWeiger(res, 500, 'Stoppen lukte niet; het antwoord loopt nog.', 'stop fout'); }
+  schrijfLog(JSON.stringify({ t: new Date(t).toISOString(), soort: 'beurt-stop', job_id: id, kanaal: kanaal, apparaat: a.id, liep_s: Math.round((t - (j.started || j.created || t)) / 1000) }));
+  res._app.reden = 'stop ' + id;
+  appStuur(res, 200, { ok: true });
+}
+
 // wv405: een knopdruk staat in de rij tot zijn beurt start (antwoord.job; gestart pas bij de start). Is die job weg zonder
 // gestart te zijn én was de druk van vóór deze processtart (pod herstart vóór de start), dan is de druk verloren: de vraag telt
 // weer als open, zodat David opnieuw kan drukken. Binnen één proces verdwijnt een wachtende job niet stil (bijVerval); een
@@ -9818,12 +9890,14 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   const delen = String(pad || '').split('/');
   const kanaal = delen[0];
   if (!APP_KANALEN[kanaal]) return appWeiger(res, 400, 'onbekend kanaal', 'kanaal');
-  let anker = null;
-  if (delen.length > 1) {
+  let anker = null, archiefLijst = false;
+  if (delen.length === 2 && delen[1] === 'archief') archiefLijst = true;   // wv4698: GET /app/geschiedenis/<kanaal>/archief = alleen de klusrapporten
+  else if (delen.length > 1) {
     if (delen.length !== 3 || delen[1] !== 'vanaf' || !APP_JOB_RE.test(delen[2])) return appWeiger(res, 404, 'onbekend', 'geschiedenis pad');
     anker = delen[2];
   }
-  const lopend = Object.keys(jobs).filter(function (id) { const j = jobs[id]; return j.app && j.app.kanaal === kanaal && (j.status === 'pending' || j.status === 'running'); })
+  const kaAan = klusArchiefAan();
+  const lopend = archiefLijst ? [] : Object.keys(jobs).filter(function (id) { const j = jobs[id]; return j.app && j.app.kanaal === kanaal && (j.status === 'pending' || j.status === 'running'); })
     .map(function (id) { const j = jobs[id]; return { job_id: id, beurt_id: j.app.beurt_id, soort: j.app.soort, tekst: j.app.tekst, invoer: j.app.invoer || [], sinds: new Date(j.created).toISOString(), in_rij: (j.status === 'pending' && !j.app.gestart) || undefined,   // wv405
       terug: (j.app.rij && j.app.soort === 'bericht' && j.app.apparaat === a.id && j.status === 'pending' && !j.app.gestart) || undefined, antwoord_op: j.app.antwoord_op || undefined, over: j.app.over || undefined,   /* wv4235 */
       wacht_op_plek: j.app.wachtOpPlek === true || undefined }; });   // wv3227   // wv628: Haal terug alleen voor het eigen apparaat
@@ -9831,6 +9905,13 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   let items = ruw.items, fout = null;
   if (ruw.fout) { logError('app-log-lees', ruw.fout); fout = 'geschiedenis nu niet leesbaar'; }
   let meerNieuw = false;
+  // wv4698: klusrapporten in het archief staan niet in het gesprek (wel in het ankervenster van een zoektreffer); telling voor de regel boven het invoervak
+  const archiefTel = kaAan ? klusArchief.telling(items, Date.now(), function (t) { return appYmd(t); }) : null;
+  if (archiefLijst) {
+    if (!kaAan) items = [];
+    else items = items.filter(function (x) { return x && x.archief === true; });
+    res._app.reden = 'archief ' + items.length + ' items';
+  } else if (kaAan && !anker) items = items.filter(function (x) { return !(x && x.archief === true); });
   if (anker) {
     if (fout) return appWeiger(res, 503, fout, 'app-log');
     const i = items.findIndex(function (x) { return x.job_id === anker; });
@@ -9864,7 +9945,8 @@ async function appGeschiedenis(req, res, reg, a, pad) {
       reactie: reacties && reacties[kanaal + ':' + x.job_id] ? reacties[kanaal + ':' + x.job_id].duim : null,
       agenda: agendaKnoppen[x.job_id] && agendaKnoppen[x.job_id].kanaal === kanaal ? appAgendaVorm(agendaKnoppen[x.job_id], agNu) : undefined,
       open: x.open && typeof appOpenVoor === 'function' ? appOpenVoor(x.open, x.apparaat, a, false) : undefined,   // wv1712: alleen het typende apparaat, uit de geschiedenis nooit een wissel
-      voorpost: x.voorpost && x.voorpost.tekst && !x.voorpost.geparkeerd ? { soort: x.voorpost.soort, tekst: x.voorpost.tekst, bronnen: x.voorpost.bronnen || undefined } : undefined };   // wv4199
+      voorpost: x.voorpost && x.voorpost.tekst && !x.voorpost.geparkeerd ? { soort: x.voorpost.soort, tekst: x.voorpost.tekst, bronnen: x.voorpost.bronnen || undefined } : undefined,   // wv4199
+      archief: kaAan && x.archief === true ? true : undefined };   // wv4698
   });
   // wie de geschiedenis met een afgerond antwoord ophaalt, heeft het gezien (fase 5c, Fable-review wv100 B2)
   if (!appNietGezien(req)) items.forEach(function (x) { if (jobs[x.job_id] && jobs[x.job_id].app && jobs[x.job_id].status === 'done') appGezienDoor(x.job_id, a.id); });   // wv1243
@@ -9874,6 +9956,8 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   if (APP_ANTWOORD_OP_KANALEN[kanaal]) { uit.antwoord_op = true; uit.antwoord_op_ms = APP_ANTWOORD_OP_MS; }   // wv2964: ook hoofd; wv3607: grens mee
   if (kanaal === 'hoofd') uit.over = true;   // wv4235 (L51): de app mag het label "Over: …" tonen (oude pod = geen label)
   if (anker) { uit.anker = anker; uit.meer_nieuw = meerNieuw; }
+  if (archiefTel) uit.archief = archiefTel;   // wv4698: {vandaag, sinds_7d, laatst}; oude pod = geen veld = geen regel in de app
+  if (archiefLijst) uit.archief_lijst = true;
   appStuur(res, 200, uit);
 }
 
@@ -12367,13 +12451,15 @@ async function appLogTijden(kanaal, telegram) {
   const st = await fs.promises.stat(appLogPad(kanaal));
   const c = (appStaat.logTijden = appStaat.logTijden || {})[kanaal];
   const kies = function (c) { return telegram === 'zacht' ? c.z : telegram ? c.tg : c.t; };
-  if (c && c.mtime === st.mtimeMs && c.size === st.size) return kies(c);
+  const kaAan = klusArchiefAan();   // wv4698: archiefrijen zijn geen "nieuw" (de schakelaar zit in de cachesleutel)
+  if (c && c.mtime === st.mtimeMs && c.size === st.size && c.ka === kaAan) return kies(c);
   const t = [], tg = [], z = [];
   (await appLogLees(kanaal)).forEach(function (x) {
     if (x.soort === 'zoek') return;   // wv1252 (Fable #7): een zoekvraag deed David zelf; geen "nieuw" op zijn andere apparaten
+    if (kaAan && x.archief === true) return;
     (x.soort === 'telegram' ? tg : t).push(Date.parse(x.t)); if (appInklapRapport(kanaal, x)) z.push(Date.parse(x.t));
   });
-  appStaat.logTijden[kanaal] = { mtime: st.mtimeMs, size: st.size, t: t, tg: tg, z: z };
+  appStaat.logTijden[kanaal] = { mtime: st.mtimeMs, size: st.size, t: t, tg: tg, z: z, ka: kaAan };
   return kies(appStaat.logTijden[kanaal]);
 }
 // Tijdstippen waarop er per tab iets nieuws kwam (jongste eerst niet nodig); null = bron nu niet leesbaar.
@@ -14360,6 +14446,11 @@ async function appStilteNu() {
 // David per gesprek; punten: in beeld geweest, voor het getal) en te-lezen.json (afgevinkt, bewaard; alleen ids en tijden).
 // Ontbreekt te-lezen.js in de release, dan geen te_lezen in /app/voor-jou/kanaal en 404 op POST /app/te-lezen.
 const teLezenMod = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'te-lezen.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('te-lezen-module', e); return null; } })();
+// wv4698 (systeemreview 8-12, bouwlijst A3): klusrapporten in het archief i.p.v. als bericht (klusarchief.js, puur). Schakelaar: het bestand
+// KLUSARCHIEF_UIT bestaat = alles zoals vóór wv4698 (geen vlag, geen filter, tellers zoals vroeger, geen dagregel); terugdraaien zonder uitrol.
+const klusArchief = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'klusarchief.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('klusarchief-module', e); return null; } })();
+const KLUSARCHIEF_UIT = process.env.KLUSARCHIEF_UIT || '/opt/data/klusarchief-uit';
+function klusArchiefAan() { if (!klusArchief) return false; try { return !fs.existsSync(KLUSARCHIEF_UIT); } catch (e) { return false; } }
 // wv3967: de vaste momenten van Voor jou (vj-moment.js, puur). Ontbreekt hij: geen momentstap en geen uitstel (de databank laat een
 // kaart dan om het moment zelf zien: faalt open, er raakt niets kwijt).
 const vjMoment = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'vj-moment.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('vj-moment-module', e); return null; } })();
@@ -18991,6 +19082,7 @@ function handleApp(req, res) {
         if (route === 'POST /app/uitslag') return appUitslag(req, res, reg, a, s, d);
         if (route === 'POST /app/knop') return appKnop(req, res, reg, a, s, d);
         if (route === 'POST /app/rij/terug') return appRijTerug(req, res, a, d);   // wv628
+        if (route === 'POST /app/beurt/stop') return appBeurtStop(req, res, a, d);   // wv4698
         if (route.indexOf('GET /app/geschiedenis/') === 0) return appGeschiedenis(req, res, reg, a, route.slice('GET /app/geschiedenis/'.length));
         if (route === 'POST /app/zoek') return appZoek(req, res, a, d);   // wv350
         if (route === 'POST /app/zoek-snel') return typeof appZoekSnel === 'function' ? appZoekSnel(req, res, a, d) : appWeiger(res, 404, 'onbekend', 'zoek-snel');   // wv1252
@@ -20300,6 +20392,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'herinnering-david',    // wv3906: Davids eigen herinnering uit Zet erbij (Vandaag te doen), op zijn tijdstip; hoofdkanaal, soort dag
   'harvester-ronde',      // wv4629: regel van de pod-klok harvester-ronde (wv4601; n8n Em9VynFMj1RpmZMJ gaf dezelfde bron); machinekamer, archief
   'vastgoed',             // wv4182 (2C49): één regel als de dagelijkse Vastgoed-ronde iets veranderd vond (openbare gegevens, stukken, kelderdossier); hoofdkanaal, soort dag
+  'klusdag',              // wv4698: dagregel van de klusrapporten in het archief (07:10, machinekamer, archief = geen seintje)
   'pakjes']);             // wv4154 (2C58): seintje per pakje (tijdvak bekend, aangekomen), 07–22 u, hooguit twee per pakje; hoofdkanaal, soort dag
 // wv804 (één meldingenkanaal § 4.1, ontwerp § 1): soort per bericht. Bron -> standaardsoort; elke andere bron (ook een nieuwe
 // zonder regel) is archief. Alleen vraag (hoofd), antwoord en dag geven een seintje; archief staat in de app, zonder zoem.
@@ -20723,6 +20816,24 @@ async function berichtNieuw(res, d) {
       vraag = null;
     }
   }
+  // wv4698 (A3): archief of bericht. Alleen een agentrapport in de machinekamer (ook als het naar een code-kanaal gaat); vangnet = zichtbaar + box-rij.
+  let ka = null;
+  if (kanaal === 'machinekamer' && bron === 'agentrapport' && klusArchiefAan()) {
+    try {
+      const ent = agentJob && typeof agentsReg === 'object' && agentsReg && Object.prototype.hasOwnProperty.call(agentsReg, agentJob) ? agentsReg[agentJob] : null;
+      const o = { tekst: tekst, label: ent && ent.label, vraag: !!vraag };
+      ka = klusArchief.besluit(o);
+      if (ka.uitkomst === 'kaart-nodig') {
+        const budget = Math.min(BERICHT_KAART_MS, BERICHT_KAART_TOT_MS - (Date.now() - (BERICHT_T0.get(res) || nu)));
+        let hk = 'fout';
+        if (agentJob && budget >= 300) { try { hk = await klusArchiefKaart(agentJob, budget); } catch (e) { logError('klusarchief-kaart', e); hk = 'fout'; } }
+        o.heeftKaart = hk;
+        ka = klusArchief.besluit(o);
+        const al2 = dubbelVan(Date.now());   // zoals review #5 hierboven: tijdens het wachten kan hetzelfde bericht binnengekomen zijn
+        if (al2) return stuurDubbel(al2);
+      }
+    } catch (e) { logError('klusarchief', e); ka = null; }
+  }
   const vsl = vraag ? id + ':' + vraag.hash : null;
   // wv3316: agentrapport van een app-klus → het app-gesprek (code-<id>); vraag = machinekamer (zie berichtAppDoel)
   let appDoel = null;
@@ -20745,6 +20856,7 @@ async function berichtNieuw(res, d) {
   }
   const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: briefKlein ? briefKlein.antwoord : tekst, ok: true,
     vraag_hash: vraag ? vraag.hash : undefined, agent_job: agentJob, bron_job: bronJob, bestanden: [], meld: soort };   // wv804: meld = soort (fase 4 c)
+  if (ka && ka.uitkomst === 'archief') regel.archief = true;   // wv4698: geen bericht, wel in het log (bestanden, zoeken, antwoord-op blijven werken)
   // wv4175 (3C75): het merkje van de klus mee in de logregel (30 dagen), want het agentregister houdt maar ± 50 klare klussen vast
   if (agentJob && agentsReg && Object.prototype.hasOwnProperty.call(agentsReg, agentJob) && agentsReg[agentJob] && agentsReg[agentJob].slot) regel.slot = agentsReg[agentJob].slot;
   if (briefKlein) regel.volledig = tekst;   // wv4696
@@ -20757,8 +20869,12 @@ async function berichtNieuw(res, d) {
   }
   if (goed && appDoel && appDoel.mislukt) {   // wv3316: een mislukte app-klus ook als één regel in de machinekamer
     const goed2 = await appLogSchrijf(kanaal, { t: t, job_id: crypto.randomBytes(8).toString('hex'), soort: 'socev', bron: 'ovis-code', klasse: klasse, tekst: '',
-      antwoord: berichtAppMisluktRegel(tekst, appDoel.naam), ok: true, agent_job: agentJob, app: appDoel.id, bestanden: [], meld: 'archief' });
+      antwoord: berichtAppMisluktRegel(tekst, appDoel.naam), ok: true, agent_job: agentJob, app: appDoel.id, bestanden: [], meld: 'archief', archief: regel.archief });   // wv4698: mee in het archief
     if (!goed2) logError('bericht-app', new Error('foutregel in de machinekamer niet geschreven (' + appDoel.id + ')'));
+  }
+  if (goed && ka) {   // wv4698: één logregel per rapport; vangnet = box-rij voor de machinekamer (David hoort het niet: het rapport staat gewoon in beeld)
+    schrijfLog(berichtLogTijd() + ' klusarchief ' + velden({ bericht: id, agent: agentJob || '-', uitkomst: ka.uitkomst, merk: ka.merk || '-', kanaal: doelKanaal }));
+    if (ka.uitkomst === 'vangnet') setTimeout(function () { klusArchiefVangnet(agentJob, tekst); }, 0);
   }
   if (appDoel) schrijfLog(berichtLogTijd() + ' ovis-code rapport ' + velden({ bericht: id, app: appDoel.id, agent: agentJob, mislukt: appDoel.mislukt ? 'ja' : 'nee' }));
   if (goed && appDoel && !appDoel.mislukt) loketBezoek(appDoel.id, tekst, regel.slot);   // wv4200 (3C164): stip op de tegel + strook in de App
@@ -20850,6 +20966,27 @@ function berichtVraagOpKaart(zin, klusJobs, kaarten, kaartJobs) {
 // hooguit BERICHT_KAART_TOT_MS; minder dan 300 ms over = niet lezen.
 const BERICHT_KAART_MS = 3000, BERICHT_KAART_TOT_MS = 6500;
 const BERICHT_T0 = new WeakMap();
+// wv4698: heeft deze klus een open of latere Voor jou-kaart? true/false; werpt bij een fout of time-out (dan vangnet = zichtbaar).
+async function klusArchiefKaart(job, ms) {
+  let tm;
+  const te = new Promise(function (_, nee) { tm = setTimeout(function () { nee(new Error('voor_jou niet binnen ' + ms + ' ms')); }, ms); });
+  try {
+    const [l, j] = await Promise.race([Promise.all([appSbRpc('mk_voor_jou_lijst', { p_alles: false }), appSbRpc('mk_voor_jou_vraag_jobs', {})]), te]);
+    if (!l || !Array.isArray(l.punten)) throw new Error('voor_jou zonder punten');
+    return klusArchief.klusHeeftKaart(job, l.punten, (j && j.kaarten && typeof j.kaarten === 'object') ? j.kaarten : {});
+  } finally { clearTimeout(tm); }
+}
+// wv4698 vangnet: een rapport wacht op David zonder kaart van dezelfde klus. Het blijft een gewoon bericht; de machinekamer krijgt een box-rij.
+function klusArchiefVangnet(job, tekst) {
+  try {
+    const e = job && agentsReg && Object.prototype.hasOwnProperty.call(agentsReg, job) ? agentsReg[job] : null;
+    const k = ovisAms().klok;
+    ovisBoxRij('\n## [week] ' + k + ' — Vangnet: klusrapport wacht op David zonder kaart (automatisch, wv4698) #klusarchief-vangnet\n' +
+      '- status: open\n- van: pod (klusarchief)\n- klus: ' + (job || '-') + (e && e.label ? ' (' + appEenRegel(e.label, 120) + ')' : '') + '\n' +
+      '- slotregel: ' + appEenRegel(klusArchief.slotTekst(tekst) || '-', 200) + '\n' +
+      '- te doen: kaart zetten als David echt iets moet doen (of de agent corrigeren); het rapport staat zichtbaar in de machinekamer\n');
+  } catch (e) { logError('klusarchief-vangnet', e); }
+}
 async function berichtVraagKaartLees(zin, klusJobs, ms) {
   let tm;
   ms = ms || BERICHT_KAART_MS;
@@ -30197,6 +30334,7 @@ function mkNoodGebruikt() {
 function mkNoodTekst(j) {
   const n = j.noodknop || {};
   const min = Math.max(0, Math.round((n.t - (j.started || j.created || n.t)) / 60000));
+  if (n.door === 'david') return 'Je stopte dit antwoord' + (min >= 1 ? ' na ' + min + ' min' : '') + '.';   // wv4698: stopknop in de app
   return 'Deze beurt is gestopt met de noodknop' + (n.door === 'socev' ? ' (door Socev, op jouw Ja)' : ' (door de machinekamer)') + ' na ' + min +
     ' minuten. Wat erna in de rij stond, komt nu aan de beurt.';
 }
