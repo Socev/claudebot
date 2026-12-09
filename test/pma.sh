@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# wv4686: elke deeltoets draait één keer (uitvoer bewaard voor de telling); twee keer liep de stap onder podbelasting over de 120 s van de snelle kern.
 # Toetst OVIS PMA fase 1 (wv3037), fase 2 (wv3047) en de bomgrens (wv3409): CI-poort (pma.js laadt alleen fs, path, crypto, zlib en node:sqlite; geen netwerk, proces of log),
 # koppeling in server.js (één GET en precies vier POST-routes achter de app-poort, glijden, bodygrens van controleer, /health.pma, geen inhoud
 # in de log), uitrol.sh en APP_IDS, en de lezer + overlap + pseudoniem + routes in test/pma.test.js (verzonnen exports, test/pma-maak.js).
@@ -27,17 +28,17 @@ echo "$B" | grep -qF "nmbrsKind('pma', {})" || { echo "ROOD  server.js: PMA lees
 if echo "$B" | grep -nE "logError\([^)]*(e\.message|String\(e|d\.|u\.body)|schrijfLog"; then echo "ROOD  server.js: PMA logt inhoud"; f=1; fi
 if echo "$B" | grep -nE "finD1\(" | grep -viE "SELECT"; then echo "ROOD  server.js: PMA doet iets anders dan lezen op fin-datahub"; f=1; fi
 [ $f = 0 ] && echo "GROEN koppeling: server.js, uitrol.sh, APP_IDS"
-node --test test/pma.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma.test.js"; f=1; }
-node --test test/pma-werkdag.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-werkdag.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-werkdag.test.js (wv3047: werkdagregels en personeel)"; f=1; }
-node --test test/pma-vergoed.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-vergoed.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-vergoed.test.js (wv4486: exportvorm met Vergoed en Actief)"; f=1; }
-node --test test/pma-waarnemer.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-waarnemer.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-waarnemer.test.js (wv4218: waarnemers via het DocPlan-rooster)"; f=1; }
-node --test test/pma-bom.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-bom.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-bom.test.js (wv3409: kapotte of opgeblazen ZIP wordt snel en zuinig geweigerd)"; f=1; }
-node --test test/pma-chat.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-chat.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-chat.test.js (wv4212: PMA-ZIP via de chat, wacht, ontbreekt)"; f=1; }
-node --test test/pma-chat-server.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-chat-server.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-chat-server.test.js (wv4212: regel in het hoofdkanaal)"; f=1; }
+o=$(node --test test/pma.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma.test.js"; f=1; }
+o=$(node --test test/pma-werkdag.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-werkdag.test.js (wv3047: werkdagregels en personeel)"; f=1; }
+o=$(node --test test/pma-vergoed.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-vergoed.test.js (wv4486: exportvorm met Vergoed en Actief)"; f=1; }
+o=$(node --test test/pma-waarnemer.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-waarnemer.test.js (wv4218: waarnemers via het DocPlan-rooster)"; f=1; }
+o=$(node --test test/pma-bom.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-bom.test.js (wv3409: kapotte of opgeblazen ZIP wordt snel en zuinig geweigerd)"; f=1; }
+o=$(node --test test/pma-chat.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-chat.test.js (wv4212: PMA-ZIP via de chat, wacht, ontbreekt)"; f=1; }
+o=$(node --test test/pma-chat-server.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-chat-server.test.js (wv4212: regel in het hoofdkanaal)"; f=1; }
 grep -qF "if (kanaal === 'hoofd' && upload) { try { pmaChat = pmaChatIn(upload); }" "$SERVER_PLAT" || { echo "ROOD  server.js: PMA-ZIP in het hoofdkanaal wordt niet gecontroleerd (wv4212)"; f=1; }
-node --test test/pma-export.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-export.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-export.test.js (wv4219: exportherinnering, kwartaalkaart en ochtendregel)"; f=1; }
+o=$(node --test test/pma-export.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-export.test.js (wv4219: exportherinnering, kwartaalkaart en ochtendregel)"; f=1; }
 grep -qF "{ naam: 'pma-export', start_na: [6, 30]" "$SERVER_PLAT" || { echo "ROOD  server.js: nachtketenstap pma-export ontbreekt (wv4219)"; f=1; }
-node --test test/pma-brief.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-brief.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-brief.test.js (wv4220: brief na inlezen, loketregel)"; f=1; }
+o=$(node --test test/pma-brief.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-brief.test.js (wv4220: brief na inlezen, loketregel)"; f=1; }
 grep -qF "if (route === 'POST /app/pma/inlees' && u.status === 200 && u.body && u.body.brief) pmaBriefMeld(u.body.brief)" "$SERVER_PLAT" || { echo "ROOD  server.js: brief na inlezen gaat niet naar het loket (wv4220)"; f=1; }
-node --test test/pma-chatvraag.test.js 2>&1 | grep -E "^# (pass|fail)"; node --test test/pma-chatvraag.test.js >/dev/null 2>&1 || { echo "ROOD  test/pma-chatvraag.test.js (wv4354: PMA-vragen in de chat, /smal/pma, schakelaar per medewerker)"; f=1; }
+o=$(node --test test/pma-chatvraag.test.js 2>&1); r=$?; echo "$o" | grep -E "^# (pass|fail)"; [ $r = 0 ] || { echo "ROOD  test/pma-chatvraag.test.js (wv4354: PMA-vragen in de chat, /smal/pma, schakelaar per medewerker)"; f=1; }
 exit $f
