@@ -103,7 +103,7 @@ function opzet() {
         datum: new Date(NU).toISOString(), dag_lokaal: '2026-10-22' });
     }
   };
-  t.ronde = (g, nu, extra) => { t.zaadConcepten(g); t.klok = nu; return KO.ronde(fdb, Object.assign(g.io(), extra || {}), { nu, klok: () => t.klok }); };
+  t.ronde = (g, nu, extra) => { t.zaadConcepten(g); t.klok = nu; return KO.ronde(fdb, Object.assign(g.io(), extra || {}), { nu, klok: () => t.klok, pauzeMs: 0 }); };
   t.op = (id) => fdb.db.prepare('SELECT * FROM opdracht WHERE id = ?').get(id);
   t.fac = (id) => fdb.db.prepare('SELECT * FROM factuur WHERE id = ?').get(id);
   t.n = (sql, p) => Number(fdb.db.prepare(sql).get(...(p || [])).n);
@@ -1452,4 +1452,79 @@ test('wv4490 review ronde 2 MOET 1: is de eigen verzonden mail niet gelezen (zoe
   const u2 = await t.ronde(g, VERSTUUR + 65 * MIN);
   assert.equal(u2.verzending.niet_gestart, undefined, JSON.stringify(u2.verzending));
   assert.notEqual(t.op(op.id).status, 'wacht');
+});
+
+// ───────────────────────────── wv4706: losse zoekfout = herkansing / waarschuwing, geen 500; ronde telt zichzelf ─────────────────────────────
+// Gemeten 5–8 dec 2026: de uurronde faalde 2–4× per dag op één zoekvraag (luik_23 = time-out, deels mislukt, fout bij zoeken); het uur erna lukte hij.
+function zoekFaalt(g, patroon, keer) {
+  const echt = g.luik; let n = 0;
+  g.luik = async (b) => { if (b.actie === 'mail_zoeken' && patroon.test(String(b.query)) && (keer == null || n < keer)) { n++; g.zoek.push(b.query); return { query: b.query, aantal: 0, mails: [], melding: 'deels mislukt: proef' }; } return echt(b); };
+  return { herstel: () => { g.luik = echt; }, n: () => n };
+}
+test('wv4706: zoekvraag faalt één keer → herkansing slaagt; ronde ok zonder waarschuwing', async () => {
+  const t = opzet(), g = nepGmail();
+  t.fdb.db.prepare("UPDATE bron SET actief = 1 WHERE soort = 'verzamelpostvak'").run();
+  const z = zoekFaalt(g, /has:attachment after:/, 1);   // de eerste postvakvraag
+  const u = await t.ronde(g, NU);
+  assert.equal(z.n(), 1);
+  assert.equal(u.ok, true, JSON.stringify(u.fouten));
+  assert.equal(u.postvak.ok, true, JSON.stringify(u.postvak));
+  assert.deepEqual(u.waarschuwingen, []);
+});
+test('wv4706: postvak blijft falen → waarschuwing (ronde ok, venster schuift niet); ≥ 3 uur achter elkaar → fout aanhoudend; daarna goed = weg', async () => {
+  const t = opzet(), g = nepGmail();
+  t.fdb.db.prepare("UPDATE bron SET actief = 1 WHERE soort = 'verzamelpostvak'").run();
+  const bron = t.fdb.db.prepare("SELECT id FROM bron WHERE soort = 'verzamelpostvak'").get().id;
+  const z = zoekFaalt(g, /^to:d\.schaap\+facturen@gmail\.com has:attachment after:/);
+  const u = await t.ronde(g, NU);
+  assert.ok(z.n() >= 2, 'herkansing geprobeerd');
+  assert.equal(u.ok, true, JSON.stringify(u.fouten));
+  assert.deepEqual(u.waarschuwingen, [{ wat: 'postvak', soort: 'luik_deels_mislukt' }]);
+  assert.equal(t.fdb.db.prepare('SELECT ok FROM bron_ronde WHERE bron = ? ORDER BY rowid DESC LIMIT 1').get(bron).ok, 0, 'bron_ronde ok=0: venster blijft staan');
+  assert.match(JSON.parse(D.metaLees(t.fdb, 'koerier_ronde')).waarschuwing, /postvak:luik_deels_mislukt/);
+  const u2 = await t.ronde(g, NU + 2 * UUR);
+  assert.equal(u2.ok, true, 'na 2 uur nog waarschuwing');
+  const u3 = await t.ronde(g, NU + 3 * UUR);
+  assert.equal(u3.ok, false, 'na 3 uur aanhoudend = fout (500)');
+  assert.ok(u3.fouten.some((f) => f.wat === 'postvak' && f.soort === 'aanhoudend'), JSON.stringify(u3.fouten));
+  z.herstel();
+  const u4 = await t.ronde(g, NU + 4 * UUR);
+  assert.equal(u4.ok, true, JSON.stringify(u4.fouten));
+  assert.deepEqual(u4.waarschuwingen, []);
+  assert.deepEqual(JSON.parse(D.metaLees(t.fdb, 'koerier_luikwaarschuwing')), {});
+  const z2 = zoekFaalt(g, /^to:d\.schaap\+facturen@gmail\.com has:attachment after:/);
+  const u5 = await t.ronde(g, NU + 5 * UUR);
+  assert.equal(u5.ok, true, 'nieuwe reeks begint opnieuw als waarschuwing');
+  z2.herstel();
+  // teller: 5 rondes, 1 fout, 3 waarschuwingen, 1 ok
+  const st = KO.tellerStand(t.fdb, NU + 5 * UUR);
+  assert.equal(st.zeven_dagen.rondes, 5);
+  assert.equal(st.zeven_dagen.fout, 1);
+  assert.equal(st.zeven_dagen.waarschuwing, 3);
+  assert.equal(st.zeven_dagen.ok, 1);
+});
+test('wv4706: met_de_hand-zoekfout → waarschuwing, ronde ok, maar de verzending wacht nog steeds (veiligheid ongewijzigd)', async () => {
+  const t = opzet(), g = nepGmail();
+  const { op } = t.bevestig();
+  const z = zoekFaalt(g, /^in:sent has:attachment \{/);
+  const u = await t.ronde(g, VERSTUUR + 5 * MIN);
+  assert.ok(z.n() >= 2, 'herkansing geprobeerd');
+  assert.equal(u.verzending.niet_gestart, 'met_de_hand', JSON.stringify(u.verzending));
+  assert.equal(t.op(op.id).status, 'wacht');
+  assert.equal(u.ok, true, JSON.stringify(u.fouten));
+  assert.deepEqual(u.waarschuwingen, [{ wat: 'met_de_hand', soort: 'luik_deels_mislukt' }]);
+  z.herstel();
+});
+test('wv4706: alleenZoekfout herkent alleen een kale zoekfout; teller vergeet na 14 dagen', () => {
+  assert.equal(KO.alleenZoekfout({ ok: false, fout: 'zoeken', soort: 'luik_23' }), 'luik_23');
+  assert.equal(KO.alleenZoekfout({ ok: false, fouten: [{ wat: 'mail_zoeken', melding: 'luik_zoekfout' }], aantallen: { fout: 0 } }), 'luik_zoekfout');
+  assert.equal(KO.alleenZoekfout({ ok: false, fouten: [{ wat: 'bericht', melding: 'x' }], aantallen: { fout: 1 } }), null);
+  assert.equal(KO.alleenZoekfout({ ok: false, fouten: [], aantallen: { fout: 0 } }), null, 'afgekapt blijft fout');
+  assert.equal(KO.alleenZoekfout({ ok: true }), null);
+  const t = opzet();
+  KO.telRonde(t.fdb, NU - 20 * 24 * UUR, 'fout');
+  KO.telRonde(t.fdb, NU, 'ok');
+  const teller = JSON.parse(D.metaLees(t.fdb, 'koerier_teller'));
+  assert.equal(Object.keys(teller).length, 1, 'dag van 20 dagen geleden weg');
+  assert.equal(KO.tellerStand(t.fdb, NU).vandaag.ok, 1);
 });

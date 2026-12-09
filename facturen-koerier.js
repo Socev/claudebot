@@ -59,6 +59,9 @@ const GRENS = {
   intake: 10,               // OVIS Intake-stukken per ronde (wv1919)
   handBerichten: 30,        // wv4490: met de hand verstuurde mails per ronde (de rest de volgende ronde)
   handMs: 60000,            // wv4490: de ingang loopt vóór de verzending; daarna geen nieuw bericht meer (de rest de volgende ronde)
+  herkansMs: 3000,          // wv4706: een mislukte zoekvraag van postvak/met_de_hand na zo lang één keer opnieuw (o.pauzeMs in toetsen)
+  waarschuwMs: 3 * 3600000, // wv4706: een losse zoekfout is een waarschuwing; staat dezelfde ≥ 3 uur achter elkaar, dan weer een fout (500)
+  tellerDagen: 14,          // wv4706: meta koerier_teller bewaart rondes/ok/fout/waarschuwing per dag zo lang
 };
 // wv4490: de eerste ronde van de bron met_de_hand kijkt terug tot het begin van de F5-meting (23-10-2026); daarna zoals het postvak.
 const HAND_START = '2026-10-23';
@@ -249,6 +252,18 @@ const GZ = require('./gmail-zoek.js');
 const LuikFout = GZ.LuikFout;
 const ZOEK_MAX = 25;
 const zoek = (io, query) => GZ.zoek(io, query, ZOEK_MAX, { metId: true });
+// wv4706 (systeemreview 8-12, B1): de uurronde faalde 2–9× per dag op één zoekvraag van het lees-luik (time-out na 15 s, "deels mislukt",
+// "fout bij zoeken"); het uur erna lukte dezelfde vraag. Postvak en met_de_hand vragen daarom één keer opnieuw na GRENS.herkansMs. Alleen
+// lezen; de tweede fout gaat gewoon door (dan geldt "een zoekfout is nooit niets gevonden" zoals voorheen).
+async function zoekHerkans(io, query, o) {
+  try { return await zoek(io, query); }
+  catch (e) {
+    if (!(e instanceof LuikFout)) throw e;
+    const ms = o && Number.isFinite(o.pauzeMs) ? o.pauzeMs : GRENS.herkansMs;
+    if (ms > 0) await new Promise((r) => setTimeout(r, ms));
+    return zoek(io, query);
+  }
+}
 /*
  * Staat er al een mail met dit token (concept of verzonden)? → null (geen), of { id, verzonden, passend, opdracht }. passend = de mail gaat
  * naar dit doeladres én noemt (in de eerste regel, dus in de snippet) een opdracht van deze factuur of dit afschrift met dezelfde bijlagen
@@ -283,16 +298,57 @@ async function zoekToken(fdb, io, op) {
  * o = { nu (ms, start), klok?() → ms, wie? }. Alleen aanroepen op de primaire kant (server.js: rolPoort + facturenOpen).
  * → { ok, fouten: [{wat, soort}], backup?, voorronde, detectie, verzending, upload, postvak }
  */
+// wv4706: was het enige wat misging de zoekvraag zelf? → de foutsoort (luik_23, luik_deels_mislukt, …), anders null. Postvak geeft dan
+// {ok:false, fout:'zoeken'} (de soort staat in bron_ronde), met_de_hand {ok:false, fouten:[{wat:'mail_zoeken', melding}]} zonder iets anders.
+function alleenZoekfout(r) {
+  if (!r || r.ok !== false) return null;
+  if (r.fout === 'zoeken') return String(r.soort || 'mail_zoeken');
+  const f = Array.isArray(r.fouten) ? r.fouten : [];
+  return f.length === 1 && f[0] && f[0].wat === 'mail_zoeken' && !(r.aantallen && r.aantallen.fout > 0) ? String(f[0].melding || 'mail_zoeken') : null;
+}
+// wv4706: elke ronde telt zichzelf (meta koerier_teller {dag: {rondes, ok, waarschuwing, fout}}, GRENS.tellerDagen); ook een ronde die gooit
+// (server.js roept telRonde dan met 'fout'). Nooit een fout naar buiten: de teller mag de ronde niet breken.
+function telRonde(fdb, nu, soort) {
+  try {
+    const t = json(D.metaLees(fdb, 'koerier_teller'), {}) || {};
+    const dag = dagAmsterdam(nu), grens = dagAmsterdam(nu - GRENS.tellerDagen * 86400000);
+    for (const d of Object.keys(t)) if (!/^\d{4}-\d\d-\d\d$/.test(d) || d <= grens) delete t[d];
+    const r = t[dag] || (t[dag] = { rondes: 0, ok: 0, waarschuwing: 0, fout: 0 });
+    r.rondes++;
+    if (soort === 'ok' || soort === 'waarschuwing' || soort === 'fout') r[soort]++;
+    D.metaZet(fdb, 'koerier_teller', JSON.stringify(t));
+  } catch (e) { /* teller is bijzaak */ }
+}
+// → { vandaag, gisteren, zeven_dagen } voor /health (nul-rijen als er niets is)
+function tellerStand(fdb, nu) {
+  const t = json(D.metaLees(fdb, 'koerier_teller'), {}) || {};
+  const leeg = () => ({ rondes: 0, ok: 0, waarschuwing: 0, fout: 0 });
+  const som = leeg();
+  for (let i = 0; i < 7; i++) { const r = t[dagAmsterdam(nu - i * 86400000)]; if (r) for (const k of Object.keys(som)) som[k] += Number(r[k]) || 0; }
+  return { vandaag: Object.assign(leeg(), t[dagAmsterdam(nu)] || {}), gisteren: Object.assign(leeg(), t[dagAmsterdam(nu - 86400000)] || {}), zeven_dagen: som };
+}
 async function ronde(fdb, io, o) {
   o = o || {};
   const start = Number.isFinite(o.nu) ? o.nu : Date.now();
   const klok = typeof o.klok === 'function' ? o.klok : () => Date.now();
   const wie = o.wie || 'koerier';
   const pdf = typeof io.pdftotext === 'function' ? io.pdftotext : pdfNaarTekst;
-  const uit = { ok: true, fouten: [], voorronde: { gezocht: 0, overgenomen: 0 }, detectie: { gezocht: 0, verstuurd: 0, concept_mist: 0, concept_weg: 0 },
+  const uit = { ok: true, fouten: [], waarschuwingen: [], voorronde: { gezocht: 0, overgenomen: 0 }, detectie: { gezocht: 0, verstuurd: 0, concept_mist: 0, concept_weg: 0 },
     verzending: { geclaimd: 0, gelukt: 0, overgenomen: 0, mislukt: 0, geweigerd: 0, geen_resultaat: 0, definitief: 0 } };
   let luikOk = true;
   const fout = (wat, e) => { uit.ok = false; uit.fouten.push({ wat, soort: foutSoort(e) }); };
+  // wv4706: alleen de zoekvraag van een bron faalde (ook na de herkansing) → waarschuwing, de ronde blijft ok (geen 500). De bron schreef zelf
+  // bron_ronde ok=0, dus zijn venster schuift niet op; de verzending kijkt naar uit.met_de_hand zelf. Staat dezelfde waarschuwing
+  // GRENS.waarschuwMs achter elkaar (meta koerier_luikwaarschuwing {wat: sinds}), dan is het weer een fout 'aanhoudend'.
+  const lw = json(D.metaLees(fdb, 'koerier_luikwaarschuwing'), {}) || {};
+  const lwSinds = lw && typeof lw === 'object' && !Array.isArray(lw) ? lw : {};
+  const waarschuw = (wat, soort) => {
+    const sinds = Date.parse(lwSinds[wat]);
+    if (!Number.isFinite(sinds)) lwSinds[wat] = nuIso(start);
+    else if (start - sinds >= GRENS.waarschuwMs) { fout(wat, { code: 'aanhoudend' }); return; }
+    uit.waarschuwingen.push({ wat, soort: kort(soort, 60) });
+  };
+  const goed = (wat) => { delete lwSinds[wat]; };
 
   // 0. back-up (eerste ronde na 02:00 op een dag zonder back-up)
   if (F.backupNodig(fdb, start)) {
@@ -310,7 +366,13 @@ async function ronde(fdb, io, o) {
   const handBron = fdb.db.prepare("SELECT * FROM bron WHERE soort = 'met_de_hand' ORDER BY naam LIMIT 1").get() || D.transactie(fdb, function () {
     const b = { id: D.nieuwId(), soort: 'met_de_hand', naam: 'met_de_hand', actief: 1 }; D.voegToe(fdb, 'bron', b); return b; });
   if (handBron.actief !== 1) uit.met_de_hand = { aan: false };
-  else if (luikOk) { try { uit.met_de_hand = await leesMetDeHand(fdb, handBron, io, pdf, { klok, wie, start }); if (!uit.met_de_hand.ok) uit.ok = false; } catch (e) { fout('met_de_hand', e); } }
+  else if (luikOk) {
+    try {
+      uit.met_de_hand = await leesMetDeHand(fdb, handBron, io, pdf, { klok, wie, start, pauzeMs: o.pauzeMs });
+      const zf = alleenZoekfout(uit.met_de_hand);
+      if (zf) waarschuw('met_de_hand', zf); else if (!uit.met_de_hand.ok) uit.ok = false; else goed('met_de_hand');
+    } catch (e) { fout('met_de_hand', e); }
+  }
   else uit.met_de_hand = { overgeslagen: luikOk ? 'tijd' : 'lees-luik' };
 
   // 1. voorronde: opgehaald > 30 min mét reservering → eerst zoeken (anders maakt de claim hem bij poging 3 stil "mislukt" terwijl het
@@ -428,7 +490,13 @@ async function ronde(fdb, io, o) {
 
   // 5. verzamelpostvak (alleen als de bron aan staat; tot F5 uit)
   const bron = fdb.db.prepare("SELECT * FROM bron WHERE soort = 'verzamelpostvak' AND actief = 1 ORDER BY naam LIMIT 1").get();
-  if (bron && luikOk && klok() - start <= GRENS.rondeMs * 2) { try { uit.postvak = await leesPostvak(fdb, bron, io, pdf, { klok, wie, start }); if (!uit.postvak.ok) uit.ok = false; } catch (e) { fout('postvak', e); } }
+  if (bron && luikOk && klok() - start <= GRENS.rondeMs * 2) {
+    try {
+      uit.postvak = await leesPostvak(fdb, bron, io, pdf, { klok, wie, start, pauzeMs: o.pauzeMs });
+      const zf = alleenZoekfout(uit.postvak);
+      if (zf) waarschuw('postvak', zf); else if (!uit.postvak.ok) uit.ok = false; else goed('postvak');
+    } catch (e) { fout('postvak', e); }
+  }
   else uit.postvak = bron ? { overgeslagen: luikOk ? 'tijd' : 'lees-luik' } : { aan: false };
 
   // 5b. OVIS Intake (wv1919): stukken die de router naar de facturenlens stuurde; los van het lees-luik (bytes komen uit de Intake-blob)
@@ -440,13 +508,23 @@ async function ronde(fdb, io, o) {
   // 5c. bonjacht (wv3973, besluit 2C57): lijsten "betaald, bon ontbreekt" van de boekhouder herkennen, de bon zoeken en in Beoordelen zetten.
   //     Alleen lezen via het lees-luik; zonder lijst gebeurt er niets (één zoekvraag per account). Een fout raakt de rest van de ronde niet.
   if (luikOk && klok() - start <= GRENS.rondeMs * 2) {
-    try { uit.bonjacht = await BJ.ronde(fdb, io, { klok, wie, pdf }); if (uit.bonjacht && uit.bonjacht.ok === false) fout('bonjacht', { code: (uit.bonjacht.fouten || [])[0] || 'bonjacht' }); }
+    try {
+      uit.bonjacht = await BJ.ronde(fdb, io, { klok, wie, pdf });
+      const bf = uit.bonjacht && uit.bonjacht.ok === false ? (uit.bonjacht.fouten || []) : null;
+      // wv4706: alleen zoekfouten (de lijstzoekvraag kijkt elke ronde newer_than terug, een gemiste ronde haalt de volgende in) = waarschuwing
+      if (bf && bf.length && bf.every((x) => /^zoeken:/.test(String(x)))) waarschuw('bonjacht', bf[0]);
+      else if (bf) fout('bonjacht', { code: bf[0] || 'bonjacht' });
+      else if (uit.bonjacht && uit.bonjacht.ok === true) goed('bonjacht');
+    }
     catch (e) { fout('bonjacht', e); }
   } else uit.bonjacht = { overgeslagen: luikOk ? 'tijd' : 'lees-luik' };
 
   // 6. hartslag (alleen soorten en aantallen)
+  D.metaZet(fdb, 'koerier_luikwaarschuwing', JSON.stringify(lwSinds));
   D.metaZet(fdb, 'koerier_ronde', JSON.stringify({ op: nuIso(start), eind: nuIso(klok()), ok: uit.ok, fout: uit.fouten.length ? uit.fouten.map((f) => f.wat + ':' + f.soort).join(', ').slice(0, 200) : null,
+    waarschuwing: uit.waarschuwingen.length ? uit.waarschuwingen.map((f) => f.wat + ':' + f.soort).join(', ').slice(0, 200) : null,
     verzending: uit.verzending, detectie: uit.detectie }));
+  telRonde(fdb, start, uit.ok ? (uit.waarschuwingen.length ? 'waarschuwing' : 'ok') : 'fout');
   return uit;
 }
 
@@ -704,7 +782,7 @@ async function leesPostvak(fdb, bron, io, pdf, o) {
   const mails = new Map();
   let afgekapt = false;
   async function venster(q, a, b, diepte) {
-    const lijst = await zoek(io, q + ' after:' + gmailDag(a) + ' before:' + gmailDag(b));
+    const lijst = await zoekHerkans(io, q + ' after:' + gmailDag(a) + ' before:' + gmailDag(b), o);
     const dagen = K.dagenTussen(a, b);
     if (lijst.length >= 25 && dagen > 1 && diepte < 8) { const m = plusDagen(a, Math.floor(dagen / 2)); await venster(q, a, m, diepte + 1); await venster(q, m, b, diepte + 1); return; }
     if (lijst.length >= 25) afgekapt = true;
@@ -719,7 +797,7 @@ async function leesPostvak(fdb, bron, io, pdf, o) {
     await venster(query, plusDagen(van, -1), plusDagen(vandaag, 1), 0);
     if (labelQuery) await venster(labelQuery, plusDagen(vandaag, -GRENS.bronDagen - 1), plusDagen(vandaag, 1), 0);
   }
-  catch (e) { hartslag(fdb, 'verzamelpostvak', bron.naam, o, { ok: false, aantallen: tel, fouten: [{ wat: 'mail_zoeken', melding: foutSoort(e) }] }); return { ok: false, fout: 'zoeken', aantallen: tel }; }
+  catch (e) { hartslag(fdb, 'verzamelpostvak', bron.naam, o, { ok: false, aantallen: tel, fouten: [{ wat: 'mail_zoeken', melding: foutSoort(e) }] }); return { ok: false, fout: 'zoeken', soort: foutSoort(e), aantallen: tel }; }
   if (afgekapt) nietGelezen.push('meer dan 25 mails op één dag');
   const bekend = fdb.db.prepare('SELECT 1 FROM bericht WHERE bron = ? AND message_id = ?');
   const eigenUit = [...mails.values()].filter((m) => eigenVerzondenAanAnderen(m, eigen)).length;   // wv2464
@@ -851,7 +929,7 @@ async function leesMetDeHand(fdb, bron, io, pdf, o) {
   const mails = new Map();
   let afgekapt = false;
   async function venster(a, b, diepte, l) {
-    const lijst = await zoek(io, query(l) + ' after:' + gmailDag(a) + ' before:' + gmailDag(b));
+    const lijst = await zoekHerkans(io, query(l) + ' after:' + gmailDag(a) + ' before:' + gmailDag(b), o);
     const dagen = K.dagenTussen(a, b);
     if (lijst.length >= 25 && dagen > 1 && diepte < 8) { const m = plusDagen(a, Math.floor(dagen / 2)); await venster(a, m, diepte + 1, l); await venster(m, b, diepte + 1, l); return; }
     if (lijst.length >= 25 && l.length > 1) { for (const x of l) await venster(a, b, diepte + 1, [x]); return; }
@@ -1038,4 +1116,4 @@ async function knoopVul(fdb, io, factuurIds, domein, o) {
   return n;
 }
 
-module.exports = { ronde, leesIntake, leesMetDeHand, isMetDeHand, handEntiteit, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };
+module.exports = { ronde, telRonde, tellerStand, alleenZoekfout, leesIntake, leesMetDeHand, isMetDeHand, handEntiteit, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };

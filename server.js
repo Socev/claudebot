@@ -5168,7 +5168,7 @@ function handleRequest(req, res) {
         : Promise.resolve(facturenRoutes.backupNodig(fdb, nu) ? facturenRoutes.ronde(fdb, { nu: nu }) : { ok: true, koerier: false });
       p.then(function (j) { stuur(j && j.ok ? 200 : 500, j); if (j && j.ok) facturenBetaalMelding(fdb); facturenDirectBox(j);
         if (typeof potAfKaartVolg === 'function') potAfKaartVolg().catch(function (e) { logError('pot-volg', new Error(String(e && e.message || e).slice(0, 120))); }); })   // wv4144 (2C76 d)
-        .catch(function (e) { logError('facturen-ronde', e); stuur(500, { ok: false, fout: 'facturen-ronde faalde in de pod' }); })
+        .catch(function (e) { logError('facturen-ronde', e); if (facturenKoerier && typeof facturenKoerier.telRonde === 'function') facturenKoerier.telRonde(fdb, nu, 'fout'); stuur(500, { ok: false, fout: 'facturen-ronde faalde in de pod' }); })   // wv4706: ook een ronde die gooit telt
         .finally(function () { if (facturenRondeBezig === mijn) facturenRondeBezig = null; if (typeof facturenKaartPlan === 'function') facturenKaartPlan(0); });   // wv1705
     }); });
   }
@@ -25045,7 +25045,9 @@ function facturenDirectBox(j) {
 }
 const facturenHerleesClaude = new Map();   // wv3738: sha256 → { op, p } — lopende Claude-lezing van de knop Opnieuw lezen (alleen in het geheugen)
 function facturenIo() {
-  return { luik: appAgendaApi, luikBytes: facturenLuikBytes, verzender: facturenVerzender, pdfSchaduw: pdfSchaduw, pdfLive: pdfLive,   // wv1431: schaduw PDF-lezer; wv1921: live
+  // wv4706: de zoekvraag van de koerier (postvak, met_de_hand, verzend-detectie) krijgt 40 s i.p.v. de standaard 15 s van het luik: 5 van de 13
+  // faalrondes 5–8 dec waren een time-out (luik_23) op een zoekvraag die het uur erna wel lukte. Wie zelf een time-out meegeeft (bonjacht), houdt die.
+  return { luik: function (b, opts) { return appAgendaApi(b, opts || (b && b.actie === 'mail_zoeken' ? { timeoutMs: 40000 } : undefined)); }, luikBytes: facturenLuikBytes, verzender: facturenVerzender, pdfSchaduw: pdfSchaduw, pdfLive: pdfLive,   // wv1431: schaduw PDF-lezer; wv1921: live
     directKlaar: facturenDirectKlaar,   // wv2480
     // wv3660: lokale OCR van een scan zonder model (pdftoppm + tesseract, hooguit 3 pagina's, tijdelijk bestand 0600, meteen weg; niets naar buiten)
     ocrLokaal: function (bytes) { return pdfTijdelijk(bytes, async function (f, map) {
@@ -25072,7 +25074,11 @@ function facturenKoerierInfo(fdb) {
   // wv4490: facturen die David zelf naar het Exact-inkoopadres stuurde (de koerier las zijn verzonden mail)
   let metDeHand = null;
   try { metDeHand = Number(fdb.db.prepare("SELECT count(*) AS n FROM factuur WHERE status = 'met_de_hand'").get().n); } catch (e) { metDeHand = null; }
+  // wv4706: de ronde telt zichzelf per dag (rondes, ok, waarschuwing = losse zoekfout van het lees-luik, fout = 500); laatste waarschuwing erbij
+  let teller = null;
+  try { teller = typeof facturenKoerier.tellerStand === 'function' ? facturenKoerier.tellerStand(fdb, Date.now()) : null; } catch (e) { teller = null; }
   return { aan: true, laatste_ronde: k ? k.op : null, ok: k ? !!k.ok : null, fout: k && k.fout ? String(k.fout).slice(0, 120) : null, verzendmodus: facturenMod.metaLees(fdb, 'verzendmodus'),
+    waarschuwing: k && k.waarschuwing ? String(k.waarschuwing).slice(0, 120) : null, teller: teller,
     concept_verwijderd: conceptVerwijderd, met_de_hand: metDeHand,
     direct: direct, verzending: k && k.verzending ? { direct: k.verzending.direct || 0, direct_terug: k.verzending.direct_terug || 0, direct_onzeker: k.verzending.direct_onzeker || 0 } : null };
 }
@@ -29717,7 +29723,9 @@ async function podKlokHealthRapporten() {
 }
 async function podKlokFacturen() {
   const r = await podKlokRoute('POST', '/facturen-ronde', {}, 360000);
-  if (r.status === 200 || r.status === 409) return { ok: true, start_ok: true, wat: 'HTTP ' + r.status };
+  const w = r.j && Array.isArray(r.j.waarschuwingen) && r.j.waarschuwingen.length   // wv4706: losse zoekfout zichtbaar in de klok-log
+    ? ' · ' + r.j.waarschuwingen.length + ' waarschuwing(en): ' + r.j.waarschuwingen.map(function (x) { return String(x && x.wat) + ':' + String(x && x.soort); }).join(', ').slice(0, 120) : '';
+  if (r.status === 200 || r.status === 409) return { ok: true, start_ok: true, wat: 'HTTP ' + r.status + w };
   const b = r.j || {};
   return { ok: false, fout: 'Facturen-ronde: pod antwoordde ' + r.status + ' ' + JSON.stringify(b.fouten || b.fout || '').slice(0, 160) };
 }
