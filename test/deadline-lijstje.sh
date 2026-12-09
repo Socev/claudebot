@@ -162,6 +162,28 @@ toets('5e andere bron telt niet', DL.teDoen([rij({ bron: 'todoist', status: 'afg
   toets('7g Calendar kent geen later/getoond (opschuiven loopt via Socev)', u7.niets === 'onbekende keuze', u7);
 }
 
+// 8. wv4717 (systeemreview B6): sluitVerlopen — > 14 dagen over datum naar Afgehandeld, niets wissen
+{
+  const tel = (t) => t.split('\n').filter((r) => /^\| \d{4}-\d{2}-\d{2} \|/.test(r)).length;
+  const u = DL.sluitVerlopen(REG, '2030-02-16');
+  toets('8a 1-2 op 16-2 (15 dagen) → verplaatst; de rest blijft', u.verplaatst === 1 && u.tekst.indexOf('| 2030-03-10 |') > 0, u);
+  toets('8b 1-2 op 15-2 (14 dagen) → blijft', DL.sluitVerlopen(REG, '2030-02-15').niets === 'niets verlopen');
+  const reg = (u.tekst || '').split('\n'), kop = reg.indexOf(DL.AF_KOP_VERLOPEN), r = reg.find((x) => x.startsWith('| 2030-02-01 |')) || '';
+  toets('8c eigen kop onder ## Afgehandeld, vóór ## Meetlog; merkteken vooraan in Wat; rest van de regel gelijk', kop > reg.indexOf('## Afgehandeld') && kop < reg.indexOf('## Meetlog') &&
+    r.indexOf('| **VERLOPEN 16-2-2030 (vanzelf gesloten: 14 dagen na de datum; niet nagekeken of het gedaan is).** **Heel oude proefdeadline** | [jij] David: iets | 7 | - |') > 0 &&
+    reg.indexOf(r) > kop, [kop, r]);
+  toets('8d telling gelijk, tweede keer niets', tel(u.tekst) === tel(REG) && DL.sluitVerlopen(u.tekst, '2030-02-16').niets === 'niets verlopen');
+  const vz = REG.replace('| **Heel oude proefdeadline**', '| **GESEIND 1-2 (in je actielijstje; verzet naar 10-2-2030).** **Heel oude proefdeadline**');
+  toets('8e verzet naar 10-2: op 24-2 blijft hij, op 25-2 gaat hij', DL.sluitVerlopen(vz, '2030-02-24').niets === 'niets verlopen' && DL.sluitVerlopen(vz, '2030-02-25').verplaatst === 1);
+  const u2 = DL.sluitVerlopen(u.tekst, '2030-05-20');
+  const reg2 = u2.tekst.split('\n'), k2 = reg2.indexOf(DL.AF_KOP_VERLOPEN);
+  toets('8f tweede ronde later: onder dezelfde kop erbij (één kop), Afgehandeld-regels van vroeger ongemoeid, Actueel leeg', u2.verplaatst === 5 &&
+    reg2.filter((x) => x === DL.AF_KOP_VERLOPEN).length === 1 && reg2.indexOf('| 2029-01-01 | oud | AFGEHANDELD |') > 0 && tel(u2.tekst) === tel(REG) &&
+    !reg2.slice(reg2.indexOf('## Actueel'), reg2.indexOf('## Kandidaten (datum nog te achterhalen)')).some((x) => /^\| \d{4}/.test(x)), [u2.verplaatst, k2]);
+  toets('8g zonder ## Afgehandeld → niets', DL.sluitVerlopen(REG.replace('## Afgehandeld', '## Iets anders'), '2030-05-20').niets === 'geen sectie Afgehandeld');
+  toets('8h regel zonder zes kolommen blijft', DL.sluitVerlopen(REG.replace('| 2030-02-01 | Proefpraktijk |', '| 2030-02-01 |'), '2030-02-16').niets === 'niets verlopen');
+}
+
 // 6. runner: gedaan via maak() op het nep-register (wijzig = in het geheugen)
 (async () => {
   let pagina = REG; const logs = [];

@@ -112,6 +112,14 @@ const BEDRAG = /1234|2345|1\.234|2\.345|1234,56|€/;
     const n1 = T.blokZet(pag, B1, true);
     toets('blokZet: invoegen vóór het ovis-blok, rest ongewijzigd', n1 && n1.indexOf(B1) > 0 && n1.indexOf(B1) < n1.indexOf('<!-- ovis:blok begin') && n1.replace(B1 + '\n\n', '') === pag, n1);
     toets('blokZet: alleen de standdatum anders → null (niet schrijven)', T.blokZet(n1, B2, true) === null);
+    // wv4717: de standdatum schuift eens per week mee bij gelijke inhoud
+    const B8 = T.BLOK_BEGIN + '\nA (stand Nmbrs 8-1-2026)\n' + T.BLOK_EIND, B7 = T.BLOK_BEGIN + '\nA (stand Nmbrs 7-1-2026)\n' + T.BLOK_EIND;
+    toets('blokZet: gelijke inhoud, stand 6 dagen nieuwer → null', T.blokZet(n1, B7, true) === null);
+    const n8 = T.blokZet(n1, B8, true);
+    toets('blokZet: gelijke inhoud, stand 7 dagen nieuwer → schrijven (alleen de datum anders)', n8 && n8.replace(B8, B1) === n1, n8);
+    toets('blokZet: over de jaargrens 28-12 → 4-1 = 7 dagen → schrijven', T.blokZet(T.BLOK_BEGIN + '\nA (stand Nmbrs 28-12-2025)\n' + T.BLOK_EIND, B1.replace('1-1-2026', '4-1-2026'), true) !== null);
+    toets('blokZet: oude stand onleesbaar, inhoud gelijk → schrijven; nieuwe zonder stand → null', T.blokZet(T.BLOK_BEGIN + '\nA (stand Nmbrs 1-2)\n' + T.BLOK_EIND, B1, true) !== null && T.blokZet(n1, T.BLOK_BEGIN + '\nA (stand Nmbrs 3-4)\n' + T.BLOK_EIND, true) === null);
+    toets('standDag: 8-11-2026', T.standDag('(stand Nmbrs 8-11-2026)') === Date.UTC(2026, 10, 8) / 86400000 && T.standDag('geen') === null);
     const n2 = T.blokZet(n1, B3, true);
     toets('blokZet: inhoud anders → vervangen, één blok', n2 && n2.indexOf('\nB (stand') > 0 && n2.split(T.BLOK_BEGIN).length === 2 && n2.replace(B3, B1) === n1, n2);
     toets('blokZet: zonder gegenereerde blokken → achteraan', T.blokZet('# X\ntekst', B1, true) === '# X\ntekst\n\n' + B1 + '\n');

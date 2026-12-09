@@ -196,6 +196,57 @@ function pasToe(tekst, items, t) {
   return { tekst: regels.join('\n'), regel: idx + 1 };
 }
 
+// ── wv4717 (systeemreview 8-12, B6): verlopen regels vanzelf sluiten, niets wissen ──
+// WAAROM. Na 14 dagen biedt niets een verlopen regel nog aan (TERUG_DAGEN), maar hij bleef in ## Actueel staan (gemeten 9-12: 37 van de
+// 142 regels > 14 dagen over datum, 20 zonder enig merkteken); Calendar en tellingen zagen ze als open. De opschoning van 22-11 (3C86) was
+// eenmalig. Nu: één nachtketen-stap (deadline-verlopen) verplaatst ze ongewijzigd naar ## Afgehandeld › AF_KOP_VERLOPEN, met vooraan in
+// Wat een VERLOPEN-merkteken dat zegt dat niemand heeft nagekeken of het gedaan is. Een verzet-merkteken telt als nieuwe datum.
+const AF_KOP_VERLOPEN = '### Vanzelf gesloten na 14 dagen (sinds 9-12-2026, wv4717)';
+const SLUIT_DAGEN = TERUG_DAGEN;
+function tabelRegels(regels) { return regels.filter(function (r) { return /^\| \d{4}-\d{2}-\d{2} \|/.test(r); }).length; }
+// tekst → { tekst, verplaatst } of { niets: reden }. vandaag = 'jjjj-mm-dd'.
+function sluitVerlopen(tekst, vandaag, dagen) {
+  const v = dagNr(vandaag), n = dagen == null ? SLUIT_DAGEN : dagen;
+  if (v === null) return { niets: 'geen datum' };
+  const regels = String(tekst).split('\n'), sec = secties(regels), weg = [];
+  if (sec.indexOf('Afgehandeld') < 0) return { niets: 'geen sectie Afgehandeld' };
+  regels.forEach(function (r, idx) {
+    if (sec[idx] !== 'Actueel') return;
+    const m = /^\| (\d{4}-\d{2}-\d{2}) \|/.exec(r);
+    if (!m) return;
+    const g = grenzen(r);
+    if (g.length !== 7) return;   // geen zes kolommen: niet raden
+    let d = dagNr(m[1]);
+    if (d === null) return;
+    const wat = r.slice(g[2] + 1, g[3]);
+    const vz = /verzet naar (\d{1,2})-(\d{1,2})-(\d{4})\)/.exec(wat);
+    if (vz) d = Math.max(d, Date.UTC(+vz[3], +vz[2] - 1, +vz[1]) / 86400000);
+    if (d < v - n) weg.push(idx);
+  });
+  if (!weg.length) return { niets: 'niets verlopen' };
+  const voorTel = tabelRegels(regels);
+  const merk = '**VERLOPEN ' + dmj(vandaag) + ' (vanzelf gesloten: ' + n + ' dagen na de datum; niet nagekeken of het gedaan is).** ';
+  const nieuw = weg.map(function (idx) { const r = regels[idx], g = grenzen(r); return r.slice(0, g[2] + 1) + ' ' + merk + r.slice(g[2] + 1, g[3]).trim() + ' ' + r.slice(g[3]); });
+  for (let i = weg.length - 1; i >= 0; i--) regels.splice(weg[i], 1);
+  const sec2 = secties(regels), af = sec2.indexOf('Afgehandeld');
+  let eind = af + 1;
+  while (eind < regels.length && sec2[eind] === 'Afgehandeld') eind++;
+  let kop = -1;
+  for (let i = af; i < eind; i++) if (regels[i] === AF_KOP_VERLOPEN) kop = i;
+  if (kop < 0) {
+    let k = eind; while (k > af + 1 && regels[k - 1].trim() === '') k--;
+    regels.splice.apply(regels, [k, 0, '', AF_KOP_VERLOPEN, '', TABEL_KOP, '|---|---|---|---|---|---|'].concat(nieuw));
+  } else {
+    let i = kop + 1, laatste = -1;
+    while (i < regels.length && regels[i].trim() === '' && laatste < 0) i++;
+    while (i < regels.length && regels[i].startsWith('|')) { laatste = i; i++; }
+    if (laatste < 0) return { niets: 'tabel onder ' + AF_KOP_VERLOPEN + ' ontbreekt' };
+    regels.splice.apply(regels, [laatste + 1, 0].concat(nieuw));
+  }
+  if (tabelRegels(regels) !== voorTel) return { niets: 'telling klopt niet' };   // invariant: niets gewist, niets verdubbeld
+  return { tekst: regels.join('\n'), verplaatst: weg.length };
+}
+
 // Welke portierijen nu een schrijfactie vragen. rijen = voorwerk_portie (n8n), nu = ms, gedaan = Set van al verwerkte merken.
 function teDoen(rijen, nu, gedaan, vandaag) {
   const uit = [];
@@ -274,4 +325,4 @@ function maak(o) {
   return { deadlines: deadlines, verwerk: verwerk };
 }
 
-module.exports = { rijp, verlopen, AF_KOP_CAL, pasToe, teDoen, zoekRegel, weergave, cellen, maak, schrijf, kaal, norm, TIK_RUST_MS, AF_KOP, AF_KOP_VJ, MERK_RE };
+module.exports = { sluitVerlopen, AF_KOP_VERLOPEN, rijp, verlopen, AF_KOP_CAL, pasToe, teDoen, zoekRegel, weergave, cellen, maak, schrijf, kaal, norm, TIK_RUST_MS, AF_KOP, AF_KOP_VJ, MERK_RE };

@@ -1328,6 +1328,14 @@ function kindInstel(invoer, dir) {
 // Ongekoppeld = niets in de vault (alleen geteld). De server schrijft; dit kind rekent alleen.
 const BLOK_BEGIN = '<!-- nmbrs:blok begin -->', BLOK_EIND = '<!-- nmbrs:blok eind -->';
 const STAND_RE = /\(stand Nmbrs [0-9-]+\)/g;
+const STAND_SCHUIF_DAGEN = 7;   // wv4717
+// "(stand Nmbrs d-m-jjjj)" → dagnummer (UTC), of null als er geen of een onleesbare stand in staat
+function standDag(t) {
+  const m = /\(stand Nmbrs (\d{1,2})-(\d{1,2})-(\d{4})\)/.exec(String(t));
+  if (!m) return null;
+  const d = Date.UTC(+m[3], +m[2] - 1, +m[1]);
+  return isFinite(d) ? Math.round(d / 86400000) : null;
+}
 function vaultPadGoed(p) {
   return typeof p === 'string' && p.length < 300 && /^10_Zakelijk\/.+\.md$/.test(p) && !/[\x00-\x1f\\]/.test(p) && !/<!--|-->/.test(p) &&
     p.split('/').every(function (s) { return s && s !== '.' && s !== '..'; });
@@ -1413,11 +1421,11 @@ function dossierDeel(m, b, adminStart, nu) {
 }
 function dossierBlok(delen, stand) {
   return BLOK_BEGIN + '\n## Stand in Nmbrs (salarisadministratie)\n\n' +
-    '*Automatisch bijgewerkt na de dagelijkse Nmbrs-ronde (alleen lezen; wv2799). Niet met de hand bewerken: de volgende ronde zet het terug. ' +
-    'Alleen data, uren, schaal en trede, geen bedragen (stand Nmbrs ' + stand + ').*\n\n' + delen.join('\n\n') + '\n' + BLOK_EIND;
+    '*Elke ochtend vergeleken met Nmbrs (alleen lezen; wv2799); bij ongewijzigde gegevens schuift de datum eens per week mee. Niet met de hand ' +
+    'bewerken: de volgende ronde zet het terug. Alleen data, uren, schaal en trede, geen bedragen (stand Nmbrs ' + stand + ').*\n\n' + delen.join('\n\n') + '\n' + BLOK_EIND;
 }
 function verloopBlok(rijen, jaren, stand, begin) {
-  const r = [BLOK_BEGIN, '*Automatisch bijgewerkt na de dagelijkse Nmbrs-ronde (wv2799); niet met de hand bewerken. Stand per de laatste dag van de maand; ' +
+  const r = [BLOK_BEGIN, '*Elke ochtend vergeleken met Nmbrs (wv2799; bij ongewijzigde gegevens schuift de datum eens per week mee); niet met de hand bewerken. Stand per de laatste dag van de maand; ' +
     'de lopende maand zoals nu bekend (stand Nmbrs ' + stand + '). fte = contracturen / 36. De Nmbrs-historie van deze werkgever begint in ' + begin + '.*', '',
     '### Per jaar', '', '| Jaar | Gem. in dienst | Gem. contracturen/week | Gem. fte | Instroom | Uitstroom |', '|---|---|---|---|---|---|'];
   jaren.forEach(function (j) { r.push('| ' + j.jaar + (j.deel ? ' (' + j.maanden + ' mnd)' : '') + ' | ' + getal(j.n, 1) + ' | ' + getal(j.uren, 1) + ' | ' + getal(j.fte, 2) + ' | ' + j.in + ' | ' + j.uit + ' |'); });
@@ -1503,7 +1511,13 @@ function blokZet(tekst, blok, invoegen) {
   if (i >= 0 && t.indexOf(BLOK_BEGIN, i + 1) >= 0) return null;   // twee blokken: niet raden
   if (i >= 0 && j > i) {
     const oud = t.slice(i, j + BLOK_EIND.length);
-    if (oud.replace(STAND_RE, '') === blok.replace(STAND_RE, '')) return null;
+    // wv4717 (systeemreview B6): bij gelijke inhoud schuift de standdatum eens per week mee (oude stand >= STAND_SCHUIF_DAGEN ouder dan
+    // de nieuwe, of onleesbaar), zodat het blok nooit een datum van weken terug toont terwijl de ronde elke ochtend gelijk vindt
+    // (gemeten 9-12: 41 van 51 blokken "stand 8-11", api.log elke ochtend gelijk=51). Anders null: de vault schuift niet elke dag.
+    if (oud.replace(STAND_RE, '') === blok.replace(STAND_RE, '')) {
+      const a = standDag(oud), b = standDag(blok);
+      if (b == null || (a != null && b - a < STAND_SCHUIF_DAGEN)) return null;
+    }
     return t.slice(0, i) + blok + t.slice(j + BLOK_EIND.length);
   }
   if (i >= 0 || j >= 0 || !invoegen) return null;   // half blok of (verloop) geen plek: niets
@@ -1908,4 +1922,4 @@ if (require.main === module) {
 
 module.exports = { SCOPES, SCOPES_BASIS, SCOPES_DOC, SCOPES_BANK, SCOPES_V13, SCOPES_V14, SCOPES_EXTRA, CATALOGUS, vraag, naamZoek, REDIRECT, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodSchrijf, noodWis, doodLees, doodZet, verzoekToets, kies, scopesExact,
   dgaRonde, nieuweLezer, db, kindLaad, kindLaadGemeld,   // wv3662 (toets)
-  sha, xmlBoom, journaalRegels, ibanKeuze, signalenBereken, caoBlokken, periodeStart, NmbrsFout, vaultBereken, blokZet, vaultPadGoed, BLOK_BEGIN, BLOK_EIND, dagUren };
+  sha, xmlBoom, journaalRegels, standDag, ibanKeuze, signalenBereken, caoBlokken, periodeStart, NmbrsFout, vaultBereken, blokZet, vaultPadGoed, BLOK_BEGIN, BLOK_EIND, dagUren };

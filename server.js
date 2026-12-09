@@ -13268,6 +13268,17 @@ const dlLijstje = DL_LIJSTJE && DL_LIJSTJE.maak({
   vandaag: function () { return appYmd(Date.now()); },
   log: function (s) { schrijfLog(nu() + ' ' + s); },
 });
+// wv4717: nachtketen-stap deadline-verlopen (zie daar). Geeft { ok, al_gedaan?, detail: { verplaatst } }.
+function deadlineVerlopenStap(ctx) {
+  if (!DL_LIJSTJE || typeof DL_LIJSTJE.sluitVerlopen !== 'function') return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
+  if (!rolPrimair()) return { ok: true, al_gedaan: true, detail: { rol: 'passief' } };
+  const vandaag = ctx && /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.datum || '')) ? ctx.datum : appYmd(Date.now());
+  let u = null;
+  VV().wijzig(dlRegister(), function (t) { if (!rolPrimair()) { u = { niets: 'rol' }; return null; } u = DL_LIJSTJE.sluitVerlopen(t, vandaag); return u.tekst || null; });
+  const verplaatst = u && u.tekst ? u.verplaatst : 0;
+  if (verplaatst) schrijfLog(nu() + ' deadline-verlopen verplaatst=' + verplaatst);
+  return { ok: true, al_gedaan: verplaatst ? undefined : true, detail: { verplaatst: verplaatst, niets: u && u.niets ? u.niets : undefined } };
+}
 function dlVerwerkStil(waar) { if (!dlLijstje || !rolPrimair()) return Promise.resolve(null); return dlLijstje.verwerk().catch(function (e) { logError('deadline-lijstje ' + waar, e); return null; }); }
 function voorwerkDeadlinesIsPad(req) { return reqPath(req) === '/voorwerk/deadlines'; }
 function voorwerkDeadlinesRoute(req, res) {
@@ -29440,6 +29451,12 @@ const nachtketen = (function () {
       } },
       { naam: 'ovis-deadlines', start_na: [3, 45], na: ['ovis-agenda'], limiet_min: 5, pogingen: 2, meldtZelf: true,
         voorwaarde: nachtN8nVoorwaarde([NACHT_N8N.nachtconsolidatie], [3, 55], false), doe: nachtDagStap(ovisDeadlines) },
+      // wv4717 (systeemreview 8-12, B6): verlopen regels (> 14 dagen over datum) uit ## Actueel van het deadline-register ongewijzigd naar
+      // ## Afgehandeld met een VERLOPEN-merkteken (deadline-lijstje.js sluitVerlopen; niets gewist). Ná ovis-deadlines (de nachtconsolidatie van
+      // 03:00 heeft dan geschreven); alleen primair, onder de vaultgrendel. Een fout meldt de keten (meldtZelf false).
+      { naam: 'deadline-verlopen', start_na: [3, 50], na: ['ovis-deadlines'], limiet_min: 2, pogingen: 2, inProces: true, meldtZelf: false, doe: async function (ctx) {
+        return deadlineVerlopenStap(ctx);
+      } },
       { naam: 'secondbrain-kaart', start_na: [3, 50], limiet_min: 5, pogingen: 2, inProces: true, doe: async function (ctx) {
         if (!secondbrain) return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
         const d = ctx.datum.split('-').map(Number);   // zelfde datumvorm als de oude 03:50-klok (J-M-D zonder voorloopnul)
