@@ -21,6 +21,8 @@ const bsnMasker = (function () {
   const pagina = '<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>Weekend · Proefstad</title><style>body{color:#22262e;background:#f7f3ec}.a{border-top:3px solid #c8962e}</style></head>' +
     '<body><header><h1>Proefstad</h1></header><main><p>Twee nachten met Mama en de kinderen. Op maandag is Mama jarig.</p></main></body></html>';
   zet('20_Prive/Reizen/Weekend.html', pagina);
+  zet('20_Prive/Reizen/Svg.html', '<html><head><title>Met tekening</title></head><body><svg viewBox="0 0 10 10" role="img"><rect width="10" height="10" fill="#c8962e"/></svg></body></html>');
+  zet('20_Prive/Reizen/SvgOn.html', '<html><head><title>x</title></head><body><svg onload="x()"><rect/></svg></body></html>');
   zet('20_Prive/Reizen/Plan.md', '# Plan Proefstad\n\nWe gaan **samen**.\n');
   zet('20_Prive/Reizen/Script.html', '<html><head><title>x</title></head><body><script>alert(1)</script></body></html>');
   zet('20_Prive/Reizen/Onclick.html', '<html><head><title>x</title></head><body><p onclick="x()">x</p></body></html>');
@@ -60,18 +62,37 @@ const bsnMasker = (function () {
   const g = await dd.app('GET /app/docs/gedeeld', {}, {});
   toets('3 beide staan in Docs › Gedeeld', g.status === 200 && g.j.delingen.length === 2, g.j);
   for (const [pad, st, naam] of [['20_Prive/Reizen/Script.html', 422, 'script'], ['20_Prive/Reizen/Onclick.html', 422, 'onclick'], ['20_Prive/Reizen/Meta.html', 422, 'meta refresh'],
-    ['20_Prive/Reizen/Sleutel.html', 422, 'sleutel'], ['20_Prive/Reizen/Iban.md', 422, 'IBAN'], ['00_Systeem/Iets.md', 403, '00_Systeem'], ['10_Zakelijk/Tolgaarde/Personeel/Iemand.md', 403, 'personeel'],
+    ['20_Prive/Reizen/SvgOn.html', 422, 'svg met onload'], ['20_Prive/Reizen/Sleutel.html', 422, 'sleutel'],
+ ['20_Prive/Reizen/Iban.md', 422, 'IBAN'], ['00_Systeem/Iets.md', 403, '00_Systeem'], ['10_Zakelijk/Tolgaarde/Personeel/Iemand.md', 403, 'personeel'],
     ['20_Prive/Herinneringen/2020.md', 403, 'herinneringen'], ['20_Prive/Reizen/Link.md', 404, 'symlink naar buiten'], ['../buiten.md', 400, '..'], ['20_Prive/Reizen/Weekend.txt', 400, 'extensie'],
     ['/opt/data/AI_SecondBrain/../x.md', 400, 'absoluut met ..'], ['20_Prive/Reizen/Bestaat-niet.md', 404, 'bestaat niet']]) {
     const n = db.size; r = await P(pad);
     toets('4 weigert ' + naam + ' (' + st + '), niets in D1', r.status === st && r.j.ok === false && db.size === n, r);
   }
+  r = await P('20_Prive/Reizen/Svg.html'); toets('4 inline svg-tekening mag (zoals de Keulen-pagina)', r.status === 200, r);
+  await dd.socevIntrekken({ pad: '20_Prive/Reizen/Svg.html' });
   d1Stuk = true; zet('20_Prive/Reizen/Nieuw.html', pagina);
   r = await P('20_Prive/Reizen/Nieuw.html');
   const reg2 = JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8'));
   toets('5 D1 faalt: 502 en het register is teruggezet', r.status === 502 && reg2.delingen.length === 2, r); d1Stuk = false;
+  // Codex MOET 1: IBAN verstopt in CSS content: of in een attribuut
+  zet('20_Prive/Reizen/Css.html', '<html><head><title>x</title><style>.x::before{content:"NL91ABNA0417164300"}</style></head><body><p class="x">x</p></body></html>');
+  zet('20_Prive/Reizen/Attr.html', '<html><head><title>x</title></head><body><p title="NL91ABNA0417164300">x</p></body></html>');
+  for (const pad of ['20_Prive/Reizen/Css.html', '20_Prive/Reizen/Attr.html']) { const n = db.size; r = await P(pad); toets('5 IBAN in ' + pad.split('/').pop() + ' geweigerd', r.status === 422 && db.size === n, r); }
+  // Codex MOET 2: A faalt terwijl B intussen slaagt → B blijft in het register
+  zet('20_Prive/Reizen/A.html', pagina); zet('20_Prive/Reizen/B.html', pagina.replace('Proefstad', 'Andere stad'));
+  let laat; const d1Oud = d1;
+  const dd2 = D.maak({ dir: DD, vault: V, host: 'deel.socev.dev', fout: () => {}, bron: () => null, masker: S.masker, bsnMasker, isVastDicht: S.isVastDicht, isVerborgen: S.isVerborgen,
+    hmac: (p) => crypto.createHmac('sha256', 'proef').update(p).digest('hex').slice(0, 16), lees: (p) => VV.lees(p, 'utf8'),
+    d1: async (sql, p) => { if (/^INSERT/.test(sql) && /Proefstad/.test(p[2])) { await new Promise((z) => { laat = z; }); return { ok: false, rijen: null }; } return d1Oud(sql, p); } });
+  const pa = dd2.socevPubliceer({ pad: '20_Prive/Reizen/A.html' });
+  await new Promise((z) => setTimeout(z, 20));
+  const rb = await dd2.socevPubliceer({ pad: '20_Prive/Reizen/B.html' });
+  laat(); const ra = await pa;
+  const regAB = JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8'));
+  toets('5 A faalt na B: B staat nog in het register, A niet', ra.status === 502 && rb.status === 200 && regAB.delingen.some((x) => x.slug === rb.j.url.split('/').pop()) && regAB.delingen.length === 3, { ra, rb, n: regAB.delingen.length });
   r = await dd.socevIntrekken({ pad: '20_Prive/Reizen/Weekend.html' });
-  toets('6 intrekken op pad: weg uit D1 en register', r.status === 200 && r.j.ok && !db.has(slug1) && JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')).delingen.length === 1, r);
+  toets('6 intrekken op pad: weg uit D1 en register', r.status === 200 && r.j.ok && !db.has(slug1) && JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')).delingen.length === 2, r);
   // een deling van David zelf (niet door socev) trekt Socev niet in
   const regD = JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')); regD.delingen.push({ h: 'davidzelf', slug: 'A'.repeat(22), soort: 'openbaar', titel: 'van David', sinds: 'x' });
   fs.writeFileSync(path.join(DD, 'gedeeld.json'), JSON.stringify(regD)); db.set('A'.repeat(22), { slug: 'A'.repeat(22), soort: 'openbaar', titel: 'van David', html: 'x' });

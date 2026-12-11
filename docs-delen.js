@@ -1015,7 +1015,7 @@ function maak(opt) {
   // Poort: sleutel, IBAN en BSN = weigeren (grondwet 2 en 3); 00_Systeem, herinneringen, bronnen en de nooit-mappen (dossier, patiënt,
   // personeel, gesprek, beveiliging) = weigeren. Privé (bv. 20_Prive/Reizen) mag wél: David vraagt het zelf (geheugen publiceren-integraal).
   // Wie het mag aanroepen (beurt van David, registerrij aan) bewaakt de smalle route in server-delen/smal-state-smal-sync.js.
-  const ACTIEF_HTML = /<\s*\/?\s*(script|iframe|frame|object|embed|form|base|link|svg|math|portal)\b|<\s*meta\b[^>]*http-equiv|\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
+  const ACTIEF_HTML = /<\s*\/?\s*(script|iframe|frame|object|embed|form|base|link|portal)\b|<\s*meta\b[^>]*http-equiv|\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
   function socevNooit(p) {
     const n = String(p).replace(/\\/g, '/');
     if (/(^|\/)20_prive\/herinneringen(\/|$)/i.test(n)) return 'herinneringen publiceer je niet (alleen David via MemoryLane)';
@@ -1052,12 +1052,13 @@ function maak(opt) {
       html = r.html; titel = r.titel; proef = r.titel + '\n' + r.zichtbaar + '\n' + r.hrefs.join('\n') + '\n' + r.rijen;
     } else {
       html = tekst.replace(/^﻿/, '');
-      if (ACTIEF_HTML.test(html)) return { status: 422, audit: audit, j: { ok: false, fout: 'de HTML bevat actieve inhoud (script, formulier, frame, svg, link, event-attribuut of javascript:); alleen opmaak met <style> en gewone tags mag', kan_niet: true } };
+      if (ACTIEF_HTML.test(html)) return { status: 422, audit: audit, j: { ok: false, fout: 'de HTML bevat actieve inhoud (script, formulier, frame, link, event-attribuut of javascript:); alleen opmaak met <style> en gewone tags mag', kan_niet: true } };
       const t = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html) || /<h1[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
       titel = t ? ontEsc(t[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
       if (!titel) titel = pad.split('/').pop().replace(/\.html?$/i, '');
       const hrefs = []; html.replace(/\b(?:href|src)\s*=\s*["']([^"']*)["']/gi, (m, u) => { hrefs.push(ontEsc(u)); return m; });
-      proef = titel + '\n' + htmlTekst(html) + '\n' + hrefs.join('\n');
+      // Codex wv4759 MOET 1: ook de ruwe HTML (CSS content:, attribuutwaarden) gaat door de poort, niet alleen de zichtbare tekst
+      proef = titel + '\n' + htmlTekst(html) + '\n' + hrefs.join('\n') + '\n' + html;
       if (!/<meta\s+name=["']robots["']/i.test(html)) html = html.replace(/<head([^>]*)>/i, '<head$1>\n<meta name="robots" content="noindex, nofollow">');
     }
     titel = String(titel).slice(0, 200);
@@ -1072,9 +1073,13 @@ function maak(opt) {
     const sha = crypto.createHash('sha256').update(html, 'utf8').digest('hex');
     const nieuw = { h: audit.h, slug: slug, soort: 'openbaar', titel: titel, sinds: oud ? oud.sinds : tijd, bijgewerkt: tijd, sha: sha,
       bron_sha: crypto.createHash('sha256').update(tekst, 'utf8').digest('hex'), door: 'socev', huisstijl: '' };
-    const vorige = reg.delingen.slice();
-    const terug = () => { try { reg.delingen = vorige; schrijfRegister(reg); } catch (e) { fout('docs-register-terug', e); } };
-    try { reg.delingen = vorige.filter((x) => x.h !== audit.h).concat([nieuw]); schrijfRegister(reg); }
+    // Codex wv4759 MOET 2: terugzetten raakt alleen deze regel (opnieuw gelezen na de await), niet een momentopname van het hele register:
+    // anders verdwijnt een deling die intussen wél lukte uit het register terwijl hij buiten blijft staan
+    const terug = () => {
+      try { const r2 = leesRegister(); if (r2.kapot) return; r2.delingen = r2.delingen.filter((x) => x.h !== audit.h).concat(oud ? [oud] : []); schrijfRegister(r2); }
+      catch (e) { fout('docs-register-terug', e); }
+    };
+    try { reg.delingen = reg.delingen.filter((x) => x.h !== audit.h).concat([nieuw]); schrijfRegister(reg); }
     catch (e) { fout('docs-register', e); return { status: 500, audit: audit, j: { ok: false, fout: 'het deelregister kon niet worden bijgewerkt; er is niets gepubliceerd' } }; }
     let ok = false;
     try { const q = await opt.d1(D1_ZET, [slug, 'openbaar', titel, html, nieuw.sinds, tijd, null, null, null, 0]); ok = !!(q && q.ok); } catch (e) { fout('docs-d1', e); }
