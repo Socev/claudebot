@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { BP, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
+  const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, HOMEY_POD, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
@@ -95,6 +95,7 @@ async function smalSyncFouten() {
 }
 async function smalActie(actie, d, wie) {
   wie = wie || {};
+  if (actie === 'publiceer' || actie === 'publiceer/intrekken') return smalPubliceer(actie, d, wie);   // wv4759
   if (actie === 'state') return smalStateActie(d, wie);
   if (actie === 'sync-fouten') return smalSyncFouten();
   if (actie === 'zorgdata') return smalZorgdataActie(d, wie);
@@ -325,6 +326,33 @@ function smalTel(actie, socev, nu, klasse) {
   lijst.push(nu);
   return true;
 }
+// ── wv4759: /smal/publiceer en /smal/publiceer/intrekken — Socev zet op Davids vraag zelf een pagina openbaar (docs-delen.js) ──
+// WAAROM. David 11-12-2026: "JIJ doet het … zorg dat je het zelf ook kunt doen." Eén keer aan via de registerrij socev-publiceert
+// (toestemmingenregister, Davids vingerafdruk); daarna nooit meer een vraag per pagina.
+// WIE. Met SOCEV_AGENT_SLEUTEL alleen binnen een lopende hoofdkanaalbeurt die David zelf startte (getypt of ingesproken bericht, of de
+// telefoon/auto): d.beurt = SOCEV_BEURT van die beurt. Geen heartbeat, nachtronde, agent of knop-/doorgeefbeurt. De machinekamer
+// (API_SECRET) mag ook. Een beurtpas-sessie nooit. DEKT NIET: een ander socev-proces dat tijdens Davids beurt diens beurt-id kent.
+const PUBLICEER_RIJ = 'socev-publiceert';
+const PUBLICEER_REGISTER = process.env.PUBLICEER_REGISTER || '/opt/data/mk-scripts/toestemmingen.json';
+function publiceerRijAan() {
+  try { const r = JSON.parse(require('fs').readFileSync(PUBLICEER_REGISTER, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === PUBLICEER_RIJ && x.status === 'aan'; })); }
+  catch (e) { return false; }
+}
+function publiceerBeurtVanDavid(beurt) {
+  if (typeof beurt !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(beurt) || !Object.hasOwn(jobs, beurt)) return false;
+  const j = jobs[beurt];
+  if (!j || j.agent || j.status !== 'running' || !j.app || j.app.zelf) return false;
+  return j.app.kanaal === 'hoofd' && (j.app.soort === 'bericht' || j.app.soort === 'tel');
+}
+async function smalPubliceer(actie, d, wie) {
+  if (!docsDelen || typeof docsDelen.socevPubliceer !== 'function') return { status: 404, j: { ok: false, fout: 'publiceren zit niet in deze versie van de pod' } };
+  if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag niet publiceren' } };
+  if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; publiceren kan straks weer' } };
+  if (!publiceerRijAan()) return { status: 403, j: { ok: false, uit: true, fout: 'zelf publiceren staat nog niet aan: David zet het één keer aan (toestemmingenregister, rij ' + PUBLICEER_RIJ + ')' } };
+  if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'publiceren kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, heartbeat of agent' } };
+  const r = actie === 'publiceer' ? await docsDelen.socevPubliceer(d) : await docsDelen.socevIntrekken(d);
+  return { status: r.status, j: r.j };
+}
 function smalRoute(req, res) {
   const actie = reqPath(req).slice('/smal/'.length);
   res._log = { smal: actie };
@@ -345,5 +373,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalRoute, smalSbQuery };
+  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer };
 };

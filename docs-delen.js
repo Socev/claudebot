@@ -1006,7 +1006,93 @@ function maak(opt) {
       werk: reg.delingen.filter((x) => x.bron_tot).length, beveiligd_aan: !!ACC, opruimen_open: reg.delingen.filter((x) => x.access_open).length, register_kapot: !!reg.kapot };
   }
 
-  return { app: app, health: health, reactieTik: reactieTik };
+  // ── wv4759: Socev publiceert zelf een pagina op Davids vraag ──────────────────────────────────────────────────────────────────
+  // WAAROM. David 11-12-2026 12:53/12:56: "JIJ doet het … Ik wil niet dat als ik een opdracht delegeer dat ik er elke keer opnieuw over
+  // bevraagd wordt" en "zorg dat je het zelf ook kunt doen". Socev had geen schrijfroute naar buiten; Delen in Docs vraagt Davids tik.
+  // HOE. Zelfde opslag als Delen › Openbaar (D1-tabel deel, deel.socev.dev/p/<slug>, strikte CSP: geen scripts, geen externe bronnen) en
+  // hetzelfde register, zodat de pagina in Docs › Gedeeld staat en David hem daar met één knop intrekt. Een vaultpagina (.md, gerenderd
+  // zoals Delen) of een kant-en-klare .html van Socev (as-is, maar zonder actieve inhoud). Opnieuw publiceren van hetzelfde pad = zelfde link.
+  // Poort: sleutel, IBAN en BSN = weigeren (grondwet 2 en 3); 00_Systeem, herinneringen, bronnen en de nooit-mappen (dossier, patiënt,
+  // personeel, gesprek, beveiliging) = weigeren. Privé (bv. 20_Prive/Reizen) mag wél: David vraagt het zelf (geheugen publiceren-integraal).
+  // Wie het mag aanroepen (beurt van David, registerrij aan) bewaakt de smalle route in server-delen/smal-state-smal-sync.js.
+  const ACTIEF_HTML = /<\s*\/?\s*(script|iframe|frame|object|embed|form|base|link|svg|math|portal)\b|<\s*meta\b[^>]*http-equiv|\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
+  function socevNooit(p) {
+    const n = String(p).replace(/\\/g, '/');
+    if (/(^|\/)20_prive\/herinneringen(\/|$)/i.test(n)) return 'herinneringen publiceer je niet (alleen David via MemoryLane)';
+    if (n.indexOf('00_Systeem/') === 0) return 'systeempagina\'s publiceer je niet';
+    if (opt.isVerborgen && opt.isVerborgen(n)) return 'bronnen publiceer je niet; maak er eerst een eigen pagina van';
+    if (n.split('/').slice(0, -1).some((m) => NOOIT_MAPDEEL.test(m))) return 'uit deze map publiceer je nooit iets (beveiliging, dossiers, patiënten, personeel of gesprekken)';
+    if (ALLEEN_LEZEN_NAAM.indexOf(n.split('/').pop().toLowerCase()) >= 0) return 'deze pagina houdt Socev zelf bij';
+    return null;
+  }
+  function socevPad(pad) {
+    if (typeof pad !== 'string' || !pad || pad.length > 600 || /[\u0000-\u001f]/.test(pad)) return null;
+    const n = pad.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^opt\/data\/AI_SecondBrain\//, '');
+    if (n.split('/').some((x) => x === '..' || x === '.' || x === '')) return null;
+    if (!/\.(md|html?)$/i.test(n)) return null;
+    return n;
+  }
+  function htmlTekst(h) {
+    const z = String(h).replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ').replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|h\d|li|tr|div|blockquote|pre|section|header|footer|main|ul|ol)>/gi, '\n').replace(/<\/(td|th)>/gi, ' | ').replace(/<[^>]+>/g, ' ');
+    return ontEsc(z).replace(/[ \t]+/g, ' ');
+  }
+  async function socevPubliceer(d) {
+    const pad = socevPad(d && d.pad);
+    if (!pad) return { status: 400, j: { ok: false, fout: 'geef het vaultpad van een .md- of .html-pagina (zonder .. of /opt/data)' } };
+    const audit = { domein: 'socev', h: opt.hmac('socev-publiceer:' + pad) };
+    const nooit = socevNooit(pad);
+    if (nooit) return { status: 403, audit: audit, j: { ok: false, fout: nooit, kan_niet: true } };
+    let tekst;
+    try { tekst = opt.lees(path.join(opt.vault, pad)); } catch (e) { return { status: 404, audit: audit, j: { ok: false, fout: 'deze pagina is er niet (of is een snelkoppeling)' } }; }
+    if (typeof tekst !== 'string' || !tekst.trim()) return { status: 404, audit: audit, j: { ok: false, fout: 'deze pagina is leeg' } };
+    let html, titel, proef;
+    if (/\.md$/i.test(pad)) {
+      const r = render(tekst, pad, { afdruk: true, huisstijl: null, fonts: HS && HS.FONTS });
+      html = r.html; titel = r.titel; proef = r.titel + '\n' + r.zichtbaar + '\n' + r.hrefs.join('\n') + '\n' + r.rijen;
+    } else {
+      html = tekst.replace(/^﻿/, '');
+      if (ACTIEF_HTML.test(html)) return { status: 422, audit: audit, j: { ok: false, fout: 'de HTML bevat actieve inhoud (script, formulier, frame, svg, link, event-attribuut of javascript:); alleen opmaak met <style> en gewone tags mag', kan_niet: true } };
+      const t = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html) || /<h1[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
+      titel = t ? ontEsc(t[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
+      if (!titel) titel = pad.split('/').pop().replace(/\.html?$/i, '');
+      const hrefs = []; html.replace(/\b(?:href|src)\s*=\s*["']([^"']*)["']/gi, (m, u) => { hrefs.push(ontEsc(u)); return m; });
+      proef = titel + '\n' + htmlTekst(html) + '\n' + hrefs.join('\n');
+      if (!/<meta\s+name=["']robots["']/i.test(html)) html = html.replace(/<head([^>]*)>/i, '<head$1>\n<meta name="robots" content="noindex, nofollow">');
+    }
+    titel = String(titel).slice(0, 200);
+    if (Buffer.byteLength(html, 'utf8') > MAX_HTML) return { status: 413, audit: audit, j: { ok: false, fout: 'deze pagina is te groot om te publiceren (max 1,5 MB)', kan_niet: true } };
+    if (opt.masker(proef, false, null, true) !== proef) return { status: 422, audit: audit, j: { ok: false, fout: 'er staat iets in dat op een sleutel of wachtwoord lijkt; zo\'n pagina publiceer je niet', kan_niet: true } };
+    if (opt.masker(proef, true, opt.bsnMasker, true) !== proef) return { status: 422, audit: audit, j: { ok: false, fout: 'er staat een IBAN of een BSN-achtig nummer in; zo\'n pagina publiceer je niet', kan_niet: true } };
+    const reg = leesRegister();
+    if (reg.kapot) return { status: 503, audit: audit, j: { ok: false, fout: REG_KAPOT } };
+    const oud = huidigeDeling(reg, audit.h);
+    const tijd = new Date(nu()).toISOString();
+    const slug = oud ? oud.slug : crypto.randomBytes(16).toString('base64url');
+    const sha = crypto.createHash('sha256').update(html, 'utf8').digest('hex');
+    const nieuw = { h: audit.h, slug: slug, soort: 'openbaar', titel: titel, sinds: oud ? oud.sinds : tijd, bijgewerkt: tijd, sha: sha,
+      bron_sha: crypto.createHash('sha256').update(tekst, 'utf8').digest('hex'), door: 'socev', huisstijl: '' };
+    const vorige = reg.delingen.slice();
+    const terug = () => { try { reg.delingen = vorige; schrijfRegister(reg); } catch (e) { fout('docs-register-terug', e); } };
+    try { reg.delingen = vorige.filter((x) => x.h !== audit.h).concat([nieuw]); schrijfRegister(reg); }
+    catch (e) { fout('docs-register', e); return { status: 500, audit: audit, j: { ok: false, fout: 'het deelregister kon niet worden bijgewerkt; er is niets gepubliceerd' } }; }
+    let ok = false;
+    try { const q = await opt.d1(D1_ZET, [slug, 'openbaar', titel, html, nieuw.sinds, tijd, null, null, null, 0]); ok = !!(q && q.ok); } catch (e) { fout('docs-d1', e); }
+    if (!ok) { terug(); return { status: 502, audit: audit, j: { ok: false, fout: 'publiceren lukte niet (Cloudflare gaf geen goed antwoord); probeer het zo nog eens' } }; }
+    return { status: 200, audit: audit, j: { ok: true, url: url(slug, 'openbaar'), titel: titel, bijgewerkt: !!oud } };
+  }
+  // Intrekken door Socev: alleen wat Socev zelf publiceerde (door: 'socev'); de rest trekt David in via Docs › Gedeeld.
+  async function socevIntrekken(d) {
+    const pad = socevPad(d && d.pad);
+    const reg = leesRegister();
+    const h = pad ? opt.hmac('socev-publiceer:' + pad) : null;
+    const x = reg.delingen.find((y) => y.door === 'socev' && ((h && y.h === h) || (d && typeof d.slug === 'string' && y.slug === d.slug))) || null;
+    if (!x) return { status: 404, j: { ok: false, fout: 'geen pagina die Socev publiceerde onder dit pad of deze link' } };
+    const r = await intrekken({ slug: x.slug });
+    return { status: r.status, audit: { domein: 'socev', h: x.h }, j: r.j && r.j.ok ? { ok: true, ingetrokken: url(x.slug, 'openbaar') } : r.j };
+  }
+
+  return { app: app, health: health, reactieTik: reactieTik, socevPubliceer: socevPubliceer, socevIntrekken: socevIntrekken };
 }
 
 module.exports = { maak: maak, render: render, huisstijlUitPad: huisstijlUitPad, huisstijlDelen: huisstijlDelen, namenIn: namenIn, bouwNamen: bouwNamen, voorbewerk: voorbewerk, SLUG_RE: SLUG_RE, ontvangersUit: ontvangersUit,
