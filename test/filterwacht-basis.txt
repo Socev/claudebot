@@ -13,7 +13,7 @@
 1 briefing-punten.js
 6 codex-mk.js
 4 docs-aanpas.js
-7 docs-delen.js
+9 docs-delen.js # naar derden: socevPubliceer weigert openbare pagina met sleutel/IBAN/BSN (wv4759, deel.socev.dev); naar David niets gefilterd
 2 facturen-bank.js
 6 facturen-creditcard.js
 1 facturen-kern.js
