@@ -3110,6 +3110,33 @@ test('wv2259 terug: niet bij TODO of ACTIE_DS (review gpt-5.5 MOET 1)', () => {
   assert.deepEqual(soortActies(l2Ronde(mm, gm, ids), 'terug').map(function (q) { return q.gmail_id; }), [b.id]);
 });
 
+test('wv4769 terug: onbetaalde privéfactuur (factuurPriveOpen) → terug zoals Geen factuur, één keer; niet bij TODO; zonder haak niets', () => {
+  const prive = new Set();
+  const { mm, dir, gm } = wv2259Kamer({ factuurGeen: function () { return new Set(); },
+    factuurPriveOpen: function (ids) { return new Set(ids.filter(function (i) { return prive.has(i); })); } });
+  const a = mail(), b = mail(), c = mail();
+  draai(mm, 'gmail:david', [a, b, c], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  [a, b, c].forEach(function (m) { gm.voeg(m); });
+  const ids = [a.id, b.id, c.id];
+  l2Ronde(mm, gm, ids);
+  for (const m of [a, b, c]) mm._db.prepare('UPDATE besluit SET archief_tijd = ?, gelezen_tijd = ? WHERE gmail_id = ?').run(new Date(klok).toISOString(), new Date(klok).toISOString(), m.id);
+  gm.zet(c.id, 'TODO');
+  l2Ronde(mm, gm, ids);
+  prive.add(a.id); prive.add(c.id); inboxUitToestaan(dir, {});
+  const t = soortActies(l2Ronde(mm, gm, ids), 'terug');
+  assert.deepEqual(t.map(function (q) { return q.gmail_id; }), [a.id], 'b is niet privé-open, c heeft TODO');
+  assert.deepEqual(t[0].erbij, ['INBOX', 'UNREAD']);
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids), 'terug'), [], 'één keer');
+  // zonder de haak (oudere server.js): alleen Geen factuur telt
+  const k2 = wv2259Kamer({ factuurGeen: function () { return new Set(); } });
+  const d = mail();
+  draai(k2.mm, 'gmail:david', [d], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  k2.gm.voeg(d); l2Ronde(k2.mm, k2.gm, [d.id]);
+  k2.mm._db.prepare('UPDATE besluit SET archief_tijd = ? WHERE gmail_id = ?').run(new Date(klok).toISOString(), d.id);
+  inboxUitToestaan(k2.dir, {});
+  assert.deepEqual(soortActies(l2Ronde(k2.mm, k2.gm, [d.id]), 'terug'), []);
+});
+
 // ─────────── wv4745: factuurmail die via Intake in Facturen kwam ook uit de inbox ───────────
 test('wv4745: INTAKE-mail met Intake-keuze Facturen en factuur in Facturen → archief (intake: true); zonder factuur, met ACTIE_DS, zonder keuze of zonder INTAKE niet; Geen factuur → terug', () => {
   const inF = new Map(), geen = new Set();

@@ -125,6 +125,11 @@ const MAILMAN_VERWERKT = ['in_wachtrij', 'wordt_verstuurd', 'concept_klaar', 've
 // en minstens één factuur die niet op Geen factuur staat — in plaats van pas als elke factuur verwerkt is. Zelfde telling documenten.
 const MAILMAN_BRON = "(r.soort = 'verzamelpostvak' OR (r.soort = 'intake' AND r.naam = 'intake:gmail:david'))";
 const MAILMAN_FACTUUR_VAN = '(f.bericht = b.id OR f.document IN (SELECT d.id FROM document d WHERE d.bericht = b.id))';
+// wv4769 (David 12-12-2026 10:42 "Privéfacturen gaan helemaal niet door ons facturensysteem heen", Ja dd2f0f5c): privé-factuurmail nooit uit
+// de inbox. Archiveren alleen als elke factuur van het bericht die geen Geen factuur is een zakelijke administratie heeft (niet leeg, niet
+// privé, geen prive_archief); zolang de keus privé/zakelijk nog open is of privé is, blijft de mail in de inbox.
+const MAILMAN_NIET_PRIVE = " AND NOT EXISTS (SELECT 1 FROM factuur f WHERE " + MAILMAN_FACTUUR_VAN + " AND f.status <> 'geen_factuur'"
+  + " AND (f.status = 'prive_archief' OR f.entiteit IS NULL OR f.entiteit = '' OR f.entiteit = 'prive'))";
 function mailmanFactuurVerwerkt(ids, opt) {
   const uit = new Map();
   const fdb = facturenOpen();
@@ -132,7 +137,7 @@ function mailmanFactuurVerwerkt(ids, opt) {
   if (opt && opt.inFacturen === true) {
     const qi = fdb.db.prepare('SELECT (SELECT count(*) FROM document d WHERE d.bericht = b.id) n FROM bericht b JOIN bron r ON r.id = b.bron WHERE ' + MAILMAN_BRON + ' AND b.message_id = ?'
       + " AND EXISTS (SELECT 1 FROM factuur f WHERE " + MAILMAN_FACTUUR_VAN + " AND f.status <> 'geen_factuur')"
-      + ' AND NOT EXISTS (SELECT 1 FROM document d WHERE d.bericht = b.id AND d.te_lezen = 1) LIMIT 1');
+      + ' AND NOT EXISTS (SELECT 1 FROM document d WHERE d.bericht = b.id AND d.te_lezen = 1)' + MAILMAN_NIET_PRIVE + ' LIMIT 1');
     for (const id of ids.slice(0, 200)) { if (!/^[0-9a-f]{12,24}$/.test(String(id))) continue; const r = qi.get(String(id)); if (r) uit.set(String(id), Number(r.n) || 0); }
     return uit;
   }
@@ -140,7 +145,7 @@ function mailmanFactuurVerwerkt(ids, opt) {
   const q = fdb.db.prepare("SELECT (SELECT count(*) FROM document d WHERE d.bericht = b.id) n FROM bericht b JOIN bron r ON r.id = b.bron WHERE (r.soort = 'verzamelpostvak' OR (r.soort = 'intake' AND r.naam = 'intake:gmail:david')) AND b.message_id = ?"
     + ' AND EXISTS (SELECT 1 FROM factuur f WHERE f.bericht = b.id OR f.document IN (SELECT d.id FROM document d WHERE d.bericht = b.id))'
     + ' AND NOT EXISTS (SELECT 1 FROM factuur f WHERE (f.bericht = b.id OR f.document IN (SELECT d.id FROM document d WHERE d.bericht = b.id))'
-    + ' AND f.status NOT IN (' + MAILMAN_VERWERKT.map(function (x) { return "'" + x + "'"; }).join(',') + ')) LIMIT 1');
+    + ' AND f.status NOT IN (' + MAILMAN_VERWERKT.map(function (x) { return "'" + x + "'"; }).join(',') + '))' + MAILMAN_NIET_PRIVE + ' LIMIT 1');
   for (const id of ids.slice(0, 200)) { if (!/^[0-9a-f]{12,24}$/.test(String(id))) continue; const r = q.get(String(id)); if (r) uit.set(String(id), Number(r.n) || 0); }
   return uit;
 }
@@ -153,6 +158,18 @@ function mailmanFactuurGeen(ids) {
   const q = fdb.db.prepare('SELECT 1 FROM bericht b JOIN bron r ON r.id = b.bron WHERE ' + MAILMAN_BRON + ' AND b.message_id = ?'
     + " AND EXISTS (SELECT 1 FROM factuur f JOIN audit a ON a.object_soort = 'factuur' AND a.object_id = f.id AND a.wat = 'geen_factuur' WHERE " + MAILMAN_FACTUUR_VAN + " AND f.status = 'geen_factuur')"
     + " AND NOT EXISTS (SELECT 1 FROM factuur f WHERE " + MAILMAN_FACTUUR_VAN + " AND f.status <> 'geen_factuur') LIMIT 1");
+  for (const id of ids.slice(0, 200)) { if (!/^[0-9a-f]{12,24}$/.test(String(id))) continue; if (q.get(String(id))) uit.add(String(id)); }
+  return uit;
+}
+// wv4769 (David 12-12-2026: "Onbetaalde facturen moeten inderdaad terug in mijn inbox. Betaalde niet."): welke van deze Gmail-berichten
+// hebben een privéfactuur (prive_archief) die nog op te_betalen staat en niet betaald gezien is (geen incasso, niet vooraf, niet op de bank)?
+// → Set. Alleen lezen; MailMan zet zo'n mail die hij zelf archiveerde terug in de inbox (zelfde terugactie als bij Geen factuur).
+function mailmanFactuurPriveOpen(ids) {
+  const uit = new Set();
+  const fdb = facturenOpen();
+  if (!fdb || !fdb.db || !Array.isArray(ids) || !ids.length) return uit;
+  const q = fdb.db.prepare('SELECT 1 FROM bericht b JOIN bron r ON r.id = b.bron WHERE ' + MAILMAN_BRON + ' AND b.message_id = ?'
+    + " AND EXISTS (SELECT 1 FROM factuur f WHERE " + MAILMAN_FACTUUR_VAN + " AND f.status = 'prive_archief' AND f.betaalspoor = 'te_betalen' AND f.betaald_gezien_op IS NULL) LIMIT 1");
   for (const id of ids.slice(0, 200)) { if (!/^[0-9a-f]{12,24}$/.test(String(id))) continue; if (q.get(String(id))) uit.add(String(id)); }
   return uit;
 }
@@ -172,7 +189,7 @@ const mailman = (function () {
     return require(p).maak({ dir: MAILMAN_DIR, fout: logError, marker: require(path.join(__dirname, 'intake', 'patientpoort.js')),
       eigenAdressen: function () { const j = intakeRouterStand(); return j && Array.isArray(j.eigen_adressen) ? j.eigen_adressen : []; },
       intakeDraden: mailmanIntakeDraden, intakeBerichten: mailmanIntakeBerichten, intakeAfzender: mailmanIntakeAfzender, contactAdressen: mailmanContactAdressen,   // wv4326
-      primair: function () { return rolPrimair(); }, geheimOk: berichtGeheimOk, factuurVerwerkt: mailmanFactuurVerwerkt, factuurStap: mailmanFactuurStap, factuurGeen: mailmanFactuurGeen,
+      primair: function () { return rolPrimair(); }, geheimOk: berichtGeheimOk, factuurVerwerkt: mailmanFactuurVerwerkt, factuurStap: mailmanFactuurStap, factuurGeen: mailmanFactuurGeen, factuurPriveOpen: mailmanFactuurPriveOpen,   // wv4769
       // wv3092: concepten van Socev in Gmail (mailvoorwerk.js) voor CONCEPT_KLAAR; pas bij een ronde aangeroepen (mailVoorwerk staat verderop)
       // wv4105: ook de concepten die Socev op een Gmail-label (Socev/Antwoord) in de draad zette; gmailOpdracht staat verderop (TDZ bij een vroege ronde: try)
       conceptKlaar: function (pv) {
