@@ -308,7 +308,9 @@ const BEELD_KOP_RE = /data:image\/(png|jpeg|jpg|webp);base64,/gi;
 const BEELD_REEKS_RE = /[A-Za-z0-9+/]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]+)*={0,2}/y;
 // Codex wv4778 r2: wat blijft, heeft een vaste vorm (lengte/opbouw nagerekend) of is beelddata; de rest gaat eruit of het beeld telt niet.
 const PNG_HOUD = { IHDR: (n) => n === 13, PLTE: (n) => n > 0 && n <= 768 && n % 3 === 0, tRNS: (n) => n <= 256, IDAT: () => true, IEND: (n) => n === 0 };
-const WEBP_HOUD = { 'VP8 ': () => true, VP8L: () => true, ALPH: () => true, ANMF: () => true, VP8X: (n) => n === 10, ANIM: (n) => n === 6 };
+// Codex r3: geen animatie (ANIM/ANMF is een container met eigen subchunks): zo'n webp telt niet als beeld en blijft gekeurd.
+const WEBP_HOUD = { 'VP8 ': () => true, VP8L: () => true, ALPH: () => true, VP8X: (n) => n === 10 };
+const WEBP_NOOIT = new Set(['ANIM', 'ANMF']);
 function pngSchoon(b) {
   if (b.length < 20 || b.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') return null;
   const uit = [b.subarray(0, 8)];
@@ -376,6 +378,7 @@ function webpSchoon(b) {
     if (i + 8 > b.length) return null;
     const cc = b.subarray(i, i + 4).toString('latin1'), len = b.readUInt32LE(i + 4), vol = 8 + len + (len & 1);
     if (i + vol > b.length) return null;
+    if (WEBP_NOOIT.has(cc)) return null;
     if (Object.hasOwn(WEBP_HOUD, cc)) {
       if (!WEBP_HOUD[cc](len)) return null;
       const stuk = Buffer.from(b.subarray(i, i + vol));

@@ -138,6 +138,9 @@ const bsnMasker = (function () {
     D.zonderBeelden('data:image/png;base64,' + pngPhys.toString('base64')) !== 'data:image/png;base64,[beeld]');
   const jpgDqt = Buffer.concat([Buffer.from('ffd8', 'hex'), seg(0xdb, Buffer.from('\0' + geheim)), seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), zonderFF(100), Buffer.from('ffd9', 'hex')]);
   toets('8 jpeg met tekst in een DQT van de verkeerde vorm: geen beeld, blijft gekeurd', D.zonderBeelden('data:image/jpeg;base64,' + jpgDqt.toString('base64')).indexOf('[beeld]') < 0);
+  const webpAnim = riff([['VP8X', vp8x], ['ANIM', Buffer.alloc(6)], ['ANMF', Buffer.concat([Buffer.alloc(16), Buffer.from('EXIF'), Buffer.from([40, 0, 0, 0]), Buffer.from(geheim + geheim.slice(0, 8))])]]);
+  toets('8 animatie-webp (ANMF met geneste EXIF): geen beeld, blijft gekeurd en ongewijzigd', D.zonderBeelden('data:image/webp;base64,' + webpAnim.toString('base64')).indexOf('[beeld]') < 0 &&
+    D.beeldenSchoon('data:image/webp;base64,' + webpAnim.toString('base64')) === 'data:image/webp;base64,' + webpAnim.toString('base64'));
   toets('8 zonderBeelden laat svg+xml staan', D.zonderBeelden('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=') === 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
   r = await dd.socevIntrekken({ pad: '20_Prive/Reizen/Weekend.html' });
   toets('6 intrekken op pad: weg uit D1 en register', r.status === 200 && r.j.ok && !db.has(slug1) && JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')).delingen.length === 2, r);
