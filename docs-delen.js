@@ -297,43 +297,105 @@ const KLEUR_RE = /^[0-9A-Fa-f]{6}$/;
 const DATA_BEELD_RE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
 const DATA_FONT_RE = /^data:font\/woff2;base64,[A-Za-z0-9+/]+=*$/;
 // wv4778 (David 12-12: een gedeelde pagina moet foto's en een kaartje kunnen tonen): een ingebed rasterbeeld is beelddata, geen tekst;
-// de lange base64-reeks leek voor de sleutelpoort op een sleutel (422). Zo'n reeks gaat alleen uit de proef als hij als geheel een echt
-// beeld is: geldige base64 die met de kop van het genoemde formaat begint én met het slot ervan eindigt (PNG IEND, JPEG FFD9, GIF 3B,
-// WEBP RIFF-lengte klopt). Dan kan er geen leesbare tekst achter of tussen geplakt zijn. Regelafbrekingen in de reeks mogen.
-// svg+xml blijft in de proef (kan tekst dragen); de rest van de pagina wordt gewoon gekeurd.
-const BEELD_KOP_RE = /data:image\/(png|jpeg|jpg|gif|webp);base64,/gi;
+// de lange base64-reeks leek voor de sleutelpoort op een sleutel (422). Daarom:
+//  - beeldenSchoon(html): elk ingebed png/jpeg/webp-beeld dat als geheel klopt (structuur van kop tot slot, geldige base64) wordt
+//    opnieuw samengesteld zonder metadata (PNG tEXt/zTXt/iTXt/eXIf/tIME/iCCP en private chunks; JPEG APP0–APP15 en COM, dus ook EXIF
+//    met GPS; WebP EXIF/XMP/ICCP). Dat is wat naar buiten gaat.
+//  - zonderBeelden(proef): alleen een beeld dat al schoon is (opnieuw samenstellen verandert niets) gaat uit de proef; de rest van de
+//    pagina, svg+xml en elk beeld dat niet klopt blijven gewoon gekeurd. Leesbare tekst kan dus niet achter, tussen of in de metadata
+//    van een beeld mee. DEKT NIET: bytes die bewust in de pixeldata zelf verstopt zijn (geen tekst die per ongeluk meegaat).
+const BEELD_KOP_RE = /data:image\/(png|jpeg|jpg|webp);base64,/gi;
 const BEELD_REEKS_RE = /[A-Za-z0-9+/]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]+)*={0,2}/y;
-function echtBeeld(soort, b64) {
-  const z = b64.replace(/\s+/g, '');
-  if (z.length < 16 || z.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(z)) return false;
-  const b = Buffer.from(z, 'base64');
-  if (b.length < 12) return false;
-  const eind = (hex) => b.subarray(b.length - hex.length / 2).toString('hex') === hex;
-  if (soort === 'png') return b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && b.subarray(b.length - 12, b.length - 4).toString('hex') === '0000000049454e44';
-  if (soort === 'jpeg' || soort === 'jpg') return b.subarray(0, 3).toString('hex') === 'ffd8ff' && eind('ffd9');
-  if (soort === 'gif') return /^GIF8[79]a$/.test(b.subarray(0, 6).toString('latin1')) && eind('3b');
-  if (soort === 'webp') return b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' && b.readUInt32LE(4) + 8 === b.length;
-  return false;
+const PNG_HOUD = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'pHYs', 'bKGD', 'acTL', 'fcTL', 'fdAT']);
+const WEBP_HOUD = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF']);
+function pngSchoon(b) {
+  if (b.length < 20 || b.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') return null;
+  const uit = [b.subarray(0, 8)];
+  let i = 8, eind = false;
+  while (i < b.length) {
+    if (eind || i + 12 > b.length) return null;
+    const len = b.readUInt32BE(i), type = b.subarray(i + 4, i + 8).toString('latin1');
+    if (i + 12 + len > b.length) return null;
+    if (PNG_HOUD.has(type)) uit.push(b.subarray(i, i + 12 + len));
+    if (type === 'IEND') eind = true;
+    i += 12 + len;
+  }
+  return eind ? Buffer.concat(uit) : null;
 }
-function zonderBeelden(t) {
+function jpegSchoon(b) {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  const uit = [b.subarray(0, 2)];
+  let i = 2;
+  while (i < b.length) {
+    if (b[i] !== 0xff) return null;
+    while (i < b.length && b[i] === 0xff) i++;
+    if (i >= b.length) return null;
+    const m = b[i++];
+    if (m === 0xd9) { uit.push(Buffer.from([0xff, 0xd9])); return i === b.length ? Buffer.concat(uit) : null; }
+    if ((m >= 0xd0 && m <= 0xd7) || m === 0x01) { uit.push(Buffer.from([0xff, m])); continue; }
+    if (i + 2 > b.length) return null;
+    const len = b.readUInt16BE(i);
+    if (len < 2 || i + len > b.length) return null;
+    if (!((m >= 0xe0 && m <= 0xef) || m === 0xfe)) uit.push(Buffer.concat([Buffer.from([0xff, m]), b.subarray(i, i + len)]));
+    i += len;
+    if (m === 0xda) {   // gecodeerde beelddata tot de volgende echte marker (FF00 en RSTn horen erbij)
+      const s0 = i;
+      while (i < b.length && !(b[i] === 0xff && i + 1 < b.length && b[i + 1] !== 0x00 && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7))) i++;
+      if (i >= b.length) return null;
+      uit.push(b.subarray(s0, i));
+    }
+  }
+  return null;
+}
+function webpSchoon(b) {
+  if (b.length < 20 || b.subarray(0, 4).toString('latin1') !== 'RIFF' || b.subarray(8, 12).toString('latin1') !== 'WEBP' || b.readUInt32LE(4) + 8 !== b.length) return null;
+  const delen = [];
+  let i = 12;
+  while (i < b.length) {
+    if (i + 8 > b.length) return null;
+    const cc = b.subarray(i, i + 4).toString('latin1'), len = b.readUInt32LE(i + 4), vol = 8 + len + (len & 1);
+    if (i + vol > b.length) return null;
+    if (WEBP_HOUD.has(cc)) {
+      const stuk = Buffer.from(b.subarray(i, i + vol));
+      if (cc === 'VP8X' && len >= 1) stuk[8] &= ~(0x20 | 0x08 | 0x04);   // vlaggen ICC, EXIF, XMP uit: die stukken gaan eruit
+      delen.push(stuk);
+    }
+    i += vol;
+  }
+  const lijf = Buffer.concat(delen), kop = Buffer.alloc(12);
+  kop.write('RIFF', 0, 'latin1'); kop.writeUInt32LE(lijf.length + 4, 4); kop.write('WEBP', 8, 'latin1');
+  return Buffer.concat([kop, lijf]);
+}
+function beeldSchoon(soort, b64) {
+  const z = b64.replace(/\s+/g, '');
+  if (z.length < 16 || z.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(z)) return null;
+  const b = Buffer.from(z, 'base64');
+  const s = soort === 'png' ? pngSchoon(b) : (soort === 'jpeg' || soort === 'jpg') ? jpegSchoon(b) : soort === 'webp' ? webpSchoon(b) : null;
+  return s ? { schoon: s, gelijk: s.equals(b) } : null;
+}
+// Loopt de ingebedde beelden langs; per beeld geeft wat(r) de vervanging van de base64-reeks of null (laten staan).
+function langsBeelden(t, wat) {
   t = String(t);
   let uit = '', van = 0, m;
-  BEELD_KOP_RE.lastIndex = 0;
-  while ((m = BEELD_KOP_RE.exec(t))) {
+  const kop = new RegExp(BEELD_KOP_RE.source, 'gi'), reeks = new RegExp(BEELD_REEKS_RE.source, 'y');
+  while ((m = kop.exec(t))) {
     const start = m.index + m[0].length;
-    BEELD_REEKS_RE.lastIndex = start;
-    const g = BEELD_REEKS_RE.exec(t);
+    reeks.lastIndex = start;
+    const g = reeks.exec(t);
     if (!g) continue;
     // van lang naar kort, regel voor regel: de regel na het beeld kan gewone tekst zijn (of het begin van het volgende beeld)
-    let stuk = g[0];
-    while (stuk && !echtBeeld(m[1].toLowerCase(), stuk)) { const k = stuk.search(/[ \t]*\r?\n[^\n]*$/); stuk = k > 0 ? stuk.slice(0, k) : ''; }
-    if (!stuk) continue;
-    uit += t.slice(van, start) + '[beeld]';
+    let stuk = g[0], r = null;
+    while (stuk && !(r = beeldSchoon(m[1].toLowerCase(), stuk))) { const k = stuk.search(/[ \t]*\r?\n[^\n]*$/); stuk = k > 0 ? stuk.slice(0, k) : ''; }
+    const v = stuk && r ? wat(r) : null;
+    if (v == null) continue;
+    uit += t.slice(van, start) + v;
     van = start + stuk.length;
-    BEELD_KOP_RE.lastIndex = van;
+    kop.lastIndex = van;
   }
   return uit + t.slice(van);
 }
+function beeldenSchoon(html) { return langsBeelden(html, (r) => r.schoon.toString('base64')); }
+function zonderBeelden(t) { return langsBeelden(t, (r) => (r.gelijk ? '[beeld]' : null)); }
 function huisstijlDelen(st, fonts) {
   if (!st || !st.kleuren) return { css: '', kop: '', voet: '' };
   const k = st.kleuren, b = st.briefhoofd || {};
@@ -1091,6 +1153,7 @@ function maak(opt) {
     } else {
       html = tekst.replace(/^﻿/, '');
       if (ACTIEF_HTML.test(html)) return { status: 422, audit: audit, j: { ok: false, fout: 'de HTML bevat actieve inhoud (script, formulier, frame, link, event-attribuut of javascript:); alleen opmaak met <style> en gewone tags mag', kan_niet: true } };
+      html = beeldenSchoon(html);   // wv4778: ingebedde foto's zonder metadata (EXIF/GPS, tekstvelden) naar buiten
       const t = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html) || /<h1[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
       titel = t ? ontEsc(t[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
       if (!titel) titel = pad.split('/').pop().replace(/\.html?$/i, '');
@@ -1139,5 +1202,5 @@ function maak(opt) {
   return { app: app, health: health, reactieTik: reactieTik, socevPubliceer: socevPubliceer, socevIntrekken: socevIntrekken };
 }
 
-module.exports = { maak: maak, render: render, zonderBeelden: zonderBeelden, huisstijlUitPad: huisstijlUitPad, huisstijlDelen: huisstijlDelen, namenIn: namenIn, bouwNamen: bouwNamen, voorbewerk: voorbewerk, SLUG_RE: SLUG_RE, ontvangersUit: ontvangersUit,
+module.exports = { maak: maak, render: render, zonderBeelden: zonderBeelden, beeldenSchoon: beeldenSchoon, huisstijlUitPad: huisstijlUitPad, huisstijlDelen: huisstijlDelen, namenIn: namenIn, bouwNamen: bouwNamen, voorbewerk: voorbewerk, SLUG_RE: SLUG_RE, ontvangersUit: ontvangersUit,
   mailHash: mailHash };

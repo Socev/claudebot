@@ -100,13 +100,31 @@ const bsnMasker = (function () {
     const rauw = Buffer.alloc(40 * (1 + 40 * 3)); for (let i = 0; i < rauw.length; i++) rauw[i] = (i * 7919) % 251;
     return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(rauw, { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
   })();
-  const webp = (function () { const body = Buffer.concat([Buffer.from('WEBPVP8 '), Buffer.alloc(4), crypto.randomBytes(600)]); const h = Buffer.alloc(8); h.write('RIFF'); h.writeUInt32LE(body.length, 4); return Buffer.concat([h, body]); })();
-  const jpg = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), crypto.randomBytes(500), Buffer.from('ffd9', 'hex')]);
+  const geheim = 'Ab3dEf7hIj9kLm1nOp5qRs2tUv4wXy6z';   // verzonnen, lijkt op een sleutel
+  const pngMeta = (function () {   // zelfde png met een tEXt-chunk (zoals een camera/tekenprogramma die zet) vóór IEND
+    const l = Buffer.alloc(4), t = Buffer.from('tEXtComment\0' + geheim); l.writeUInt32BE(t.length - 4);
+    return Buffer.concat([png.subarray(0, png.length - 12), l, t, Buffer.alloc(4), png.subarray(png.length - 12)]);
+  })();
+  const zonderFF = (n) => { const b = crypto.randomBytes(n); for (let i = 0; i < b.length; i++) if (b[i] === 0xff) b[i] = 0xfe; return b; };
+  const seg = (m, data) => { const h = Buffer.alloc(4); h[0] = 0xff; h[1] = m; h.writeUInt16BE(data.length + 2, 2); return Buffer.concat([h, data]); };
+  const jpg = Buffer.concat([Buffer.from('ffd8', 'hex'), seg(0xe1, Buffer.from('Exif\0\0GPS 52.15 5.39 ' + geheim)), seg(0xfe, Buffer.from('opmerking ' + geheim)),
+    seg(0xdb, zonderFF(65)), seg(0xda, zonderFF(10)), zonderFF(400), Buffer.from('ffd9', 'hex')]);
+  const riff = (chunks) => { const lijf = Buffer.concat(chunks.map(([cc, d]) => { const h = Buffer.alloc(8); h.write(cc, 0, 'latin1'); h.writeUInt32LE(d.length, 4); return Buffer.concat([h, d, d.length & 1 ? Buffer.alloc(1) : Buffer.alloc(0)]); }));
+    const k = Buffer.alloc(12); k.write('RIFF', 0, 'latin1'); k.writeUInt32LE(lijf.length + 4, 4); k.write('WEBP', 8, 'latin1'); return Buffer.concat([k, lijf]); };
+  const vp8x = Buffer.alloc(10); vp8x[0] = 0x08;
+  const webp = riff([['VP8X', vp8x], ['VP8 ', crypto.randomBytes(601)], ['EXIF', Buffer.from('GPS ' + geheim)]]);
   const regels = (b) => b.toString('base64').replace(/(.{24})/g, '$1\n');
-  zet('20_Prive/Reizen/Fotos.html', '<html><head><title>Met foto\'s</title></head><body><h1>Stad</h1><img src="data:image/png;base64,' + png.toString('base64') + '" alt="kaart">' +
+  zet('20_Prive/Reizen/Fotos.html', '<html><head><title>Met foto\'s</title></head><body><h1>Stad</h1><img src="data:image/png;base64,' + pngMeta.toString('base64') + '" alt="kaart">' +
     '<img src="data:image/webp;base64,' + regels(webp) + '" alt="foto"><img src="data:image/jpeg;base64,' + jpg.toString('base64') + '" alt="foto2"></body></html>');
   r = await P('20_Prive/Reizen/Fotos.html');
-  toets('8 pagina met kaart en foto\'s (png, webp in regels, jpeg): 200 en beelden ongewijzigd in D1', r.status === 200 && db.get(r.j.url.split('/').pop()).html.indexOf(png.toString('base64')) > 0, r);
+  const uitD1 = r.status === 200 ? db.get(r.j.url.split('/').pop()).html : '';
+  const beeldenUit = []; uitD1.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)/g, (m, t, b) => { beeldenUit.push(Buffer.from(b, 'base64')); return m; });
+  toets('8 pagina met kaart en foto\'s (png+tEXt, webp+EXIF in regels, jpeg+EXIF/COM): 200', r.status === 200 && beeldenUit.length === 3, r);
+  toets('8 naar buiten zonder metadata: geen tEXt/EXIF/COM-tekst meer, png = origineel zonder tEXt, webp-lengte en vlag kloppen', beeldenUit.length === 3 && beeldenUit.every((b) => b.indexOf(geheim) < 0) &&
+    beeldenUit[0].equals(png) && beeldenUit[2].subarray(0, 2).toString('hex') === 'ffd8' && beeldenUit[2].indexOf(Buffer.from('Exif')) < 0 && beeldenUit[1].indexOf(Buffer.from('EXIF')) < 0 &&
+    beeldenUit[1].readUInt32LE(4) + 8 === beeldenUit[1].length && (beeldenUit[1][20] & 0x08) === 0 && beeldenUit[2].length === 2 + 69 + 14 + 400 + 2, beeldenUit.map((b) => b.length));
+  toets('8 zonderBeelden: schoon beeld uit de proef, beeld met metadata blijft gekeurd', D.zonderBeelden('data:image/png;base64,' + png.toString('base64')) === 'data:image/png;base64,[beeld]' &&
+    D.zonderBeelden('data:image/png;base64,' + pngMeta.toString('base64')) !== 'data:image/png;base64,[beeld]');
   zet('20_Prive/Reizen/NepBeeld.html', '<html><head><title>x</title></head><body><img src="data:image/png;base64,Qw3rTy7uIo9pAs1dFg5hJk2lZx4cVb6nM8qW0eR7tY"></body></html>');
   zet('20_Prive/Reizen/BeeldPlus.html', '<html><head><title>x</title></head><body><p>data:image/png;base64,' + png.toString('base64') + '\nAb3dEf7hIj9kLm1nOp5qRs2tUv4wXy6z</p></body></html>');
   zet('20_Prive/Reizen/BeeldIban.html', '<html><head><title>x</title></head><body><img src="data:image/png;base64,' + png.toString('base64') + '"><p>NL91ABNA0417164300</p></body></html>');
