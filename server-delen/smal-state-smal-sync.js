@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, HOMEY_POD, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -338,10 +338,26 @@ function publiceerRijAan() {
   try { const r = JSON.parse(require('fs').readFileSync(PUBLICEER_REGISTER, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === PUBLICEER_RIJ && x.status === 'aan'; })); }
   catch (e) { return false; }
 }
+// wv4778 (David 12-12: "IK ben de beurt begonnen"): ook een agent die Socev in zo'n beurt van David startte, en Socevs afweging van
+// diens rapport ([AGENTRAPPORT]-beurt: /run van n8n met agent_job), publiceren. Herkomst: POST /agent met beurt = SOCEV_BEURT; de pod
+// zet agentsReg[job].van_david alleen als die beurt op dat moment hier door de poort komt (ook een rapportbeurt of agent die zelf van
+// David afstamt: Davids beurt → agent → rapport → nieuwe agent). Hooguit VAN_DAVID_MS na de start van de agent. DEKT NIET (zoals
+// hierboven): een ander socev-proces dat het id van zo'n lopende agent of rapportbeurt kent.
+const VAN_DAVID_MS = 24 * 3600 * 1000;
+function agentVanDavid(job) {
+  const reg = S.agentsReg;
+  if (typeof job !== 'string' || !/^[0-9a-f]{16}$/.test(job) || !reg || !Object.hasOwn(reg, job)) return false;
+  const a = reg[job];
+  const nu = typeof S.nu === 'function' ? S.nu() : Date.now();
+  return !!(a && a.van_david && typeof a.van_david.beurt === 'string' && typeof a.van_david.t === 'number' && nu - a.van_david.t < VAN_DAVID_MS);
+}
 function publiceerBeurtVanDavid(beurt) {
   if (typeof beurt !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(beurt) || !Object.hasOwn(jobs, beurt)) return false;
   const j = jobs[beurt];
-  if (!j || j.agent || j.status !== 'running' || !j.app || j.app.zelf) return false;
+  if (!j || j.status !== 'running') return false;
+  if (j.agent) return agentVanDavid(beurt);   // wv4778: de agent zelf (beurt = SOCEV_AGENT_RUN)
+  if (j.agent_job) return agentVanDavid(j.agent_job);   // wv4778: Socevs afweging van het rapport van die agent
+  if (!j.app || j.app.zelf) return false;
   return j.app.kanaal === 'hoofd' && (j.app.soort === 'bericht' || j.app.soort === 'tel');
 }
 async function smalPubliceer(actie, d, wie) {
@@ -349,7 +365,7 @@ async function smalPubliceer(actie, d, wie) {
   if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag niet publiceren' } };
   if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; publiceren kan straks weer' } };
   if (!publiceerRijAan()) return { status: 403, j: { ok: false, uit: true, fout: 'zelf publiceren staat nog niet aan: David zet het één keer aan (toestemmingenregister, rij ' + PUBLICEER_RIJ + ')' } };
-  if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'publiceren kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, heartbeat of agent' } };
+  if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'publiceren kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN; de agent moet in Davids beurt gestart zijn met beurt = SOCEV_BEURT); nooit vanuit een nachtronde of heartbeat' } };
   const r = actie === 'publiceer' ? await docsDelen.socevPubliceer(d) : await docsDelen.socevIntrekken(d);
   return { status: r.status, j: r.j };
 }
@@ -373,5 +389,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer };
+  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid };
 };

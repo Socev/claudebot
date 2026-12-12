@@ -296,6 +296,44 @@ const AFDRUK = '@page{size:A4;margin:16mm 18mm}@media print{html,body{background
 const KLEUR_RE = /^[0-9A-Fa-f]{6}$/;
 const DATA_BEELD_RE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
 const DATA_FONT_RE = /^data:font\/woff2;base64,[A-Za-z0-9+/]+=*$/;
+// wv4778 (David 12-12: een gedeelde pagina moet foto's en een kaartje kunnen tonen): een ingebed rasterbeeld is beelddata, geen tekst;
+// de lange base64-reeks leek voor de sleutelpoort op een sleutel (422). Zo'n reeks gaat alleen uit de proef als hij als geheel een echt
+// beeld is: geldige base64 die met de kop van het genoemde formaat begint én met het slot ervan eindigt (PNG IEND, JPEG FFD9, GIF 3B,
+// WEBP RIFF-lengte klopt). Dan kan er geen leesbare tekst achter of tussen geplakt zijn. Regelafbrekingen in de reeks mogen.
+// svg+xml blijft in de proef (kan tekst dragen); de rest van de pagina wordt gewoon gekeurd.
+const BEELD_KOP_RE = /data:image\/(png|jpeg|jpg|gif|webp);base64,/gi;
+const BEELD_REEKS_RE = /[A-Za-z0-9+/]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]+)*={0,2}/y;
+function echtBeeld(soort, b64) {
+  const z = b64.replace(/\s+/g, '');
+  if (z.length < 16 || z.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(z)) return false;
+  const b = Buffer.from(z, 'base64');
+  if (b.length < 12) return false;
+  const eind = (hex) => b.subarray(b.length - hex.length / 2).toString('hex') === hex;
+  if (soort === 'png') return b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && b.subarray(b.length - 12, b.length - 4).toString('hex') === '0000000049454e44';
+  if (soort === 'jpeg' || soort === 'jpg') return b.subarray(0, 3).toString('hex') === 'ffd8ff' && eind('ffd9');
+  if (soort === 'gif') return /^GIF8[79]a$/.test(b.subarray(0, 6).toString('latin1')) && eind('3b');
+  if (soort === 'webp') return b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' && b.readUInt32LE(4) + 8 === b.length;
+  return false;
+}
+function zonderBeelden(t) {
+  t = String(t);
+  let uit = '', van = 0, m;
+  BEELD_KOP_RE.lastIndex = 0;
+  while ((m = BEELD_KOP_RE.exec(t))) {
+    const start = m.index + m[0].length;
+    BEELD_REEKS_RE.lastIndex = start;
+    const g = BEELD_REEKS_RE.exec(t);
+    if (!g) continue;
+    // van lang naar kort, regel voor regel: de regel na het beeld kan gewone tekst zijn (of het begin van het volgende beeld)
+    let stuk = g[0];
+    while (stuk && !echtBeeld(m[1].toLowerCase(), stuk)) { const k = stuk.search(/[ \t]*\r?\n[^\n]*$/); stuk = k > 0 ? stuk.slice(0, k) : ''; }
+    if (!stuk) continue;
+    uit += t.slice(van, start) + '[beeld]';
+    van = start + stuk.length;
+    BEELD_KOP_RE.lastIndex = van;
+  }
+  return uit + t.slice(van);
+}
 function huisstijlDelen(st, fonts) {
   if (!st || !st.kleuren) return { css: '', kop: '', voet: '' };
   const k = st.kleuren, b = st.briefhoofd || {};
@@ -572,7 +610,7 @@ function maak(opt) {
     const r = render(b.tekst, b.naam || b.p, { afdruk: true, huisstijl: keuze.id ? STIJLEN[keuze.id] : null, fonts: HS && HS.FONTS });
     r.huisstijl = keuze.id;
     if (Buffer.byteLength(r.html, 'utf8') > MAX_HTML) return { status: 413, j: { ok: false, fout: 'deze pagina is te groot om te delen', kan_niet: true }, audit: audit, b: b };
-    const proef = r.titel + '\n' + r.zichtbaar + '\n' + r.hrefs.join('\n') + '\n' + r.rijen;
+    const proef = zonderBeelden(r.titel + '\n' + r.zichtbaar + '\n' + r.hrefs.join('\n') + '\n' + r.rijen);   // wv4778: ingebedde beelden
     // wv3405 (A32): strenge poortstand van het masker (4e argument), ook korte wachtwoorden, tabelcel, URL met inlog, token na een /
     if (opt.masker(proef, false, null, true) !== proef) return { status: 422, j: { ok: false, fout: 'er staat iets in dat op een sleutel lijkt; zo\'n pagina deel je niet', kan_niet: true }, audit: audit, b: b };
     if (opt.masker(proef, true, opt.bsnMasker, true) !== proef) return { status: 422, j: { ok: false, fout: 'er staat een IBAN of een BSN-achtig nummer in; zo\'n pagina deel je niet', kan_niet: true }, audit: audit, b: b };
@@ -1063,6 +1101,7 @@ function maak(opt) {
     }
     titel = String(titel).slice(0, 200);
     if (Buffer.byteLength(html, 'utf8') > MAX_HTML) return { status: 413, audit: audit, j: { ok: false, fout: 'deze pagina is te groot om te publiceren (max 1,5 MB)', kan_niet: true } };
+    proef = zonderBeelden(proef);   // wv4778: ingebedde foto's en kaart zijn geen sleutel
     if (opt.masker(proef, false, null, true) !== proef) return { status: 422, audit: audit, j: { ok: false, fout: 'er staat iets in dat op een sleutel of wachtwoord lijkt; zo\'n pagina publiceer je niet', kan_niet: true } };
     if (opt.masker(proef, true, opt.bsnMasker, true) !== proef) return { status: 422, audit: audit, j: { ok: false, fout: 'er staat een IBAN of een BSN-achtig nummer in; zo\'n pagina publiceer je niet', kan_niet: true } };
     const reg = leesRegister();
@@ -1100,5 +1139,5 @@ function maak(opt) {
   return { app: app, health: health, reactieTik: reactieTik, socevPubliceer: socevPubliceer, socevIntrekken: socevIntrekken };
 }
 
-module.exports = { maak: maak, render: render, huisstijlUitPad: huisstijlUitPad, huisstijlDelen: huisstijlDelen, namenIn: namenIn, bouwNamen: bouwNamen, voorbewerk: voorbewerk, SLUG_RE: SLUG_RE, ontvangersUit: ontvangersUit,
+module.exports = { maak: maak, render: render, zonderBeelden: zonderBeelden, huisstijlUitPad: huisstijlUitPad, huisstijlDelen: huisstijlDelen, namenIn: namenIn, bouwNamen: bouwNamen, voorbewerk: voorbewerk, SLUG_RE: SLUG_RE, ontvangersUit: ontvangersUit,
   mailHash: mailHash };

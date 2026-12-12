@@ -91,6 +91,30 @@ const bsnMasker = (function () {
   laat(); const ra = await pa;
   const regAB = JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8'));
   toets('5 A faalt na B: B staat nog in het register, A niet', ra.status === 502 && rb.status === 200 && regAB.delingen.some((x) => x.slug === rb.j.url.split('/').pop()) && regAB.delingen.length === 3, { ra, rb, n: regAB.delingen.length });
+  // ── wv4778: ingebedde foto's en kaart (echte beelden, base64 ook in regels van 24 tekens) mogen; nepbeeld of tekst erachter niet ──
+  const zlib = require('zlib');
+  const png = (function () {
+    const crc = (buf) => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } let x = 0xffffffff; for (const b of buf) x = t[(x ^ b) & 0xff] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+    const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(40, 0); ihdr.writeUInt32BE(40, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const rauw = Buffer.alloc(40 * (1 + 40 * 3)); for (let i = 0; i < rauw.length; i++) rauw[i] = (i * 7919) % 251;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(rauw, { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
+  })();
+  const webp = (function () { const body = Buffer.concat([Buffer.from('WEBPVP8 '), Buffer.alloc(4), crypto.randomBytes(600)]); const h = Buffer.alloc(8); h.write('RIFF'); h.writeUInt32LE(body.length, 4); return Buffer.concat([h, body]); })();
+  const jpg = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), crypto.randomBytes(500), Buffer.from('ffd9', 'hex')]);
+  const regels = (b) => b.toString('base64').replace(/(.{24})/g, '$1\n');
+  zet('20_Prive/Reizen/Fotos.html', '<html><head><title>Met foto\'s</title></head><body><h1>Stad</h1><img src="data:image/png;base64,' + png.toString('base64') + '" alt="kaart">' +
+    '<img src="data:image/webp;base64,' + regels(webp) + '" alt="foto"><img src="data:image/jpeg;base64,' + jpg.toString('base64') + '" alt="foto2"></body></html>');
+  r = await P('20_Prive/Reizen/Fotos.html');
+  toets('8 pagina met kaart en foto\'s (png, webp in regels, jpeg): 200 en beelden ongewijzigd in D1', r.status === 200 && db.get(r.j.url.split('/').pop()).html.indexOf(png.toString('base64')) > 0, r);
+  zet('20_Prive/Reizen/NepBeeld.html', '<html><head><title>x</title></head><body><img src="data:image/png;base64,Qw3rTy7uIo9pAs1dFg5hJk2lZx4cVb6nM8qW0eR7tY"></body></html>');
+  zet('20_Prive/Reizen/BeeldPlus.html', '<html><head><title>x</title></head><body><p>data:image/png;base64,' + png.toString('base64') + '\nAb3dEf7hIj9kLm1nOp5qRs2tUv4wXy6z</p></body></html>');
+  zet('20_Prive/Reizen/BeeldIban.html', '<html><head><title>x</title></head><body><img src="data:image/png;base64,' + png.toString('base64') + '"><p>NL91ABNA0417164300</p></body></html>');
+  for (const [pad, naam] of [['20_Prive/Reizen/NepBeeld.html', 'sleutel vermomd als beeld'], ['20_Prive/Reizen/BeeldPlus.html', 'sleutel op de regel na een echt beeld'], ['20_Prive/Reizen/BeeldIban.html', 'IBAN naast een echt beeld']]) {
+    const n = db.size; r = await P(pad); toets('8 weigert ' + naam + ' (422)', r.status === 422 && db.size === n, r);
+  }
+  await dd.socevIntrekken({ pad: '20_Prive/Reizen/Fotos.html' });
+  toets('8 zonderBeelden laat svg+xml staan', D.zonderBeelden('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=') === 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
   r = await dd.socevIntrekken({ pad: '20_Prive/Reizen/Weekend.html' });
   toets('6 intrekken op pad: weg uit D1 en register', r.status === 200 && r.j.ok && !db.has(slug1) && JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')).delingen.length === 2, r);
   // een deling van David zelf (niet door socev) trekt Socev niet in
@@ -105,8 +129,9 @@ const bsnMasker = (function () {
   const jobs = {};
   const geroepen = [];
   const maak = require('./server-delen/smal-state-smal-sync.js');
+  const agentsReg = {};
   const Sobj = new Proxy({ docsDelen: { socevPubliceer: async (d) => { geroepen.push(d.pad); return { status: 200, j: { ok: true } }; }, socevIntrekken: async () => ({ status: 200, j: { ok: true } }) },
-    jobs, rolPrimair: () => true, podMap: process.cwd(), require: require, path: path, crypto: crypto, logError: () => {} }, { get: (t, k) => (k in t ? t[k] : undefined) });
+    jobs, agentsReg, nu: () => Date.now(), rolPrimair: () => true, podMap: process.cwd(), require: require, path: path, crypto: crypto, logError: () => {} }, { get: (t, k) => (k in t ? t[k] : undefined) });
   const deel = maak(Sobj);
   const route = deel.smalPubliceer;
   toets('7 toetshaak aanwezig', typeof route === 'function');
@@ -134,6 +159,18 @@ const bsnMasker = (function () {
     toets('7 Davids getypte beurt: door', r.status === 200 && geroepen[geroepen.length - 1] === 'a.html', r);
     r = await route('publiceer', { pad: 'b.html', beurt: 'tl0001' }, {});
     toets('7 Davids telefoonbeurt: door', r.status === 200, r);
+    // wv4778: agent die in Davids beurt gestart is, en Socevs afweging van zijn rapport
+    agentsReg.aaaaaaaaaaaaaaa1 = { van_david: { beurt: 'dv0001', t: Date.now() } };
+    agentsReg.aaaaaaaaaaaaaaa2 = {};
+    agentsReg.aaaaaaaaaaaaaaa3 = { van_david: { beurt: 'dv0001', t: Date.now() - 25 * 3600 * 1000 } };
+    jobs.aaaaaaaaaaaaaaa1 = { status: 'running', agent: true }; jobs.aaaaaaaaaaaaaaa2 = { status: 'running', agent: true }; jobs.aaaaaaaaaaaaaaa3 = { status: 'running', agent: true };
+    jobs.rp0001 = { status: 'running', agent_job: 'aaaaaaaaaaaaaaa1' }; jobs.rp0002 = { status: 'running', agent_job: 'aaaaaaaaaaaaaaa2' };
+    jobs.rp0003 = { status: 'done', agent_job: 'aaaaaaaaaaaaaaa1' }; jobs.rp0004 = { status: 'running', agent_job: 'aaaaaaaaaaaaaaa3' };
+    for (const [b, st, naam] of [['aaaaaaaaaaaaaaa1', 200, 'agent uit Davids beurt'], ['rp0001', 200, 'rapportbeurt van die agent'], ['aaaaaaaaaaaaaaa2', 403, 'agent zonder herkomst'],
+      ['rp0002', 403, 'rapportbeurt van agent zonder herkomst'], ['rp0003', 403, 'afgelopen rapportbeurt'], ['aaaaaaaaaaaaaaa3', 403, 'herkomst ouder dan 24 u'], ['rp0004', 403, 'rapport van herkomst ouder dan 24 u']]) {
+      r = await route('publiceer', { pad: 'h.html', beurt: b }, {}); toets('9 ' + naam + ': ' + st, r.status === st, r);
+    }
+    toets('9 publiceerBeurtVanDavid: Davids beurt ja, heartbeat nee (voor POST /agent)', deel.publiceerBeurtVanDavid('dv0001') === true && deel.publiceerBeurtVanDavid('hb0001') === false && deel.publiceerBeurtVanDavid('rp0001') === true);
     r = await route('publiceer', { pad: 'c.html' }, { mk: true });
     toets('7 machinekamer: door zonder beurt', r.status === 200, r);
   }
