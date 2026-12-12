@@ -5,6 +5,7 @@
 #   3. gedaan / hoeft niet: hele regel naar ## Afgehandeld › eigen tabel; telling voor = na; lijkende regel blijft staan
 #   4. zoeken: op sleutel (met datum + titel als controle), anders alleen bij precies één treffer op datum + titel
 #   5. teDoen: ↩️-rust (150 s), getoond alleen op de dag zelf, een verwerkte tik maar één keer
+#  10. wv4774: schoolagenda-feit alleen de dag ervoor en de dag zelf rijp
 #   6. met de echte lezer (kalender_deadlines.py --droog, als aanwezig): sleutels van de andere regels blijven gelijk
 # Gebruik: bash test/deadline-lijstje.sh
 set -u
@@ -65,6 +66,22 @@ toets('1e verlopen hooguit 14 dagen: 1-2 op 14-2 nog wel, op 16-2 niet', r.some(
 }
 const eerste = DL.rijp(items, REG, '2030-03-05')[0];
 const t0 = { sleutel: eerste.sleutel, datum: eerste.datum, titel: eerste.titel, vandaag: '2030-03-05' };
+// 10. wv4774: agendafeit (Bron "Parro-schoolagenda …") is alleen de dag ervoor en de dag zelf rijp; een verzoek uit een Parro-bericht niet
+{
+  const reg = REG.replace('| 2030-04-30 |', [
+    '| 2030-03-17 | Privé / Proefschool | **Proeffeest op school — wo 17 maart** (verzonnen) | [jij] David: de avond vrijhouden | 7 | Parro-schoolagenda · [[20_Prive/Proef\\|proef]] |',
+    '| 2030-03-17 | Privé / Proefschool | **Proefbord en -beker mee — wo 17 maart** (verzonnen) | [jij] David: tas klaarzetten | 7 | Parro, proefleerkracht 1-3-2030 · [[20_Prive/Proef]] |',
+    '| 2030-04-30 |'].join('\n'));
+  const it = droog(reg), dat = (v) => DL.rijp(it, reg, v).filter((x) => x.datum === '2030-03-17').map((x) => (x.agendafeit ? 'feit' : 'klus')).sort().join(',');
+  toets('10a op 10-3 (seinmoment 7): alleen het verzoek, niet het schoolagendafeit', dat('2030-03-10') === 'klus', dat('2030-03-10'));
+  toets('10b op 16-3 (dag ervoor): ook het agendafeit, met agendafeit: true', dat('2030-03-16') === 'feit,klus', dat('2030-03-16'));
+  toets('10c op 17-3 (de dag zelf): beide', dat('2030-03-17') === 'feit,klus', dat('2030-03-17'));
+  toets('10d op 18-3 (erna): het feit niet meer, het verzoek wel (verlopen, 14 dagen)', dat('2030-03-18') === 'klus', dat('2030-03-18'));
+  const f = DL.rijp(it, reg, '2030-03-16').find((x) => x.agendafeit);
+  toets('10e signaleer van het feit = 1', f && f.signaleer === 1, f);
+  toets('10f gewone regels houden hun uitvoer (geen agendafeit-veld)', DL.rijp(items, REG, '2030-03-10').every((x) => !('agendafeit' in x)));
+}
+
 // 2. getoond
 let u = DL.pasToe(REG, items, Object.assign({}, t0, { keuze: 'getoond', tijd: '07:05' }));
 toets('2a getoond: merkteken vooraan in Wat', u.tekst && u.tekst.indexOf('| 2030-03-10 | Proefpraktijk | **GESEIND 5-3 07:05 (in je actielijstje).** **Proefdeadline kwartaalopgave indienen** (verzonnen) |') >= 0, u);

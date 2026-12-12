@@ -27,6 +27,12 @@ const AF_KOP_VJ = '### Afgehandeld via Voor jou (sinds 24-11-2026, wv3905)';
 const AF_KOP_CAL = '### Afgehandeld via Calendar (sinds 26-11-2026, wv4102)';   // wv4102 (2C88 b): Afgehandeld / Hoeft niet vanuit Calendar
 const VJ_MERK_RE = /^\*\*GESEIND \d{1,2}-\d{1,2}(?: \d{2}:\d{2})? \(in Voor jou[^)]*\)\.\*\*/;
 const TABEL_KOP = '| Datum | Entiteit | Wat | Actie | Signaleer | Bron |';
+// wv4774 (David 11/12-12-2026: "Waarom staan er bij vandaag te doen allemaal dingen die niet voor vandaag zijn?"): een regel uit de
+// schoolagenda (Bron begint met "Parro-schoolagenda") meldt een gebeurtenis op die dag (studiedag, kerstfeest, vakantie, rapport mee),
+// geen klus; vroeg in het lijstje drukte hij echte acties weg (12-12: 2 van de 7). Gemeten 12-12: alle 23 schoolagenda-regels in het
+// register zijn zo'n dagfeit; een echt verzoek van de school (iets meenemen, inschrijven, hapjeslijst) komt als eigen regel uit een
+// Parro-bericht ("Parro, <leerkracht> <datum>") en houdt zijn eigen Signaleer. Daarom: een agendafeit is pas de dag ervoor rijp.
+const AGENDAFEIT_RE = /^Parro-schoolagenda\b/i;
 
 function dagNr(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null; }
 function dm(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[3]) + '-' + (+m[2]) : '?'; }
@@ -79,13 +85,17 @@ function rijp(items, tekst, vandaag, vol) {
     if (!i || !i.bron || i.bron.etiket !== 'jij' || !/^dl:[0-9a-f]{40}$/.test(String(i.sleutel))) continue;
     const d = dagNr(i.datum);
     if (d === null) continue;
-    const sig = Number.isInteger(i.bron.signaleer) && i.bron.signaleer >= 0 && i.bron.signaleer <= 400 ? i.bron.signaleer : 7;
-    if (d - sig > v || d < v - TERUG_DAGEN) continue;
+    let sig = Number.isInteger(i.bron.signaleer) && i.bron.signaleer >= 0 && i.bron.signaleer <= 400 ? i.bron.signaleer : 7;
     const r = regels[(Number(i.bron.regel) || 0) - 1] || '';
     const c = r.startsWith('| ' + i.datum + ' |') ? cellen(r) : [];
+    // wv4774: een agendafeit (zie AGENDAFEIT_RE) is alleen de dag ervoor en de dag zelf rijp; erna niet meer (een voorbij feit is geen klus)
+    const feit = AGENDAFEIT_RE.test(kaal(c[5] || ''));
+    if (feit) sig = Math.min(sig, 1);
+    if (d - sig > v || d < v - (feit ? 0 : TERUG_DAGEN)) continue;
     const actie = /^Actie: (.*)$/m.exec(String(i.omschrijving || ''));
     const it = { sleutel: i.sleutel, datum: i.datum, titel: weergave(i, c[2] || ''), entiteit: String(i.bron.entiteit || '').slice(0, 120),
       signaleer: sig, actie: actie ? actie[1].slice(0, 300) : '' };
+    if (feit) it.agendafeit = true;
     if (VJ_MERK_RE.test(String(c[2] || ''))) it.voor_jou = true;   // wv3905: staat als herinneringskaart in Voor jou
     if (vol) { it.actie_cel = String(c[3] || '').slice(0, 2000); it.bron_cel = String(c[5] || '').slice(0, 500); }   // wv3711
     uit.push(it);
