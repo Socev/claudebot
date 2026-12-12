@@ -534,7 +534,7 @@ const ctxGlobals = (o) => Object.assign({ require, fs, path, crypto, Buffer, con
   reqPath: (req) => { const u = req.url || ''; const i = u.indexOf('?'); return i === -1 ? u : u.slice(0, i); } }, o || {});
 const ctx = vm.createContext(ctxGlobals());
 const CTX_LOG0 = { schrijfLog: ctx.schrijfLog, nu: ctx.nu, velden: ctx.velden };   // wv4320: secties die ze tijdelijk vervangen, zetten deze terug (niet delete)
-vm.runInContext(blok + '\n;globalThis.__h = { berichtVraagOpKaart, appSeintjeSoortNoteer, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
+vm.runInContext(blok + '\n;globalThis.__h = { berichtVraagOpKaart, appSeintjeSoortNoteer, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appMoetCodeKanalen, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
 { const a2 = src.indexOf('// ── Sleutelportaal'), b2 = src.indexOf('// ── einde sleutelportaal');
   if (a2 < 0 || b2 < 0) { console.log('ROOD: sleutelportaalblok niet gevonden'); process.exit(1); }
   vm.runInContext(src.slice(a2, b2) + '\n;globalThis.__sp = { spSchrijfTaak, spStaat };', ctx, { filename: 'server.js#sleutelportaal' }); }
@@ -2427,6 +2427,56 @@ async function bewijs(o) {
         const agM = Object.fromEntries([30, 31, 32].map((n) => [J(n), { kanaal: 'machinekamer', t: iso(uur), knoppen: { uitvoeren: { verloopt: nu + uur, stand: 'open' } } }]));
         const pp = H.appMoetIetsUit({ machinekamer: mkA }, {}, agM, [], nu).map((x) => x.punt);
         toets('9d wv3828: proefvoorstel (proefagenda / SOCEV PROEF) niet in Moet iets, een echt voorstel in het machinekamer-kanaal wel', pp.length === 1 && pp[0] === 'a:' + J(32), JSON.stringify(pp));
+      }
+      // wv4773 (David 12-12-2026: "ALLE vragen aan mij horen in Voor jou"): een open VRAAG AAN DAVID in een OVIS Code-gesprek (code-<id>, draad) staat
+      // in Moet iets, met kanaal_naam; beantwoord (knop of Antwoord hierop) = weg; een dag-bericht daar telt niet; een ander kanaal (cijfer-meester) niet
+      {
+        const C = (n) => 'e4e4e4e4e4e4e4' + String(n).padStart(2, '0');
+        const ck = 'code-socev-app', cd = 'code-socev-app-d0123abcd';
+        const cq = { 1: 'Zal ik de weekpunten onder later deze week zetten?', 2: 'Al beantwoorde codevraag?', 3: 'Getypt beantwoord?', 4: 'Draadvraag?', 5: 'Cijfervraag?', 6: 'Gekoppelde codevraag weekpunten todo?' };
+        const ci = (n, o) => Object.assign({ t: iso(uur), job_id: C(n), soort: 'app', ok: true, tekst: 'bericht van David' }, o);
+        const perC = {
+          hoofd: [], machinekamer: [],
+          [ck]: [ci(1, { antwoord: vr(cq[1]), vraag_hash: hash(cq[1]) }), ci(2, { antwoord: vr(cq[2]), vraag_hash: hash(cq[2]) }), ci(3, { antwoord: vr(cq[3]), vraag_hash: hash(cq[3]) }),
+            ci(7, { soort: 'bericht', t: iso(uur / 2), antwoord_op: C(3), antwoord: 'ok' }), ci(8, { soort: 'socev', bron: 'foutmelder', klasse: 'dringend', meld: 'dag', antwoord: 'storing' }),
+            ci(6, { antwoord: vr(cq[6]), vraag_hash: hash(cq[6]) })],
+          [cd]: [ci(4, { antwoord: vr(cq[4]), vraag_hash: hash(cq[4]) })],
+          'cijfer-meester': [ci(5, { antwoord: vr(cq[5]), vraag_hash: hash(cq[5]) })],
+        };
+        const cr = (n, kanaal, o) => [C(n) + ':' + hash(cq[n]), Object.assign({ kanaal: kanaal, t: iso(uur), antwoord: null, gevoelig: false }, o)];
+        const vragenC = Object.fromEntries([cr(1, ck), cr(2, ck, { antwoord: { keuze: 'nee', t: iso(1000) } }), cr(3, ck), cr(4, cd), cr(5, 'cijfer-meester'), cr(6, ck)]);
+        const naam = (k) => (k === ck ? 'OVIS Code › Socev-app' : k === cd ? 'OVIS Code › Socev-app › draad' : null);
+        const mc = H.appMoetIetsUit(perC, vragenC, {}, [], nu, {}, undefined, null, { naam: naam });
+        const pc = mc.map((x) => x.punt);
+        const v1 = mc.find((x) => x.punt === 'v:' + C(1) + ':' + hash(cq[1]));
+        toets('9d wv4773: open vraag in een OVIS Code-gesprek staat in Moet iets (kanaal, kanaal_naam, tekst, gevoelig)', !!v1 && v1.kanaal === ck && v1.kanaal_naam === 'OVIS Code › Socev-app' && v1.tekst === cq[1] && v1.gevoelig === false, JSON.stringify(mc.slice(0, 2)));
+        toets('9d wv4773: ook een vraag in een draad eronder', pc.some((s) => s.includes(C(4))) && mc.find((x) => x.punt.includes(C(4))).kanaal === cd, JSON.stringify(pc));
+        toets('9d wv4773: niet: beantwoord (knop), getypt met Antwoord hierop, een dag-bericht in OVIS Code, een vraag in een ander kanaal', !pc.some((s) => [2, 3, 5, 8].some((n) => s.includes(C(n)))), JSON.stringify(pc));
+        const mcK = H.appMoetIetsUit(perC, vragenC, {}, [{ id: 9, status: 'open', soort: 'besluit', titel: 'Socev-app — weekpunten?', herkomst: { vraag: C(6) + ':' + hash(cq[6]) } }], nu, {}, undefined, null, { naam: naam }).map((x) => x.punt);
+        toets('9d wv4773: een kaart die aan de codevraag hangt (herkomst.vraag) verbergt hem (één vraag, één kaart)', !mcK.some((s) => s.includes(C(6))) && mcK.some((s) => s.includes(C(1))), JSON.stringify(mcK));
+        const mcZonder = H.appMoetIetsUit(perC, vragenC, {}, [], nu).map((x) => x.kanaal_naam);
+        toets('9d wv4773: zonder naamfunctie heet het kanaal "OVIS Code"', mcZonder.length > 0 && mcZonder.every((x) => x === 'OVIS Code'), JSON.stringify(mcZonder));
+        // afgeleide koppeling (wv1018) ook over OVIS Code: de Engineer zette in dezelfde beurt zelf een besluitkaart (herkomst.beurt = job van die beurt)
+        const kaartA = { id: 11, status: 'open', soort: 'besluit', aangemaakt: iso(uur + 60000), titel: 'Socev-app — weekpunten onder later deze week zetten?', waarom: 'De Todo toont weekpunten als vandaag.', herkomst: { beurt: C(1) } };
+        const afl = H.appVjAfleidUit([kaartA], perC, vragenC, {}, nu);
+        toets('9d wv4773: afgeleide koppeling kaart (herkomst.beurt) ↔ vraag in een OVIS Code-gesprek', afl[11] === C(1) + ':' + hash(cq[1]), JSON.stringify(afl));
+        const mcA = H.appMoetIetsUit(perC, vragenC, {}, [kaartA], nu, {}, afl, null, { naam: naam }).map((x) => x.punt);
+        toets('9d wv4773: de gekoppelde codevraag staat dan niet nog eens in Moet iets', !mcA.some((s) => s.includes(C(1))), JSON.stringify(mcA));
+        // Codex MOET 1: na een druk in het gesprek (antwoord gezet) moet het kanaal nog gelezen worden, anders vindt appVjSluitGekoppeld de koppeling niet
+        const knopK = { [ck]: true, [cd]: true };
+        const vBeantw = Object.assign({}, vragenC, { [C(1) + ':' + hash(cq[1])]: Object.assign({}, vragenC[C(1) + ':' + hash(cq[1])], { antwoord: { keuze: 'ja', t: iso(1000) } }) });
+        const alleenBeantw = { [C(1) + ':' + hash(cq[1])]: vBeantw[C(1) + ':' + hash(cq[1])] };
+        toets('9d wv4773 Codex MOET 1: een kanaal met alleen een beantwoorde vraag (< 72 u) wordt nog gelezen; de koppeling blijft vindbaar', JSON.stringify(H.appMoetCodeKanalen(alleenBeantw, nu, knopK)) === JSON.stringify([ck])
+          && H.appVjAfleidUit([kaartA], { hoofd: [], machinekamer: [], [ck]: perC[ck] }, vBeantw, {}, nu)[11] === C(1) + ':' + hash(cq[1]), JSON.stringify(H.appMoetCodeKanalen(alleenBeantw, nu, knopK)));
+        const oud = { x: { kanaal: ck, t: iso(80 * uur), antwoord: null }, y: { kanaal: 'code-onbekend', t: iso(uur), antwoord: null }, z: { kanaal: 'cijfer-meester', t: iso(uur), antwoord: null }, w: { kanaal: cd, t: iso(uur), antwoord: null, soort: 'voorjou' } };
+        { // Codex ronde 2: 25 recent beantwoorde kanalen verdringen de ene open (oudere) vraag niet
+          const kk = Object.assign({}, knopK), vv = {};
+          for (let i = 0; i < 25; i++) { kk['code-app' + i] = true; vv['b' + i] = { kanaal: 'code-app' + i, t: iso(60000 * (i + 1)), antwoord: { keuze: 'ja', t: iso(1000) } }; }
+          vv.o = { kanaal: ck, t: iso(70 * uur), antwoord: null };
+          const l = H.appMoetCodeKanalen(vv, nu, kk);
+          toets('9d wv4773 Codex ronde 2: een open vraag gaat vóór beantwoorde kanalen (grens 20)', l.length === 20 && l[0] === ck, JSON.stringify(l.slice(0, 3)));
+        }
+        toets('9d wv4773: niet gelezen: ouder dan 72 u, geen knopkanaal, ander kanaal, een voorjou-rij', H.appMoetCodeKanalen(oud, nu, knopK).length === 0, JSON.stringify(H.appMoetCodeKanalen(oud, nu, knopK)));
       }
       // wv2317 (David 3-11): een stiltewachter-dagbericht vervalt uit Moet iets zodra elke genoemde stroom weer gezond is na het bericht
       {

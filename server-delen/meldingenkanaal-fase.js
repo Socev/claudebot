@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_JOB_RE, APP_STILTE_TABEL, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appLogLees, appLogPad, appMoetFactuurKlaar, appN8nRijen, appStaat, appStilLees, appVjVraagJobs, appVraagKnoppenVeld, appVraagUit, appVragen, appYmd, fs, logError } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appAgendaKnoppen, appAgendaVorm, appTeLezenStaat, appVjGekoppeld, doorbouwLuikKan, teLezenMod
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KNOP_KANALEN, CODE_APPS, codeIdVanKanaal, appAgendaKnoppen, appAgendaVorm, appTeLezenStaat, appVjGekoppeld, doorbouwLuikKan, teLezenMod
 // ── wv594: één meldingenkanaal fase 4 (bouwplan "Eén meldingenkanaal" § 4.5; fase 3 punt a, ontwerp wv804 § 0) ──
 // Moet iets: open app-vragen (< 72 u, onbeantwoord, niet naar Telegram, geen Telegram-beurt; soort leeg of socev, dus geen
 // voorjou), wachtende agenda-✅ (uitvoeren open en nog niet verlopen) en dag-berichten van vandaag in het hoofdkanaal (meld dag,
@@ -48,6 +48,31 @@ const APP_AGENDA_PROEF_RE = /SOCEV PROEF|\bDavids proefagenda\b/;   // wv3828
 // (betaaldatum kiezen), pot-antwoord (mislukte knop), beleggen-waarom (vraagt één zin), en elke andere of nieuwe bron.
 const APP_MOET_MEDEDELING = { heartbeat: 1, aankomst: 1, 'weer-avond': 1, nieuwsbrief: 1, 'beleggen-week': 1, 'apps-avond': 1, vastgoed: 1, pakjes: 1,
   'herinnering-david': 1, actielijst: 1, dienstwaarschuwer: 1 };
+// wv4773 (David 12-12-2026 11:10: "ALLE vragen aan mij horen in Voor jou"): naast hoofd en machinekamer ook de OVIS Code-gesprekken
+// (code-<id>, draad code-<id>-d<8 hex>) waar een VRAAG AAN DAVID van < 72 u staat: dezelfde weg (Uit het gesprek, /app/knop op dat kanaal).
+// Ook een al beantwoorde vraag telt voor het lezen (Codex wv4773 MOET 1): appVjSluitGekoppeld zoekt na een druk in het gesprek de afgeleide
+// koppeling nog; Moet iets laat het beantwoorde zelf weg. Alleen kanalen die de pod nu als knopkanaal kent (APP_KNOP_KANALEN); hooguit
+// APP_MOET_CODE_MAX: eerst de kanalen met een open vraag (Codex ronde 2: een beantwoorde mag een open vraag nooit verdringen), daarna de
+// nieuwste vraag eerst. Puur.
+const APP_MOET_CODE_RE = /^code-[a-z0-9][a-z0-9-]{1,60}$/;
+const APP_MOET_CODE_MAX = 20;
+function appMoetCodeKanalen(vragen, nu, knopKanalen) {
+  const laatst = {}, open = {};
+  Object.keys(vragen || {}).forEach(function (sl) {
+    const r = vragen[sl];
+    if (!r || typeof r.kanaal !== 'string' || !APP_MOET_CODE_RE.test(r.kanaal) || !(knopKanalen && knopKanalen[r.kanaal] === true)) return;
+    if (r.soort && r.soort !== 'socev') return;
+    const t = Date.parse(r.t || '');
+    if (!(nu - t < APP_VRAAG_GELDIG_MS)) return;
+    if (!appAntwoord(r)) open[r.kanaal] = true;
+    if (t > (laatst[r.kanaal] || 0)) laatst[r.kanaal] = t;
+  });
+  return Object.keys(laatst).sort(function (a, b) { return (open[b] ? 1 : 0) - (open[a] ? 1 : 0) || laatst[b] - laatst[a] || (a < b ? -1 : 1); }).slice(0, APP_MOET_CODE_MAX);
+}
+// De kanalen in perKanaal die Moet iets doorloopt: eerst hoofd en machinekamer (vaste volgorde), dan de code-kanalen die erin staan
+function appMoetKanalenVan(perKanaal) {
+  return ['hoofd', 'machinekamer'].concat(Object.keys(perKanaal || {}).filter(function (k) { return APP_MOET_CODE_RE.test(k); }).sort());
+}
 function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs, afgeleid, stilte, opties) {
   const weg = (opties && opties.weg) || {}, factuurKlaar = (opties && opties.factuurKlaar) || {};   // wv2560
   const momentSinds = opties && Number.isFinite(opties.momentSinds) ? opties.momentSinds : null, uitgesteld = opties && opties.uitgesteld;   // wv3967
@@ -69,7 +94,9 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
   // in hetzelfde gesprek, na de vraag) is beantwoord: weg uit Doen, net als na een knopdruk. Het register (vragen.json) blijft
   // ongemoeid: een getypt antwoord is geen knopdruk, de knoppen in het gesprek zelf werken zoals voorheen.
   const getyptOp = {};
-  ['hoofd', 'machinekamer'].forEach(function (kanaal) {
+  const kanalen = appMoetKanalenVan(perKanaal);   // wv4773: ook de OVIS Code-gesprekken met een open vraag
+  const naamVan = opties && typeof opties.naam === 'function' ? opties.naam : function () { return null; };
+  kanalen.forEach(function (kanaal) {
     (perKanaal[kanaal] || []).forEach(function (x) {
       if (!x || x.soort !== 'bericht' || x.ok === false || !APP_JOB_RE.test(String(x.antwoord_op || ''))) return;
       const t = Date.parse(x.getypt || x.t);
@@ -77,12 +104,16 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
     });
   });
   const uit = [];
-  ['hoofd', 'machinekamer'].forEach(function (kanaal) {
+  kanalen.forEach(function (kanaal) {
+    const code = kanaal !== 'hoofd' && kanaal !== 'machinekamer';   // wv4773: een OVIS Code-gesprek (code-<id> of een draad eronder)
+    let kNaam = null;
+    if (code) { try { kNaam = naamVan(kanaal); } catch (e) { kNaam = null; } }
     (perKanaal[kanaal] || []).forEach(function (x) {
       if (!x || !APP_JOB_RE.test(String(x.job_id || '')) || x.soort === 'telegram') return;   // een vraag daarin beantwoordt David alleen in Telegram
       const t = Date.parse(x.t);
       if (!isFinite(t)) return;
       const basis = { kanaal: kanaal, job_id: x.job_id, t: new Date(t).toISOString(), bron: x.soort === 'socev' ? x.bron || null : null, socev: x.soort === 'socev' };
+      if (code) basis.kanaal_naam = typeof kNaam === 'string' && kNaam ? kNaam.slice(0, 80) : 'OVIS Code';
       const e = agendaKnoppen && agendaKnoppen[x.job_id];
       if (e && e.kanaal === kanaal) {
         // wv3828 (David 21-11 20:12, "Wat moet ik met deze enorme lijst??"): een proefvoorstel van een machinekamer-klus (proefagenda,
@@ -145,6 +176,7 @@ async function appMoetIets(kaarten, nu, af, uitgesteld) {
       per[k] = r.items;
     }
   }
+  per = await appMoetCodePer(per, nu);   // wv4773
   let jobs = af && af.jobs;
   if (!jobs) { try { jobs = await appVjVraagJobs(); } catch (e) { logError('app-voor-jou', e); jobs = {}; } }   // dan zoals voor wv1004: alleen koppeling en wv-nummer
   // wv2317: stilte_state alleen lezen als er vandaag een stiltewachter-dagbericht in het hoofdkanaal staat
@@ -158,7 +190,32 @@ async function appMoetIets(kaarten, nu, af, uitgesteld) {
   let factuurKlaar = null;
   try { factuurKlaar = fb.length && typeof appMoetFactuurKlaar === 'function' ? appMoetFactuurKlaar(fb) : null; } catch (e) { logError('facturen-betaalmelding-klaar', e); }
   return appMoetIetsUit(per, appVragen(), S.appAgendaKnoppen(), kaarten, nu, jobs, af && af.map, stilNodig ? await appStilteNu() : null,
-    { weg: weg, factuurKlaar: factuurKlaar, momentSinds: null, uitgesteld: uitgesteld });   // wv3967; wv4471: niets wacht meer op een vast moment
+    { weg: weg, factuurKlaar: factuurKlaar, momentSinds: null, uitgesteld: uitgesteld, naam: appMoetCodeNaam });   // wv3967; wv4471: niets wacht meer op een vast moment; wv4773: naam
+}
+// wv4773: vult per (hoofd, machinekamer) aan met het app-log van de OVIS Code-gesprekken met een open vraag. Een nieuw object (af.per
+// blijft zoals appVjAfgeleid het las). Een onleesbaar code-log = dat kanaal overslaan + logregel (hoofd en machinekamer blijven).
+async function appMoetCodePer(per, nu) {
+  let ks = [];
+  try { ks = appMoetCodeKanalen(appVragen(), Number.isFinite(nu) ? nu : Date.now(), S.APP_KNOP_KANALEN); } catch (e) { logError('app-voor-jou', e); return per; }
+  if (!ks.length) return per;
+  const uit = Object.assign({}, per);
+  for (const k of ks) {
+    if (uit[k]) continue;
+    try {
+      const r = await appGeschiedenisRuw(k, appMoetLog);
+      if (r.fout) throw r.fout;
+      uit[k] = r.items;
+    } catch (e) { logError('app-voor-jou', e); }
+  }
+  return uit;
+}
+// "OVIS Code › <app>" (draad: "OVIS Code › <app> › draad"); onbekend = null (de app zegt dan "OVIS Code")
+function appMoetCodeNaam(k) {
+  const id = typeof S.codeIdVanKanaal === 'function' ? S.codeIdVanKanaal(k) : null;
+  const a = id && S.CODE_APPS && typeof S.CODE_APPS.app === 'function' ? S.CODE_APPS.app(id) : null;
+  if (!a || !a.naam) return null;
+  const dr = S.CODE_APPS.draadVanKanaal ? S.CODE_APPS.draadVanKanaal(k) : null;
+  return 'OVIS Code › ' + a.naam + (dr ? ' › draad' : '');
 }
 // wv2317: stilte_state voor Moet iets, 60 s bewaard (Voor jou en de draden vragen elke paar seconden). Onleesbaar: de laatste stand
 // van hooguit 10 min, anders null (dan blijft het bericht gewoon staan, zoals vóór wv2317).
@@ -176,5 +233,5 @@ async function appStilteNu() {
   }
   return appStaat.stilteNu.rijen;
 }
-  return { appMoetBericht, appMoetIets, appMoetLog };
+  return { appMoetBericht, appMoetCodeKanalen, appMoetCodePer, appMoetIets, appMoetLog };
 };

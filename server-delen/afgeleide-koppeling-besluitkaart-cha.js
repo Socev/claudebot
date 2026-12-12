@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appLabelGewoon, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, telDoenKaart, telVoorstelKort, wachterKaarten
+  // via S.<naam> (verandert of bestaat pas later in server.js): appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, telDoenKaart, telVoorstelKort, wachterKaarten
 // ── wv1018: afgeleide koppeling besluitkaart <-> chatvraag (Fable wv1004 #5/#6, ontwerp mk-scripts/wv1018/ontwerp.md) ──
 // David zag dezelfde vraag als kaart én als chatvraag met knoppen; een Ja op de kaart liet de knoppen in het gesprek actief (21-10:
 // kaart Ja, drie minuten later Anders in het gesprek). Zonder herkomst.vraag koppelt de pod een besluitkaart aan een chatvraag als:
@@ -38,7 +38,8 @@ function appVjAfleidUit(kaarten, perKanaal, vragen, kaartJobs, nu) {
     js.forEach(function (j) { if (APP_JOB_RE.test(j) && (klus[j] = klus[j] || []).indexOf(p) < 0) klus[j].push(p); });
   });
   if (!Object.keys(klus).length) return {};
-  ['hoofd', 'machinekamer'].forEach(function (kanaal) {
+  // wv4773: ook de OVIS Code-gesprekken (code-<id>, draden) die in perKanaal staan; hoofd en machinekamer eerst
+  ['hoofd', 'machinekamer'].concat(Object.keys(perKanaal || {}).filter(function (k) { return /^code-[a-z0-9][a-z0-9-]{1,60}$/.test(k); }).sort()).forEach(function (kanaal) {
     ((perKanaal && perKanaal[kanaal]) || []).forEach(function (x) {
       if (!x || !x.vraag_hash || x.soort === 'telegram' || !APP_JOB_RE.test(String(x.job_id || ''))) return;
       const prod = [x.agent_job, x.job_id, x.bron_job].map(String).filter(function (j) { return klus[j]; });
@@ -101,6 +102,7 @@ async function appVjAfgeleid(punten, nu, vers) {
     }
     uit.per = per;
   } catch (e) { logError('app-voor-jou', e); return uit; }
+  if (typeof S.appMoetCodePer === 'function') { try { uit.per = await S.appMoetCodePer(uit.per, nu); } catch (e) { logError('app-voor-jou', e); } }   // wv4773: + OVIS Code-gesprekken met een open vraag
   if (vers) appStaat.vjVraagJobsCache = null;
   try { uit.jobs = await appVjVraagJobs(); } catch (e) { logError('app-voor-jou', e); uit.jobs = null; }   // herkomst.beurt telt dan nog
   try { uit.map = appVjAfleidUit(punten, uit.per, appVragen(), uit.jobs || {}, nu); } catch (e) { logError('app-voor-jou', e); uit.map = {}; }
