@@ -4157,6 +4157,17 @@ test('wv4597 vanzelf: alleen na Ja op de bevroren lijst; alleen lijst-afzender, 
     fout += g.j.telling.fout;
   }
   assert.ok(n >= 1 && n <= 3, 'buiten hooguit 3 keer aangeboden: ' + n); assert.equal(fout, 0);
+  // review ZOU 1: kandidaten buiten de lijst tellen niet mee in de grens van 200 (filter in de query)
+  const ruis = []; for (let i = 0; i < 210; i++) ruis.push(mail({ van: 'ruis@elders.invalid', onderwerp: 'Aanbieding ' + i, afmeld: true, datum: klok - 7200000 }));
+  const later = mail({ van: 'Blad <blad@uitgever.invalid>', onderwerp: 'Weekblad later', afmeld: true });
+  for (let i = 0; i < ruis.length; i += 30) draai(mm, 'gmail:david', ruis.slice(i, i + 30), { jev: function () { return jevAntwoord(JEV_INFO); } });
+  draai(mm, 'gmail:david', [later], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  ruis.concat([later]).forEach(function (m) { gm.voeg(m); });
+  const ids3 = ids2.concat(ruis.map(function (m) { return m.id; }), [later.id]);
+  let gezien = false;
+  for (let i = 0; i < 15 && !gezien; i++) gezien = soortActies(l2Ronde(mm, gm, ids3, o), 'vanzelf').some(function (q) { return q.gmail_id === later.id; });
+  const zl8 = zaak(mm, later.threadId);
+  assert.ok(gezien, 'later van een lijst-afzender komt aan de beurt ondanks 210 kandidaten buiten de lijst: ' + JSON.stringify(zl8 && [zl8.laag, zl8.inbox, zl8.afgehandeld]) + ' ruis-zaken ' + mm._db.prepare("SELECT count(*) n FROM zaak WHERE laag = 'weg' AND inbox = 'ja'").get().n);
   assert.equal(gm.ber.get(buiten.id).plek, 'inbox');
 });
 test('wv4597 Haal terug: terug in de inbox (Gmail of Mail-App) zet de afzender op Nooit; een nieuw bericht in de draad is geen terughalen', () => {
@@ -4188,6 +4199,11 @@ test('wv4597 Haal terug: terug in de inbox (Gmail of Mail-App) zet de afzender o
   gm.voeg(c2);
   l2Ronde(mm, gm, ids.concat([c2.id]), o);
   assert.deepEqual(nooit(), ['blad@uitgever.invalid', 'nieuws@vereniging.invalid'], 'post@club niet op Nooit');
+  // review MOET 1: de zaak is nu heropend door c2; haalt David daarna het weggezette bericht c zelf terug, dan toch Nooit
+  assert.notEqual(zaak(mm, c.threadId).afgehandeld_door, 'socev_vanzelf');
+  gm.plek(c.id, 'inbox');
+  l2Ronde(mm, gm, ids.concat([c2.id]), o);
+  assert.deepEqual(nooit(), ['blad@uitgever.invalid', 'nieuws@vereniging.invalid', 'post@club.invalid'], 'na heropenen toch Nooit');
   // a2 van de Nooit-afzender: nooit meer vanzelf weg
   const a2 = mail({ van: 'nieuws@vereniging.invalid', onderwerp: 'Nieuwsbrief december', afmeld: true });
   draai(mm, 'gmail:david', [a2], { jev: function () { return jevAntwoord(JEV_INFO); } });
@@ -4196,8 +4212,8 @@ test('wv4597 Haal terug: terug in de inbox (Gmail of Mail-App) zet de afzender o
   assert.deepEqual(soortActies(l2Ronde(mm, gm, all, o), 'vanzelf').filter(function (q) { return q.gmail_id === a2.id; }), []);
   assert.equal(gm.ber.get(a2.id).plek, 'inbox');
   const zl = zakenApp(mm);
-  assert.equal(zl.j.vanzelf.terug, 2);
-  assert.equal(mm._db.prepare("SELECT count(*) n FROM wijziging WHERE wat = 'wegzet_afzender'").get().n, 2);
+  assert.equal(zl.j.vanzelf.terug, 3);
+  assert.equal(mm._db.prepare("SELECT count(*) n FROM wijziging WHERE wat = 'wegzet_afzender'").get().n, 3);
   // gedeeld postvak nooit
   const f = path.join(dir, 'config.json'), cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
   cfg.inbox_uit['gmail:groenhouten'] = { ja: 'x', vanzelf: { ja: '2026-12-12T13:00:00+01:00', lijst: ['nieuws@vereniging.invalid'] } };

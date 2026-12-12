@@ -1486,8 +1486,9 @@ function maak(o) {
         if (inboxDraad) {
           if (inboxDraad.has(th) || binnen.some(function (b) { return inbox.has(b.gmail_id); })) {
             if (af) open = true;   // weer in de inbox
-            // wv4597: David haalde een draad die Socev vanzelf wegzette zelf terug in Gmail → afzender op Nooit (alleen als dát bericht terug is)
-            if (oud && oud.afgehandeld_door === 'socev_vanzelf') vanzelfTerug(pv, th, 'david_gmail', inbox);
+            // wv4597: David haalde een draad die Socev vanzelf wegzette zelf terug in Gmail → afzender op Nooit (alleen als dát bericht terug is).
+            // Review MOET 1: bij elke inboxwaarneming, ook als een nieuw bericht de zaak al heropende (vanzelfTerug kijkt zelf in vanzelf_weg)
+            vanzelfTerug(pv, th, 'david_gmail', inbox);
             inb = 'ja'; inbT = t; gezien = t; eigen = 0;
           } else if (Date.parse(laatste) >= venster) {
             inbT = t;
@@ -2253,7 +2254,9 @@ function maak(o) {
       for (const z of db.prepare(`SELECT z.thread_id, z.laag, z.laag_reden, z.beantwoord, z.laatste, z.afgehandeld_door, b.gmail_id, b.afzender, b.onderwerp, b.thread_id bth
           FROM zaak z JOIN besluit b ON b.id = z.laatste_besluit WHERE z.postvak = ? AND z.laag = 'weg' AND z.inbox = 'ja' AND z.afgehandeld IS NULL AND z.berichten = 1
           AND z.laatste >= ? AND NOT EXISTS (SELECT 1 FROM vanzelf_weg v WHERE v.postvak = z.postvak AND v.thread_id = z.thread_id AND (v.weg_tijd IS NOT NULL OR v.pogingen >= ?))
-          ORDER BY z.laatste, z.thread_id LIMIT 200`).all(pv, new Date(nu() - ZAAK_LIJST_MS).toISOString(), VANZELF_POGINGEN)) {
+          AND lower(b.afzender) IN (SELECT value FROM json_each(?))
+          AND lower(b.afzender) NOT IN (SELECT adres FROM wegzet_afzender WHERE postvak = z.postvak AND stand = 'nooit')
+          ORDER BY z.laatste, z.thread_id LIMIT 200`).all(pv, new Date(nu() - ZAAK_LIJST_MS).toISOString(), VANZELF_POGINGEN, JSON.stringify(Array.from(iu.vanzelf.lijst)))) {   // review ZOU 1: lijst en Nooit vóór de limiet
         if (vol() || n >= iu.vanzelf.max) break;
         const id = String(z.gmail_id || ''), adres = String(z.afzender || '').toLowerCase();
         if (!ID_RE.test(id) || !ID_RE.test(String(z.thread_id || '')) || z.bth !== z.thread_id || acties.has(id)) continue;
