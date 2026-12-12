@@ -108,7 +108,7 @@ const bsnMasker = (function () {
   const zonderFF = (n) => { const b = crypto.randomBytes(n); for (let i = 0; i < b.length; i++) if (b[i] === 0xff) b[i] = 0xfe; return b; };
   const seg = (m, data) => { const h = Buffer.alloc(4); h[0] = 0xff; h[1] = m; h.writeUInt16BE(data.length + 2, 2); return Buffer.concat([h, data]); };
   const jpg = Buffer.concat([Buffer.from('ffd8', 'hex'), seg(0xe1, Buffer.from('Exif\0\0GPS 52.15 5.39 ' + geheim)), seg(0xfe, Buffer.from('opmerking ' + geheim)),
-    seg(0xdb, zonderFF(65)), seg(0xda, zonderFF(10)), zonderFF(400), Buffer.from('ffd9', 'hex')]);
+    seg(0xdb, Buffer.concat([Buffer.from([0]), zonderFF(64)])), seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), zonderFF(400), Buffer.from('ffd9', 'hex')]);
   const riff = (chunks) => { const lijf = Buffer.concat(chunks.map(([cc, d]) => { const h = Buffer.alloc(8); h.write(cc, 0, 'latin1'); h.writeUInt32LE(d.length, 4); return Buffer.concat([h, d, d.length & 1 ? Buffer.alloc(1) : Buffer.alloc(0)]); }));
     const k = Buffer.alloc(12); k.write('RIFF', 0, 'latin1'); k.writeUInt32LE(lijf.length + 4, 4); k.write('WEBP', 8, 'latin1'); return Buffer.concat([k, lijf]); };
   const vp8x = Buffer.alloc(10); vp8x[0] = 0x08;
@@ -122,7 +122,7 @@ const bsnMasker = (function () {
   toets('8 pagina met kaart en foto\'s (png+tEXt, webp+EXIF in regels, jpeg+EXIF/COM): 200', r.status === 200 && beeldenUit.length === 3, r);
   toets('8 naar buiten zonder metadata: geen tEXt/EXIF/COM-tekst meer, png = origineel zonder tEXt, webp-lengte en vlag kloppen', beeldenUit.length === 3 && beeldenUit.every((b) => b.indexOf(geheim) < 0) &&
     beeldenUit[0].equals(png) && beeldenUit[2].subarray(0, 2).toString('hex') === 'ffd8' && beeldenUit[2].indexOf(Buffer.from('Exif')) < 0 && beeldenUit[1].indexOf(Buffer.from('EXIF')) < 0 &&
-    beeldenUit[1].readUInt32LE(4) + 8 === beeldenUit[1].length && (beeldenUit[1][20] & 0x08) === 0 && beeldenUit[2].length === 2 + 69 + 14 + 400 + 2, beeldenUit.map((b) => b.length));
+    beeldenUit[1].readUInt32LE(4) + 8 === beeldenUit[1].length && (beeldenUit[1][20] & 0x08) === 0 && beeldenUit[2].length === 2 + 69 + 10 + 400 + 2, beeldenUit.map((b) => b.length));
   toets('8 zonderBeelden: schoon beeld uit de proef, beeld met metadata blijft gekeurd', D.zonderBeelden('data:image/png;base64,' + png.toString('base64')) === 'data:image/png;base64,[beeld]' &&
     D.zonderBeelden('data:image/png;base64,' + pngMeta.toString('base64')) !== 'data:image/png;base64,[beeld]');
   zet('20_Prive/Reizen/NepBeeld.html', '<html><head><title>x</title></head><body><img src="data:image/png;base64,Qw3rTy7uIo9pAs1dFg5hJk2lZx4cVb6nM8qW0eR7tY"></body></html>');
@@ -132,6 +132,12 @@ const bsnMasker = (function () {
     const n = db.size; r = await P(pad); toets('8 weigert ' + naam + ' (422)', r.status === 422 && db.size === n, r);
   }
   await dd.socevIntrekken({ pad: '20_Prive/Reizen/Fotos.html' });
+  // Codex r2: tekst in een behouden veld met de verkeerde vorm (pHYs van willekeurige lengte, DQT met tekst) gaat niet ongekeurd mee
+  const pngPhys = (function () { const t = Buffer.from('pHYs' + geheim), l = Buffer.alloc(4); l.writeUInt32BE(t.length - 4); return Buffer.concat([png.subarray(0, png.length - 12), l, t, Buffer.alloc(4), png.subarray(png.length - 12)]); })();
+  toets('8 png met tekst in pHYs: schoon = zonder dat veld, en niet als schoon beeld uit de proef', D.beeldenSchoon('data:image/png;base64,' + pngPhys.toString('base64')) === 'data:image/png;base64,' + png.toString('base64') &&
+    D.zonderBeelden('data:image/png;base64,' + pngPhys.toString('base64')) !== 'data:image/png;base64,[beeld]');
+  const jpgDqt = Buffer.concat([Buffer.from('ffd8', 'hex'), seg(0xdb, Buffer.from('\0' + geheim)), seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), zonderFF(100), Buffer.from('ffd9', 'hex')]);
+  toets('8 jpeg met tekst in een DQT van de verkeerde vorm: geen beeld, blijft gekeurd', D.zonderBeelden('data:image/jpeg;base64,' + jpgDqt.toString('base64')).indexOf('[beeld]') < 0);
   toets('8 zonderBeelden laat svg+xml staan', D.zonderBeelden('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=') === 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
   r = await dd.socevIntrekken({ pad: '20_Prive/Reizen/Weekend.html' });
   toets('6 intrekken op pad: weg uit D1 en register', r.status === 200 && r.j.ok && !db.has(slug1) && JSON.parse(fs.readFileSync(path.join(DD, 'gedeeld.json'), 'utf8')).delingen.length === 2, r);

@@ -306,8 +306,9 @@ const DATA_FONT_RE = /^data:font\/woff2;base64,[A-Za-z0-9+/]+=*$/;
 //    van een beeld mee. DEKT NIET: bytes die bewust in de pixeldata zelf verstopt zijn (geen tekst die per ongeluk meegaat).
 const BEELD_KOP_RE = /data:image\/(png|jpeg|jpg|webp);base64,/gi;
 const BEELD_REEKS_RE = /[A-Za-z0-9+/]+(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]+)*={0,2}/y;
-const PNG_HOUD = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'pHYs', 'bKGD', 'acTL', 'fcTL', 'fdAT']);
-const WEBP_HOUD = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF']);
+// Codex wv4778 r2: wat blijft, heeft een vaste vorm (lengte/opbouw nagerekend) of is beelddata; de rest gaat eruit of het beeld telt niet.
+const PNG_HOUD = { IHDR: (n) => n === 13, PLTE: (n) => n > 0 && n <= 768 && n % 3 === 0, tRNS: (n) => n <= 256, IDAT: () => true, IEND: (n) => n === 0 };
+const WEBP_HOUD = { 'VP8 ': () => true, VP8L: () => true, ALPH: () => true, ANMF: () => true, VP8X: (n) => n === 10, ANIM: (n) => n === 6 };
 function pngSchoon(b) {
   if (b.length < 20 || b.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') return null;
   const uit = [b.subarray(0, 8)];
@@ -316,11 +317,28 @@ function pngSchoon(b) {
     if (eind || i + 12 > b.length) return null;
     const len = b.readUInt32BE(i), type = b.subarray(i + 4, i + 8).toString('latin1');
     if (i + 12 + len > b.length) return null;
-    if (PNG_HOUD.has(type)) uit.push(b.subarray(i, i + 12 + len));
+    if (Object.hasOwn(PNG_HOUD, type)) {
+      if (!PNG_HOUD[type](len)) { if (type === 'IHDR' || type === 'IEND' || type === 'PLTE') return null; }
+      else uit.push(b.subarray(i, i + 12 + len));
+    }
     if (type === 'IEND') eind = true;
     i += 12 + len;
   }
   return eind ? Buffer.concat(uit) : null;
+}
+function jpegSegmentOk(m, d) {
+  if (m === 0xdb) {   // DQT: tabellen van 1 + 64 of 1 + 128 bytes
+    let i = 0; while (i < d.length) i += 1 + 64 * ((d[i] >> 4) ? 2 : 1); return d.length > 0 && i === d.length;
+  }
+  if (m === 0xc4) {   // DHT: 1 + 16 tellingen + zoveel waarden
+    let i = 0;
+    while (i < d.length) { if (i + 17 > d.length) return false; let n = 0; for (let k = 1; k <= 16; k++) n += d[i + k]; i += 17 + n; }
+    return d.length > 0 && i === d.length;
+  }
+  if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return d.length >= 6 && d.length === 6 + 3 * d[5];   // SOFn
+  if (m === 0xdd) return d.length === 2;   // DRI
+  if (m === 0xda) return d.length >= 1 && d.length === 1 + 2 * d[0] + 3;   // SOS-kop
+  return false;
 }
 function jpegSchoon(b) {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
@@ -336,7 +354,10 @@ function jpegSchoon(b) {
     if (i + 2 > b.length) return null;
     const len = b.readUInt16BE(i);
     if (len < 2 || i + len > b.length) return null;
-    if (!((m >= 0xe0 && m <= 0xef) || m === 0xfe)) uit.push(Buffer.concat([Buffer.from([0xff, m]), b.subarray(i, i + len)]));
+    if (!((m >= 0xe0 && m <= 0xef) || m === 0xfe)) {   // APPn en COM (metadata) gaan eruit; de rest moet een bekende, kloppende vorm hebben
+      if (!jpegSegmentOk(m, b.subarray(i + 2, i + len))) return null;
+      uit.push(Buffer.concat([Buffer.from([0xff, m]), b.subarray(i, i + len)]));
+    }
     i += len;
     if (m === 0xda) {   // gecodeerde beelddata tot de volgende echte marker (FF00 en RSTn horen erbij)
       const s0 = i;
@@ -355,7 +376,8 @@ function webpSchoon(b) {
     if (i + 8 > b.length) return null;
     const cc = b.subarray(i, i + 4).toString('latin1'), len = b.readUInt32LE(i + 4), vol = 8 + len + (len & 1);
     if (i + vol > b.length) return null;
-    if (WEBP_HOUD.has(cc)) {
+    if (Object.hasOwn(WEBP_HOUD, cc)) {
+      if (!WEBP_HOUD[cc](len)) return null;
       const stuk = Buffer.from(b.subarray(i, i + vol));
       if (cc === 'VP8X' && len >= 1) stuk[8] &= ~(0x20 | 0x08 | 0x04);   // vlaggen ICC, EXIF, XMP uit: die stukken gaan eruit
       delen.push(stuk);
