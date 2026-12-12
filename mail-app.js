@@ -170,7 +170,7 @@ function maak(io) {
       const l = laag[r.draad];
       r.vlak = vlakVan(l, vw[r.draad], !!kan[r.draad], storing.mailman);
       r.slot = !!(l && l.slot);   // wv3134: alleen een teken (Socevs knoppen uit); het begin van de tekst blijft staan
-      r.socev = l ? { laag: l.laag, reden: l.reden, inbox: l.inbox, zou_weg: !!l.zou_weg } : null;
+      r.socev = l ? { laag: l.laag, reden: l.reden, inbox: l.inbox, zou_weg: !!l.zou_weg, socev_weg: !!l.socev_weg } : null;   // wv4597: socev_weg = Socev haalde hem vanzelf uit de inbox
     }
     const eerste = v.map === 'inbox' && !v.q && !v.pagina;
     return { status: 200, j: { ok: true, map: v.map, q: v.q, volgende: PAGINA_RE.test(String(j.volgende || '')) ? String(j.volgende) : null,
@@ -215,7 +215,7 @@ function maak(io) {
     let stuk = null;
     try { stuk = io.intakeStuk ? io.intakeStuk(draad) : null; } catch (e) { stuk = null; }
     return { status: 200, j: { ok: true, draad, aantal: Number(j.aantal) || berichten.length, berichten, link: gmailLink(draad),
-      socev: l ? { laag: l.laag, reden: l.reden, detail: l.detail, inbox: l.inbox, app_wacht: l.app_wacht, zou_weg: !!l.zou_weg, weggezet: !!l.weggezet, bezig: !!l.bezig } : null,
+      socev: l ? { laag: l.laag, reden: l.reden, detail: l.detail, inbox: l.inbox, app_wacht: l.app_wacht, zou_weg: !!l.zou_weg, weggezet: !!l.weggezet, socev_weg: !!l.socev_weg, bezig: !!l.bezig } : null,
       vlak: vlakVan(medisch ? Object.assign({}, l || {}, { slot: true }) : l, vw, kan, false), voorwerk: vw, kent_mailman: !!l, intake_stuk: stuk, slot: medisch } };
   }
   async function bijlage(d) {

@@ -1768,6 +1768,8 @@ function nepGmail() {
           return uit;
         }
         if (x.plek === 'prullenbak') return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
+        // wv4597: zoals de n8n-grens bij vanzelf: alleen nu in de inbox, nooit bij TODO/ACTIE_DS of een categorie van Intake/Facturen
+        if (a.soort === 'vanzelf' && (x.plek !== 'inbox' || ['TODO', 'ACTIE_DS', 'INTAKE', 'FACTUUR'].some(function (l) { return x.labels.has(l); }))) return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
         // wv4745: zoals de n8n-grens bij archief: alleen factuurmail (FACTUUR of een factuurstap, of INTAKE als de pod intake: true geeft), nooit bij TODO/ACTIE_DS
         if (a.archief === true && (!(['FACTUUR', 'FACTUUR/In_SEPA', 'FACTUUR/Is_betaald'].some(function (l) { return x.labels.has(l); }) || (a.intake === true && x.labels.has('INTAKE'))) || x.labels.has('TODO') || x.labels.has('ACTIE_DS'))) return { gmail_id: a.gmail_id, ok: false, overgeslagen: true };
         // de n8n-grens haalt alleen weg wat er staat: opruim zonder iets te doen = overgeslagen
@@ -3274,7 +3276,7 @@ test('wv3318 zouWeg aangescherpt na proefweek 3: storing/hersteld, mislukt, wijz
 });
 test('wv4324 zouWeg aangescherpt na proefweek 4: tariefkaart/ingangsdatum, review, agenda-antwoord, overgeslagen taak; school-apps en bedrijfsprofiel', () => {
   const b = { laag: 'weg', reden: 'nieuwsbrief', onderwerp: 'Nieuws van november', afzender: 'nieuws@vereniging.invalid' };
-  assert.equal(K.VANZELF_VERSIE, 5);
+  assert.ok(K.VANZELF_VERSIE >= 5);
   ['Rate card updates effective January 1, 2027', 'New pricing for your plan', 'Effective from 1 March', 'Nieuwe ingangsdatum', 'Piet heeft een review toegevoegd voor Praktijk Voorbeeld',
     'Someone left a review', 'Geaccepteerd: Overleg dinsdag', 'Accepted: Weekly sync', 'Uitnodiging: Borrel', 'Updated invitation: Overleg',
     '[NAS] Een geplande taak is overgeslagen omdat deze al wordt uitgevoerd', 'Backup skipped', 'Taak niet uitgevoerd', 'Sync aborted']
@@ -4074,4 +4076,131 @@ test('wv4283 opdracht_weg wacht een ronde als hetzelfde bericht CONCEPT_KLAAR kr
   assert.equal(x.opd.length, 1, 'daarna het label eraf');
   assert.ok(gm.heeft(m.id, 'CONCEPT_KLAAR') && !gm.heeft(m.id, 'Socev/Antwoord'));
   assert.equal(mm.info().postvakken.find(function (p) { return p.id === 'gmail:groenhouten'; }).concept_klaar, undefined, 'doktersmaten nooit');
+});
+
+// ─────────── wv4597: echt vanzelf weg (Mail-laag stap 6) en Haal terug ───────────
+test('wv4597 zouWeg aangescherpt na proefweek 5: deactivated, [tag] Re:, uitgeschakeld/niet bijgewerkt, tarieven', () => {
+  const b = { laag: 'weg', reden: 'nieuwsbrief', onderwerp: 'Nieuws van november', afzender: 'nieuws@vereniging.invalid' };
+  assert.equal(K.VANZELF_VERSIE, 6);
+  ['Your number has been permanently deactivated', 'Je account is gedeactiveerd', 'Account suspended', 'Dienst opgeschort', '[Dienst] Re: Conversation with you',
+    '[Winkel] [Ticket 12] RE: je vraag', '[NAS] De NAS is onjuist uitgeschakeld', 'Pakketten zijn niet bijgewerkt', 'Frequent shutdowns detected', 'Tarieven 2027 bekend', 'Abonnement beëindigd']
+    .forEach(function (o) { assert.equal(K.zouWeg(Object.assign({}, b, { onderwerp: o })), null, o); });
+  [['Repen voor €12, dit is waarom', 'support@winkel.invalid'], ['[Invite] See what it takes to scale', 'webinars@dienst.invalid'], ['Network backup voltooid', 'sns@nasmelding.invalid'],
+    ['Je pakket is bezorgd.', 'notificaties@bezorger.invalid'], ['Here is your programme overview', 'rewards@hotel.invalid']]
+    .forEach(function (x) { assert.equal(K.zouWeg(Object.assign({}, b, { onderwerp: x[0], afzender: x[1] })), 'nieuwsbrief', x[0]); });
+});
+function vanzelfToestaan(dir, v) {
+  const f = path.join(dir, 'config.json'), c = JSON.parse(fs.readFileSync(f, 'utf8'));
+  c.inbox_uit = c.inbox_uit || {};
+  c.inbox_uit['gmail:david'] = Object.assign({ ja: '2026-11-02T13:55:00+01:00' }, c.inbox_uit['gmail:david'] || {}, { vanzelf: v });
+  fs.writeFileSync(f, JSON.stringify(c), { mode: 0o600 });
+}
+test('wv4597 vanzelf: alleen na Ja op de bevroren lijst; alleen lijst-afzender, één bericht, in de inbox, zouWeg nu; nooit TODO; één keer; ≤ max; zaak door Socev afgehandeld', () => {
+  const k = wv2259Kamer(), mm = k.mm, gm = k.gm, dir = k.dir;
+  zakenToestaan(dir);
+  const L = 'nieuws@vereniging.invalid';
+  const a = mail({ van: 'Vereniging <Nieuws@vereniging.invalid>', onderwerp: 'Nieuwsbrief november', afmeld: true });
+  const t = mail({ van: 'Vereniging <nieuws@vereniging.invalid>', onderwerp: 'Nieuwsbrief extra', afmeld: true });
+  const sec = mail({ van: 'Vereniging <nieuws@vereniging.invalid>', onderwerp: 'Je account is gedeactiveerd', afmeld: true });
+  const re = mail({ van: 'Vereniging <nieuws@vereniging.invalid>', onderwerp: '[Vereniging] Re: je vraag', afmeld: true });
+  const buiten = mail({ van: 'Blad <blad@uitgever.invalid>', onderwerp: 'Weekblad', afmeld: true });
+  const twee1 = mail({ van: 'Vereniging <nieuws@vereniging.invalid>', onderwerp: 'Agenda', afmeld: true });
+  const twee2 = mail({ van: 'Vereniging <nieuws@vereniging.invalid>', onderwerp: 'Agenda', afmeld: true, threadId: twee1.threadId, datum: klok - 1800000 });
+  const ms = [a, t, sec, re, buiten, twee1, twee2], ids = ms.map(function (m) { return m.id; });
+  draai(mm, 'gmail:david', ms, { jev: function () { return jevAntwoord(JEV_INFO); } });
+  ms.forEach(function (m) { gm.voeg(m); });
+  gm.zet(t.id, 'TODO');
+  const o = { vlag: true, inbox: true };
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids, o), 'vanzelf'), [], 'zonder vanzelf in de config niets');
+  vanzelfToestaan(dir, { lijst: [L] });
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids, o), 'vanzelf'), [], 'zonder Ja niets');
+  vanzelfToestaan(dir, { ja: 'nee', lijst: [L] });
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids, o), 'vanzelf'), [], 'Ja moet een tijdstip zijn');
+  vanzelfToestaan(dir, { ja: '2026-12-12T13:00:00+01:00', lijst: ['Iemand.Persoon@bedrijf.invalid', 'vriend@gmail.com', 'x@abnamro.nl'] });
+  assert.equal(mm.inboxUit('gmail:david').vanzelf, undefined, 'persoonlijk adres, gratis maildienst en bank vallen uit de lijst');
+  vanzelfToestaan(dir, { ja: '2026-12-12T13:00:00+01:00', lijst: [L.toUpperCase()] });
+  const x = l2Ronde(mm, gm, ids, o), v = soortActies(x, 'vanzelf');
+  assert.deepEqual(v.map(function (y) { return [y.gmail_id, y.erbij, y.eraf, y.thread_id, y.afzender]; }), [[a.id, [], ['UNREAD', 'INBOX'], a.threadId, L]],
+    'alleen a: t heeft TODO, sec en re houdt de regel tegen, buiten staat niet op de lijst, twee berichten in één draad nooit');
+  assert.equal(v[0].draad, undefined, 'nooit als draadactie');
+  assert.equal(x.g.j.telling.vanzelf, 1); assert.equal(x.g.j.telling.fout, 0);
+  assert.equal(gm.ber.get(a.id).plek, 'archief');
+  const za = zaak(mm, a.threadId);
+  assert.deepEqual([za.afgehandeld_door, za.eigen_archief, za.inbox], ['socev_vanzelf', 1, 'nee']);
+  assert.ok(mm._db.prepare('SELECT weg_tijd FROM vanzelf_weg WHERE thread_id = ?').get(a.threadId).weg_tijd);
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, ids, o), 'vanzelf'), [], 'één keer');
+  assert.equal(zaak(mm, a.threadId).afgehandeld_door, 'socev_vanzelf', 'de volgende ronde maakt er geen david_gmail van');
+  const zl = zakenApp(mm);
+  assert.equal(zl.j.vanzelf.aan, true); assert.equal(zl.j.vanzelf.schaduw, false); assert.equal(zl.j.vanzelf.lijst, 1); assert.equal(zl.j.vanzelf.weg, 1);
+  const rijA = Object.values(zl.j.lagen).reduce(function (s, l) { return s.concat(l); }, []).find(function (z) { return z.draad === a.threadId; });
+  assert.equal(rijA.socev_weg, true);
+  assert.equal(mm.mailLaag([a.threadId])[a.threadId].socev_weg, true);
+  assert.deepEqual(mm.info().postvakken.find(function (p) { return p.id === 'gmail:david'; }).zaken.vanzelf, { aan: true, lijst: 1, weg_24u: 1, terug_24u: 0 });
+  // ≤ max per ronde; overgeslagen bij de grens (David haalde hem net zelf weg) telt als poging, geen labelfout, na 3 opgegeven
+  const veel = []; for (let i = 0; i < 4; i++) veel.push(mail({ van: 'Blad <blad@uitgever.invalid>', onderwerp: 'Weekblad ' + i, afmeld: true }));
+  draai(mm, 'gmail:david', veel, { jev: function () { return jevAntwoord(JEV_INFO); } });
+  veel.forEach(function (m) { gm.voeg(m); });
+  const ids2 = ids.concat(veel.map(function (m) { return m.id; }));
+  l2Ronde(mm, gm, ids2, o);
+  vanzelfToestaan(dir, { ja: '2026-12-12T13:00:00+01:00', lijst: [L, 'blad@uitgever.invalid'], max: 2 });
+  const y = soortActies(l2Ronde(mm, gm, ids2, Object.assign({ nietZetten: true }, o)), 'vanzelf');
+  assert.equal(y.length, 2, 'max 2');
+  let n = 0, fout = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = ronde(mm, 'gmail:david');
+    mm.n8n('POST /mailman/nieuw', { ronde: r.ronde, postvak: 'gmail:david', ids: ids2, volledig: true });
+    mm.n8n('POST /mailman/labelstaat', { ronde: r.ronde, postvak: 'gmail:david', labels: gm.lijsten(o) });
+    const l = mm.n8n('POST /mailman/labels', { ronde: r.ronde, postvak: 'gmail:david', ids: ids2 });
+    const vz = l.j.acties.filter(function (q) { return q.soort === 'vanzelf' && q.gmail_id === buiten.id; });
+    n += vz.length;
+    const g = mm.n8n('POST /mailman/gezet', { ronde: r.ronde, postvak: 'gmail:david', resultaten: l.j.acties.map(function (q) { return q.gmail_id === buiten.id ? { gmail_id: q.gmail_id, ok: false, overgeslagen: true } : gm.pas([q])[0]; }) });
+    fout += g.j.telling.fout;
+  }
+  assert.ok(n >= 1 && n <= 3, 'buiten hooguit 3 keer aangeboden: ' + n); assert.equal(fout, 0);
+  assert.equal(gm.ber.get(buiten.id).plek, 'inbox');
+});
+test('wv4597 Haal terug: terug in de inbox (Gmail of Mail-App) zet de afzender op Nooit; een nieuw bericht in de draad is geen terughalen', () => {
+  const k = wv2259Kamer(), mm = k.mm, gm = k.gm, dir = k.dir;
+  zakenToestaan(dir);
+  const a = mail({ van: 'nieuws@vereniging.invalid', onderwerp: 'Nieuwsbrief', afmeld: true });
+  const b = mail({ van: 'blad@uitgever.invalid', onderwerp: 'Weekblad', afmeld: true });
+  const c = mail({ van: 'post@club.invalid', onderwerp: 'Clubblad', afmeld: true });
+  const ms = [a, b, c], ids = ms.map(function (m) { return m.id; });
+  draai(mm, 'gmail:david', ms, { jev: function () { return jevAntwoord(JEV_INFO); } });
+  ms.forEach(function (m) { gm.voeg(m); });
+  const o = { vlag: true, inbox: true };
+  vanzelfToestaan(dir, { ja: '2026-12-12T13:00:00+01:00', lijst: ['nieuws@vereniging.invalid', 'blad@uitgever.invalid', 'post@club.invalid'] });
+  l2Ronde(mm, gm, ids, o); l2Ronde(mm, gm, ids, o);
+  ms.forEach(function (m) { assert.equal(gm.ber.get(m.id).plek, 'archief', m.van); });
+  const nooit = function () { return mm._db.prepare("SELECT adres FROM wegzet_afzender WHERE stand = 'nooit' ORDER BY adres").all().map(function (r) { return r.adres; }); };
+  // a: David zet hem zelf terug in Gmail
+  gm.plek(a.id, 'inbox');
+  l2Ronde(mm, gm, ids, o);
+  assert.deepEqual(nooit(), ['nieuws@vereniging.invalid']);
+  assert.equal(zaak(mm, a.threadId).afgehandeld, null); assert.equal(zaak(mm, a.threadId).inbox, 'ja');
+  // b: Terug in de Mail-App (mailTik terug, na de Gmail-handeling op zijn tik)
+  assert.equal(mm.mailTik(b.threadId, 'terug'), true);
+  assert.deepEqual(nooit(), ['blad@uitgever.invalid', 'nieuws@vereniging.invalid']);
+  gm.plek(b.id, 'inbox');
+  // c: een nieuw bericht in de draad (niet het weggezette) komt binnen: geen terughalen
+  const c2 = mail({ van: 'post@club.invalid', onderwerp: 'Clubblad', afmeld: true, threadId: c.threadId });
+  draai(mm, 'gmail:david', [c2], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  gm.voeg(c2);
+  l2Ronde(mm, gm, ids.concat([c2.id]), o);
+  assert.deepEqual(nooit(), ['blad@uitgever.invalid', 'nieuws@vereniging.invalid'], 'post@club niet op Nooit');
+  // a2 van de Nooit-afzender: nooit meer vanzelf weg
+  const a2 = mail({ van: 'nieuws@vereniging.invalid', onderwerp: 'Nieuwsbrief december', afmeld: true });
+  draai(mm, 'gmail:david', [a2], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  gm.voeg(a2);
+  const all = ids.concat([c2.id, a2.id]);
+  assert.deepEqual(soortActies(l2Ronde(mm, gm, all, o), 'vanzelf').filter(function (q) { return q.gmail_id === a2.id; }), []);
+  assert.equal(gm.ber.get(a2.id).plek, 'inbox');
+  const zl = zakenApp(mm);
+  assert.equal(zl.j.vanzelf.terug, 2);
+  assert.equal(mm._db.prepare("SELECT count(*) n FROM wijziging WHERE wat = 'wegzet_afzender'").get().n, 2);
+  // gedeeld postvak nooit
+  const f = path.join(dir, 'config.json'), cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+  cfg.inbox_uit['gmail:groenhouten'] = { ja: 'x', vanzelf: { ja: '2026-12-12T13:00:00+01:00', lijst: ['nieuws@vereniging.invalid'] } };
+  fs.writeFileSync(f, JSON.stringify(cfg), { mode: 0o600 });
+  assert.equal(mm.inboxUit('gmail:groenhouten').vanzelf, undefined);
 });

@@ -131,7 +131,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const VERSIE = 'mailman-2.17';   // wv4769: privé-factuurmail nooit archiveren (ook niet zolang privé/zakelijk open is) en onbetaalde privéfactuur terug in de inbox (terug zoals Geen factuur); wv4745: factuurmail via Intake (INTAKE + Intake-correctie naar FACTUUR, factuur in Facturen) ook uit de inbox (archief met intake: true); wv4324: proefweek vanzelf weg voor de vierde keer aangescherpt (tariefkaart/ingangsdatum, review van een mens, agenda-antwoord, overgeslagen taak; school-apps en Google-bedrijfsprofiel als afzender) en opnieuw gestart (zou_versie 5); wv4283: Socev-labels eraf na afloop (soort opdracht_weg, achter labelset2.ids van de drie labels); wv4326: Intake-poort (config.json intake_poort; mail van Jev zonder verband → OVERIG); wv3318: proefweek vanzelf weg voor de derde keer aangescherpt (storing/hersteld, mislukt/niet geplaatst, wijziging met ingangsdatum, export/download, tegoed/cadeaukaart/punten, kosten/tarief, kenteken/gegevens, berichten van mensen via een platform; geldoverboekdiensten en school-app als afzender) en opnieuw gestart (zou_versie 4); wv2968: proefweek vanzelf weg opnieuw aangescherpt (verificatie, storing/schijf, budget/proefperiode, onderhoud, aanvraag, locatie, FW/RE, persoonlijk adres op bedrijfsdomein, beleggen/betaaldiensten/gemeente) en opnieuw gestart (zou_versie 3); wv3092: CONCEPT_KLAAR (concept van Socev in de draad; eraf als het concept weg is), achter labelset2.ids.CONCEPT_KLAAR; wv2469: proefweek vanzelf weg aangescherpt (betaal-/termijnwoorden, bank/overheid/loon/kluis-afzenders, persoonlijke adressen nooit) en opnieuw gestart (zou_versie 2); wv2548: Doktersmaten gelijk met privé achter config.json gedeeld_gelijk (tekst, Jev, labelset 2, live; nooit uitgangen/afgedaan/zaken/overstap); wv2455: proefweek 'vanzelf weg' (schaduw: zaak.zou_weg, tabel wegzet_afzender, Nooit per afzender), teller jij_open, voorwerkbron voor mailvoorwerk.js; wv2259: inbox_uit (Ecobank-meldingen en factuurmail uit de inbox na verwerking; terug bij Geen factuur); wv2218: zaakregister (Mail-laag stap 3, alleen lezen; achter config.json zaken); wv2208: Ecobank-transactiemeldingen vaste regel OVERIG (geen NIEUWSBRIEF, geen Jev); wv2196: TWIJFEL alleen intern (geen Gmail-label meer, opruimen), labels op de hele draad; wv2189: factuur alleen betalen zonder actievlag; afgedaan (actievlag weg na Davids archiveren) achter actielabel_weg; wv2036: statuslabels (factuurstap) achter statuslabels; wv2033 (B8a): labels als routering achter labelset2
+const VERSIE = 'mailman-2.18';   // wv4597: echt vanzelf weg (soort vanzelf achter config.json inbox_uit[postvak].vanzelf met Davids Ja op de bevroren lijst; Haal terug = afzender op Nooit) en regel na proefweek 5 aangescherpt (zou_versie 6); wv4769: privé-factuurmail nooit archiveren (ook niet zolang privé/zakelijk open is) en onbetaalde privéfactuur terug in de inbox (terug zoals Geen factuur); wv4745: factuurmail via Intake (INTAKE + Intake-correctie naar FACTUUR, factuur in Facturen) ook uit de inbox (archief met intake: true); wv4324: proefweek vanzelf weg voor de vierde keer aangescherpt (tariefkaart/ingangsdatum, review van een mens, agenda-antwoord, overgeslagen taak; school-apps en Google-bedrijfsprofiel als afzender) en opnieuw gestart (zou_versie 5); wv4283: Socev-labels eraf na afloop (soort opdracht_weg, achter labelset2.ids van de drie labels); wv4326: Intake-poort (config.json intake_poort; mail van Jev zonder verband → OVERIG); wv3318: proefweek vanzelf weg voor de derde keer aangescherpt (storing/hersteld, mislukt/niet geplaatst, wijziging met ingangsdatum, export/download, tegoed/cadeaukaart/punten, kosten/tarief, kenteken/gegevens, berichten van mensen via een platform; geldoverboekdiensten en school-app als afzender) en opnieuw gestart (zou_versie 4); wv2968: proefweek vanzelf weg opnieuw aangescherpt (verificatie, storing/schijf, budget/proefperiode, onderhoud, aanvraag, locatie, FW/RE, persoonlijk adres op bedrijfsdomein, beleggen/betaaldiensten/gemeente) en opnieuw gestart (zou_versie 3); wv3092: CONCEPT_KLAAR (concept van Socev in de draad; eraf als het concept weg is), achter labelset2.ids.CONCEPT_KLAAR; wv2469: proefweek vanzelf weg aangescherpt (betaal-/termijnwoorden, bank/overheid/loon/kluis-afzenders, persoonlijke adressen nooit) en opnieuw gestart (zou_versie 2); wv2548: Doktersmaten gelijk met privé achter config.json gedeeld_gelijk (tekst, Jev, labelset 2, live; nooit uitgangen/afgedaan/zaken/overstap); wv2455: proefweek 'vanzelf weg' (schaduw: zaak.zou_weg, tabel wegzet_afzender, Nooit per afzender), teller jij_open, voorwerkbron voor mailvoorwerk.js; wv2259: inbox_uit (Ecobank-meldingen en factuurmail uit de inbox na verwerking; terug bij Geen factuur); wv2218: zaakregister (Mail-laag stap 3, alleen lezen; achter config.json zaken); wv2208: Ecobank-transactiemeldingen vaste regel OVERIG (geen NIEUWSBRIEF, geen Jev); wv2196: TWIJFEL alleen intern (geen Gmail-label meer, opruimen), labels op de hele draad; wv2189: factuur alleen betalen zonder actievlag; afgedaan (actievlag weg na Davids archiveren) achter actielabel_weg; wv2036: statuslabels (factuurstap) achter statuslabels; wv2033 (B8a): labels als routering achter labelset2
 const STROMEN = ['intake', 'factuur', 'info', 'twijfel'];
 const STANDEN = ['uit', 'schaduw', 'live'];
 const STANDEN_KIESBAAR = ['uit', 'schaduw'];            // live alleen via standRoute: verse vingerafdruk + live_toegestaan (B5)
@@ -224,6 +224,7 @@ const ECOBANK_AFZENDER = 'noreply@ecobank.com';
 //             met een privéfactuur die nog op te_betalen staat): INBOX
 //             erbij, FACTUUR/verwerkt eraf, UNREAD erbij als MailMan hem gelezen markeerde; één keer (terug_tijd), daarna nooit opnieuw
 //             gearchiveerd. FACTUUR blijft staan (de Facturen-ingang volgt dat label).
+const VANZELF_MAX = 20, VANZELF_POGINGEN = 3, VANZELF_LIJST_MAX = 300;   // wv4597
 const ECOBANK_MAX = 20, ECOBANK_POGINGEN = 5, TERUG_MAX = 20, TERUG_POGINGEN = 5;
 const ECOBANK_ONDERWERP = 'InApp Notification - Transaction Notification on A/C';
 const SOCIAAL_DOMEINEN = ['linkedin.com', 'facebookmail.com', 'facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com', 'pinterest.com', 'nextdoor.nl', 'nextdoor.com'];
@@ -808,11 +809,11 @@ function laagDraad(lijst) {
 // nooit bij een afzender die David op Nooit zette, nooit bij een draad waarin David antwoordde. TODO/ACTIE_DS, slotje, Intake en factuur
 // vallen er al uit door de laag (dat is jij of socev, nooit weg). → reden (vaste code) of null.
 const VANZELF_REDENEN = ['nieuwsbrief', 'systeemmelding', 'geen_actie'];
-const VANZELF_NIET_RE = /wachtwoord|password|wacht ?woord|inlog|log ?in\b|sign.?in|aanmeld.?poging|beveilig|security|verifi|bevestig.{0,20}(account|e-?mail|adres)|\bcode\b|2fa|tweestaps|two.?(factor|step)|fraude|fraud|phishing|verdacht|suspicious|waarschuwing|warning|alert|account|toegang|access|factuur|invoice|nota\b|betaal|payment|incasso|aanmaning|herinnering|reminder|achterstand|deadline|vervalt|verloopt|expire|opzeg|contract|storing|outage|datalek|breach|betaling|afschrijving|afgeschreven|renew|verleng|subscription|abonnement|\bplan\b|upgrade|spend|limiet|limit\b|credit|tegoed|verval|verloop|verlopen|loopt af|geldig|meterstand|doorgeven|geef .{0,30}\bdoor\b|action required|actie (vereist|nodig|gevraagd)|niet vergeten|afspraak|appointment|controle|failed|mislukt|\bfout|error|privacy|persoonsgegevens|personal (data|information)|개인정보|pensioen|salaris|loonstrook|belasting|toeslag|aangifte|verzekering|polis|over tijd|overdue|te laat|verify|verification|confirm (your )?(e-?mail|account|address)|bevestig je|beschadigd|defect|degraded|crash|kapot|uitgevallen|uitval|offline|niet bereikbaar|unreachable|\bdown\b|\bfail|onderhoud|maintenance|running out|bijna op|raakt op|quota|budget|trial|proefperiode|proefabonnement|gratis periode|opgezegd|cancel|annule|geannuleerd|aanvraag|locatie|location|messaged you|sent you a message|stuurde je een bericht|nieuw bericht van|important notice|belangrijke? (mededeling|informatie|wijziging)|^\s*(fw|fwd|re|antw|tr|wg|doorst)\s*:|up and running|back (up|online)|service ?update|weer (beschikbaar|bereikbaar|online)|hersteld|restored|resolved|opgelost|incident|verstoring|disruption|interruption|niet (gepost|geplaatst|gelukt|verwerkt|verzonden|afgeleverd|bezorgd)|not (posted|published|delivered|processed)|afgewezen|geweigerd|rejected|declined|undeliverable|onbestelbaar|changes? to (our|your|the|cloudflare|google)|changes to\b|wijziging(en)? (in|aan|van|per|op)|belangrijke? updates?|important updates?|updates? (to|in|on) (our|your|the)|policy|beleid|voorwaarden|terms\b|starting (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(vanaf|per|met ingang van) \d{1,2} (jan|feb|maa|apr|mei|jun|jul|aug|sep|okt|nov|dec)|geëxporteerd|exported|\bexport|download|giftcard|gift ?card|cadeaukaart|cadeaubon|voucher|waardebon|tegoedbon|punten\b|points\b|\bsaldo|\bbalance|kosten|prijsverhoging|prijswijziging|tarie?f|price (increase|change)|duurder|kenteken|klopt (je|uw)|gegevens (controleren|bijwerken|wijzigen|aanvullen)|messages? .{0,40}(waiting|wacht)|unread messages?|ongelezen bericht|mentioned you|noemde je|tagged you|replied to|commented on|reageerde op|rate ?card|tariefkaart|pricing|effective (from |on |per )?(\d{1,2} )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|ingangsdatum|ingaande|heeft een (review|recensie|beoordeling)|(review|recensie|beoordeling) (toegevoegd|geplaatst|achtergelaten|geschreven)|(left|wrote|posted) a review|new review|nieuwe (review|recensie)|^\s*(geaccepteerd|accepted|voorlopig( geaccepteerd)?|tentative(ly accepted)?|uitnodiging|invitation|bijgewerkte uitnodiging|updated invitation|nieuwe gebeurtenis|new event)\s*:|overgeslagen|skipped|niet (uitgevoerd|gestart|voltooid|gelukt)|not (run|completed|started)|onderbroken|afgebroken|aborted/i;   // wv4324: na proefweek 4 (tariefkaart per 1 januari, review van een mens op het bedrijfsprofiel, agenda-antwoord 'Geaccepteerd:', overgeslagen back-uptaak)   // wv3318: na proefweek 3 (storing/hersteld bij een geldoverboekdienst, 'content niet gepost', wijziging per 8 december, Takeout-export, cadeaukaart, kostenstijging, kenteken, berichten via LinkedIn)
+const VANZELF_NIET_RE = /wachtwoord|password|wacht ?woord|inlog|log ?in\b|sign.?in|aanmeld.?poging|beveilig|security|verifi|bevestig.{0,20}(account|e-?mail|adres)|\bcode\b|2fa|tweestaps|two.?(factor|step)|fraude|fraud|phishing|verdacht|suspicious|waarschuwing|warning|alert|account|toegang|access|factuur|invoice|nota\b|betaal|payment|incasso|aanmaning|herinnering|reminder|achterstand|deadline|vervalt|verloopt|expire|opzeg|contract|storing|outage|datalek|breach|betaling|afschrijving|afgeschreven|renew|verleng|subscription|abonnement|\bplan\b|upgrade|spend|limiet|limit\b|credit|tegoed|verval|verloop|verlopen|loopt af|geldig|meterstand|doorgeven|geef .{0,30}\bdoor\b|action required|actie (vereist|nodig|gevraagd)|niet vergeten|afspraak|appointment|controle|failed|mislukt|\bfout|error|privacy|persoonsgegevens|personal (data|information)|개인정보|pensioen|salaris|loonstrook|belasting|toeslag|aangifte|verzekering|polis|over tijd|overdue|te laat|verify|verification|confirm (your )?(e-?mail|account|address)|bevestig je|beschadigd|defect|degraded|crash|kapot|uitgevallen|uitval|offline|niet bereikbaar|unreachable|\bdown\b|\bfail|onderhoud|maintenance|running out|bijna op|raakt op|quota|budget|trial|proefperiode|proefabonnement|gratis periode|opgezegd|cancel|annule|geannuleerd|aanvraag|locatie|location|messaged you|sent you a message|stuurde je een bericht|nieuw bericht van|important notice|belangrijke? (mededeling|informatie|wijziging)|^\s*(\[[^\]]{0,40}\]\s*)*(fw|fwd|re|antw|tr|wg|doorst)\s*:|up and running|back (up|online)|service ?update|weer (beschikbaar|bereikbaar|online)|hersteld|restored|resolved|opgelost|incident|verstoring|disruption|interruption|niet (gepost|geplaatst|gelukt|verwerkt|verzonden|afgeleverd|bezorgd)|not (posted|published|delivered|processed)|afgewezen|geweigerd|rejected|declined|undeliverable|onbestelbaar|changes? to (our|your|the|cloudflare|google)|changes to\b|wijziging(en)? (in|aan|van|per|op)|belangrijke? updates?|important updates?|updates? (to|in|on) (our|your|the)|policy|beleid|voorwaarden|terms\b|starting (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(vanaf|per|met ingang van) \d{1,2} (jan|feb|maa|apr|mei|jun|jul|aug|sep|okt|nov|dec)|geëxporteerd|exported|\bexport|download|giftcard|gift ?card|cadeaukaart|cadeaubon|voucher|waardebon|tegoedbon|punten\b|points\b|\bsaldo|\bbalance|kosten|prijsverhoging|prijswijziging|tarie?f|price (increase|change)|duurder|kenteken|klopt (je|uw)|gegevens (controleren|bijwerken|wijzigen|aanvullen)|messages? .{0,40}(waiting|wacht)|unread messages?|ongelezen bericht|mentioned you|noemde je|tagged you|replied to|commented on|reageerde op|rate ?card|tariefkaart|pricing|effective (from |on |per )?(\d{1,2} )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|ingangsdatum|ingaande|heeft een (review|recensie|beoordeling)|(review|recensie|beoordeling) (toegevoegd|geplaatst|achtergelaten|geschreven)|(left|wrote|posted) a review|new review|nieuwe (review|recensie)|^\s*(geaccepteerd|accepted|voorlopig( geaccepteerd)?|tentative(ly accepted)?|uitnodiging|invitation|bijgewerkte uitnodiging|updated invitation|nieuwe gebeurtenis|new event)\s*:|overgeslagen|skipped|niet (uitgevoerd|gestart|voltooid|gelukt)|not (run|completed|started)|onderbroken|afgebroken|aborted|uitgeschakeld|uitschakel|niet bijgewerkt|gedetecteerd|detected|tarieven|deactiv|gedeactiveerd|opgeschort|suspend|terminat|beëindigd|geblokkeerd|\bblocked\b/i;   // wv4597: na proefweek 5 (telefoonnummer 'permanently deactivated', antwoord van een supportmedewerker '[Plaud] Re:')   // wv4324: na proefweek 4 (tariefkaart per 1 januari, review van een mens op het bedrijfsprofiel, agenda-antwoord 'Geaccepteerd:', overgeslagen back-uptaak)   // wv3318: na proefweek 3 (storing/hersteld bij een geldoverboekdienst, 'content niet gepost', wijziging per 8 december, Takeout-export, cadeaukaart, kostenstijging, kenteken, berichten via LinkedIn)
 // wv2469 (proefweek 5–12-11: afschrijving, verlenging, meterstand doorgeven, vervaldata, betaling ontvangen, spend cap en een doorgestuurde
 // mail van een familielid zaten bij 'zou weg'): ook nooit bij bank, betalen, loon, overheid of wachtwoordkluis (afzenderdomein), en nooit bij
 // een persoonlijk adres (gratis maildienst: dat schrijft een mens). VANZELF_VERSIE telt de proefweek opnieuw (oude zou_weg telt niet mee).
-const VANZELF_VERSIE = 5;   // wv4324: regel aangescherpt na proefweek 4, telt opnieuw (wv3318: 4, wv2968: 3)
+const VANZELF_VERSIE = 6;   // wv4597: regel aangescherpt na proefweek 5 (deactivated, [tag] Re:), telt opnieuw; wv4324: regel aangescherpt na proefweek 4, telt opnieuw (wv3318: 4, wv2968: 3)
 // wv2968: een persoonlijk adres op een bedrijfsdomein (voornaam.achternaam@, v.achternaam@) schrijft een mens; rolnamen (info, support, …) niet.
 // Heuristiek, bewust ruim: wat erdoor glipt (alleen een voornaam@) haalt David bij zijn vingerafdruk uit de bevroren lijst.
 const VANZELF_PERSOON_RE = /^[a-z]{1,20}\.[a-z][a-z-]{2,30}@/i;
@@ -965,6 +966,10 @@ function maak(o) {
   // wv2259: Ecobank-meldingen die de pod verwerkte (bron: server.js na de Ecobank-ronde) en wat MailMan ermee deed
   db.exec('CREATE TABLE IF NOT EXISTS ecobank_mail (postvak TEXT NOT NULL, gmail_id TEXT NOT NULL, bekend_tijd TEXT NOT NULL, pogingen INTEGER NOT NULL DEFAULT 0, ' +
     'poging_tijd TEXT, archief_tijd TEXT, eraf TEXT, PRIMARY KEY (postvak, gmail_id))');
+  // wv4597 (Mail-laag stap 6, register nieuwsbrieven-wegzetten): draden die MailMan vanzelf uit de inbox haalde (één bericht per draad), en
+  // terug = David haalde hem terug (inbox in Gmail of Terug in de Mail-App): dan staat de afzender op Nooit
+  db.exec('CREATE TABLE IF NOT EXISTS vanzelf_weg (postvak TEXT NOT NULL, thread_id TEXT NOT NULL, gmail_id TEXT NOT NULL, afzender TEXT NOT NULL, reden TEXT, ' +
+    'pogingen INTEGER NOT NULL DEFAULT 0, poging_tijd TEXT, weg_tijd TEXT, eraf TEXT, terug_tijd TEXT, PRIMARY KEY (postvak, thread_id))');
   // wv4133 (3C137): Davids antwoord op "Voortaan niet meer naar Intake?" per afzenderadres en richting (ja = regel gemaakt, nee = niet meer vragen)
   db.exec('CREATE TABLE IF NOT EXISTS intake_vraag (postvak TEXT NOT NULL, adres TEXT NOT NULL, naar TEXT NOT NULL, antwoord TEXT NOT NULL, regel_id INTEGER, tijd TEXT NOT NULL, door TEXT, ' +
     'PRIMARY KEY (postvak, adres, naar))');
@@ -1388,6 +1393,13 @@ function maak(o) {
     uit.ja = true; uit.ecobank = t.ecobank === true; uit.facturen = t.facturen === true; uit.reden = 'Ja ' + t.ja.slice(0, 16);
     // ecobank_max (proef): hooguit zoveel per ronde (1..ECOBANK_MAX); ontbreekt = ECOBANK_MAX
     uit.ecobank_max = Number.isInteger(t.ecobank_max) && t.ecobank_max >= 1 ? Math.min(t.ecobank_max, ECOBANK_MAX) : ECOBANK_MAX;
+    // wv4597: vanzelf = { ja: ISO van Davids Ja met vingerafdruk op de lijst, lijst: [adres, …] (bevroren), max? } — zonder ja of lijst: niets
+    const v = t.vanzelf;
+    if (isObj(v) && typeof v.ja === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v.ja) && Array.isArray(v.lijst) && v.lijst.length) {
+      const l = new Set(v.lijst.slice(0, VANZELF_LIJST_MAX).map(function (a) { return String(a || '').trim().toLowerCase(); })
+        .filter(function (a) { return /^[^@\s<>"']{1,100}@[^@\s<>"']{1,150}$/.test(a) && !persoonAdres(a) && !VANZELF_VRIJ_RE.test(a) && !VANZELF_NIET_AFZENDER_RE.test(a); }));
+      if (l.size) uit.vanzelf = { lijst: l, max: Number.isInteger(v.max) && v.max >= 1 ? Math.min(v.max, VANZELF_MAX) : VANZELF_MAX, ja: v.ja };
+    }
     return uit;
   }
   // wv2259: server.js meldt na elke Ecobank-ronde welke mails de pod verwerkte (ecobank_tx); nieuwe komen erbij, bestaande blijven. → aantal nieuw
@@ -1474,6 +1486,8 @@ function maak(o) {
         if (inboxDraad) {
           if (inboxDraad.has(th) || binnen.some(function (b) { return inbox.has(b.gmail_id); })) {
             if (af) open = true;   // weer in de inbox
+            // wv4597: David haalde een draad die Socev vanzelf wegzette zelf terug in Gmail → afzender op Nooit (alleen als dát bericht terug is)
+            if (oud && oud.afgehandeld_door === 'socev_vanzelf') vanzelfTerug(pv, th, 'david_gmail', inbox);
             inb = 'ja'; inbT = t; gezien = t; eigen = 0;
           } else if (Date.parse(laatste) >= venster) {
             inbT = t;
@@ -1517,6 +1531,7 @@ function maak(o) {
       afzender: z.afzender || null, naam: z.van_naam || null, domein: z.afzender_domein || null, onderwerp: z.onderwerp || null, namen_weg: !!z.namen_weg, twijfel: tw ? tw.id : null,
       // wv2291: nieuwste bericht van de draad, voor het gesprek rechts (POST /app/mailman/mail); nooit bij een slotje (review MOET 1)
       besluit: z.laag_reden === 'slotje' ? null : z.laatste_besluit || null,
+      socev_weg: z.afgehandeld_door === 'socev_vanzelf',   // wv4597: Socev haalde hem vanzelf uit de inbox (knop Haal terug in Mail)
       // wv2455: zou Socev deze zaak nu vanzelf wegzetten (proefweek, schaduw)? Alleen als hij er nog steeds voor in aanmerking komt
       vanzelf: !z.afgehandeld && !!zouWeg({ laag: z.laag, reden: z.laag_reden, onderwerp: z.onderwerp, afzender: String(z.afzender || '').toLowerCase(),
         nooit: nooitSet(z.postvak).has(String(z.afzender || '').toLowerCase()), beantwoord: z.beantwoord && z.beantwoord >= z.laatste }) };
@@ -1540,7 +1555,24 @@ function maak(o) {
       else if (r.afgehandeld_door === 'david_gmail' || r.afgehandeld_door === 'david_app') zelf++;   // wv3090: ook gearchiveerd met zijn tik in de Mail-App
     }
     const lijst = db.prepare("SELECT adres, tijd FROM wegzet_afzender WHERE postvak = ? AND stand = 'nooit' ORDER BY tijd DESC LIMIT 100").all(p.id);
-    return { sinds, zou: rijen.length, zelf, gemist, nooit: lijst.map(function (r) { return { adres: r.adres, tijd: r.tijd }; }), schaduw: true };
+    // wv4597: het echte wegzetten (achter config.json inbox_uit[postvak].vanzelf, Davids Ja op de bevroren lijst)
+    const iu = inboxUit(p), w = db.prepare('SELECT count(*) n, sum(CASE WHEN terug_tijd IS NOT NULL THEN 1 ELSE 0 END) t FROM vanzelf_weg WHERE postvak = ? AND weg_tijd >= ?').get(p.id, grens);
+    return { sinds, zou: rijen.length, zelf, gemist, nooit: lijst.map(function (r) { return { adres: r.adres, tijd: r.tijd }; }), schaduw: !iu.vanzelf,
+      aan: !!iu.vanzelf, lijst: iu.vanzelf ? iu.vanzelf.lijst.size : 0, weg: w.n || 0, terug: w.t || 0 };
+  }
+  // wv4597: Haal terug — de draad die MailMan vanzelf wegzette is weer in de inbox (Davids Terug in de Mail-App, of zelf in Gmail): eenmalig
+  // terug_tijd, en de afzender op Nooit vanzelf weg ("één keer terughalen = die afzender wordt nooit meer stil weggezet"). inbox (Map gmail_id →
+  // thread_id) = alleen als dát bericht er weer in staat (een nieuw bericht in de draad is geen terughalen). → true als het een terughaling was
+  function vanzelfTerug(pv, th, door, inbox) {
+    const v = db.prepare('SELECT gmail_id, afzender FROM vanzelf_weg WHERE postvak = ? AND thread_id = ? AND weg_tijd IS NOT NULL AND terug_tijd IS NULL').get(pv, String(th || ''));
+    if (!v || (inbox && !inbox.has(v.gmail_id))) return false;
+    db.prepare('UPDATE vanzelf_weg SET terug_tijd = ? WHERE postvak = ? AND thread_id = ?').run(iso(), pv, String(th));
+    if (!db.prepare('SELECT 1 FROM wegzet_afzender WHERE postvak = ? AND adres = ?').get(pv, v.afzender)) {
+      db.prepare("INSERT INTO wegzet_afzender (postvak, adres, stand, tijd, door) VALUES (?, ?, 'nooit', ?, ?)").run(pv, v.afzender, iso(), door || null);
+      wijzig('wegzet_afzender', v.afzender, null, { stand: 'nooit', bron: 'haal_terug' }, door);
+    }
+    nooitCache.t = 0;
+    return true;
   }
   // POST /app/mailman/wegzet { adres, nooit: true|false } — David zet een afzender op Nooit vanzelf weg (of haalt dat weer weg). Alleen een adres
   // dat in zijn eigen besluiten voorkomt; niets in Gmail. Geldt meteen in de zaaklijst (vanzelf) en straks voor het echte wegzetten.
@@ -1641,7 +1673,11 @@ function maak(o) {
     if (!zakenAan(p)) return { aan: false };
     const r = {};
     for (const x of db.prepare("SELECT CASE WHEN afgehandeld IS NOT NULL THEN 'afgedaan' ELSE laag END g, count(*) n FROM zaak WHERE postvak = ? AND laatste >= ? GROUP BY 1").all(p.id, new Date(nu() - ZAAK_LIJST_MS).toISOString())) r[x.g] = x.n;
-    return { aan: true, jij: r.jij || 0, socev: r.socev || 0, weg: r.weg || 0, afgedaan: r.afgedaan || 0, bijgewerkt: p.zaken_tijd || null, inbox_bijgewerkt: p.inbox_lijst || null };
+    // wv4597: vanzelf weg (echt): aan, lijstlengte, weggezet en teruggehaald in 24 uur
+    const iu = inboxUit(p), d = new Date(nu() - 86400000).toISOString();
+    const w = db.prepare('SELECT sum(CASE WHEN weg_tijd >= ? THEN 1 ELSE 0 END) weg, sum(CASE WHEN terug_tijd >= ? THEN 1 ELSE 0 END) terug FROM vanzelf_weg WHERE postvak = ?').get(d, d, p.id);
+    return { aan: true, jij: r.jij || 0, socev: r.socev || 0, weg: r.weg || 0, afgedaan: r.afgedaan || 0, bijgewerkt: p.zaken_tijd || null, inbox_bijgewerkt: p.inbox_lijst || null,
+      vanzelf: { aan: !!iu.vanzelf, lijst: iu.vanzelf ? iu.vanzelf.lijst.size : 0, weg_24u: w.weg || 0, terug_24u: w.terug || 0 } };
   }
 
   // ─────────── B8 labelset 2 (wv2033): labels als routering ───────────
@@ -1987,7 +2023,7 @@ function maak(o) {
       - db.prepare("SELECT count(*) n FROM aanbod WHERE postvak = ? AND uitkomst IS NULL AND tijd >= ? AND instr(erbij, ?) > 0").get(pv, new Date(nu() - AANBOD_EIGEN_MS).toISOString(), '"' + WACHTRIJ + '"').n;
     const acties = new Map(), aanbod = [], gelezenAangeboden = [], archiefPogingen = [], af = [];
     let wacht = 0;
-    const tel = { besluit: 0, keuze: 0, vangnet: 0, route: 0, intrek: 0, opruim: 0, overstap: 0, archief: 0, factuurstap: 0, afgedaan: 0, afgedaan_schaduw: 0, terug: 0, ecobank: 0, concept: 0, concept_weg: 0, opdracht_weg: 0 };
+    const tel = { besluit: 0, keuze: 0, vangnet: 0, route: 0, intrek: 0, opruim: 0, overstap: 0, archief: 0, factuurstap: 0, afgedaan: 0, afgedaan_schaduw: 0, terug: 0, ecobank: 0, concept: 0, concept_weg: 0, opdracht_weg: 0, vanzelf: 0 };
     const iu = inboxUit(p);   // wv2259
     const vlagPlan = function (eff, plan, b) { return plan.labels.includes('TODO') || plan.labels.includes('ACTIE_DS') || eff === 'twijfel' || vlagRij(b); };
     const vol = function () { return acties.size >= LABEL_ACTIES_MAX; };
@@ -2206,6 +2242,32 @@ function maak(o) {
         if (voeg(id, 'ecobank', [], ['UNREAD', 'INBOX'])) { ecoPogingen.push(id); n++; }
       }
     }
+    // vanzelf (wv4597, Mail-laag stap 6; register nieuwsbrieven-wegzetten, alleen na Davids Ja met vingerafdruk op de bevroren lijst):
+    // gelezen + uit de inbox. Alleen een draad van één bericht, in de inbox, niet afgehandeld, van een afzender uit de lijst (niet op Nooit), en
+    // zouWeg op dit moment (laag weg, nieuwsbrief/systeemmelding/geen actie, onderwerp zonder beveiligings-/geld-/termijn-/storingswoorden, geen
+    // persoonlijk adres, niet beantwoord). Nooit bij TODO/ACTIE_DS of een vlag; slotje, Intake en factuur zijn nooit laag weg. Eén keer per draad.
+    const vzPogingen = [];
+    if (iu.vanzelf && !vol()) {
+      const nooit = nooitSet(pv);
+      let n = 0;
+      for (const z of db.prepare(`SELECT z.thread_id, z.laag, z.laag_reden, z.beantwoord, z.laatste, z.afgehandeld_door, b.gmail_id, b.afzender, b.onderwerp, b.thread_id bth
+          FROM zaak z JOIN besluit b ON b.id = z.laatste_besluit WHERE z.postvak = ? AND z.laag = 'weg' AND z.inbox = 'ja' AND z.afgehandeld IS NULL AND z.berichten = 1
+          AND z.laatste >= ? AND NOT EXISTS (SELECT 1 FROM vanzelf_weg v WHERE v.postvak = z.postvak AND v.thread_id = z.thread_id AND (v.weg_tijd IS NOT NULL OR v.pogingen >= ?))
+          ORDER BY z.laatste, z.thread_id LIMIT 200`).all(pv, new Date(nu() - ZAAK_LIJST_MS).toISOString(), VANZELF_POGINGEN)) {
+        if (vol() || n >= iu.vanzelf.max) break;
+        const id = String(z.gmail_id || ''), adres = String(z.afzender || '').toLowerCase();
+        if (!ID_RE.test(id) || !ID_RE.test(String(z.thread_id || '')) || z.bth !== z.thread_id || acties.has(id)) continue;
+        if (!iu.vanzelf.lijst.has(adres) || nooit.has(adres)) continue;
+        if (!zouWeg({ laag: z.laag, reden: z.laag_reden, onderwerp: z.onderwerp, afzender: adres, nooit: false, beantwoord: !!z.beantwoord, afgehandeld_door: z.afgehandeld_door })) continue;
+        if (lsHeeft(pv, id, 'TODO') || lsHeeft(pv, id, 'ACTIE_DS')) continue;
+        const b = besluitVan(pv, id);
+        if (!b || vlagNu(pv, b) || buitenRij(b)) continue;
+        if (voeg(id, 'vanzelf', [], ['UNREAD', 'INBOX'])) {
+          const a = acties.get(id); a.thread_id = z.thread_id; a.afzender = adres;
+          vzPogingen.push({ th: z.thread_id, id, adres, reden: z.laag_reden }); n++;
+        }
+      }
+    }
     // factuurstap (wv2036): alleen vooruit; ook oudere en gearchiveerde mail (de Facturen-app noemt elk bericht uit het verzamelpostvak)
     const stapPogingen = [];
     if (stapMag(p).ok && typeof o.factuurStap === 'function' && !vol()) {
@@ -2286,6 +2348,8 @@ function maak(o) {
       for (const id of archiefPogingen) db.prepare('UPDATE besluit SET archief_poging = archief_poging + 1 WHERE id = ?').run(id);
       for (const id of terugPogingen) db.prepare('UPDATE besluit SET terug_poging = terug_poging + 1 WHERE id = ?').run(id);
       for (const id of ecoPogingen) db.prepare('UPDATE ecobank_mail SET pogingen = pogingen + 1, poging_tijd = ? WHERE postvak = ? AND gmail_id = ?').run(t, pv, id);
+      for (const x of vzPogingen) db.prepare(`INSERT INTO vanzelf_weg (postvak, thread_id, gmail_id, afzender, reden, pogingen, poging_tijd) VALUES (?, ?, ?, ?, ?, 1, ?)
+        ON CONFLICT (postvak, thread_id) DO UPDATE SET pogingen = vanzelf_weg.pogingen + 1, poging_tijd = excluded.poging_tijd, gmail_id = excluded.gmail_id`).run(pv, x.th, x.id, x.adres, x.reden, t);
       for (const x of stapPogingen) {   // een poging telt bij het aanbieden (ook als n8n niets terugmeldt); een nieuwe stap begint weer bij 1
         db.prepare(`INSERT INTO factuurstap (postvak, gmail_id, doel, pogingen, poging_tijd) VALUES (?, ?, ?, 1, ?)
           ON CONFLICT (postvak, gmail_id) DO UPDATE SET pogingen = CASE WHEN factuurstap.doel = excluded.doel THEN factuurstap.pogingen + 1 ELSE 1 END,
@@ -2304,7 +2368,7 @@ function maak(o) {
    * is af; de toestand komt de volgende ronde opnieuw uit label_staat (behalve gelezen: dicht, één keer).
    */
   function gezet2(r, d) {
-    const pv = r.postvak, tel = { ok: 0, fout: 0, gelezen: 0, archief: 0, afgedaan: 0, draad: 0, erf: 0, terug: 0, ecobank: 0 }, telStap = { gezet: 0, fout: 0, overgeslagen: 0 };
+    const pv = r.postvak, tel = { ok: 0, fout: 0, gelezen: 0, archief: 0, afgedaan: 0, draad: 0, erf: 0, terug: 0, ecobank: 0, vanzelf: 0 }, telStap = { gezet: 0, fout: 0, overgeslagen: 0 };
     tx(function () {
       for (const x of (Array.isArray(d.resultaten) ? d.resultaten : []).slice(0, LABEL_ACTIES_MAX * 2)) {
         if (!isObj(x) || !ID_RE.test(String(x.gmail_id || ''))) continue;
@@ -2360,7 +2424,7 @@ function maak(o) {
             db.prepare('UPDATE aanbod SET uitkomst = ? WHERE id = ?').run(x.overgeslagen === true ? 'overgeslagen' : 'fout', a.id);
             // review wv2036 ZOU 2: een factuurstap die de grens overslaat (prullenbak, verzonden, al verder) is geen labelfout
             if (a.soort === 'factuurstap') { if (x.overgeslagen === true) telStap.overgeslagen++; else { telStap.fout++; tel.fout++; } continue; }
-            if (a.soort === 'terug' || a.soort === 'ecobank') { if (x.overgeslagen !== true) tel.fout++; continue; }   // wv2259: grens sloeg over (prullenbak, geen factuurmail, afzender) = geen labelfout; telt als poging
+            if (a.soort === 'terug' || a.soort === 'ecobank' || a.soort === 'vanzelf') { if (x.overgeslagen !== true) tel.fout++; continue; }   // wv4597: vanzelf overgeslagen (niet meer in de inbox, vlag, afzender, draad) telt als poging   // wv2259: grens sloeg over (prullenbak, geen factuurmail, afzender) = geen labelfout; telt als poging
             if (a.soort === 'afgedaan') { if (x.overgeslagen !== true) tel.fout++; continue; }   // wv2189: overgeslagen (terug in de inbox, nieuwsbrief) is geen labelfout
             // wv3092: concept overgeslagen = geen concept (meer) in de draad, of de grens liet het niet door: telt als poging (bij het aanbieden);
             // concept_weg overgeslagen = het concept staat er nog (of de draad was niet te lezen): later opnieuw nalopen
@@ -2389,6 +2453,18 @@ function maak(o) {
           if (a.soort === 'ecobank') {   // wv2259: eraf = wat Gmail echt weghaalde (leeg: stond al buiten de inbox en gelezen)
             db.prepare('UPDATE ecobank_mail SET archief_tijd = ?, eraf = ? WHERE postvak = ? AND gmail_id = ? AND archief_tijd IS NULL').run(iso(), JSON.stringify(eraf), pv, id);
             tel.ecobank++;
+            continue;
+          }
+          if (a.soort === 'vanzelf') {   // wv4597: pas weg als Gmail INBOX eraf meldt; de zaak is dan door Socev afgehandeld (eigen archief)
+            if (eraf.includes('INBOX')) {
+              const tv = iso(), v = db.prepare('SELECT thread_id FROM vanzelf_weg WHERE postvak = ? AND gmail_id = ? AND weg_tijd IS NULL').get(pv, id);
+              if (v) {
+                db.prepare('UPDATE vanzelf_weg SET weg_tijd = ?, eraf = ? WHERE postvak = ? AND thread_id = ?').run(tv, JSON.stringify(eraf), pv, v.thread_id);
+                db.prepare("UPDATE zaak SET inbox = 'nee', inbox_tijd = ?, eigen_archief = 1, afgehandeld = COALESCE(afgehandeld, ?), afgehandeld_door = CASE WHEN afgehandeld IS NULL THEN 'socev_vanzelf' ELSE afgehandeld_door END, bijgewerkt = ? WHERE postvak = ? AND thread_id = ?")
+                  .run(tv, tv, tv, pv, v.thread_id);
+                tel.vanzelf++;
+              }
+            }
             continue;
           }
           if (a.soort === 'terug') {   // wv2259: pas terug als n8n INBOX erbij meldt
@@ -3589,6 +3665,7 @@ function maak(o) {
       if (!z && !(b && b.n)) continue;
       uit[th] = { laag: z ? z.laag : null, reden: z ? z.laag_reden : null, detail: z ? z.laag_detail || null : null, inbox: z ? z.inbox : null,
         weggezet: z ? !!z.eigen_archief : false, afgehandeld: z ? z.afgehandeld || null : null, zou_weg: z ? !!z.zou_weg && !z.afgehandeld : false,
+        socev_weg: z ? z.afgehandeld_door === 'socev_vanzelf' : false,   // wv4597: Socev haalde hem vanzelf uit de inbox (Haal terug)
         slot: !!(b && b.slot) || (z && z.laag_reden === 'slotje'), app_wacht: b && b.app_wacht ? (b.app_wacht === 'factuur' ? 'facturen' : 'brain') : null, bezig: !!(b && b.bezig) };
     }
     return uit;
@@ -3612,6 +3689,7 @@ function maak(o) {
         .run(t, t, t, t, p.id, th).changes > 0;
     }
     if (wat === 'terug') {
+      try { vanzelfTerug(p.id, th, 'david_app', null); } catch (e) { fout('mailman-vanzelf-terug', e); }   // wv4597: Haal terug in de Mail-App
       return db.prepare("UPDATE zaak SET inbox = 'ja', inbox_tijd = ?, inbox_gezien = ?, eigen_archief = 0,"
         + " heropend = CASE WHEN afgehandeld IS NOT NULL AND COALESCE(afgehandeld_door, '') <> 'david_app' THEN ? ELSE heropend END,"
         + " afgehandeld = NULL, afgehandeld_door = NULL, bijgewerkt = ? WHERE postvak = ? AND thread_id = ?").run(t, t, t, t, p.id, th).changes > 0;
