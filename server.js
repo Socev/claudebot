@@ -4767,6 +4767,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/modellen') return appModellen(req, res);
         if (route === 'POST /app/modellen') return appModellenZet(req, res, reg, a, s, d);
         if (route === 'GET /app/vandaag') return appVandaagRoute(req, res, a);
+        if (route === 'GET /app/nu') { if (!appNuRoute) return appWeiger(res, 503, 'de pagina Nu is nu niet te lezen', 'nu-pagina niet geladen'); return appNuRoute(req, res, a); }   // wv4792
         if (route === 'POST /app/dagplan/veeg' || route === 'POST /app/dagplan/weg' || route === 'POST /app/dagplan/erbij') return appDagplanRoute(req, res, a, route, d);   // wv3906
         if (route === 'GET /app/praktijken') return appPraktijkenRoute(req, res, a);
         if (route === 'GET /app/cijfer-meester/rapporten' || route === 'POST /app/cijfer-meester/rapport') return appCmRapportRoute(req, res, a, route, d);   // wv3729: Cijfer-Meester › Rapporten
@@ -4952,6 +4953,10 @@ const { handleTel, telBeurtStart, telIsPad } = telRoutesDeel;
 // ── ritten-onthouden: verhuisd naar server-delen/ritten-onthouden.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const rittenOnthoudenDeel = laadDeel('ritten-onthouden', { APP_DATA, APP_JOB_RE, appBestandPad, appBewaardVan, appBriefingAudio, appBriefingLaad, appKort, appLeesEcht, appLeesStreng, appLogLees, appRolOk, appSchrijfJson, appStaat, appStuur, appTeller, appYmd, jobs, logError, path, telRij, telSessieOk, telSoort, telStaat, telStuur, telWeiger, get telOchtendLos() { return telOchtendLos; }, require, podMap: __dirname });
 const { TEL_DAGBERICHT_MAX, TEL_VOORJOU_MAX, TEL_VOORJOU_PER_UUR, appRittenRoute, telDagbericht, telDagberichtBestand, telRitAuto, telRitLaad, telRitNu, telRitSluit } = rittenOnthoudenDeel;
+
+// ── nu-pagina: verhuisd naar server-delen/nu-pagina.js (nieuw deel van wv4792, Voor jou op tijd en plek: GET /app/nu = alles wat op David wacht als één lijst op het blok van nu, nu-blok.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
+const nuPaginaDeel = laadDeel('nu-pagina', { appStaat, appStuur, logError, get appActiesNu() { return appActiesNu; }, get appSbRpc() { return appSbRpc; }, get appVandaag() { return appVandaag; }, get appVjGroepVelden() { return appVjGroepVelden; }, get appVjIsSocev() { return appVjIsSocev; }, get appVjKort() { return appVjKort; }, get appVjPunten() { return appVjPunten; }, get appVjSplitsing() { return appVjSplitsing; }, get appVjTerugMs() { return appVjTerugMs; }, get appVjVerplaatst() { return appVjVerplaatst; }, get appVjZichtbaar() { return appVjZichtbaar; }, get appWeiger() { return appWeiger; }, get appYmd() { return appYmd; }, get telRitNu() { return telRitNu; }, require, podMap: __dirname });
+const { appNuRoute } = nuPaginaDeel;
 // ── ochtendbericht-aangeboden-zodra-gaat: verhuisd naar server-delen/ochtendbericht-aangeboden-zodra-gaat.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const ochtendberichtAangebodenZodraGaatDeel = laadDeel('ochtendbericht-aangeboden-zodra-gaat', { APP_DATA, TEL_DAGBERICHT_MAX, appLeesEcht, appLeesStreng, appSchrijfJson, appYmd, appYmdPlus, crypto, logError, path, telAudio, telAudit, telDagberichtBestand, telOpruim, telRegister, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek, get TEL_PLEK_MAX_MS() { return TEL_PLEK_MAX_MS; }, require, podMap: __dirname });
 const { telOchtendAanbod, telOchtendLos, telOchtendMp3, telOchtendStand, telOchtendTel } = ochtendberichtAangebodenZodraGaatDeel;
