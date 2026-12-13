@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_ECHT, APP_VJ_PER_UUR, SECRET, appKort, appLeesJson, appSchrijfJson, appStaat, appStandaard, appStuur, appTeller, appVjDeadline, appVjDichtbij, appVjHerinneringLater, appVjIsSocev, appVjPunten, appVjPuntenVers, appVjSplitsing, appVjZichtbaar, appWeiger, appYmd, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): SOW, appPushAlle, appPushMag, appVjGewoon, berichtStuur, telRitSeintjeOverslaan, telRitTerugvalTik, vjGroep, vjMoment
+  // via S.<naam> (verandert of bestaat pas later in server.js): SOW, appNuBlok, appNuVerzamel, appPushAlle, appPushMag, appRolOk, appVjGewoon, berichtStuur, telRitSeintjeOverslaan, telRitTerugvalTik, vjGroep, vjMoment
 // ── wv4471 (David 1-12-2026 08:08 "tabelstijl ... een lijst, ingedeeld naar substukken ... uitklapbaar"; Ja op "zo bouwen?", variant B) ──
 // Het Overzicht is één ingedeelde lijst. De pod geeft per kaart de groep (vj-groep.js: Davids verplaatsing, kaartveld groep, trefwoorden,
 // module, Socev zelf, anders Todo), simpel (☐), bij (waar het vandaan komt), sinds (aangemaakt) en samen (dezelfde zaak uit twee
@@ -108,14 +108,73 @@ function appVjGroepRoute(req, res, d) {
     appStuur(res, 200, { ok: true, id: id, groep: g, bron: bron, naam: S.vjGroep.GROEPEN.find(function (x) { return x.id === g; }).naam });
   }, function (e) { logError('app-voor-jou', e); appWeiger(res, 503, 'de lijst is nu niet te lezen', 'vj groep lijst'); });
 }
-// Het seintje op een vast moment (07:15, 12:30, 17:15): wat sinds het vorige moment in de lijst kwam, in één zin met alleen groepsnamen en
-// aantallen (vj-groep.bundelZin). De kaart zelf stond al meteen in zijn groep; alleen de telefoon wacht op het moment. Niets nieuw = geen
-// seintje. Eén keer per moment, ook over een herstart heen (vj-seintje.json); alleen de actieve kant (appPushAlle).
+// Het seintje op een vast moment: sinds wv4793 (Voor jou op tijd en plek, ontwerp § 5) op een praktijkdag 11:30 en 16:30, anders 07:00 (di 06:45),
+// 12:30 en 17:15 (vj-moment.seintMomentenVan). Het seintje noemt het blok van nu en de eerste drie punten daarvan (nu-blok.js, dezelfde lijst als
+// de pagina Nu) en een tik opent /nu. Het piept alleen bij iets nieuws (een kaart sinds het vorige seintmoment) of een termijn (vj-moment.seintBeslis);
+// hooguit 3 per dag. Eén keer per moment, ook over een herstart heen (vj-seintje.json); alleen de actieve kant (appPushAlle).
+// Het dagschema (praktijkdag uit het artsenrooster, vroeg = iets verlopen of vandaag) wordt 5 min vóór het ochtendmoment vastgesteld in vj-dag.json;
+// lukt het rooster dan niet, dan opnieuw elke minuut tot 11:20 (tot dan: de gewone momenten). Terug zonder uitrol: {"uit": true} in vj-dag.json
+// = altijd de gewone momenten en de oude zin.
 const APP_VJ_SEINT_PAD = path.join(APP_DATA, 'vj-seintje.json');
+const APP_VJ_DAG_PAD = path.join(APP_DATA, 'vj-dag.json');
 const APP_VJ_SEINT_VENSTER_MS = 5 * 60 * 1000;
+const APP_VJ_DAG_HERKANS_TOT = 11 * 60 + 20;
+function appVjDagLees() {
+  const j = appLeesJson(APP_VJ_DAG_PAD, null);
+  return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+}
+// Het vastgestelde dagschema van een dag ({praktijkdag, vroeg, ...}) of null
+function appVjDagVan(ymd) {
+  const j = appVjDagLees();
+  if (j.uit === true) return null;
+  const d = j.dagen && j.dagen[ymd];
+  return d && typeof d === 'object' ? d : null;
+}
+// Vaststellen: elke minuut; doet alleen iets vanaf het vaststelmoment (06:55, di 06:40) zolang de dag nog geen schema heeft of het rooster
+// onbekend was (tot 11:20). Puur lezen van rooster, lijstje en kaarten; schrijft alleen vj-dag.json.
+async function appVjDagTik(nu) {
+  if (!S.vjMoment || !S.vjMoment.seintMomentenVan || typeof S.appNuVerzamel !== 'function' || appStaat.vjDagBezig) return null;
+  const w = S.vjMoment.wand(nu), ymd = S.vjMoment.ymdVan(nu), wd = new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay(), min = w.h * 60 + w.mi;
+  if (wd < 1 || wd > 5 || min < S.vjMoment.vaststelMinuut(wd) || min >= APP_VJ_DAG_HERKANS_TOT + 1) return null;
+  const j = appVjDagLees();
+  if (j.uit === true) return null;
+  const oud = j.dagen && j.dagen[ymd];
+  if (oud && oud.rooster !== 'onbekend') return null;
+  if (oud && min >= APP_VJ_DAG_HERKANS_TOT) return null;
+  if (typeof S.appRolOk === 'function' && !(await S.appRolOk())) return null;
+  appStaat.vjDagBezig = true;
+  try {
+    const v = await S.appNuVerzamel(nu, null);
+    const rooster = v.moment && v.moment.rooster === 'ja' ? 'ja' : v.moment && v.moment.rooster === 'nee' ? 'nee' : 'onbekend';
+    // vroeg: open punt dat verlopen is of vandaag moet; is een bron niet te lezen, dan telt vroeg als ja (ochtend piept; liever een seintje te veel dan een termijn missen)
+    const n = v.alle.filter(function (p) { return !p.af && /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) && p.deadline <= v.vandaag; }).length;
+    const d = { praktijkdag: rooster === 'ja', rooster: rooster, praktijk: rooster === 'ja' ? (v.moment.dienst || null) : null, vroeg: n > 0 || v.fouten.length > 0,
+      n_vroeg: n, fout: v.fouten.length ? v.fouten.length : undefined, op: new Date(nu).toISOString(), eerder: oud ? oud.op : undefined };
+    const j2 = appVjDagLees();
+    if (j2.uit === true) return null;
+    const dagen = j2.dagen && typeof j2.dagen === 'object' ? j2.dagen : {};
+    dagen[ymd] = d;
+    Object.keys(dagen).sort().slice(0, Math.max(0, Object.keys(dagen).length - 14)).forEach(function (k) { delete dagen[k]; });
+    appSchrijfJson(APP_VJ_DAG_PAD, Object.assign({}, j2, { dagen: dagen }));
+    console.log('[voor-jou-dag] ' + JSON.stringify({ dag: ymd, praktijkdag: d.praktijkdag, rooster: rooster, vroeg: d.vroeg, n_vroeg: n }));
+    return d;
+  } catch (e) { logError('voor-jou-dag', e); return null; } finally { appStaat.vjDagBezig = false; }
+}
+// De tekst van het seintje: het blok en de eerste drie open punten ("Werkblok op Tolgaarde, 28: Betaal … · Meld … · Beslis …")
+const APP_VJ_PUNT_TEKENS = 52;
+function appVjSeintPuntenZin(r) {
+  const open = r.punten.filter(function (p) { return !p.af; });
+  if (!open.length) return null;
+  const kort = function (t) { t = S.appVjGewoon ? S.appVjGewoon(String(t || '')) : String(t || ''); t = t.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > APP_VJ_PUNT_TEKENS ? t.slice(0, APP_VJ_PUNT_TEKENS - 1).trim() + '…' : t; };
+  return (r.naam || 'Voor jou') + ', ' + open.length + ': ' + open.slice(0, 3).map(function (p) { return kort(p.titel); }).filter(Boolean).join(' · ');
+}
 async function appVjSeintTik(nu, terugvalM) {
   if (!S.vjMoment || !S.vjGroep) return null;
-  const m = terugvalM || S.vjMoment.laatsteMoment(nu);   // wv4739: terugvalM = het overgeslagen 17:15-moment (alsnog, om 20:00)
+  const nieuwSchema = !!S.vjMoment.laatsteSeintMoment && appVjDagLees().uit !== true;
+  let sm = null;
+  if (terugvalM) sm = null;
+  else if (nieuwSchema) sm = S.vjMoment.laatsteSeintMoment(nu, appVjDagVan);
+  const m = terugvalM || (sm ? sm.ms : S.vjMoment.laatsteMoment(nu));   // wv4739: terugvalM = het overgeslagen 17:15-moment (alsnog, om 20:00)
   if (m == null || (!terugvalM && nu - m > APP_VJ_SEINT_VENSTER_MS)) return null;
   const st = appLeesJson(APP_VJ_SEINT_PAD, null) || {};
   if ((!terugvalM && st.moment === new Date(m).toISOString()) || appStaat.vjSeintBezig) return null;
@@ -123,11 +182,15 @@ async function appVjSeintTik(nu, terugvalM) {
   try {
     // wv4739 (K2): het derde moment (17:15) vervalt als de rit naar huis vast te stellen is; Onderweg biedt Voor jou dan in de auto aan
     if (!terugvalM && typeof S.telRitSeintjeOverslaan === 'function' && await S.telRitSeintjeOverslaan(m)) {
-      appSchrijfJson(APP_VJ_SEINT_PAD, { moment: new Date(m).toISOString(), zin: null, n: 0, op: new Date(nu).toISOString(), overgeslagen: 'rit' });
+      appSchrijfJson(APP_VJ_SEINT_PAD, Object.assign(appVjSeintDag(st, m, null), { moment: new Date(m).toISOString(), zin: null, n: 0, op: new Date(nu).toISOString(), overgeslagen: 'rit' }));
       console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), overgeslagen: 'rit' }));
       return { zin: null, overgeslagen: 'rit' };
     }
-    const vorig = S.vjMoment.laatsteMoment(m - 1000);
+    // wv4793: nieuw sinds het vorige seintmoment dat de pod verwerkte (overleeft een herstart en een gemist moment; hooguit 26 uur terug)
+    const vorigSt = Date.parse(st.moment || '');
+    const vorigSchema = !terugvalM && nieuwSchema ? S.vjMoment.laatsteSeintMoment(m - 1000, appVjDagVan) : null;
+    const vorig = !terugvalM && nieuwSchema && Number.isFinite(vorigSt) && vorigSt < m && m - vorigSt <= 26 * 3600000 ? vorigSt
+      : vorigSchema ? vorigSchema.ms : S.vjMoment.laatsteMoment(m - 1000);
     const punten = await appVjPunten();
     const vandaag = appYmd(nu), verplaatst = appVjVerplaatst();
     const nieuw = punten.filter(function (p) {
@@ -135,20 +198,55 @@ async function appVjSeintTik(nu, terugvalM) {
       const t = Math.max(Date.parse(p.aangemaakt || ''), appVjHerinneringLater(p) ? Date.parse(p.toon_vanaf) : -Infinity);
       return appVjZichtbaar(p, vandaag, nu) && p.status === 'open' && Number.isFinite(t) && t > vorig && t <= m;
     });
-    const zin = S.vjGroep.bundelZin(nieuw.map(function (p) { return S.vjGroep.groepVan(p, verplaatst, S.vjMoment.isSocev).groep; }));
-    const klaar = function (extra) { appSchrijfJson(APP_VJ_SEINT_PAD, Object.assign({ moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() }, extra || {})); };
-    if (!zin || !S.vjGroep.ZIN_RE.test(zin)) { klaar(); return { zin: null }; }
-    appStaat.vjSeintZin = { zin: zin, op: nu };
-    const r = await S.appPushAlle('antwoord', 'voor jou ' + S.vjMoment.momentTekst(m, nu), function (id) { return S.appPushMag(id); }, { soort: 'voorjou', onderwerp: S.SOW() && zin.length <= 40 ? zin : undefined, later: S.SOW() ? { kanaal: null } : undefined });   // wv4740: Later = over een uur nog eens
+    let zin = S.vjGroep.bundelZin(nieuw.map(function (p) { return S.vjGroep.groepVan(p, verplaatst, S.vjMoment.isSocev).groep; }));
+    let besluit = null, punt = null, blok = null;
+    if (nieuwSchema && typeof S.appNuVerzamel === 'function') {
+      // het blok van dit moment (dezelfde lijst als de pagina Nu) en de termijnen erin
+      try {
+        const v = await S.appNuVerzamel(nu, null);
+        const rb = S.appNuBlok(v);
+        blok = rb.blok;
+        const morgen = appYmd(nu + 864e5);
+        const termijn = v.alle.filter(function (p) { return !p.af && /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) && p.deadline <= morgen; }).length;
+        const dag = appVjDagVan(vandaag), ochtend = S.vjMoment.momentenVan(new Date(Date.UTC(Number(vandaag.slice(0, 4)), Number(vandaag.slice(5, 7)) - 1, Number(vandaag.slice(8, 10)))).getUTCDay())[0];
+        besluit = S.vjMoment.seintBeslis({ moment: sm || { klok: '', praktijk: false, eerste: false }, nieuw: nieuw.length, termijn: termijn,
+          verstuurd: st.dag === vandaag && Array.isArray(st.verstuurd) ? st.verstuurd : [], ochtend: String(ochtend[0]).padStart(2, '0') + ':' + String(ochtend[1]).padStart(2, '0') });
+        punt = appVjSeintPuntenZin(rb);
+        if (besluit.piep) zin = punt || zin;
+        else zin = null;
+        if (dag && dag.praktijkdag) besluit.praktijkdag = true;
+        besluit.termijn = termijn;
+      } catch (e) { logError('voor-jou-seintje', e); besluit = null; }   // niet in te delen = het oude seintje (groepsnamen en aantallen)
+    }
+    // bezorgd = minstens één apparaat kreeg het (een seintje dat rustte of nergens heen kon, telt niet voor de vangrail)
+    const klaar = function (extra) {
+      const bezorgd = !!(extra && extra.ok > 0);
+      appSchrijfJson(APP_VJ_SEINT_PAD, Object.assign(appVjSeintDag(st, m, bezorgd && sm ? sm.klok : null),
+        { moment: new Date(m).toISOString(), zin: zin, n: nieuw.length, op: new Date(nu).toISOString() }, besluit ? { reden: besluit.reden, termijn: besluit.termijn, blok: blok || undefined, praktijkdag: besluit.praktijkdag || undefined } : {}, extra || {}));
+    };
+    const zinOk = zin && (besluit ? zin === punt || S.vjGroep.ZIN_RE.test(zin) : S.vjGroep.ZIN_RE.test(zin));
+    if (!zinOk) { klaar(); if (besluit) console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), stil: besluit.reden, termijn: besluit.termijn, nieuw: nieuw.length })); return { zin: null, reden: besluit ? besluit.reden : undefined }; }
+    appStaat.vjSeintZin = { zin: zin, op: nu, punten: zin === punt };
+    // onderwerp (≤ 40) voor de Later-knop; de zin met de punten gaat als vj_zin mee (seintje-stand), de app kiest
+    const ow = zin === punt ? (r40(punt.split(':')[0])) : (zin.length <= 40 ? zin : undefined);
+    const r = await S.appPushAlle('antwoord', 'voor jou ' + S.vjMoment.momentTekst(m, nu), function (id) { return S.appPushMag(id); }, { soort: 'voorjou', onderwerp: S.SOW() ? ow : undefined, later: S.SOW() ? { kanaal: null } : undefined });   // wv4740: Later = over een uur nog eens
     // Codex wv4471 MOET 2: pas als verwerkt noteren als minstens één apparaat het seintje kreeg (of er geen apparaat is); mislukt alles, dan
     // probeert de volgende tik (elke minuut, binnen 5 min na het moment) het opnieuw
     const ok = r.filter(function (x) { return x && x.ok; }).length;
-    if (ok > 0 || r.length === 0) klaar({ apparaten: r.length, ok: ok });
-    console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), zin: zin, apparaten: r.length, ok: ok }));
-    return { zin: zin, apparaten: r.length, ok: ok };
+    if (ok > 0 || r.length === 0) klaar({ apparaten: r.length, ok: ok, rust: r.rust || undefined });
+    console.log('[voor-jou-seintje] ' + JSON.stringify({ moment: new Date(m).toISOString(), zin: zin === punt ? '(punten)' : zin, reden: besluit ? besluit.reden : undefined, apparaten: r.length, ok: ok, rust: r.rust || undefined }));
+    return { zin: zin, apparaten: r.length, ok: ok, reden: besluit ? besluit.reden : undefined };
   } catch (e) { logError('voor-jou-seintje', e); return null; } finally { appStaat.vjSeintBezig = false; }
 }
-if (APP_ECHT) { const t = setInterval(function () { appVjSeintTik(Date.now()).catch(function (e) { logError('voor-jou-seintje', e); }); if (typeof S.telRitTerugvalTik === 'function') S.telRitTerugvalTik(Date.now()).catch(function (e) { logError('rit-ronde', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }   // wv4739: + de 20:00-terugval
+function r40(t) { t = String(t || '').trim(); return t.length > 40 ? t.slice(0, 39).trim() + '…' : t; }
+// De dagteller in vj-seintje.json: welke seintmomenten vandaag echt bezorgd zijn (voor de vangrail en "ochtend al")
+function appVjSeintDag(st, m, klok) {
+  const ymd = appYmd(m);
+  const v = st.dag === ymd && Array.isArray(st.verstuurd) ? st.verstuurd.slice() : [];
+  if (klok && v.indexOf(klok) < 0) v.push(klok);
+  return { dag: ymd, verstuurd: v };
+}
+if (APP_ECHT) { const t = setInterval(function () { appVjDagTik(Date.now()).then(function () { return appVjSeintTik(Date.now()); }).catch(function (e) { logError('voor-jou-seintje', e); }); if (typeof S.telRitTerugvalTik === 'function') S.telRitTerugvalTik(Date.now()).catch(function (e) { logError('rit-ronde', e); }); }, 60 * 1000); if (t && t.unref) t.unref(); }   // wv4739: + de 20:00-terugval; wv4793: eerst het dagschema
 // Telling voor /app/nieuw en Agents: zichtbare punten (en hoeveel met een deadline binnen 48 u) voor dit apparaat
 // wv4366: met de splitsing aan alleen Davids werk
 async function appVjTelling(a) {
@@ -205,5 +303,5 @@ async function berichtVjKnoplink(res, d) {
   res._log.ok = !!r.ok;
   S.berichtStuur(res, r.ok ? 200 : 400, r);
 }
-  return { appVjGroepRoute, appVjGroepVelden, appVjHeropenKan, appVjModuleKaart, appVjSamen, appVjSeintTik, appVjTelling, appVjTerugMs, appVjVerplaatst, berichtVjKnoplink, vjKnoplinkOpruim, vjKnoplinkVoor };
+  return { appVjDagTik, appVjDagVan, appVjGroepRoute, appVjGroepVelden, appVjHeropenKan, appVjModuleKaart, appVjSamen, appVjSeintTik, appVjTelling, appVjTerugMs, appVjVerplaatst, berichtVjKnoplink, vjKnoplinkOpruim, vjKnoplinkVoor };
 };

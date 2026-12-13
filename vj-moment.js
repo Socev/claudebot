@@ -77,5 +77,60 @@ function isSocev(herkomst) {
 // Oude naam (wv3967: de bundel "Machinekamer"); zelfde regel
 const isMk = isSocev;
 
+// ── wv4793 (wv4790 "Voor jou op tijd en plek", ontwerp § 5; David 13-12-2026 19:35 "op werk om 11.30u ... nog eens rond 16.30") ──
+// De SEINTJES volgen voortaan het dagschema hieronder; de momentstap (mk_voor_jou_moment) en de zichtbaarheid (toon_vanaf, voor_jou_moment_na)
+// houden MOMENTEN hierboven aan: sinds wv4471 telt de momentstap alleen nog, en "Niet nu › Vanavond" blijft 17:15. De databank wijzigt dus niet.
+//   - praktijkdag (ma–vr, David staat vandaag in het artsenrooster; vastgesteld vlak vóór het ochtendmoment): 11:30 en 16:30;
+//     07:00 (di 06:45) en 12:30 vervallen. Uitzondering: stond er bij het vaststellen iets open dat verlopen is of vandaag moet (vroeg),
+//     dan piept het ochtendmoment tóch (de ochtendrit kan uitvallen) en vervalt 16:30.
+//   - geen praktijkdag, weekend, rooster onbekend of nog niet vastgesteld: de bestaande momenten (momentenVan).
+// Een maximum op seintjes (3 per dag), nooit op taken.
+const PRAKTIJK_MOMENTEN = [[11, 30], [16, 30]];
+const SEINT_MAX_PER_DAG = 3;
+const VASTSTEL_VOOR_MIN = 5;   // vaststellen 5 min vóór het ochtendmoment: 06:55, dinsdag 06:40
+function seintMomentenVan(weekdag, dag) {
+  const werkdag = weekdag >= 1 && weekdag <= 5;
+  if (!werkdag || !dag || dag.praktijkdag !== true) return momentenVan(weekdag);
+  return dag.vroeg === true ? [momentenVan(weekdag)[0], PRAKTIJK_MOMENTEN[0]] : PRAKTIJK_MOMENTEN;
+}
+// Minuut van de dag waarop het dagschema wordt vastgesteld
+function vaststelMinuut(weekdag) { const o = momentenVan(weekdag)[0]; return o[0] * 60 + o[1] - VASTSTEL_VOOR_MIN; }
+function ymdVan(ms) { const w = wand(ms); return w.y + '-' + String(w.mo).padStart(2, '0') + '-' + String(w.d).padStart(2, '0'); }
+// Seintmomenten van gisteren t/m morgen; dagVan(ymd) geeft het vastgestelde dagschema ({praktijkdag, vroeg}) of null
+function seintRond(nu, dagVan) {
+  const w = wand(nu), uit = [];
+  for (let dd = -1; dd <= 1; dd++) {
+    const dag = new Date(Date.UTC(w.y, w.mo - 1, w.d + dd));
+    const ymd = dag.toISOString().slice(0, 10);
+    let info = null;
+    try { info = typeof dagVan === 'function' ? dagVan(ymd) : null; } catch (e) { info = null; }
+    seintMomentenVan(dag.getUTCDay(), info).forEach(function (m) {
+      uit.push({ ms: nlMs(dag.getUTCFullYear(), dag.getUTCMonth() + 1, dag.getUTCDate(), m[0], m[1]), ymd: ymd, klok: String(m[0]).padStart(2, '0') + ':' + String(m[1]).padStart(2, '0'),
+        praktijk: !!(info && info.praktijkdag === true && dag.getUTCDay() >= 1 && dag.getUTCDay() <= 5), eerste: false });
+    });
+  }
+  // het eerste moment van elke dag
+  let vorige = null;
+  uit.forEach(function (x) { x.eerste = x.ymd !== vorige; vorige = x.ymd; });
+  return uit;
+}
+// Het laatste seintmoment op of vóór nu ({ms, ymd, klok, praktijk, eerste}) of null
+function laatsteSeintMoment(nu, dagVan) { return seintRond(nu, dagVan).filter(function (m) { return m.ms <= nu; }).pop() || null; }
+// Piept dit moment? o: {moment: {klok, praktijk, eerste}, nieuw (nieuwe kaarten sinds het vorige moment), termijn (open punten verlopen,
+// vandaag of morgen), verstuurd (klokken die vandaag al piepten), ochtend ('07:00' of '06:45')}
+// → {piep, reden}. Stilte: alleen bij iets nieuws of een termijn; een termijn telt op een praktijkdag bij elk blok en op andere dagen bij het
+// eerste moment van de dag (zo blijft een verlopen punt nooit een hele dag stil, zonder drie keer per dag te zoemen; seintjesbudget, wv4793).
+function seintBeslis(o) {
+  const v = Array.isArray(o.verstuurd) ? o.verstuurd : [];
+  if (v.length >= SEINT_MAX_PER_DAG) return { piep: false, reden: 'vangrail' };
+  // het rooster bleek pas laat: ging de ochtend al, dan vervalt 16:30
+  if (o.moment.klok === '16:30' && o.ochtend && v.indexOf(o.ochtend) >= 0) return { piep: false, reden: 'ochtend al' };
+  if (Number(o.nieuw) > 0) return { piep: true, reden: 'nieuw' };
+  if (Number(o.termijn) > 0 && (o.moment.praktijk || o.moment.eerste)) return { piep: true, reden: 'termijn' };
+  return { piep: false, reden: 'stil' };
+}
+
 module.exports = { MOMENTEN: MOMENTEN, OCHTEND_DINSDAG: OCHTEND_DINSDAG, momentenVan: momentenVan, DAG_MODULES: DAG_MODULES, STAP_VOOR_MS: STAP_VOOR_MS, laatsteMoment: laatsteMoment, volgendMoment: volgendMoment,
-  stapMoment: stapMoment, momentTekst: momentTekst, isMk: isMk, isSocev: isSocev, SOCEV_BRONNEN: SOCEV_BRONNEN, nlMs: nlMs };
+  stapMoment: stapMoment, momentTekst: momentTekst, isMk: isMk, isSocev: isSocev, SOCEV_BRONNEN: SOCEV_BRONNEN, nlMs: nlMs,
+  PRAKTIJK_MOMENTEN: PRAKTIJK_MOMENTEN, SEINT_MAX_PER_DAG: SEINT_MAX_PER_DAG, seintMomentenVan: seintMomentenVan, vaststelMinuut: vaststelMinuut, ymdVan: ymdVan,
+  seintRond: seintRond, laatsteSeintMoment: laatsteSeintMoment, seintBeslis: seintBeslis, wand: wand };

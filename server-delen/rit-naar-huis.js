@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, TEL_VOORJOU_MAX, appAudit, appGevoelig, appKort, appLeesStreng, appRegister, appRolOk, appSchrijfJson, appSha, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjSeintTik, appVjZichtbaar, appVoorJouKeuze, appVoorJouKnop, appYmd, crypto, logError, path, telAudio, telAudit, telGeldig, telRegister, telRij, telRijBewaar, telRitLaad, telSoort, telStaat, telStuur, telUit, telWeiger, telWek, vjMoment } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_PLEK_MAX_MS, eindjesSql, telAppSessieVan, telViaApp, telVjKaart, telVjKaartVers
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_PLEK_MAX_MS, appActieRoute, appNuRitActies, eindjesSql, telAppSessieVan, telViaApp, telVjKaart, telVjKaartVers
 // ── wv4739 (systeemreview 8-12, keuze 2 = K2; David koos 9-12-2026 08:18 "in de auto naar huis"): Voor jou in de auto naar huis ──────
 // Ontwerp, meting en review: mk-scripts/systeemreview-0812/bouw/k2/. Pure kant + dagbestand: rit-ronde.js. Hier de haken:
 //   telRitRondeLus  (/tel-lus, Onderweg): versie van vandaag vastleggen; bij plek=Auto het aanbod wegen (één item 'zelf' met rit_ronde,
@@ -38,6 +38,22 @@ function telDoenKaart(p) {
   return { id: p.id, soort: 'doen', titel: titel, vraag: null, voorstel: null, deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) ? p.deadline : null,
     tekst_id: appSha(String(p.titel || '') + '\n' + String(p.waarom || '')).slice(0, 8), waarom: waarom, gevoelig: gev !== null, reden: gev, kanaal: null };
 }
+// wv4793: een route- of belpunt uit het actielijstje (nu-pagina appNuRitActies) als doe-kaart voor de rit-ronde. tekst_id over de hele regel
+// (een gewijzigde regel = 409, zoals bij een kaart); gevoelig zoals een doe-kaart (alleen noemen, bevestigen in de app).
+function telActieKaart(x) {
+  if (!x || !Number.isInteger(x.id) || !x.titel) return null;
+  const titel = appKort(appVjGewoon(appVjOpmaakWeg(x.titel)), 160);
+  const gev = appGevoelig(titel);
+  return { id: x.id, soort: 'doen', titel: titel, vraag: null, voorstel: null, deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(x.deadline || '')) ? x.deadline : null,
+    tekst_id: appSha('actie\n' + x.datum + '\n' + x.positie + '\n' + x.regel).slice(0, 8), waarom: x.entiteit ? 'Uit je actielijstje, ' + x.entiteit + '.' : 'Uit je actielijstje.',
+    gevoelig: gev !== null, reden: gev, kanaal: null, actie: true };
+}
+async function telActieKaartVers(id) {
+  if (typeof S.appNuRitActies !== 'function' || !(id >= 900000000)) return null;
+  const acties = await S.appNuRitActies();
+  const x = (acties || []).find(function (a) { return a.id === id; });
+  return x ? { kaart: telActieKaart(x), actie: x } : null;
+}
 async function telDoenKaartVers(id) {
   appStaat.vjCache = null;
   const punten = await appVjPunten();
@@ -56,6 +72,10 @@ async function telRitKaartenN() {
     let k = null;
     try { k = p.soort === 'doen' ? telDoenKaart(p) : p.soort === 'besluit' ? await S.telVjKaart(p, afMap) : null; } catch (e) { continue; }
     if (k && !k.gevoelig) n++;
+  }
+  // wv4793: + de route- en belpunten uit het actielijstje (die leest de ronde ook voor)
+  if (typeof S.appNuRitActies === 'function') {
+    try { (await S.appNuRitActies() || []).forEach(function (x) { const k = telActieKaart(x); if (k && !k.gevoelig) n++; }); } catch (e) { logError('rit-ronde', e); }
   }
   return n;
 }
@@ -129,10 +149,15 @@ async function telKaartWoordStem(req, res, t, id, tid, tekst) {
 }
 async function telKaartWoord(req, res, t, id, tid, woord, bron) {
   if (!(await appRolOk())) return telWeiger(res, 503, 'Socev draait op de reserve', 'rol passief (woord)');
-  let k = null, soort = null;
+  let k = null, soort = null, actie = null;
   try {
-    k = await S.telVjKaartVers(id); soort = k ? 'besluit' : null;
-    if (!k) { k = await telDoenKaartVers(id); soort = k ? 'doen' : null; }
+    if (id >= 900000000) {   // wv4793: een punt uit het actielijstje
+      const ak = await telActieKaartVers(id);
+      if (ak) { k = ak.kaart; actie = ak.actie; soort = 'doen'; }
+    } else {
+      k = await S.telVjKaartVers(id); soort = k ? 'besluit' : null;
+      if (!k) { k = await telDoenKaartVers(id); soort = k ? 'doen' : null; }
+    }
   } catch (e) { logError('rit-ronde', e); return telWeiger(res, 503, 'de lijst is nu niet te lezen', 'woord lezen'); }
   const telW = function (w) { if (ritRondeBestand) ritRondeBestand.tel(w); };
   if (!k) { telW('weg'); return telWeiger(res, 409, 'deze kaart staat niet meer open', 'woord kaart weg #' + id); }
@@ -148,7 +173,12 @@ async function telKaartWoord(req, res, t, id, tid, woord, bron) {
   a = reg.apparaten.find(function (x) { return x && x.id === t.app_apparaat && x.actief && x.credential && x.credential.id; });
   if (!a) return telWeiger(res, 409, 'je telefoon is in de Socev-app niet meer gekoppeld; bevestig in de app', 'woord: app-apparaat');
   let u2;
-  if (soort === 'besluit') {
+  if (actie) {
+    // wv4793: precies de knop Gedaan van het actielijstje (POST /app/actie); geen nieuwe route
+    u2 = await S.telViaApp(S.appActieRoute, [req, a, { datum: actie.datum, positie: actie.positie, keuze: 'gedaan' }]);
+    appAudit({ route: '/app/actie', m: 'ONDERWEG', status: u2.status, apparaat: a.id, reden: (bron === 'stem' ? 'stem' : 'tik') + ' via onderweg ' + t.id + ' (rit-ronde, actie): ' + (u2.reden || '') });
+    if (u2.status === 200 && u2.j && u2.j.ok !== true && u2.j.uitkomst === 'al_afgehandeld') u2.j.ok = true;   // al afgevinkt = gedaan
+  } else if (soort === 'besluit') {
     const sEcht = S.telAppSessieVan(t) || { apparaat: a.id, credential: a.credential.id, start: Date.now(), vers_tot: 0, tot: Date.now() + 60000, binding: null };
     const sKopie = Object.assign({}, sEcht, { credential: a.credential.id, vers_tot: 0, onderweg: t.id, onderweg_tik: true });
     u2 = await S.telViaApp(appVoorJouKnop, [req, reg, a, sKopie, { id: k.id, keuze: woord, tekst_id: tid }]);
@@ -199,5 +229,5 @@ async function telRitTerugvalTik(nu) {
     return r;
   } finally { telStaat.ritTerugvalBezig = false; }
 }
-  return { TEL_KAARTWOORD_PER_UUR, ritRonde, ritRondeBestand, telDoenKaart, telDoenKaartVers, telKaartWoordRoute, telKaartWoordStem, telRitGetikt, telRitRondeLus, telRitSeintjeOverslaan, telRitTerugvalTik };
+  return { TEL_KAARTWOORD_PER_UUR, ritRonde, ritRondeBestand, telActieKaart, telActieKaartVers, telDoenKaart, telDoenKaartVers, telKaartWoordRoute, telKaartWoordStem, telRitGetikt, telRitRondeLus, telRitSeintjeOverslaan, telRitTerugvalTik };
 };

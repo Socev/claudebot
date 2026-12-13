@@ -42,7 +42,9 @@ async function appNuMoment(vandaag) {
       if (b.werk_bron === 'rooster') dienst = b.praktijk;
     } catch (e) { logError('app-nu', e); roosterFout = true; }
   }
-  const data = { praktijkdag: !!dienst || !!opWerk, praktijk: opWerk || dienst || null, bron: dienst ? 'rooster' : opWerk ? 'locatie' : roosterFout ? 'onbekend' : 'geen', opWerk: !!opWerk };
+  // wv4793: rooster apart (ja | nee | onbekend): het dagschema van de seintjes kijkt alleen naar het rooster (ontwerp § 5), de locatie geeft de naam
+  const data = { praktijkdag: !!dienst || !!opWerk, praktijk: opWerk || dienst || null, bron: dienst ? 'rooster' : opWerk ? 'locatie' : roosterFout ? 'onbekend' : 'geen', opWerk: !!opWerk,
+    rooster: dienst ? 'ja' : roosterFout ? 'onbekend' : 'nee', dienst: dienst || null };
   appStaat.nuMoment = { vandaag: vandaag, op: Date.now(), data: data };
   return data;
 }
@@ -90,11 +92,12 @@ function appNuKaarten(punten, vandaag, nu, apparaat) {
   return uit;
 }
 
-async function appNuRoute(req, res, a) {
-  res._app.stil = true;   // de app leest bij openen en op Ververs
-  const nu = Date.now(), vandaag = S.appYmd(nu);
+// wv4793: alles wat op David wacht (actielijstje + open kaarten), met het moment en de rit; gedeeld door GET /app/nu, het Voor jou-seintje
+// (11:30/16:30, de eerste drie punten) en de rit-ronde. Een bron die niet te lezen is, staat in fouten (kaarten null = niet te lezen).
+async function appNuVerzamel(nu, apparaat) {
+  const vandaag = S.appYmd(nu);
   const fouten = [];
-  let acties = null, kaarten = [], moment = { praktijkdag: false, praktijk: null, bron: 'onbekend', opWerk: false }, rit = { rijdt: null };
+  let acties = null, kaarten = [], moment = { praktijkdag: false, praktijk: null, bron: 'onbekend', opWerk: false, rooster: 'onbekend', dienst: null }, rit = { rijdt: null };
   await Promise.all([
     S.appVandaag().then(function (d) { acties = S.appActiesNu(d.acties); if (!d.acties) fouten.push('het actielijstje is nu niet te lezen'); },
       function (e) { logError('app-nu', e); fouten.push('het actielijstje is nu niet te lezen'); }),
@@ -102,12 +105,26 @@ async function appNuRoute(req, res, a) {
     appNuMoment(vandaag).then(function (m) { moment = m; }, function (e) { logError('app-nu', e); }),
   ]);
   try { rit = S.telRitNu() || rit; } catch (e) { logError('app-nu', e); }
-  const k = appNuKlok(nu);
-  const blok = nuBlok().blokNu({ dag: k.dag, min: k.min, praktijkdag: moment.praktijkdag, rijdt: rit.rijdt === true });
   const alle = appNuActies(acties).map(function (p, i) { return Object.assign(p, { volg: 1000 + i }); })
-    .concat(kaarten ? appNuKaarten(kaarten, vandaag, nu, a && a.id) : []);
+    .concat(kaarten ? appNuKaarten(kaarten, vandaag, nu, apparaat) : []);
+  return { vandaag: vandaag, alle: alle, kaarten: kaarten, moment: moment, rit: rit, fouten: fouten, klok: appNuKlok(nu) };
+}
+// Het blok van een tijdstip (klok k) en de indeling erin
+function appNuBlok(v, k, rijdt) {
+  k = k || v.klok;
+  const blok = nuBlok().blokNu({ dag: k.dag, min: k.min, praktijkdag: v.moment.praktijkdag, rijdt: rijdt === undefined ? v.rit.rijdt === true : rijdt === true });
+  const r = nuBlok().indeel(v.alle, { vandaag: v.vandaag, blok: blok });
+  r.naam = nuBlok().blokNaam(r.blok, { min: k.min, praktijkdag: v.moment.praktijkdag, praktijk: v.moment.praktijk });
+  return r;
+}
+
+async function appNuRoute(req, res, a) {
+  res._app.stil = true;   // de app leest bij openen en op Ververs
+  const nu = Date.now();
+  const v = await appNuVerzamel(nu, a && a.id);
+  const k = v.klok, moment = v.moment, vandaag = v.vandaag;
   let r;
-  try { r = nuBlok().indeel(alle, { vandaag: vandaag, blok: blok }); } catch (e) { logError('app-nu', e); return S.appWeiger(res, 503, 'je lijst is nu niet in te delen', 'nu indeel'); }
+  try { r = appNuBlok(v, k); } catch (e) { logError('app-nu', e); return S.appWeiger(res, 503, 'je lijst is nu niet in te delen', 'nu indeel'); }
   const vorm = function (p) {
     const x = { sleutel: p.sleutel, bron: p.bron, titel: p.titel, bij: p.onder ? (p.entiteit ? p.entiteit + ' · ' + p.onder : p.onder) : p.entiteit || null,
       kopje: p.kopje, blok: p.thuisblok, deadline: p.deadline, verlopen: p.verlopen, mee: p.mee, vraag: p.vraag, simpel: p.simpel, af: !!p.af };
@@ -115,10 +132,35 @@ async function appNuRoute(req, res, a) {
     else { x.id = p.id; x.status = p.status; x.soort = p.soort; x.terug_ms = p.terug_ms; }
     return x;
   };
-  appStuur(res, 200, { ok: true, blok: r.blok, naam: nuBlok().blokNaam(r.blok, { min: k.min, praktijkdag: moment.praktijkdag, praktijk: moment.praktijk }),
-    vandaag: vandaag, praktijkdag: moment.praktijkdag, praktijkdag_bron: moment.bron, rijdt: rit.rijdt === true,
+  appStuur(res, 200, { ok: true, blok: r.blok, naam: r.naam,
+    vandaag: vandaag, praktijkdag: moment.praktijkdag, praktijkdag_bron: moment.bron, rijdt: v.rit.rijdt === true,
     kopjes: nuBlok().KOPJES, volgorde: nuBlok().KOPJE_VOLGORDE, punten: r.punten.map(vorm), overig: r.overig.map(vorm), ook: r.ook,
-    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: fouten, bijgewerkt: new Date(nu).toISOString() });
+    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: v.fouten, bijgewerkt: new Date(nu).toISOString() });
 }
-  return { appNuMoment, appNuRoute };
+// wv4793 (ontwerp § 4 Onderweg): de route- en belpunten uit het actielijstje voor de rit-ronde (nu-blok: thuisblok rit), open en niet
+// afgehandeld. Elk punt krijgt een vast getal-id (Onderweg 6.8 neemt alleen een positief getal) en een tekst_id over de hele regel;
+// gedaan gaat via de bestaande knop van het actielijstje (POST /app/actie, keuze gedaan). null = het lijstje is niet te lezen.
+const APP_NU_RIT_ID_VAN = 900000000;   // kaart-id's in de databank blijven ver hieronder; /tel lijst=woord neemt tot 999999999
+function appNuRitId(datum, positie) {
+  let h = 0x811c9dc5;
+  const s = String(datum) + ':' + String(positie);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return APP_NU_RIT_ID_VAN + (h % 99999999) + 1;
+}
+async function appNuRitActies() {
+  const d = await S.appVandaag();
+  if (!d || !d.acties) return null;
+  const vandaag = S.appYmd(Date.now());
+  const punten = appNuActies(S.appActiesNu(d.acties)).filter(function (p) { return !p.af && p.actie && p.actie.knoppen; });
+  const uit = [];
+  punten.forEach(function (p) {
+    const x = nuBlok().indeling(p);
+    if (x.blok !== 'rit') return;
+    uit.push({ id: appNuRitId(p.datum, p.actie.positie), datum: p.datum, positie: p.actie.positie, titel: p.titel, entiteit: p.entiteit, kopje: x.kopje,
+      deadline: p.deadline, regel: String(p.actie.regel || ''), verlopen: !!p.deadline && p.deadline < vandaag });
+  });
+  // eerst wat verlopen is of het eerst moet, dan de volgorde van het lijstje
+  return uit.sort(function (a, b) { return (a.deadline || '9999') < (b.deadline || '9999') ? -1 : (a.deadline || '9999') > (b.deadline || '9999') ? 1 : 0; });
+}
+  return { appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId };
 };

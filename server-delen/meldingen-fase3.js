@@ -81,6 +81,8 @@ function appSeintjeToon(id, s) {
     return Date.now() - op < APP_SEINTJE_TAB_MS && !S.berichtGezienDoorDavid(k, op);
   });
 }
+// wv4793: de zin met punten (vj-tabel appVjSeintPuntenZin): letters, cijfers, leestekens en spaties, geen stuurtekens of < >, hooguit 240
+const APP_VJ_PUNTEN_RE = /^[^\u0000-\u001f\u007f<>]{1,240}$/u;
 // GET /app/seintje-stand (proef 3a, ontwerp § 4): alleen het apparaatcookie (de SW heeft geen sessie); antwoord alleen {ok, toon}.
 // Noodstop: 503 in handleApp (Fable K1); passieve kant 409 (Fable M4: de SW toont dan gewoon). Stil in audit; eigen teller.
 function appSeintjeStand(req, res, reg) {
@@ -108,6 +110,8 @@ function appSeintjeStand(req, res, reg) {
     // wv4471: de zin van het Voor jou-seintje (alleen groepsnamen en aantallen; vj-groep.ZIN_RE), hooguit 6 uur oud
     const vz = appStaat.vjSeintZin;
     if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;
+    // wv4793: het blok met de eerste drie punten (Davids eigen taken op zijn eigen scherm); een tik opent /nu
+    else if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && vz.punten === true && Date.now() - vz.op < 6 * 3600 * 1000 && APP_VJ_PUNTEN_RE.test(vz.zin)) { uit.vj_zin = vz.zin; uit.vj_doel = 'nu'; }
     appStuur(res, 200, uit);
   }, function () { appWeiger(res, 409, 'passief', 'seintje-stand rol'); });
 }

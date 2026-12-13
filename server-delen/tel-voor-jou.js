@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { TEL_VOORJOU_MAX, TEL_VOORJOU_PER_UUR, appKort, appRolOk, appTeller, appVjAfgeleid, appVjGewoon, appVjKnopStand, appVjKnopVorm, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjZichtbaar, appYmd, logError, telDoenKaart, telSessieOk, telSoort, telStuur, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appVjBriefing, telVoorstelKnoppen, telVoorstelVan
+  // via S.<naam> (verandert of bestaat pas later in server.js): appNuRitActies, appVjBriefing, telActieKaart, telVoorstelKnoppen, telVoorstelVan
 // ── einde wv4739 ──
 async function telVoorJou(req, res, t) {
   if (telSoort(t) !== 'onderweg') return telWeiger(res, 404, 'onbekend', 'voorjou: geen onderweg-sleutel');
@@ -26,10 +26,19 @@ async function telVoorJou(req, res, t) {
     const vs = S.telVoorstelVan(p.id);   // wv3771: wat er in de auto al klaargezet is (alleen als het nog op deze tekst slaat)
     lijst.push(Object.assign(k, { auto: vs && vs.tekst_id === k.tekst_id ? vs.keuze : null }));
   }
+  // wv4793 (Voor jou op tijd en plek § 4): in de rit-ronde (met=doen) ook de route- en belpunten uit het actielijstje, als doe-kaart met een
+  // vast getal-id (≥ 900000000); GEDAAN gaat via lijst=woord naar de knop van het lijstje. Na de kaarten, zonder eigen maximum.
+  let nActies = 0;
+  if (metDoen && typeof S.appNuRitActies === 'function') {
+    try {
+      const acties = await S.appNuRitActies();
+      (acties || []).forEach(function (x) { const k = S.telActieKaart(x); if (k) { lijst.push(k); nActies++; } });
+    } catch (e) { logError('tel-voorjou', e); }
+  }
   // wv4017: de open ✅-voorstellen (agenda, sms) uit het hoofdkanaal; JA = eerst de herhaalvraag (lijst=herhaal), dan de tweede tik
   let voorstellen = [];
   try { voorstellen = typeof S.telVoorstelKnoppen === 'function' ? await S.telVoorstelKnoppen() : []; } catch (e) { logError('tel-herhaal', e); }
-  res._tel.reden = 'voorjou ' + lijst.length + (voorstellen.length ? ' + ' + voorstellen.length + ' voorstel' : '');
+  res._tel.reden = 'voorjou ' + lijst.length + (nActies ? ' (waarvan ' + nActies + ' actie)' : '') + (voorstellen.length ? ' + ' + voorstellen.length + ' voorstel' : '');
   telStuur(res, 200, { ok: true, voorjou: lijst, voorstellen: voorstellen });
 }
 
