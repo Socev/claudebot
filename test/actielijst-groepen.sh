@@ -4,6 +4,7 @@
 #   1. daglijst met kolom groep (week/vraag) + groepsrijen van dezelfde ochtend: stapel.groepen telt open per groep; groep + vraag 'gedaan' door
 #   2. (Codex MOET 2) dag zonder groepsrijen = geen groepen van gisteren; zaterdag met eigen (privé-)groepen = alleen die
 #   3. oude rijen zonder groep: weekstapel zoals sinds wv3710 (groepen null)
+#   4. wv4791: daglijst zonder maximum (40 regels) en groepen erna (95, posities 41…135): niets gekapt
 # Gebruik: bash test/actielijst-groepen.sh [pad/naar/server.js]
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -44,6 +45,12 @@ const oud = [rij('2026-12-09', 1), rij('2026-12-07', 11, { week: true }), rij('2
 const o = F.appActiesNu(F.appActies(oud, '2026-12-09', NU));
 toets('3 oude rijen zonder groep: weekstapel van maandag, groepen null, groep null op de regel', o.stapel && o.stapel.datum === '2026-12-07' && o.stapel.groepen === null && o.items[0].groep === null, o.stapel);
 toets('3b onbekende vraag wordt null', F.appActies([rij('2026-12-09', 1, { vraag: 'iets', groep: 'raar' })], '2026-12-09', NU).items[0].vraag === null, null);
+// wv4791 (geen maximum): 40 regels daglijst + groepen vanaf 41; de app krijgt alle 40, de groepen allemaal (ook boven 90)
+const lang = Array.from({ length: 40 }, (_, i) => rij('2026-12-14', i + 1, { groep: i < 38 ? 'week' : 'vraag', vraag: i < 38 ? '' : 'besluit' }))
+  .concat(Array.from({ length: 95 }, (_, i) => rij('2026-12-14', 41 + i, { week: true, groep: i % 2 ? 'wacht' : 'geparkeerd' })));
+const L = F.appActiesNu(F.appActies(lang, '2026-12-14', Date.parse('2026-12-14T09:00:00Z')));
+toets('4 lange daglijst: alle 40 regels, op positie', L.items.length === 40 && L.items[39].positie === 40 && L.items[39].vraag === 'besluit', L.items.length);
+toets('4b groepen ná de daglijst: alle 95, eerste op 41, laatste op 135', L.stapel && L.stapel.totaal === 95 && L.stapel.items[0].positie === 41 && L.stapel.items[94].positie === 135, L.stapel && L.stapel.totaal);
 console.log((fout ? 'ROOD' : 'GROEN') + ' fouten: ' + fout);
 process.exit(fout ? 1 : 0);
 JS

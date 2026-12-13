@@ -31,7 +31,7 @@ async function appTodoistTaak(id) {
 }
 async function appVandaagActieDetail(req, res, a, rest) {
   res._app.stil = true;
-  const m = /^(\d{4}-\d{2}-\d{2})\/([1-9]\d?)$/.exec(rest);   // wv3710: ook de weekstapel (11…90)
+  const m = /^(\d{4}-\d{2}-\d{2})\/([1-9]\d{0,8})$/.exec(rest);   // wv3710: ook de weekstapel; wv4791: daglijst zonder maximum (geen praktische grens)
   if (!m) return appWeiger(res, 404, 'onbekend', 'actie-detail pad');
   const datum = m[1], positie = Number(m[2]);
   if (!appTeller('vjdetail', APP_VJ_DETAIL_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur; probeer het straks', 'grens details');

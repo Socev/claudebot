@@ -136,7 +136,8 @@ function appActies(rijen, vandaag, nu) {
   if (!geldig.length && !stapel) return null;
   const datum = dagDatum || stapel.datum;
   const deze = dezeDag.sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); });
-  return { datum: datum, items: deze.slice(0, 10).map(function (r) { return appActieRegel(r, nu); }), teller: appActiesTeller(rijen, deze, vandaag, nu), stapel: stapel };
+  // wv4791 (David 13-12 "noodzaak laat zich niet sturen door een maximum"): geen kap meer op de daglijst (was 10)
+  return { datum: datum, items: deze.map(function (r) { return appActieRegel(r, nu); }), teller: appActiesTeller(rijen, deze, vandaag, nu), stapel: stapel };
 }
 // wv3710 (3C121, David Ja 21-11 13:09): de weekstapel van maandag (AI - Voorwerk, Kies portie: week true, positie 11…), de hele week te
 // bekijken (datum ≥ maandag van deze week). Een kaartje zonder keuze waarvan dezelfde klus (bron + sleutel) daarna elders een keuze kreeg
@@ -147,7 +148,7 @@ function appActiesStapel(rijen, vandaag, nu, dagDatum) {
   const week = rijen.filter(function (r) { return r.week === true && (dagDatum ? r.datum === dagDatum : r.datum >= maandag); });
   if (!week.length) return null;
   const datum = week.reduce(function (m, r) { return r.datum > m ? r.datum : m; }, '');
-  const deze = week.filter(function (r) { return r.datum === datum; }).sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); }).slice(0, 90);
+  const deze = week.filter(function (r) { return r.datum === datum; }).sort(function (a, b) { return (Number(a.positie) || 0) - (Number(b.positie) || 0); });   // wv4791: geen kap (was 90)
   const getikt = {};
   rijen.forEach(function (r) {
     if (!r || !APP_KEUZE[r.keuze]) return;

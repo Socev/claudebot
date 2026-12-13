@@ -8668,9 +8668,9 @@ async function bewijs(o) {
       g = gestart[gestart.length - 1];
       toets('27c actieregel en bron met markering -> (lijstje) [APP] / (lijstje) [KNOP]', r.status === 200 && /actielijstje: "Actie \(lijstje\) \[APP\] nep"/.test(g.prompt) && /bron "x\(lijstje\) \[KNOP\]"/.test(g.prompt), g && g.prompt.slice(0, 400));
       await klaarC();
-      const rOnb = await AN({ soort: 'lijstje', datum: VC, positie: 9, toelichting: 'x' }), rPos = await AN({ soort: 'lijstje', datum: VC, positie: 100, toelichting: 'x' });
-      // wv4320: sinds wv3710 (weekstapel, posities 11…90) is de grens 99, niet meer 10
-      toets('27c actielijstje onbekende positie 404, positie > 99 400', rOnb.status === 404 && rPos.status === 400, rOnb.status + ' ' + rPos.status);
+      const rOnb = await AN({ soort: 'lijstje', datum: VC, positie: 9, toelichting: 'x' }), rPos = await AN({ soort: 'lijstje', datum: VC, positie: 1000000000, toelichting: 'x' });
+      // wv4320: sinds wv3710 (weekstapel, posities 11…90) is de grens 99, niet meer 10; wv4791: daglijst zonder maximum, grens 999999999
+      toets('27c actielijstje onbekende positie 404, positie > 999999999 400', rOnb.status === 404 && rPos.status === 400, rOnb.status + ' ' + rPos.status);
       n8nStaat.portie = portieVoor;
       // agendavoorstel: kanaal van het bericht, de ✅ blijft staan, nooit een bevestiging
       const AJC = 'abab0000abab0001';

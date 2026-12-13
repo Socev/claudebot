@@ -74,7 +74,7 @@ async function appVoorwerkKnop(body) {
 }
 async function appActieRoute(req, res, a, d) {
   const datum = String(d.datum || ''), positie = typeof d.positie === 'number' ? d.positie : NaN, keuze = String(d.keuze || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !Number.isInteger(positie) || positie < 1 || positie > 99 || !Object.hasOwn(APP_ACTIE_KEUZE, keuze)) return appWeiger(res, 400, 'ongeldige knop', 'actie velden');   // wv3710: weekstapel 11…90   // hasOwn: geen 'constructor'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !Number.isInteger(positie) || positie < 1 || positie > 999999999 || !Object.hasOwn(APP_ACTIE_KEUZE, keuze)) return appWeiger(res, 400, 'ongeldige knop', 'actie velden');   // wv3710: weekstapel 11…; wv4791: daglijst zonder maximum, groepen erna (geen praktische grens, Codex MOET 1)   // hasOwn: geen 'constructor'
   const tot = keuze === 'later_datum' ? String(d.tot || '') : '';
   // wv4132: Geef door met naam en weg; zonder aan en via de oude knop (7 dagen later, geen concept)
   let gd = null;

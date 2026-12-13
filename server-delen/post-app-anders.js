@@ -112,7 +112,7 @@ async function appAnders(req, res, reg, a, s, d) {
     }
   } else if (soort === 'lijstje') {
     const datum = String(d.datum || ''), positie = typeof d.positie === 'number' ? d.positie : NaN;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !Number.isInteger(positie) || positie < 1 || positie > 99) return appWeiger(res, 400, 'ongeldige knop', 'anders lijstje velden');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !Number.isInteger(positie) || positie < 1 || positie > 999999999) return appWeiger(res, 400, 'ongeldige knop', 'anders lijstje velden');   // wv4791: geen praktische grens (Codex MOET 1)
     let rijen;
     try { rijen = await appN8nRijen(APP_PORTIE_TABEL, null, APP_PORTIE_LEES); } catch (e) { logError('app-anders', e); return appWeiger(res, 503, 'het actielijstje is nu niet te lezen; probeer het zo opnieuw', 'anders lijstje lezen'); }
     const rij = rijen.find(function (r) { return r && r.datum === datum && Number(r.positie) === positie; });
