@@ -56,12 +56,14 @@ function appNuActies(acties) {
   lijsten.forEach(function (l) {
     l.items.forEach(function (x) {
       if (!x || APP_NU_NIET_HIER.indexOf(x.groep) >= 0) return;
+      // dezelfde taak in daglijst én weekstapel = één punt; ontdubbeld op de hele regel (met entiteit en termijn, Codex MOET 1), de
+      // daglijst eerst. Ook een afgehandelde daglijstregel telt mee, zodat zijn tweeling in de stapel niet als open terugkomt.
+      const dubbel = String(x.regel || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (gezien.has(dubbel)) return;
+      gezien.add(dubbel);
       const af = !x.knoppen;
       if (af && !(x.terug_ms > 0)) return;   // al afgehandeld of later gekozen: niet in de lijst (net gekozen: met Terug)
       const r = nuBlok().uitRegel(x.regel);
-      const dubbel = r.titel.toLowerCase();
-      if (gezien.has(dubbel)) return;
-      gezien.add(dubbel);
       uit.push({ sleutel: 'a:' + l.datum + ':' + x.positie, bron: 'actie', titel: r.titel, entiteit: r.entiteit, onder: r.onder,
         groep: null, waar: null, deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(x.hard || '')) ? x.hard : null,
         vraag: !!x.vraag, simpel: !x.vraag, af: af, datum: l.datum, actie: x });

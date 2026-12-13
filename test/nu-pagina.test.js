@@ -53,6 +53,8 @@ const ACTIES = function (v) {
       { positie: 11, regel: 'Geparkeerd maar nodig (Praktijk Proef, open; past niet meer in deze week)', hard: null, knoppen: true, groep: 'geparkeerd' },
       { positie: 12, regel: 'Socev doet het (OVIS, open)', hard: null, knoppen: true, groep: 'socev' },
       { positie: 13, regel: 'Betaal de heffing van november (Holding, uiterlijk 31-12)', hard: '2099-12-31', knoppen: true, groep: 'geparkeerd' },
+      { positie: 14, regel: 'Betaal de heffing van november (Praktijk Proef, uiterlijk 31-12)', hard: '2099-12-31', knoppen: true, groep: 'geparkeerd' },
+      { positie: 15, regel: 'Al gedaan iets (Privé, open)', hard: null, knoppen: true, groep: 'geparkeerd' },
     ] },
   };
 };
@@ -78,10 +80,12 @@ test('/app/nu: één lijst uit actielijstje + Voor jou, geen maximum, wachtend e
   assert.strictEqual(r.st, 200);
   const j = r.j, v = r.vandaag;
   const alle = sl(j.punten).concat(sl(j.overig));
-  assert.deepStrictEqual(alle.slice().sort(), ['a:' + v + ':1', 'a:' + v + ':11', 'a:' + v + ':2', 'a:' + v + ':5', 'a:' + v + ':6', 'k:1', 'k:2', 'k:3', 'k:5'].sort());
+  assert.deepStrictEqual(alle.slice().sort(), ['a:' + v + ':1', 'a:' + v + ':11', 'a:' + v + ':14', 'a:' + v + ':2', 'a:' + v + ':5', 'a:' + v + ':6', 'k:1', 'k:2', 'k:3', 'k:5'].sort());
   assert.ok(alle.indexOf('a:' + v + ':3') < 0, 'wacht op iemand niet');
   assert.ok(alle.indexOf('k:4') < 0, 'Socev zelf niet');
   assert.ok(alle.indexOf('a:' + v + ':13') < 0, 'dezelfde regel uit de stapel niet nog eens');
+  assert.ok(alle.indexOf('a:' + v + ':14') >= 0, 'zelfde titel bij een andere entiteit blijft (Codex MOET 1)');
+  assert.ok(alle.indexOf('a:' + v + ':15') < 0, 'stapel-tweeling van een afgehandelde daglijstregel komt niet als open terug');
   const p = {}; j.punten.concat(j.overig).forEach(function (x) { p[x.sleutel] = x; });
   assert.strictEqual(p['a:' + v + ':1'].bij, 'Holding');
   assert.strictEqual(p['a:' + v + ':1'].titel, 'Betaal de heffing van november');
@@ -98,7 +102,7 @@ test('/app/nu: één lijst uit actielijstje + Voor jou, geen maximum, wachtend e
   assert.strictEqual(j.praktijkdag, true);
   assert.strictEqual(j.praktijkdag_bron, 'rooster');
   assert.ok(j.kopjes && j.volgorde && j.ook);
-  assert.strictEqual(j.punten.length + j.overig.length, 9);
+  assert.strictEqual(j.punten.length + j.overig.length, 10);
   assert.strictEqual(j.fouten.length, 0);
 });
 
@@ -110,7 +114,7 @@ test('/app/nu: rit gaat voor; vandaag-punt staat in elk blok', async function ()
   assert.ok(s.indexOf('a:' + r.vandaag + ':6') >= 0, 'vandaag gaat mee');
   assert.ok(s.indexOf('k:2') < 0, 'pc-kaart niet in de rit');
   assert.strictEqual(r.j.ook.werk, r.j.overig.filter(function (p) { return p.blok === 'werk'; }).length);
-  assert.strictEqual(r.j.ook.werk, 6);
+  assert.strictEqual(r.j.ook.werk, 7);
 });
 
 test('/app/nu: praktijkdag uit de locatie als het rooster niet te lezen is; een bron weg = fout-regel, de rest blijft', async function () {
