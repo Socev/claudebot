@@ -211,7 +211,9 @@ async function appVjSeintTik(nu, terugvalM) {
         const dag = appVjDagVan(vandaag), ochtend = S.vjMoment.momentenVan(new Date(Date.UTC(Number(vandaag.slice(0, 4)), Number(vandaag.slice(5, 7)) - 1, Number(vandaag.slice(8, 10)))).getUTCDay())[0];
         besluit = S.vjMoment.seintBeslis({ moment: sm || { klok: '', praktijk: false, eerste: false }, nieuw: nieuw.length, termijn: termijn,
           verstuurd: st.dag === vandaag && Array.isArray(st.verstuurd) ? st.verstuurd : [], ochtend: String(ochtend[0]).padStart(2, '0') + ':' + String(ochtend[1]).padStart(2, '0') });
-        punt = appVjSeintPuntenZin(rb);
+        // Codex r2 MOET 1: staat er in het blok van nu niets open (alles hoort bij een ander blok), dan de eerste punten van de hele lijst;
+        // een termijn of een nieuwe kaart geeft zo altijd een melding
+        punt = appVjSeintPuntenZin(rb) || appVjSeintPuntenZin({ naam: 'Voor jou', punten: rb.punten.concat(rb.overig || []) });
         if (besluit.piep) zin = punt || zin;
         else zin = null;
         if (dag && dag.praktijkdag) besluit.praktijkdag = true;

@@ -373,3 +373,17 @@ test('Codex MOET 1: de knoproute van het actielijstje controleert de tekst_id ui
     assert.strictEqual(res.st, 200); assert.strictEqual(fetches.length, 2);
   } finally { globalThis.fetch = oud; }
 });
+
+test('Codex r2 MOET 1: niets open in het blok van nu, wel iets nieuws elders = toch een seintje met de punten van de hele lijst', async function () {
+  const alleenThuis = function () { return { datum: '2026-12-14', items: [{ positie: 3, regel: 'Haal het pakje op bij de winkel (Privé, open)', hard: null, knoppen: true, groep: 'week' }], stapel: null }; };
+  const kaarten = [{ id: 9, soort: 'doen', titel: 'Iets in de schuur', status: 'open', aangemaakt: '2026-12-14T09:00:00Z', groep: 'todo', waar: 'thuis' }];
+  const h = harnas({ klok: () => Z('2026-12-14T05:55:00Z'), rooster: () => 'ja', acties: alleenThuis, kaarten: () => kaarten });
+  try {
+    await h.vj.appVjDagTik(Z('2026-12-14T05:55:00Z'));
+    const r = await h.vj.appVjSeintTik(Z('2026-12-14T10:30:20Z'));
+    assert.strictEqual(r.reden, 'nieuw');
+    assert.strictEqual(h.pushes.length, 1);
+    assert.match(h.pushes[0].zin.zin, /^Voor jou, 2: /);
+    assert.strictEqual(h.pushes[0].zin.punten, true);
+  } finally { h.opruim(); }
+});
