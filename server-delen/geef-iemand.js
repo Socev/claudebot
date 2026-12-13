@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_ACTIES_PER_UUR, APP_ACTIE_KEUZE, APP_BEURTEN_PER_UUR, APP_CHATLOG_NIET, APP_KANALEN, APP_KNOP_RIJ_MAX, APP_KNOP_WACHT_MELD_MS, APP_PORTIE_LEES, APP_PORTIE_TABEL, APP_VOORWERK_KNOP_WF, DEFAULT_WS, appActies, appActiesNu, appChatLogVoor, appKlok, appKnopInRij, appKnopSleutel, appKort, appN8nRijen, appOntmasker, appRolOk, appStaat, appStartBeurt, appStuur, appTeller, appWebhookUrl, appWeiger, appYmd, appYmdPlus, jobs, logError } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): DL_LIJSTJE, KK_MOD, appSleutelMasker, dlVerwerkStil, kkVerwerkStil
+  // via S.<naam> (verandert of bestaat pas later in server.js): DL_LIJSTJE, KK_MOD, appActieRegel, appSha, appSleutelMasker, dlVerwerkStil, kkVerwerkStil
 // ── Geef door aan iemand (wv4132, besluitenpagina nr 449 = 3C149, David Ja 25-11-2026 22:05; review Een 9 - nachtwachters § F4) ──
 // Geef door kan sinds wv4132 een naam en een weg (mail/WhatsApp) meekrijgen. De tik gaat zoals altijd naar AI - Voorwerk-knoppen (met aan):
 // een actiepunt (actie_state) krijgt die eigenaar (weg uit Davids lijstje, Loopt nog › Wacht op anderen; de Actie-Bewaker volgt hem en legt
@@ -92,6 +92,16 @@ async function appActieRoute(req, res, a, d) {
   try { rijen = await appN8nRijen(APP_PORTIE_TABEL, null, APP_PORTIE_LEES); } catch (e) { logError('app-actie', e); return appWeiger(res, 503, 'het actielijstje is nu niet te lezen; probeer het zo opnieuw', 'actie lezen'); }
   const rij = rijen.find(function (r) { return r && r.datum === datum && Number(r.positie) === positie; });
   if (!rij || !/^[0-9a-f]{32}$/.test(String(rij.nonce || ''))) return appWeiger(res, 404, 'deze actie ken ik niet (meer); ververs je dag', 'actie onbekend');
+  // wv4793 (Codex MOET 1): uit de rit-ronde komt de tekst_id van de regel mee die David hoorde; hij moet op deze verse rij slaan (dezelfde
+  // datum, positie en regel), anders zou een tussentijds vervangen regel op die positie worden afgevinkt. Zonder tekst_id (de app) als vroeger.
+  if (d.tekst_id !== undefined) {
+    let tid = null;
+    try { tid = S.appSha('actie\n' + datum + '\n' + positie + '\n' + S.appActieRegel(rij, Date.now()).regel).slice(0, 8); } catch (e) { logError('app-actie', e); }
+    if (!/^[a-f0-9]{8}$/.test(String(d.tekst_id)) || tid !== d.tekst_id) {
+      res._app.reden = 'actie ' + keuze + ' ' + datum + '#' + positie + ' -> tekst gewijzigd';
+      return appStuur(res, 409, { ok: false, fout: 'deze actie is intussen veranderd; ververs je dag', tekst_gewijzigd: true });
+    }
+  }
   // wv456 verwees hier naar Telegram; sinds wv3909 (fase 1h, bouwplan § 4.2 punt 6) is Telegram geen noodingang meer: gewone taal
   if (!(await appRolOk())) return appWeiger(res, 409, 'Socev draait nu op de andere kant; probeer het zo opnieuw', 'rol passief');
   // wv452: message_id 0 = het lijstje ging alleen naar de app (geen Telegram-bericht om bij te werken); n8n toetst nonce en status zelf

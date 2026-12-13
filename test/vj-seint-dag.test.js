@@ -328,7 +328,7 @@ test('rit: woord gedaan op een actie = POST /app/actie gedaan; gewijzigde regel 
   assert.strictEqual(res.st, 200); assert.strictEqual(res.j.zin, 'Gedaan.');
   assert.strictEqual(aanroepen.length, 1);
   assert.strictEqual(aanroepen[0].fn, S.appActieRoute);
-  assert.deepStrictEqual(aanroepen[0].d, { datum: '2026-12-14', positie: 3, keuze: 'gedaan' });
+  assert.deepStrictEqual(aanroepen[0].d, { datum: '2026-12-14', positie: 3, keuze: 'gedaan', tekst_id: k.tekst_id });
   assert.strictEqual(audits[0].route, '/app/actie');
   res = { _tel: {} };
   await R.telKaartWoordRoute({}, res, { id: 'ow1', app_apparaat: 'app1' }, q({ id: '912345678', woord: 'gedaan', tekst_id: '00000000' }));
@@ -340,4 +340,36 @@ test('rit: woord gedaan op een actie = POST /app/actie gedaan; gewijzigde regel 
   await R.telKaartWoordRoute({}, res, { id: 'ow1', app_apparaat: 'app1' }, q({ id: '999999999', woord: 'gedaan', tekst_id: k.tekst_id }));
   assert.strictEqual(res.st, 409);                                                    // niet (meer) in het lijstje
   fs.rmSync(S.APP_DATA, { recursive: true, force: true });
+});
+
+test('Codex MOET 1: de knoproute van het actielijstje controleert de tekst_id uit de rit-ronde op de verse rij, vlak vóór n8n', async function () {
+  const sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+  const rijen = [{ datum: '2026-12-14', positie: 3, regel: 'Haal het pakje op bij de winkel (Privé, open)', nonce: 'b'.repeat(32), message_id: 0 }];
+  const fetches = [];
+  const keys = /const \{([^}]*)\} = S;/.exec(fs.readFileSync(path.join(ROOT, 'server-delen', 'geef-iemand.js'), 'utf8'))[1].split(',').map((x) => x.trim()).filter(Boolean);
+  const S = {}; keys.forEach((k) => { S[k] = undefined; });
+  Object.assign(S, {
+    APP_ACTIES_PER_UUR: 60, APP_ACTIE_KEUZE: { gedaan: 'g' }, APP_PORTIE_LEES: 'x', APP_PORTIE_TABEL: 't', appStaat: { tellers: {} },
+    appWeiger: (res, st, m) => { res.st = st; res.j = { ok: false, fout: m }; }, appStuur: (res, st, j) => { res.st = st; res.j = j; },
+    appTeller: () => true, appKnopSleutel: () => 'geheim', appN8nRijen: async () => rijen, appRolOk: async () => true, appYmd: ymdNL,
+    appWebhookUrl: async () => 'https://n8n.proef/webhook/knop', appKort: (t, n) => String(t).slice(0, n), logError: () => {},
+    appActies: () => null, appActiesNu: (a) => a,
+    appSha: sha, appActieRegel: (r) => ({ regel: String(r.regel) }), appSleutelMasker: (t) => t,
+    require: require, podMap: ROOT,
+  });
+  const G2 = require('../server-delen/geef-iemand.js')(S);
+  const oud = globalThis.fetch;
+  globalThis.fetch = async (url, o) => { fetches.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ uitkomst: 'ok', popup: 'Gedaan' }) }; };
+  try {
+    const goed = sha('actie\n2026-12-14\n3\nHaal het pakje op bij de winkel (Privé, open)').slice(0, 8);
+    let res = { _app: {} };
+    await G2.appActieRoute({}, res, { id: 'a' }, { datum: '2026-12-14', positie: 3, keuze: 'gedaan', tekst_id: 'deadbeef' });
+    assert.strictEqual(res.st, 409); assert.strictEqual(res.j.tekst_gewijzigd, true); assert.strictEqual(fetches.length, 0);
+    res = { _app: {} };
+    await G2.appActieRoute({}, res, { id: 'a' }, { datum: '2026-12-14', positie: 3, keuze: 'gedaan', tekst_id: goed });
+    assert.strictEqual(res.st, 200); assert.strictEqual(fetches.length, 1); assert.strictEqual(fetches[0].nonce, 'b'.repeat(32)); assert.strictEqual(fetches[0].keuze, 'g');
+    res = { _app: {} };
+    await G2.appActieRoute({}, res, { id: 'a' }, { datum: '2026-12-14', positie: 3, keuze: 'gedaan' });   // de app zelf: zonder tekst_id als vroeger
+    assert.strictEqual(res.st, 200); assert.strictEqual(fetches.length, 2);
+  } finally { globalThis.fetch = oud; }
 });

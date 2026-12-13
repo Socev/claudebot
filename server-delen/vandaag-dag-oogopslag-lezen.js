@@ -276,5 +276,5 @@ async function appVandaagRoute(req, res, a) {
     acties: appActiesNu(d.acties), concepten: d.concepten, voorwerk: d.voorwerk,
     fouten: d.fouten, bijgewerkt: new Date(d.op).toISOString(), dagplan: typeof S.dagplanStand === 'function' ? S.dagplanStand() : null });   // wv3906: vers, buiten de cache
 }
-  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagRoute, appWebhookUrl, appYmd, appYmdPlus };
+  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagRoute, appWebhookUrl, appYmd, appYmdPlus };
 };

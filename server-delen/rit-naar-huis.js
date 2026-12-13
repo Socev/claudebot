@@ -175,7 +175,7 @@ async function telKaartWoord(req, res, t, id, tid, woord, bron) {
   let u2;
   if (actie) {
     // wv4793: precies de knop Gedaan van het actielijstje (POST /app/actie); geen nieuwe route
-    u2 = await S.telViaApp(S.appActieRoute, [req, a, { datum: actie.datum, positie: actie.positie, keuze: 'gedaan' }]);
+    u2 = await S.telViaApp(S.appActieRoute, [req, a, { datum: actie.datum, positie: actie.positie, keuze: 'gedaan', tekst_id: tid }]);   // Codex MOET 1: tekst_id ook in de knoproute
     appAudit({ route: '/app/actie', m: 'ONDERWEG', status: u2.status, apparaat: a.id, reden: (bron === 'stem' ? 'stem' : 'tik') + ' via onderweg ' + t.id + ' (rit-ronde, actie): ' + (u2.reden || '') });
     if (u2.status === 200 && u2.j && u2.j.ok !== true && u2.j.uitkomst === 'al_afgehandeld') u2.j.ok = true;   // al afgevinkt = gedaan
   } else if (soort === 'besluit') {
