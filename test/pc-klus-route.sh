@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Toetst wv4810: de poort van /smal/pc-klus en /smal/pc-klus/stand (server-delen/smal-state-smal-sync.js smalPcKlus). Socev zet een
+# browserklus voor Davids werk-pc alleen in een beurt die David zelf begon; opdracht ≤ 4000 tekens; site uit de vaste lijst; geen beurtpas;
+# niet op de reservekant. Nep-script in plaats van mk-scripts/pc-klus/pc-klus.py (bestaat in CI niet); staat het echte script er wel,
+# dan ook één ronde ertegen in een tijdelijke map. Verzonnen toetsdata. Gebruik: bash test/pc-klus-route.sh
+set -u
+cd "$(dirname "$0")/.." || exit 1
+W=$(mktemp -d /tmp/pcklus-route.XXXXXX); trap 'rm -rf "$W"' EXIT
+cat > "$W/nep.py" <<'PY'
+import json, sys
+inv = sys.stdin.read()
+open(sys.argv[0] + '.log', 'a').write(json.dumps({'args': sys.argv[1:], 'stdin': inv}) + '\n')
+print(json.dumps({'ok': True, 'id': 'k202612141000abcd', 'args': sys.argv[1:]}))
+PY
+W="$W" node --no-warnings - <<'JS'
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), { spawn } = require('child_process');
+const W = process.env.W;
+let fouten = 0, goed = 0;
+function toets(naam, ok, extra) { if (ok) goed++; else fouten++; console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (!ok && extra !== undefined ? '  [' + JSON.stringify(extra).slice(0, 400) + ']' : '')); }
+function smalKind(cmd, args, invoer, maxMs, env) {
+  return new Promise((klaar) => { let uit = '', fout = ''; const k = spawn(cmd, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    k.stdout.on('data', (c) => { uit += c; }); k.stderr.on('data', (c) => { fout += c; });
+    k.on('close', (code) => klaar({ code, stdout: uit, stderr: fout })); k.stdin.end(invoer || ''); });
+}
+function laad(script, primair) {
+  process.env.PC_KLUS_SCRIPT = script;
+  delete require.cache[require.resolve('./server-delen/smal-state-smal-sync.js')];
+  const maak = require('./server-delen/smal-state-smal-sync.js');
+  const jobs = {}, agentsReg = {};
+  const S = new Proxy({ jobs, agentsReg, nu: () => Date.now(), rolPrimair: () => primair, podMap: process.cwd(), require, path, crypto, logError: () => {}, smalKind },
+    { get: (t, k) => (k in t ? t[k] : undefined) });
+  return { deel: maak(S), jobs, agentsReg };
+}
+(async function () {
+  const nep = path.join(W, 'nep.py'), log = nep + '.log';
+  const aanroepen = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+  const { deel, jobs, agentsReg } = laad(nep, true);
+  const r0 = deel.smalPcKlus;
+  toets('0 toetshaak smalPcKlus', typeof r0 === 'function');
+  if (typeof r0 !== 'function') { console.log('goed ' + goed + ', rood ' + fouten); process.exit(1); }
+  jobs.dv0001 = { status: 'running', app: { kanaal: 'hoofd', soort: 'bericht' } };
+  jobs.hb0001 = { status: 'running', chat_id: 'heartbeat' };
+  jobs.kn0001 = { status: 'running', app: { kanaal: 'hoofd', soort: 'knop', zelf: true } };
+  jobs.kl0001 = { status: 'done', app: { kanaal: 'hoofd', soort: 'bericht' } };
+  jobs.aaaaaaaaaaaaaaa1 = { status: 'running', agent: true }; agentsReg.aaaaaaaaaaaaaaa1 = { van_david: { beurt: 'dv0001', t: Date.now() } };
+  jobs.aaaaaaaaaaaaaaa2 = { status: 'running', agent: true }; agentsReg.aaaaaaaaaaaaaaa2 = {};
+  const goedeKlus = { opdracht: 'Zet de nieuwsbrief als concept klaar', site: 'mailchimp.com' };
+  let r;
+  for (const [beurt, naam] of [[undefined, 'zonder beurt'], ['hb0001', 'heartbeat/nachtronde'], ['kn0001', 'knopbeurt'], ['kl0001', 'afgelopen beurt'], ['aaaaaaaaaaaaaaa2', 'agent niet van David'], ['onbekend1', 'onbekende beurt']]) {
+    r = await r0('pc-klus', Object.assign({ beurt }, goedeKlus), {});
+    toets('1 weigert zonder David-beurt: ' + naam + ' (403), script niet aangeroepen', r.status === 403 && aanroepen().length === 0, r);
+  }
+  r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), { pas: { sessie: 'x', routes: ['pc-klus'] } });
+  toets('1 weigert een beurtpas (403)', r.status === 403 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: 'x', site: 'evil.example' }, {});
+  toets('2 weigert een onbekende site (403)', r.status === 403 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: 'x', site: 'login.mailchimp.com.evil.example' }, {});
+  toets('2 weigert een site die op mailchimp lijkt (403)', r.status === 403 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: 'a'.repeat(4001), site: 'mailchimp.com' }, {});
+  toets('3 weigert > 4000 tekens (413)', r.status === 413 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: '  ', site: 'mailchimp.com' }, {});
+  toets('3 weigert een lege opdracht (400)', r.status === 400 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus, { opdracht: 'a'.repeat(4000) }), {});
+  let a = aanroepen();
+  toets('4 Davids beurt, 4000 tekens: 200, script met zet --json, door socev', r.status === 200 && r.j.ok && a.length === 1 && a[0].args.join(' ') === 'zet --json' && JSON.parse(a[0].stdin).door === 'socev' && JSON.parse(a[0].stdin).opdracht.length === 4000, { r, a });
+  r = await r0('pc-klus', Object.assign({ beurt: 'aaaaaaaaaaaaaaa1', door: 'machinekamer' }, goedeKlus), {});
+  a = aanroepen();
+  toets('4 agent die David startte mag; door uit de body telt niet (socev)', r.status === 200 && a.length === 2 && JSON.parse(a[1].stdin).door === 'socev', { r, a: a[1] });
+  r = await r0('pc-klus', goedeKlus, { mk: true });
+  a = aanroepen();
+  toets('4 machinekamer (API_SECRET) mag zonder beurt, door machinekamer', r.status === 200 && a.length === 3 && JSON.parse(a[2].stdin).door === 'machinekamer', r);
+  r = await r0('pc-klus/stand', { id: 'k202612141000abcd' }, {});
+  a = aanroepen();
+  toets('5 stand zonder David-beurt mag (alleen lezen), met --id', r.status === 200 && a.length === 4 && a[3].args.join(' ') === 'stand --id k202612141000abcd', { r, a: a[3] });
+  r = await r0('pc-klus/stand', { id: '../x' }, {});
+  toets('5 stand weigert een vreemd id (400)', r.status === 400 && aanroepen().length === 4, r);
+  const res = laad(nep, false);
+  res.jobs.dv0001 = jobs.dv0001;
+  r = await res.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
+  toets('6 reservekant: 409', r.status === 409 && aanroepen().length === 4, r);
+  // weigering van het script komt met zijn eigen status terug
+  fs.writeFileSync(path.join(W, 'weiger.py'), 'import json,sys\nsys.stdin.read()\nprint(json.dumps({"ok":False,"status":409,"fout":"er loopt al een klus"}))\nsys.exit(2)\n');
+  const w = laad(path.join(W, 'weiger.py'), true); w.jobs.dv0001 = jobs.dv0001;
+  r = await w.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
+  toets('7 weigering van het script: zijn status (409) en fout, zonder status-veld', r.status === 409 && r.j.ok === false && /loopt al/.test(r.j.fout) && r.j.status === undefined, r);
+  const src = fs.readFileSync('server.js', 'utf8');
+  toets('8 SMAL_GRENS: pc-klus 3/uur, stand 30/uur', /'pc-klus': 3, 'pc-klus\/stand': 30/.test(src));
+  // echt script (alleen op de pod)
+  const echt = '/opt/data/mk-scripts/pc-klus/pc-klus.py';
+  if (fs.existsSync(echt)) {
+    process.env.PC_KLUS_MAP = path.join(W, 'map'); process.env.PC_KLUS_REG = path.join(W, 'reg');
+    // smalKind krijgt een kale env: de tijdelijke mappen gaan mee via een omhulsel
+    fs.writeFileSync(path.join(W, 'echt.py'), 'import os, sys\nos.environ.update(PC_KLUS_MAP=' + JSON.stringify(process.env.PC_KLUS_MAP) + ', PC_KLUS_REG=' + JSON.stringify(process.env.PC_KLUS_REG) + ')\nos.execvp("python3", ["python3", ' + JSON.stringify(echt) + '] + sys.argv[1:])\n');
+    const e2 = laad(path.join(W, 'echt.py'), true); e2.jobs.dv0001 = jobs.dv0001;
+    r = await e2.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
+    const id = r.j && r.j.id;
+    toets('9 echt script: klus in in/<id>.json', r.status === 200 && fs.existsSync(path.join(W, 'map', 'in', id + '.json')), r);
+    r = await e2.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
+    toets('9 echt script: tweede klus terwijl de eerste wacht = 409', r.status === 409, r);
+    r = await e2.deel.smalPcKlus('pc-klus/stand', { id }, {});
+    toets('9 echt script: stand = wacht', r.status === 200 && r.j.klussen[0].status === 'wacht', r);
+  } else console.log('(echt script niet aanwezig: ronde 9 overgeslagen)');
+  console.log('goed ' + goed + ', rood ' + fouten);
+  process.exit(fouten ? 1 : 0);
+})();
+JS

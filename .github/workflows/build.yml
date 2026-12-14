@@ -1084,6 +1084,10 @@ jobs:
       - name: "tel-koppeling via de loper (wv886)"
         if: ${{ !cancelled() }}
         run: bash test/tel-loper-koppel.sh
+      # wv4810: /smal/pc-klus (Socev zet een browserklus voor de werk-pc) alleen in Davids eigen beurt; site-lijst, ≤ 4000 tekens, geen beurtpas.
+      - name: "pc-klus-route (wv4810, Socev-klus op de werk-pc)"
+        if: ${{ !cancelled() }}
+        run: bash test/pc-klus-route.sh
 
       - uses: docker/login-action@v3
         with:
