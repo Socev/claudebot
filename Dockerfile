@@ -313,6 +313,9 @@ COPY pdf-lezer.js /app/release-bootstrap/pdf-lezer.js
 COPY openai-hulp.js /app/release-bootstrap/openai-hulp.js
 COPY facturen-kaart.js /app/release-bootstrap/facturen-kaart.js
 COPY omzet.js omzet-huisstijl.js xlsx-schrijver.js /app/release-bootstrap/
+# wv4807 (14-12-2026): server-delen/ (wv4733/wv4744, 9-12) is verplicht — server.js laadt de kerndelen met laadDeel en stopt als er een
+# ontbreekt. Zonder deze regel start een vers volume (bootstrap) niet: rooktest fail-hard rood sinds run 1358.
+COPY server-delen/ /app/release-bootstrap/server-delen/
 
 COPY server.js /app/server.js
 COPY telegram-reader.js /app/telegram-reader.js
