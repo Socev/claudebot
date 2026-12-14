@@ -96,7 +96,7 @@ async function smalSyncFouten() {
 async function smalActie(actie, d, wie) {
   wie = wie || {};
   if (actie === 'publiceer' || actie === 'publiceer/intrekken') return smalPubliceer(actie, d, wie);   // wv4759
-  if (actie === 'pc-klus' || actie === 'pc-klus/stand') return smalPcKlus(actie, d, wie);   // wv4810
+  if (actie === 'pc-klus' || actie === 'pc-klus/stand' || actie === 'pc-klus/stop') return smalPcKlus(actie, d, wie);   // wv4810, stop wv4815
   if (actie === 'state') return smalStateActie(d, wie);
   if (actie === 'sync-fouten') return smalSyncFouten();
   if (actie === 'zorgdata') return smalZorgdataActie(d, wie);
@@ -370,32 +370,37 @@ async function smalPubliceer(actie, d, wie) {
   const r = actie === 'publiceer' ? await docsDelen.socevPubliceer(d) : await docsDelen.socevIntrekken(d);
   return { status: r.status, j: r.j };
 }
-// ── wv4810: /smal/pc-klus en /smal/pc-klus/stand — Socev zet op Davids verzoek een browserklus klaar voor zijn werk-pc ──
+// ── wv4810: /smal/pc-klus en /smal/pc-klus/stand — Socev zet op Davids verzoek een klus klaar voor zijn werk-pc ──
+// wv4815 (v2, David 14-12: "willekeurige Computer Use, net als Claude Desktop"): geen sitelijst meer; de pc bedient het hele bureaublad en de
+// grenzen (laatste klik is van David, Stop, David aan de pc, geen terminals/wachtwoorden) zitten op de pc in socev_bureaublad.py.
+// /smal/pc-klus/stop {id}: zet in/<id>.stop; de pc breekt de klus af (stoppen mag altijd, ook zonder David-beurt).
 // Ontwerp: 01_Ontwikkeling/Socev-handen op de werk-pc - ontwerp (14-12-2026).md (Codex-review MOET 5). De wachtrij is de Syncthing-map
 // /opt/data/pc-klussen (0700, alleen uid claude, gedeeld met alleen de werk-pc); de pod schrijft via mk-scripts/pc-klus/pc-klus.py (één
 // uitvoering voor machinekamer en route; grenzen daar: 1 open klus, 3/uur, 10/dag). ZET alleen in een beurt die David zelf begon
 // (publiceerBeurtVanDavid, zoals publiceren) of door de machinekamer; nooit met een beurtpas, nooit vanaf de reservekant. Opdracht ≤ 4000
-// tekens en site uit PC_KLUS_SITES worden hier al geweigerd (de pc toetst de site nog eens tegen zijn eigen lijst). STAND leest alleen.
+// tekens wordt hier al geweigerd. STAND leest alleen.
 const PC_KLUS_SCRIPT = process.env.PC_KLUS_SCRIPT || '/opt/data/mk-scripts/pc-klus/pc-klus.py';
-const PC_KLUS_SITES = ['mailchimp.com'];
 const PC_KLUS_MAX = 4000;
 async function smalPcKlus(actie, d, wie) {
   if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen pc-klus' } };
   if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; pc-klussen kunnen straks weer' } };
   const env = { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'C.UTF-8' };
   let args, invoer = '';
+  const idFout = { status: 400, j: { ok: false, fout: 'id heeft de vorm k<12 cijfers><4 hex>' } };
+  const goedId = function (x) { return typeof x === 'string' && /^k\d{12}[0-9a-f]{4}$/.test(x); };
   if (actie === 'pc-klus/stand') {
     args = [PC_KLUS_SCRIPT, 'stand'];
-    if (d.id !== undefined) { if (typeof d.id !== 'string' || !/^k\d{12}[0-9a-f]{4}$/.test(d.id)) return { status: 400, j: { ok: false, fout: 'id heeft de vorm k<12 cijfers><4 hex>' } }; args.push('--id', d.id); }
+    if (d.id !== undefined) { if (!goedId(d.id)) return idFout; args.push('--id', d.id); }
+  } else if (actie === 'pc-klus/stop') {
+    if (!goedId(d.id)) return idFout;
+    args = [PC_KLUS_SCRIPT, 'stop', '--id', d.id, '--door', wie.mk ? 'machinekamer' : 'socev'];
   } else {
     if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een pc-klus kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN); nooit vanuit een nachtronde, mail of rapport' } };
     if (typeof d.opdracht !== 'string' || !d.opdracht.trim()) return { status: 400, j: { ok: false, fout: 'opdracht ontbreekt' } };
     if (d.opdracht.trim().length > PC_KLUS_MAX) return { status: 413, j: { ok: false, fout: 'opdracht te lang (max ' + PC_KLUS_MAX + ' tekens); zet lange tekst in een bijlage (vaultpad)' } };
-    const site = String(d.site || '').trim().toLowerCase();
-    if (PC_KLUS_SITES.indexOf(site) < 0) return { status: 403, j: { ok: false, fout: 'site niet toegestaan; alleen: ' + PC_KLUS_SITES.join(', ') } };
     if (d.bijlage !== undefined && (typeof d.bijlage !== 'string' || d.bijlage.length > 400)) return { status: 400, j: { ok: false, fout: 'bijlage = één vaultpad' } };
     args = [PC_KLUS_SCRIPT, 'zet', '--json'];
-    invoer = JSON.stringify({ opdracht: d.opdracht, site: site, bijlage: d.bijlage || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
+    invoer = JSON.stringify({ opdracht: d.opdracht, bijlage: d.bijlage || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
   }
   const r = await smalKind('python3', args, invoer, 30000, env);
   let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
