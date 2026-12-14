@@ -598,7 +598,7 @@ process.stdout.write(JSON.stringify({ type: 'result', is_error: false, usage: { 
     }
     {
       // wv740: eigen uurteller per sleutel — de machinekamer (API_SECRET) kan Socevs teller niet opmaken
-      const t1 = ssrc.indexOf('function smalTel('), t2 = ssrc.indexOf('function smalRoute(');
+      const t1 = ssrc.indexOf('function smalTel('), t2 = ssrc.indexOf('\n}\n', t1) + 3;   // wv4807: alleen smalTel zelf (sinds wv4759 staat het publiceer-blok vóór smalRoute)
       const gr = /const SMAL_GRENS = \{[^\n}]*\};/.exec(ssrc)[0];
       const c = { Date };
       vm.createContext(c);
