@@ -33,9 +33,9 @@ t('pin: tegenpartij = eerste bankregel, omschrijving = rest', r.regels[2].tegenp
 const v = P.maakAfschrift(inv({ vanaf: '2026-08-11' }));
 const av = L.leesMt940(v.mt940).afschriften[0];
 t('vanaf: eerdere post in het beginsaldo, :60F: op de dag ervoor', v.ok && av.posten.length === 3 && av.begin.centen === 104900 && av.begin.datum === '2026-08-10' && av.sluit, av);
-t('vanaf zonder profiel genegeerd', (() => { const x = P.maakAfschrift(inv({ vanaf: '2026-08-11', profiel: undefined })); return !x.ok || L.leesMt940(x.mt940).afschriften[0].posten.length === 4; })());
+t('vanaf zonder profiel genegeerd', (() => { const x = P.maakAfschrift(inv({ vanaf: '2026-08-11', profiel: undefined })); return x.ok === true && L.leesMt940(x.mt940).afschriften[0].posten.length === 4; })());
 t('profiel ongeldig geweigerd', P.maakAfschrift(inv({ profiel: { kort: 'x', naam: 'y', bic: 'Z' } })).ok === false);
 const z = P.maakAfschrift(inv({ profiel: undefined }));
-t('zonder profiel: ABN-kop zoals altijd', z.ok === false || /^ABNANL2A\r\n940\r\nABNANL2A\r\n:20:ABN AMRO BANK NV\r\n/.test(z.mt940), z.reden);
+t('zonder profiel: ABN-kop zoals altijd', z.ok === true && /^ABNANL2A\r\n940\r\nABNANL2A\r\n:20:ABN AMRO BANK NV\r\n/.test(z.mt940), z.reden);
 console.log('\n' + g + ' groen, ' + f + ' rood'); process.exit(f ? 1 : 0);
 JS
