@@ -1823,9 +1823,13 @@ function zakAfInstel(a, rekeningen) {
   metaZet(a, ZAK_AF_META, JSON.stringify(uit));
   return Object.keys(uit);
 }
+// Codex ronde 2: ook een hash over alle (datum, bedrag in centen), gesorteerd — een post die van maand verschuift of twee compenserende
+// wijzigingen veranderen aantal en som niet, de hash wel. (Omschrijvingen tellen niet: die veranderen geen saldo.)
 function zakVoorAnker(a, rek, dag) {
-  const l = a.db.prepare('SELECT t.bedrag FROM transacties t WHERE t.rek = ? AND ' + POT_BOEKT + ' AND t.datum IS NOT NULL AND t.datum <= ?').all(rek, dag);
-  return { voor_anker_aantal: l.length, voor_anker_centen: l.reduce(function (s, r) { return s + Math.round(Number(r.bedrag) * 100); }, 0) };
+  const l = a.db.prepare('SELECT t.datum, t.bedrag FROM transacties t WHERE t.rek = ? AND ' + POT_BOEKT + ' AND t.datum IS NOT NULL AND t.datum <= ?').all(rek, dag);
+  const paren = l.map(function (r) { return r.datum + '|' + Math.round(Number(r.bedrag) * 100); }).sort();
+  return { voor_anker_aantal: l.length, voor_anker_centen: l.reduce(function (s, r) { return s + Math.round(Number(r.bedrag) * 100); }, 0),
+    voor_anker_hash: crypto.createHash('sha256').update(paren.join('\n')).digest('hex') };
 }
 function zakRekVan(a, iban) {
   const ib = ibanNorm(iban);
@@ -1874,7 +1878,7 @@ function zakSaldi(a, kort) {
   const controle = { bron: 'anker', sluit: null, peildatum: null, bank_centen: null, anker_centen_op_peildatum: null };
   // posten t/m de ankerdag gelijk aan het moment van instellen? (zonder vingerafdruk: oude instelling, opnieuw instellen)
   const va = zakVoorAnker(a, rk.rek, cfg.anker_dag);
-  if (!Number.isInteger(cfg.voor_anker_aantal) || va.voor_anker_aantal !== cfg.voor_anker_aantal || va.voor_anker_centen !== cfg.voor_anker_centen) {
+  if (!Number.isInteger(cfg.voor_anker_aantal) || typeof cfg.voor_anker_hash !== 'string' || va.voor_anker_aantal !== cfg.voor_anker_aantal || va.voor_anker_centen !== cfg.voor_anker_centen || va.voor_anker_hash !== cfg.voor_anker_hash) {
     Object.assign(controle, { bron: 'voor_anker', sluit: false, voor_anker: { nu: va, ingesteld: { voor_anker_aantal: cfg.voor_anker_aantal, voor_anker_centen: cfg.voor_anker_centen } } });
     return { rk: rk, cfg: cfg, rijen: rijen, posten: posten, eindVan: eindVan, controle: controle };
   }

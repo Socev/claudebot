@@ -87,6 +87,13 @@ t('post vóór het anker weg: geen afschrift, reden noemt de ankerdag', /posten 
 t('post vóór het anker weg: geen saldo in het scherm', A.zakAfschriftMaanden(a, 'PRF').saldo.bron === 'sluit_niet');
 a.db.prepare("UPDATE transacties SET vervangen_door = NULL WHERE sleutel = 's2'").run();
 t('post terug: sluit weer', A.zakSaldi(a, 'PRF').controle.sluit === true);
+a.db.prepare("UPDATE transacties SET datum = '2026-10-01' WHERE sleutel = 's4'").run();   // bankkosten 30-9 → 1-10 (aantal en som gelijk)
+t('post vóór het anker van datum verschoven (aantal en som gelijk): sluit niet', A.zakSaldi(a, 'PRF').controle.sluit === false);
+a.db.prepare("UPDATE transacties SET datum = '2026-09-30' WHERE sleutel = 's4'").run();
+a.db.prepare("UPDATE transacties SET bedrag = -21.50 WHERE sleutel = 's2'").run(); a.db.prepare("UPDATE transacties SET bedrag = 51.00 WHERE sleutel = 's3'").run();   // compenserend
+t('twee compenserende bedragwijzigingen vóór het anker: sluit niet', A.zakSaldi(a, 'PRF').controle.sluit === false);
+a.db.prepare("UPDATE transacties SET bedrag = -20.50 WHERE sleutel = 's2'").run(); a.db.prepare("UPDATE transacties SET bedrag = 50.00 WHERE sleutel = 's3'").run();
+t('alles terug: sluit weer', A.zakSaldi(a, 'PRF').controle.sluit === true);
 const cfg0 = A.zakAfInstelling(a); delete cfg0.PRF.voor_anker_aantal; A.metaZet(a, 'zak_afschrift_rekeningen', JSON.stringify(cfg0));
 t('instelling zonder vingerafdruk (van vóór deze toets): sluit niet', A.zakSaldi(a, 'PRF').controle.sluit === false);
 console.log('\n' + g + ' groen, ' + f + ' rood'); process.exit(f ? 1 : 0);
