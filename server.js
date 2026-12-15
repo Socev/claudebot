@@ -4531,7 +4531,7 @@ function zakAfSaldoApp(x) {
   const c = x && Number.isInteger(x.centen) ? x.centen / 100 : null;
   return { kort: String(x && x.kort || '').slice(0, 8), naam: String(x && x.naam || '').slice(0, 80), saldo: c, peildatum: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.peildatum || '')) ? x.peildatum : null,
     bron: ['bank', 'berekend', 'sluit_niet', 'geen', 'fout'].indexOf(x && x.bron) >= 0 ? x.bron : 'geen', opgehaald: typeof (x && x.opgehaald) === 'string' ? x.opgehaald : null,
-    reden: x && (x.bron === 'sluit_niet' || x.bron === 'fout') && typeof x.reden === 'string' ? x.reden.slice(0, 300) : undefined };   // Davids eigen scherm: bedrag niet maskeren (Codex ZOU 2)
+    reden: x && (x.bron === 'sluit_niet' || x.bron === 'fout') && typeof x.reden === 'string' ? x.reden.slice(0, 300) : undefined };   // Davids eigen scherm: bedrag volledig tonen (Codex ZOU 2)
 }
 async function appZakSaldi(req, res, a) {
   res._app.reden = 'afschriften-saldi';
