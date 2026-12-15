@@ -1793,6 +1793,123 @@ function zakDatahubInvoer(a, iban, van) {
   }) };
 }
 
+// ── wv4831: SLOEL en kostenmaatschap (ING, business-koppeling; zakelijk.sqlite) — saldo en maandafschriften (App Afschriften) ────────
+// ING geeft geen saldo per post. Het saldo per dag wordt teruggerekend vanaf een vast anker: het eindsaldo van één dag uit Davids eigen
+// ING-export (gemeten 15-12-2026: koppeling = export op de overlap, SLOEL 79/79, KM 300/300). Het geboekte banksaldo dat de bank-ronde
+// sinds wv4831 ophaalt (tabel saldo, alleen in dit bestand) is de kruiscontrole: anker + posten tot de peildatum moet op de cent gelijk
+// zijn aan het banksaldo. Sluit het niet (er ontbreekt een post, of het anker klopt niet meer), dan géén afschrift: nooit gokken.
+// Instelling per rekening (meta zak_afschrift_rekeningen, alleen via de CLI van de machinekamer): {KORT: {iban, naam, anker_dag, anker_centen}}.
+const ZAK_AF_META = 'zak_afschrift_rekeningen';
+function zakAfInstelling(a) {
+  let j = null;
+  try { j = JSON.parse(metaLees(a, ZAK_AF_META) || '{}'); } catch (e) { j = null; }
+  return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+}
+function zakAfInstel(a, rekeningen) {
+  if (!rekeningen || typeof rekeningen !== 'object' || Array.isArray(rekeningen)) throw new Error('rekeningen: {KORT: {iban, naam, anker_dag, anker_centen}}');
+  const uit = {};
+  Object.keys(rekeningen).forEach(function (k) {
+    const r = rekeningen[k] || {}, ib = ibanNorm(r.iban);
+    if (!/^[A-Z]{2,8}$/.test(k) || k === 'POT') throw new Error('kort: 2-8 hoofdletters, niet POT');
+    if (!/^NL\d{2}[A-Z]{4}\d{10}$/.test(ib || '')) throw new Error(k + ': geen NL-IBAN');
+    if (typeof r.naam !== 'string' || r.naam.trim().length < 2 || r.naam.length > 80) throw new Error(k + ': naam 2-80 tekens');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.anker_dag || '')) || !Number.isInteger(r.anker_centen)) throw new Error(k + ': anker_dag JJJJ-MM-DD en anker_centen (geheel getal)');
+    zakRekVan(a, ib);   // de rekening moet in de zakelijke database staan
+    uit[k] = { iban: ib, naam: r.naam.trim(), anker_dag: r.anker_dag, anker_centen: r.anker_centen };
+  });
+  metaZet(a, ZAK_AF_META, JSON.stringify(uit));
+  return Object.keys(uit);
+}
+function zakRekVan(a, iban) {
+  const ib = ibanNorm(iban);
+  const rk = a.db.prepare('SELECT rek, iban, laatst_gezien FROM rekeningen').all().filter(function (r) { return ibanNorm(r.iban) === ib; });
+  if (rk.length !== 1) throw new Error(rk.length ? 'rekening staat meer dan eens in de zakelijke database' : 'rekening staat niet in de zakelijke database');
+  return rk[0];
+}
+// Het geboekte saldo per rekening (bank-lezer haalSaldo in de vaste ronde); eigen tabel, aangemaakt bij het eerste gebruik.
+function zakSaldoTabel(a) { a.db.exec('CREATE TABLE IF NOT EXISTS saldo (rek TEXT PRIMARY KEY, json TEXT, opgehaald TEXT)'); }
+function zakSaldoZet(a, rek, simpel, nu) { zakSaldoTabel(a); a.db.prepare('INSERT OR REPLACE INTO saldo (rek, json, opgehaald) VALUES (?, ?, ?)').run(rek, JSON.stringify(simpel), nu); }
+function zakSaldoLees(a, rek) {
+  zakSaldoTabel(a);
+  const r = a.db.prepare('SELECT json, opgehaald FROM saldo WHERE rek = ?').get(rek);
+  if (!r) return null;
+  let j = null; try { j = JSON.parse(r.json); } catch (e) { j = null; }
+  return j && typeof j.geboekt === 'number' ? Object.assign({}, j, { opgehaald: r.opgehaald }) : null;
+}
+function amsDag(iso) { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }) : null; }
+// Alle geboekte posten met hun teruggerekende saldo_na (binnen een dag oplopend in nr-volgorde) en de kruiscontrole.
+// → { rk, cfg, rijen, posten, eindVan, controle: { bron: 'bank'|'anker', sluit: true|false|null, peildatum, bank_centen, anker_centen_op_peildatum } }
+function zakSaldi(a, kort) {
+  const cfg = zakAfInstelling(a)[kort];
+  if (!cfg) throw new Error('rekening ' + kort + ' is niet ingesteld voor afschriften');
+  const rk = zakRekVan(a, cfg.iban);
+  const rijen = a.db.prepare('SELECT t.nr, t.sleutel, t.datum, t.bedrag, t.tegenpartij, t.tegen_iban, t.omschrijving, t.ruwe_json FROM transacties t WHERE t.rek = ? AND ' + POT_BOEKT +
+    ' AND t.datum IS NOT NULL ORDER BY t.datum, t.nr').all(rk.rek);
+  if (!rijen.length) throw new Error('nog geen posten');
+  const c = function (x) { return Math.round(Number(x) * 100); };
+  const somDag = {};
+  rijen.forEach(function (r) { somDag[r.datum] = (somDag[r.datum] || 0) + c(r.bedrag); });
+  const dagen = Object.keys(somDag).sort();
+  // eindsaldo van een willekeurige dag d (ook een dag zonder posten) vanaf het anker
+  const eindOp = function (d) {
+    let s = cfg.anker_centen;
+    if (d >= cfg.anker_dag) dagen.forEach(function (x) { if (x > cfg.anker_dag && x <= d) s += somDag[x]; });
+    else dagen.forEach(function (x) { if (x > d && x <= cfg.anker_dag) s -= somDag[x]; });
+    return s;
+  };
+  const eindVan = {}; dagen.forEach(function (d) { eindVan[d] = eindOp(d); });
+  const posten = [];
+  dagen.forEach(function (d) {
+    let sd = eindVan[d] - somDag[d];
+    rijen.forEach(function (r) { if (r.datum === d) { sd += c(r.bedrag); posten.push(zakAfschriftPost(r, sd)); } });
+  });
+  const sb = zakSaldoLees(a, rk.rek);
+  const controle = { bron: 'anker', sluit: null, peildatum: null, bank_centen: null, anker_centen_op_peildatum: null };
+  if (sb) {
+    const pd = /^\d{4}-\d{2}-\d{2}$/.test(String(sb.peildatum || '')) ? sb.peildatum : amsDag(sb.peildatum) || amsDag(sb.opgehaald);
+    const verwacht = pd ? eindOp(pd) : null;
+    Object.assign(controle, { bron: 'bank', peildatum: pd, bank_centen: c(sb.geboekt), anker_centen_op_peildatum: verwacht, sluit: verwacht !== null && verwacht === c(sb.geboekt), opgehaald: sb.opgehaald });
+  }
+  return { rk: rk, cfg: cfg, rijen: rijen, posten: posten, eindVan: eindVan, controle: controle };
+}
+// Zelfde vorm als stap 1 (mk-scripts/wv4830/maak-zak.js): bankregels, ING-banksoort, geen transactiecode (ING levert geen ABN-code).
+function zakAfschriftPost(r, saldoCenten) {
+  let j = null;
+  try { j = r.ruwe_json ? JSON.parse(r.ruwe_json) : null; } catch (e) { j = null; }
+  let rl = j && Array.isArray(j.remittance_information) ? j.remittance_information.map(function (x) { return String(x == null ? '' : x).slice(0, 200); }).slice(0, 40) : [];
+  if (!rl.length) rl = [String(r.omschrijving || '').slice(0, 500)];
+  return { nr: r.nr, sleutel: r.sleutel == null ? null : String(r.sleutel), datum: r.datum, bedrag: r.bedrag, saldo_na: saldoCenten / 100, tegenpartij: r.tegenpartij, tegen_iban: r.tegen_iban,
+    regels: rl, code: null, soort_bank: j && j.bank_transaction_code && typeof j.bank_transaction_code.description === 'string' ? j.bank_transaction_code.description : null, categorie: null };
+}
+function zakNiet(ctl) {
+  return 'saldo sluit niet op het anker: het banksaldo van ' + ctl.peildatum + ' wijkt ' + ((ctl.bank_centen - ctl.anker_centen_op_peildatum) / 100).toFixed(2) +
+    ' af van het teruggerekende saldo (ontbreekt er een post, of is het anker verouderd?); geen afschrift tot dat is uitgezocht';
+}
+// Invoer voor pot-afschrift.js maakAfschrift (met profiel). Weigert (Error) als de kruiscontrole met het banksaldo niet sluit.
+function zakAfschriftInvoer(a, kort, maand) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(maand || ''))) throw new Error('maand: JJJJ-MM');
+  const z = zakSaldi(a, kort);
+  if (z.controle.sluit === false) { const e = new Error(zakNiet(z.controle)); e.sluitNiet = true; throw e; }
+  const inM = z.posten.filter(function (p) { return p.datum.slice(0, 7) === maand; });
+  const vd = z.posten.filter(function (p) { return p.datum < maand + '-01'; }).map(function (p) { return p.datum; }).pop();
+  const ankerNL = z.cfg.anker_dag.split('-').reverse().join('-');
+  return { rek: z.rk.rek, rekening: { iban: ibanNorm(z.rk.iban), valuta: 'EUR' }, maand: maand, posten: inM, voorDag: vd ? z.posten.filter(function (p) { return p.datum === vd; }) : [],
+    eersteMaand: z.rijen[0].datum.slice(0, 7), laatstGezien: z.rk.laatst_gezien, nieuwstePost: z.rijen[z.rijen.length - 1].datum, vandaag: vandaag(), eigenIbans: [],
+    profiel: { kort: kort, naam: z.cfg.naam, bank: 'ING', bic: 'INGBNL2A', anker: 'het saldo uit de ING-export van ' + ankerNL }, controle: z.controle };
+}
+// Maanden met aantal posten (geen bedragen of namen) en het saldo voor Davids scherm: het banksaldo als de kruiscontrole sluit, anders
+// (nog geen banksaldo) het teruggerekende saldo van de laatste post; sluit het niet, dan geen saldo maar de reden.
+function zakAfschriftMaanden(a, kort) {
+  const z = zakSaldi(a, kort), n = new Map();
+  z.rijen.forEach(function (r) { const m = r.datum.slice(0, 7); n.set(m, (n.get(m) || 0) + 1); });
+  const eerste = z.rijen[0].datum.slice(0, 7), nu = vandaag().slice(0, 7), uit = [];
+  for (let m = eerste; m <= nu; m = plusMaanden(m + '-01', 1).slice(0, 7)) uit.push({ maand: m, aantal: n.get(m) || 0 });
+  const laatste = z.rijen[z.rijen.length - 1].datum, ctl = z.controle;
+  const saldo = ctl.sluit === false ? { centen: null, peildatum: ctl.peildatum, bron: 'sluit_niet', reden: zakNiet(ctl) }
+    : ctl.sluit === true ? { centen: ctl.bank_centen, peildatum: ctl.peildatum, bron: 'bank' } : { centen: z.eindVan[laatste], peildatum: laatste, bron: 'berekend' };
+  return { rek: z.rk.rek, kort: kort, naam: z.cfg.naam, eerste_maand: eerste, nieuwste_post: laatste, vandaag: vandaag(), maanden: uit, saldo: saldo };
+}
+
 function stand(a) {
   const db = a.db;
   const per = db.prepare('SELECT r.rek, r.bron, r.status, r.eigenaar, r.eigenaar_herkomst, count(t.nr) n, min(t.datum) van, max(t.datum) tot, sum(t.ruwe_json IS NOT NULL) ruw' +
@@ -1828,5 +1945,5 @@ function stand(a) {
 }
 
 module.exports = { open, rekeningWeergave, rekId, rekVanId, vanWieKeuzes, vanWieKinderen, vanWieKinderenZet, labelsLees, REK_KOLOMMEN, rekeningenSync, markeerOntkoppeld, bij, historieBij, HIST_MARGE, migreerCache, verrijk, verrijkAlsVuil, aiOpen, aiZet, corrigeer, herstel, regelUit, zoek, maand, internLijst, abonnementen, vasteLasten, stroom, stand, maskerZet,
-  zakelijkZet, zakelijkeIbans, potRekeningen, potOverzicht, potCategorie, potAfschriftInvoer, potAfschriftMaanden, potDatahubInvoer, zakDatahubInvoer, metaLees, metaZet, isAfgescheiden, POT, CAT_POT, LET_OP_POT,
+  zakelijkZet, zakelijkeIbans, potRekeningen, potOverzicht, potCategorie, potAfschriftInvoer, potAfschriftMaanden, potDatahubInvoer, zakDatahubInvoer, zakAfInstelling, zakAfInstel, zakSaldoZet, zakSaldoLees, zakSaldi, zakAfschriftInvoer, zakAfschriftMaanden, metaLees, metaZet, isAfgescheiden, POT, CAT_POT, LET_OP_POT,
   categorieen, externeRekeningen, woordSleutel, groepSleutel, maskeer, reeksenBereken, vastePosten, rijenVan, rijHoort, paypalStap, paypalNaam, ppTitel, rijTekst, archiefStart, machtigingVan, naamNorm, CAT_UIT, CAT_IN, CAT_OVER, TYPES, EIGENAREN, EXTERN, LET_OP_EXTERN, SCHEMA_VERSIE };

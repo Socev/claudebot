@@ -398,6 +398,15 @@ function zakOpen() {
   zakObj = { A: A, a: A.open(BANK_DIR, 'zakelijk.sqlite') };
   return zakObj;
 }
+// wv4831: de IBAN's met een afschrift-instelling (meta zak_afschrift_rekeningen); kapotte of lege instelling = geen (geen saldo-opvraag)
+let zakSaldoIbansObj = null;
+function zakSaldoIbans() {
+  if (zakSaldoIbansObj) return zakSaldoIbansObj;
+  let u = new Set();
+  try { const z = zakOpen(), c = z.A.zakAfInstelling(z.a); u = new Set(Object.keys(c).map(function (k) { return String(c[k].iban || '').toUpperCase(); })); } catch (e) { u = new Set(); }
+  zakSaldoIbansObj = u;
+  return u;
+}
 function zakAlleen(reks) { const u = {}; Object.keys(reks || {}).forEach(function (h) { if (isZak(reks[h])) u[h] = reks[h]; }); return u; }
 function zakBij(s, rh, lijst, opties) {
   const x = zakOpen();
@@ -475,13 +484,16 @@ async function duidFout(s, rek, e) {
 }
 
 // ── ophalen ───────────────────────────────────────────────────────────────
-async function haalSaldo(s, rek) {
-  if (isZak(rek)) throw new Weigering('zakelijke rekening: geen saldo in de bankluis (de posten staan in Facturen)');   // wv2392
+// wv4831: een zakelijke rekening alleen vanuit de vaste ronde (zakOk) en alleen naar zakelijk.sqlite (tabel saldo), nooit de privé-cache;
+// een privé-opdracht (saldo, historie) blijft weigeren (wv2392).
+async function haalSaldo(s, rek, zakOk) {
+  if (isZak(rek) && !zakOk) throw new Weigering('zakelijke rekening: geen saldo in de bankluis (de posten staan in Facturen)');   // wv2392
   const t = teller(s, rek.hash);
   t.saldo++;
   const j = await api('GET', '/accounts/' + encodeURIComponent(rek.uid) + '/balances');
   const simpel = saldiEenvoudig(j.balances);
-  db().prepare('INSERT OR REPLACE INTO saldo (rek, json, opgehaald) VALUES (?, ?, ?)').run(rek.hash, JSON.stringify(simpel), new Date().toISOString());
+  if (isZak(rek)) { const z = zakOpen(); z.A.zakSaldoZet(z.a, rek.hash, simpel, new Date().toISOString()); }
+  else db().prepare('INSERT OR REPLACE INTO saldo (rek, json, opgehaald) VALUES (?, ?, ?)').run(rek.hash, JSON.stringify(simpel), new Date().toISOString());
   s.opgehaald[rek.hash] = Object.assign(s.opgehaald[rek.hash] || {}, { saldo: new Date().toISOString() });
   return simpel;
 }
@@ -1120,13 +1132,14 @@ const opdrachten = {
         if (!ebSleutel) continue;
         const o = s.opgehaald[h] || {};
         let stop = false;
-        for (const soort of isZak(rek) ? ['transacties'] : ['saldo', 'transacties']) {   // wv2392: zakelijk zonder saldo
+        // wv2392: zakelijk zonder saldo; wv4831: behalve de rekeningen met een afschrift-instelling (SLOEL, kostenmaatschap)
+        for (const soort of isZak(rek) && !zakSaldoIbans().has(String(rek.iban || '').replace(/\s+/g, '').toUpperCase()) ? ['transacties'] : ['saldo', 'transacties']) {
           if (stop) break;
           if (vers(o[soort])) { tel[soort].vers++; continue; }
           if (!rondeMag(s, h, soort)) { tel[soort].grens++; continue; }
           rondeTel(s, h, soort);
           try {
-            if (soort === 'saldo') await haalSaldo(s, rek);
+            if (soort === 'saldo') await haalSaldo(s, rek, true);
             else {
               const rt = await haalTransacties(s, rek, vanafVoor(o));
               tel.transacties.posten += rt.aantal;
@@ -1407,6 +1420,97 @@ const opdrachten = {
     return { ok: true, maand: maand, aantal: r.telling.aantal, stuk_open: r.telling.stuk_open, regels: r.regels, vergelijk: potVergelijk(P, x, maand, r),
       gemaakt: !!oud, actueel: !!(oud && oud.sha_mt940 === r.sha256.mt940), uitleg: r.uitleg, open: r.telling.open, stand: r.stand };   // wv4157
   },
+  // wv4831: SLOEL en kostenmaatschap (ING, zakelijk.sqlite). Instelling alleen via de CLI van de machinekamer (stdin {rekeningen:
+  // {KORT: {iban, naam, anker_dag, anker_centen}}}); de IBAN staat alleen in zakelijk.sqlite (meta), niet in code of uitvoer.
+  async 'zak-afschrift-instel'() {
+    const z = zakOpen();
+    if (geheim.rekeningen !== undefined) { try { z.A.zakAfInstel(z.a, geheim.rekeningen); } catch (e) { throw new Weigering(e.message); } }
+    const c = z.A.zakAfInstelling(z.a);
+    return { ok: true, rekeningen: Object.keys(c).map(function (k) { return { kort: k, naam: c[k].naam, iban_eind: String(c[k].iban).slice(-4), anker_dag: c[k].anker_dag }; }) };
+  },
+  // Saldo van de drie rekeningen voor de App Afschriften: POT = het bewaarde banksaldo (privé-cache, tabel saldo, zoals saldo rekening=POT),
+  // SLOEL/KM = zakAfschriftMaanden().saldo (banksaldo als de kruiscontrole sluit, anders teruggerekend; sluit het niet: geen bedrag). Alleen de pod.
+  async 'zak-afschrift-saldi'() {
+    const s = standLees(), uit = [];
+    let pot = null;
+    try {
+      for (const h of potSet(s)) {
+        const rij = db().prepare('SELECT json, opgehaald FROM saldo WHERE rek = ?').get(h);
+        const j = rij ? JSON.parse(rij.json) : null;
+        if (j && typeof j.geboekt === 'number' && (!pot || rij.opgehaald > pot.opgehaald))
+          pot = { centen: Math.round(j.geboekt * 100), peildatum: /^\d{4}-\d{2}-\d{2}/.test(String(j.peildatum || '')) ? String(j.peildatum).slice(0, 10) : zakDag(rij.opgehaald), bron: 'bank', opgehaald: rij.opgehaald };
+      }
+    } catch (e) { pot = null; }
+    uit.push(Object.assign({ kort: 'POT', naam: 'POT POH-GGZ' }, pot || { centen: null, bron: 'geen' }));
+    const z = zakOpen(), c = z.A.zakAfInstelling(z.a);
+    let box;
+    for (const k of Object.keys(c)) {
+      try {
+        const m = z.A.zakAfschriftMaanden(z.a, k);
+        uit.push(Object.assign({ kort: k, naam: m.naam, opgehaald: potOpgehaald(s, m.rek) }, m.saldo));
+        if (m.saldo.bron === 'sluit_niet') box = box || zakBox(z, k, null, m.saldo.reden);
+      } catch (e) { uit.push({ kort: k, naam: c[k].naam, centen: null, bron: 'fout', reden: String(e.message).slice(0, 200) }); }
+    }
+    return { ok: true, rekeningen: uit, _box: box };
+  },
+  async 'zak-afschrift-maanden'(a) {
+    const kort = zakKort(a), P = require(path.join(__dirname, 'pot-afschrift.js')), z = zakOpen(), s = standLees();
+    let m;
+    try { m = z.A.zakAfschriftMaanden(z.a, kort); } catch (e) { throw new Weigering(kort + ': ' + e.message); }
+    const lg = potOpgehaald(s, m.rek) || null;
+    const maanden = m.maanden.map(function (r) {
+      const meta = zakMeta(kort, r.maand), eind = potLaatsteDag(r.maand);
+      return { maand: r.maand, aantal: r.aantal, loopt_nog: m.vandaag <= eind, compleet: P.isCompleet({ vandaag: m.vandaag, eind: eind, laatstGezien: lg, nieuwstePost: m.nieuwste_post }),
+        eerste: r.maand === m.eerste_maand, gemaakt: meta ? { op: meta.gemaakt, aantal: meta.aantal, begin: meta.begin, eind: meta.eind, bij: meta.bij, af: meta.af,
+          sha_mt940: meta.sha_mt940, vervangen_op: meta.vervangen_op || null } : null };
+    });
+    let ontvanger = false;
+    try { const x = archiefOpen(); ontvanger = !!x.A.metaLees(x.a, 'pot_afschrift_ontvanger'); } catch (e) { ontvanger = false; }
+    return { ok: true, kort: kort, naam: m.naam, eerste_maand: m.eerste_maand, laatst_gelezen: lg, saldo: m.saldo, ontvanger_gezet: ontvanger, maanden: maanden.reverse(),
+      _box: m.saldo.bron === 'sluit_niet' ? zakBox(z, kort, null, m.saldo.reden) : undefined };
+  },
+  async 'zak-afschrift'(a) {
+    const kort = zakKort(a), maand = String(a.opt.maand || '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(maand)) throw new Weigering('maand als JJJJ-MM');
+    const P = require(path.join(__dirname, 'pot-afschrift.js')), z = zakOpen(), s = standLees();
+    require(path.join(__dirname, 'facturen-aanhef.js')).zetLezer(function () {   // wv4103: zelfde aanhef/slot aan André als bij de POT
+      return String(require(path.join(__dirname, 'vault-veilig.js')).lees(path.join(process.env.VAULT_DIR || '/opt/data/AI_SecondBrain', '00_Systeem', 'Mailstem - correcties van David.md'), 'utf8', { max: 262144 }) || '');
+    });
+    let inv;
+    try { inv = z.A.zakAfschriftInvoer(z.a, kort, maand); }
+    catch (e) { if (e.sluitNiet) return { ok: false, maand: maand, reden: e.message, geweigerd: true, _box: zakBox(z, kort, maand, e.message) }; throw new Weigering(kort + ': ' + e.message); }
+    inv.laatstGezien = potOpgehaald(s, inv.rek);
+    const vorig = zakMeta(kort, potMaandPlus(maand, -1)), oud = zakMeta(kort, maand);
+    inv.vorigEind = vorig ? vorig.eind_centen : null;
+    inv.gemaakt = oud && oud.gemaakt ? oud.gemaakt : new Date().toISOString();
+    let r = P.maakAfschrift(inv);
+    if (!r.ok) return { ok: false, maand: maand, reden: r.reden, geweigerd: true };
+    let veranderd = false, pdfVeranderd = false;
+    if (oud && (oud.sha_mt940 !== r.sha256.mt940 || oud.sha_pdf !== r.sha256.pdf)) {
+      veranderd = oud.sha_mt940 !== r.sha256.mt940; pdfVeranderd = !veranderd;
+      inv.gemaakt = new Date().toISOString();
+      r = P.maakAfschrift(inv);
+      if (!r.ok) return { ok: false, maand: maand, reden: r.reden, geweigerd: true };
+    }
+    const dir = zakMap(kort, maand);
+    const pm = path.join(dir, r.bestandsnamen.mt940), pp = path.join(dir, r.bestandsnamen.pdf);
+    const schrijf = function (pad, inhoud) { const t = pad + '.' + process.pid + '.tmp'; fs.writeFileSync(t, inhoud, { mode: 0o600 }); fs.renameSync(t, pad); };
+    const zelfde = function (pad, sha) { try { return crypto.createHash('sha256').update(fs.readFileSync(pad)).digest('hex') === sha; } catch (e) { return false; } };
+    if (!zelfde(pm, r.sha256.mt940)) schrijf(pm, Buffer.from(r.mt940, 'latin1'));
+    if (!zelfde(pp, r.sha256.pdf)) schrijf(pp, r.pdf);
+    const t = r.telling;
+    const meta = { maand: maand, kort: kort, gemaakt: inv.gemaakt, aantal: t.aantal, eind_centen: t.eind, begin: t.begin / 100, eind: t.eind / 100, bij: t.bij / 100, af: t.af / 100,
+      sha_mt940: r.sha256.mt940, sha_pdf: r.sha256.pdf, bestanden: { mt940: r.bestandsnamen.mt940, pdf: r.bestandsnamen.pdf }, controle: inv.controle.bron + (inv.controle.sluit ? ' sluit' : ''),
+      vervangen_op: veranderd ? inv.gemaakt : (oud && oud.vervangen_op) || null, vorige_sha_mt940: veranderd ? oud.sha_mt940 : (oud && oud.vorige_sha_mt940) || null };
+    schrijf(path.join(dir, 'meta.json'), JSON.stringify(meta));
+    zakOpruimen(kort);
+    let ontvanger = null;
+    try { const x = archiefOpen(); ontvanger = x.A.metaLees(x.a, 'pot_afschrift_ontvanger') || null; } catch (e) { ontvanger = null; }
+    return { ok: true, kort: kort, maand: maand, nieuw: !oud, veranderd: veranderd, pdf_veranderd: pdfVeranderd, gemaakt: meta.gemaakt, aantal: meta.aantal, begin: meta.begin, eind: meta.eind,
+      bij: meta.bij, af: meta.af, sha256: r.sha256,
+      bestanden: [{ soort: 'mt940', naam: r.bestandsnamen.mt940, grootte: Buffer.byteLength(r.mt940, 'latin1') }, { soort: 'pdf', naam: r.bestandsnamen.pdf, grootte: r.pdf.length }],
+      mail: P.mailConcept(maand, t, { profiel: inv.profiel }), mail_correctie: P.mailConcept(maand, t, { correctie: true, profiel: inv.profiel }), ontvanger: ontvanger };
+  },
   // wv815: POT-posten voor Davids datahub (server.js potDatahubRonde na de bank-ronde); alleen de pod (BANK_LOKAAL), niet via /smal/bank.
   // Uitvoer naar de pod (geheugen), nooit naar een sessie of log: de pod schrijft ze met parameters in D1 `fin`.
   async 'pot-datahub-invoer'(a) {
@@ -1642,6 +1746,33 @@ function potOpruimen() {
   let l = [];
   try { l = fs.readdirSync(POT_AFSCHRIFT_DIR); } catch (e) { return; }
   l.filter(function (m) { return /^\d{4}-\d{2}$/.test(m) && m < grens; }).forEach(function (m) { try { fs.rmSync(path.join(POT_AFSCHRIFT_DIR, m), { recursive: true, force: true }); } catch (e) {} });
+}
+
+// ── wv4831: SLOEL/KM-afschriften op schijf: BANK_DIR/zak-afschriften/<KORT>/<maand>/ (700/600), meta.json per maand; 24 maanden bewaard ──
+const ZAK_AFSCHRIFT_DIR = path.join(BANK_DIR, 'zak-afschriften');
+function zakKort(a) { const k = String(a.opt.rek || ''); if (!/^[A-Z]{2,8}$/.test(k) || k === 'POT') throw new Weigering('--rek als SLOEL of KM'); return k; }
+function zakDag(iso) { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }) : null; }
+function zakMap(kort, maand) {
+  const d = path.join(ZAK_AFSCHRIFT_DIR, kort, maand);
+  fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  [ZAK_AFSCHRIFT_DIR, path.join(ZAK_AFSCHRIFT_DIR, kort), d].forEach(function (x) { try { fs.chmodSync(x, 0o700); } catch (e) {} });
+  return d;
+}
+function zakMeta(kort, maand) {
+  if (!/^\d{4}-\d{2}$/.test(String(maand || ''))) return null;
+  try { const m = JSON.parse(fs.readFileSync(path.join(ZAK_AFSCHRIFT_DIR, kort, maand, 'meta.json'), 'utf8')); return m && m.maand === maand && m.kort === kort ? m : null; } catch (e) { return null; }
+}
+function zakOpruimen(kort) {
+  const grens = potMaandPlus(new Date().toISOString().slice(0, 7), -POT_BEWAAR_MAANDEN);
+  let l = [];
+  try { l = fs.readdirSync(path.join(ZAK_AFSCHRIFT_DIR, kort)); } catch (e) { return; }
+  l.filter(function (m) { return /^\d{4}-\d{2}$/.test(m) && m < grens; }).forEach(function (m) { try { fs.rmSync(path.join(ZAK_AFSCHRIFT_DIR, kort, m), { recursive: true, force: true }); } catch (e) {} });
+}
+// Box-rij als de kruiscontrole niet sluit: hooguit één per rekening per dag (meta in zakelijk.sqlite); geen bedragen of IBAN in de rij.
+function zakBox(z, kort, maand, tekst) {
+  const sl = 'zak_afschrift_box_' + kort, d = zakDag(new Date().toISOString());
+  try { if (z.A.metaLees(z.a, sl) === d) return undefined; z.A.metaZet(z.a, sl, d); } catch (e) { return undefined; }
+  return { bron: 'zak-afschrift', kort: kort, maand: maand || null, tekst: String(tekst || '').replace(/-?\d+\.\d{2}/g, '#').slice(0, 200) };
 }
 
 // ── start ─────────────────────────────────────────────────────────────────

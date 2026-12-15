@@ -89,7 +89,7 @@ function appInvoerRoute(route, upload, d, a) {
   if (route === 'GET /app/secondbrain') return true;   // wv832: de kaart (bestandsnamen) op een vaste plek alleen met open slot (Fable diffreview K7)
   // wv1901 (Opus-review MOET 2): de privé-Apps staan sinds wv1901 ook op een vaste plek open; hun downloads vallen daar onder het slot,
   // zoals elke download hierboven. Lezen niet (David 28-10: niets ongevraagd afschermen; een leesslot is een optie in het ontwerp).
-  if (route.indexOf('GET /app/pot-afschriften/bestand/') === 0 || route.indexOf('GET /app/mediatheek/bestand/') === 0) return true;
+  if (route.indexOf('GET /app/pot-afschriften/bestand/') === 0 || route.indexOf('GET /app/pot-afschriften/zak-bestand/') === 0 || route.indexOf('GET /app/mediatheek/bestand/') === 0) return true;   // wv4831: + zak-bestand
   if (route.indexOf('POST ') !== 0 || APP_SLOT_VRIJ.has(route)) return false;
   if (route === 'POST /app/apparaat/intrekken' && String(d.id || '') === a.id) return false;
   if (route === 'POST /app/concept' && !String(d.tekst == null ? '' : d.tekst).trim()) return false;   // wv159: concept wissen mag altijd

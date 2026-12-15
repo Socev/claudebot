@@ -5673,6 +5673,81 @@ async function bewijs(o) {
       delete ctx.bankKind;
     }
 
+    // ── 20g2. wv4831: SLOEL en kostenmaatschap in de App Afschriften: saldi, maandlijst, maken, downloaden (sha), concept met verse vingerafdruk ──
+    {
+      let kArgs = [], kAntw = {};
+      ctx.bankKind = async (args, extra, ms) => { kArgs.push(args); return kAntw[args[0]] || { code: 1, j: { ok: false, fout: 'interne fout: X' } }; };
+      r = await vraag('GET', '/app/pot-afschriften/saldi', undefined, { pot: pot() });
+      toets('20g2 saldi zonder sessie -> 401', r.status === 401, r.status);
+      kAntw['zak-afschrift-saldi'] = { code: 0, j: { ok: true, rekeningen: [{ kort: 'POT', naam: 'POT POH-GGZ', centen: 1234567, peildatum: '2026-12-15', bron: 'bank', geheim: 'NL00ABNA0123456789' },
+        { kort: 'SLOEL', naam: 'Stichting Proef', centen: 100050, peildatum: '2026-12-08', bron: 'berekend' },
+        { kort: 'KM', naam: 'Kostenmaatschap Proef', centen: null, peildatum: '2026-12-10', bron: 'sluit_niet', reden: 'saldo sluit niet op het anker: het banksaldo van 2026-12-10 wijkt 12.34 af' }] } };
+      r = await vraag('GET', '/app/pot-afschriften/saldi', undefined, { pot: P.jar });
+      toets('20g2 saldi: drie rekeningen in euro, bron, geen IBAN, afwijking zonder bedrag', r.status === 200 && r.j.rekeningen.length === 3 && r.j.rekeningen[0].saldo === 12345.67 && r.j.rekeningen[1].bron === 'berekend' &&
+        r.j.rekeningen[2].saldo === null && /sluit niet/.test(r.j.rekeningen[2].reden) && !/12\.34|NL00ABNA/.test(JSON.stringify(r.j)), JSON.stringify(r.j).slice(0, 400));
+      kAntw['zak-afschrift-maanden'] = { code: 0, j: { ok: true, kort: 'SLOEL', naam: 'Stichting Proef', ontvanger_gezet: true, laatst_gelezen: '2026-12-15T06:00:00Z', saldo: { centen: 100050, peildatum: '2026-12-08', bron: 'berekend' },
+        maanden: [{ maand: '2026-12', aantal: 1, loopt_nog: true, compleet: false, gemaakt: null }, { maand: '2026-11', aantal: 8, loopt_nog: false, compleet: true,
+          gemaakt: { op: '2026-12-15T14:00:00Z', aantal: 8, begin: 7528.74, eind: 10449.97, bij: 151.64, af: 122.43, sha_mt940: 'a'.repeat(64) } }] } };
+      r = await vraag('GET', '/app/pot-afschriften/zak/sloel', undefined, { pot: P.jar });
+      const n11 = r.j.maanden && r.j.maanden.find((x) => x.maand === '2026-11');
+      toets('20g2 maanden SLOEL: naam, saldo, maanden veld voor veld (geen sha), opdracht met --rek', r.status === 200 && r.j.kort === 'SLOEL' && r.j.saldo.saldo === 1000.5 && n11.naam === 'november 2026' && n11.gemaakt.eind === 10449.97 &&
+        !('sha_mt940' in n11.gemaakt) && JSON.stringify(kArgs[kArgs.length - 1]) === JSON.stringify(['zak-afschrift-maanden', '--rek', 'SLOEL']), JSON.stringify(r.j).slice(0, 300));
+      r = await vraag('GET', '/app/pot-afschriften/zak/pot', undefined, { pot: P.jar });
+      const rX = await vraag('GET', '/app/pot-afschriften/zak/..%2F', undefined, { pot: P.jar });
+      toets('20g2 maanden: alleen SLOEL of KM (POT en rommel 404)', r.status === 404 && rX.status === 404, JSON.stringify([r.status, rX.status]));
+      const ZD = path.join(W, 'bank', 'zak-afschriften', 'SLOEL', '2026-11');
+      fs.mkdirSync(ZD, { recursive: true });
+      const zPdf = Buffer.from('%PDF-1.4 nep zak'), zMt = Buffer.from(':20:SLOEL261130\r\n');
+      const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+      fs.writeFileSync(path.join(ZD, 'SLOEL-afschrift 2026-11.pdf'), zPdf); fs.writeFileSync(path.join(ZD, 'SLOEL-2026-11.sta'), zMt);
+      fs.writeFileSync(path.join(ZD, 'meta.json'), JSON.stringify({ maand: '2026-11', kort: 'SLOEL', bestanden: { mt940: 'SLOEL-2026-11.sta', pdf: 'SLOEL-afschrift 2026-11.pdf' }, sha_mt940: sha(zMt), sha_pdf: sha(zPdf) }));
+      r = await vraag('GET', '/app/pot-afschriften/zak-bestand/sloel/2026-11/pdf', undefined, { pot: P.jar });
+      toets('20g2 bestand: pdf als base64 met naam', r.status === 200 && Buffer.from(r.j.inhoud, 'base64').equals(zPdf) && r.j.naam === 'SLOEL-afschrift 2026-11.pdf', r.status);
+      r = await vraag('GET', '/app/pot-afschriften/zak-bestand/km/2026-11/pdf', undefined, { pot: P.jar });
+      const rK = await vraag('GET', '/app/pot-afschriften/zak-bestand/sloel/2026-11/../../pod', undefined, { pot: P.jar });
+      toets('20g2 bestand: andere rekening 404, pad met .. 404', r.status === 404 && rK.status === 404, JSON.stringify([r.status, rK.status]));
+      fs.writeFileSync(path.join(ZD, 'SLOEL-2026-11.sta'), Buffer.from('anders'));
+      r = await vraag('GET', '/app/pot-afschriften/zak-bestand/sloel/2026-11/mt940', undefined, { pot: P.jar });
+      toets('20g2 bestand: inhoud wijkt af van meta -> 404 (maak opnieuw)', r.status === 404, r.status);
+      fs.writeFileSync(path.join(ZD, 'SLOEL-2026-11.sta'), zMt);
+      // maken
+      const ZA = { code: 0, j: { ok: true, kort: 'SLOEL', maand: '2026-11', nieuw: true, veranderd: false, gemaakt: '2026-12-15T14:00:00Z', aantal: 8, begin: 7528.74, eind: 10449.97, bij: 151.64, af: 122.43,
+        sha256: { mt940: sha(zMt), pdf: sha(zPdf) }, bestanden: [{ soort: 'mt940', naam: 'SLOEL-2026-11.sta', grootte: 10 }, { soort: 'pdf', naam: 'SLOEL-afschrift 2026-11.pdf', grootte: 20 }],
+        mail: { onderwerp: 'Stichting Proef: afschrift november 2026', bericht: 'Hoi André,\n\nHierbij.\n\nGroet,\nDavid' }, mail_correctie: { onderwerp: 'Stichting Proef: afschrift november 2026 (correctie)', bericht: 'c' }, ontvanger: 'boekhouder@voorbeeld.nl' } };
+      kAntw['zak-afschrift'] = ZA;
+      r = await vraag('POST', '/app/pot-afschriften/zak/maak', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 maak: 200, afschrift zonder ontvanger/mail, opdracht met --rek en --maand', r.status === 200 && r.j.afschrift.aantal === 8 && !/boekhouder|Hoi Andr/.test(JSON.stringify(r.j)) &&
+        JSON.stringify(kArgs[kArgs.length - 1]) === JSON.stringify(['zak-afschrift', '--rek', 'SLOEL', '--maand', '2026-11']), JSON.stringify(r.j).slice(0, 300));
+      r = await vraag('POST', '/app/pot-afschriften/zak/maak', { rek: 'POT', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 maak: rek POT -> 400', r.status === 400, r.status);
+      kAntw['zak-afschrift'] = { code: 0, j: { ok: false, geweigerd: true, maand: '2026-11', reden: 'saldo sluit niet op het anker: wijkt 12.34 af' } };
+      r = await vraag('POST', '/app/pot-afschriften/zak/maak', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 maak: sluit niet -> 422 met reden, zonder bedrag', r.status === 422 && /sluit niet/.test(r.j.fout) && !/12\.34/.test(r.j.fout), JSON.stringify(r.j));
+      // concept
+      const sP = () => H.appStaat.sessies[crypto.createHash('sha256').update(P.jar.sessie).digest('hex')];
+      const calls = [], oudFetch = ctx.fetch, oudUrl = ctx.appWebhookUrl;
+      ctx.appWebhookUrl = async () => 'https://mailconcept.toets/webhook/x';
+      ctx.fetch = async (url, opt) => { if (String(url).startsWith('https://mailconcept.toets/')) { const b = JSON.parse(opt.body); calls.push(b); return { ok: true, status: 200, json: async () => ({ ok: true, concept_id: 'z-' + calls.length, bijlagen: (b.bijlagen || []).length }) }; } return oudFetch(url, opt); };
+      sP().vers_tot = 0;
+      r = await vraag('POST', '/app/pot-afschriften/zak/concept', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 concept zonder verse vingerafdruk -> 403 vers_nodig', r.status === 403 && r.j.vers_nodig === true && calls.length === 0, JSON.stringify(r.j));
+      kAntw['zak-afschrift'] = ZA; sP().vers_tot = Date.now() + 60000;
+      r = await vraag('POST', '/app/pot-afschriften/zak/concept', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 concept bij een nieuw afschrift -> 409, geen webhook', r.status === 409 && r.j.veranderd === true && calls.length === 0, JSON.stringify(r.j).slice(0, 200));
+      kAntw['zak-afschrift'] = { code: 0, j: Object.assign({}, ZA.j, { nieuw: false }) }; sP().vers_tot = Date.now() + 60000;
+      r = await vraag('POST', '/app/pot-afschriften/zak/concept', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      const zpod = () => JSON.parse(fs.readFileSync(path.join(W, 'bank', 'zak-afschriften', 'pod.json'), 'utf8'));
+      toets('20g2 concept: 200, webhook met ontvanger, onderwerp met naam, twee bijlagen, pod.json per rekening/maand', r.status === 200 && calls.length === 1 && calls[0].aan === 'boekhouder@voorbeeld.nl' && /Stichting Proef: afschrift november 2026/.test(calls[0].onderwerp) &&
+        calls[0].bijlagen.length === 2 && Buffer.from(calls[0].bijlagen[0].inhoud_base64, 'base64').equals(zMt) && zpod().maanden['SLOEL/2026-11'].concept_id === 'z-1', JSON.stringify([r.status, r.j]).slice(0, 300));
+      sP().vers_tot = Date.now() + 60000;
+      r = await vraag('POST', '/app/pot-afschriften/zak/concept', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
+      toets('20g2 concept dubbel -> 409 al_klaar, geen tweede webhook', r.status === 409 && r.j.al_klaar === true && calls.length === 1, JSON.stringify(r.j));
+      r = await vraag('GET', '/app/pot-afschriften/zak/sloel', undefined, { pot: P.jar });
+      toets('20g2 maandlijst toont het concept (actueel)', r.status === 200 && r.j.maanden.find((x) => x.maand === '2026-11').concept && r.j.maanden.find((x) => x.maand === '2026-11').concept.op, JSON.stringify(r.j.maanden).slice(0, 300));
+      ctx.fetch = oudFetch; if (oudUrl) ctx.appWebhookUrl = oudUrl; else delete ctx.appWebhookUrl;
+      delete ctx.bankKind;
+    }
+
     // ── 20h. wv833: App Facturen (F2): /app/facturen/* door de echte poort → facturen.js; upload-overname, verse vingerafdruk, passieve kant ──
     {
       const FD = path.join(W, 'facturen');

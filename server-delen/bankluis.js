@@ -36,7 +36,7 @@ const BANK_OPDRACHTEN = ['applicatie', 'banken', 'koppel-start', 'rekeningen', '
 const BANK_LOKAAL = ['label', 'zoek', 'maand', 'intern', 'abonnementen', 'vaste-lasten', 'stroom', 'corrigeer', 'archief', 'pot', 'verrijk', 'verrijk-open', 'verrijk-zet',
   'paypal', 'paypal-diensten', 'paypal-bekend', 'paypal-bij', 'app-financien', 'app-rekening', 'app-boekingen', 'app-stroom', 'geld-briefing', 'app-reizen', 'app-reislabel', 'app-vermogen', 'app-corrigeer',   // wv2292: app-rekening alleen voor POST /app/financien/rekening   // geen kluis nodig (wv765: de PayPal-laag leest alleen de database)
   'gambia', 'gambia-steunbord', 'ecobank-bekend', 'ecobank-bij',   // wv2202 (wv3949: + steunbord): de Ecobank-laag leest alleen de database
-  'pot-afschrift-maanden', 'pot-afschrift', 'pot-afschrift-regels', 'pot-datahub-invoer'];   // wv4144: pot-afschrift-regels (alleen rekenen)   // wv787 (wv815: pot-datahub-invoer alleen voor potDatahubRonde): alleen voor de App-routes en de maandronde (niet in BANK_OPDRACHTEN: niet via /smal/bank)
+  'pot-afschrift-maanden', 'pot-afschrift', 'pot-afschrift-regels', 'pot-datahub-invoer', 'zak-afschrift-saldi', 'zak-afschrift-maanden', 'zak-afschrift'];   // wv4831: SLOEL/KM (App Afschriften)   // wv4144: pot-afschrift-regels (alleen rekenen)   // wv787 (wv815: pot-datahub-invoer alleen voor potDatahubRonde): alleen voor de App-routes en de maandronde (niet in BANK_OPDRACHTEN: niet via /smal/bank)
 const BANK_TERUG_PER_UUR = 30;
 const bankTerugTijden = [];
 let bankSleutelCache = null;   // { w: {sleutel, app_id, bunq_sleutel}, tot }; 10 minuten, alleen in het geheugen
@@ -143,6 +143,11 @@ function bankBoxRij(m) {
       '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').replace(/\d[\d.]*,\d{2}/g, '#').slice(0, 200) + '\n' +
       '- gevolg als er niets gebeurt: André krijgt het afschrift niet vanzelf; vanaf de 10e staat er een Voor jou-kaart om het zelf bij ABN te downloaden.\n' +
       '- voorstel: `echo {} | BANK_DIR=/opt/data/bank node /opt/data/claudebot-src/bank-lezer.js pot-afschrift --maand ' + String(m.maand || 'JJJJ-MM').slice(0, 7) + '` draaien (alleen ok/reden bekijken, geen posten) en de reden nagaan; geheugen: `/opt/data/bank/pot-afschriften/pod.json`.\n'
+      : m.bron === 'zak-afschrift' ? '\n## [direct] ' + tijd + ' — Afschriften ' + String(m.kort || '').replace(/[^A-Z]/g, '').slice(0, 8) + ': saldo sluit niet op het anker (bankluis, automatisch)\n' +
+      '- status: open\n- van: pod App Afschriften (bank-lezer zak-afschrift*; hooguit 1× per dag per rekening)\n' +
+      '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').slice(0, 200) + '\n' +
+      '- gevolg als er niets gebeurt: de App toont voor deze rekening geen saldo en maakt geen afschrift (niets gegokt); André krijgt dan niets.\n' +
+      '- voorstel: `python3 /opt/data/mk-scripts/wv4830/anker.py` (koppeling vs Davids ING-export) en de banksaldi in zakelijk.sqlite (tabel saldo) naast het teruggerekende saldo leggen; ontbreekt er een post, dan de koppeling nalopen; is het anker verouderd, dan een nieuw anker uit een verse ING-export zetten met `bank-lezer.js zak-afschrift-instel` (stdin {rekeningen}).\n'
       : m.bron === 'vaste-lasten' ? '\n## [direct] ' + tijd + ' — vaste lasten ' + String(m.maand || '').slice(0, 7) + ': maandtabel niet bijgewerkt (bankluis, automatisch)\n' +
       '- status: open\n- van: pod vaste-lasten-ronde (server.js vasteLastenRonde na de bank-ronde, vanaf de 3e; hooguit 1× per maand per reden)\n' +
       '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').slice(0, 200) + '\n' +

@@ -129,6 +129,15 @@ server.listen(0, '127.0.0.1', async function () {
     r = await draai(['ronde'], G);
     toets('ronde: geen saldo-opvraag voor zakelijk, wel transacties', r.j && r.j.ok !== false && !M.opvragen.some((x) => /^uz\d:balances/.test(x)) && M.opvragen.some((x) => /^uz1:transactions/.test(x)), { opv: M.opvragen, j: r.j });
     toets('na de ronde: nog steeds niets zakelijks in privé-database en cache', telIn(PRIV, 'SELECT count(*) AS n FROM transacties WHERE rek IN (?, ?)', ...zakRek) === 0 && telIn(CACHE, 'SELECT count(*) AS n FROM tx WHERE rek IN (?, ?)', ...zakRek) === 0, null);
+    // wv4831: een zakelijke rekening met een afschrift-instelling krijgt in de ronde ook het saldo, alleen in zakelijk.sqlite
+    r = await draai(['zak-afschrift-instel'], Object.assign({}, G, { rekeningen: { PRK: { iban: IB.zak1, naam: 'Praktijk BV', anker_dag: dag(-1), anker_centen: 100 } } }));
+    toets('zak-afschrift-instel: ok, geen IBAN in de uitvoer', r.j && r.j.ok && r.j.rekeningen.length === 1 && r.o.indexOf(IB.zak1) < 0, r.j);
+    M.opvragen = [];
+    r = await draai(['ronde'], G);
+    toets('ronde: saldo alleen voor de ingestelde zakelijke rekening', r.j && r.j.ok !== false && M.opvragen.includes('uz1:balances') && !M.opvragen.includes('uz2:balances'), { opv: M.opvragen, j: r.j });
+    toets('zakelijk saldo in zakelijk.sqlite, niet in de cache', telIn(ZAK, 'SELECT count(*) AS n FROM saldo') === 1 && telIn(CACHE, 'SELECT count(*) AS n FROM saldo WHERE rek IN (?, ?)', ...zakRek) === 0, null);
+    r = await draai(['saldo'], G);
+    toets('saldo (privé-opdracht) na de ronde: nog steeds alleen de privérekening', r.j && r.j.ok && r.j.saldi.length === 1 && r.o.indexOf('Praktijk') < 0, r.j);
 
     // ── 4. dicht bij twijfel: link personal, bank zegt business → zakelijk ──
     M.posten.uz3 = [];

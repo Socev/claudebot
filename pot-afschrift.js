@@ -650,6 +650,14 @@ function zelfcontrole(mt940, verwacht) {
 function mailConcept(maand, telling, o) {
   const m = maandNaam(maand);
   const gr = FA.groet('André', { aanhef: 'Hoi André,', slot: ['Groet,', 'David'] });
+  // wv4831: met profiel (SLOEL, kostenmaatschap) de ING-rekening bij naam; zonder profiel de POT-tekst zoals altijd
+  const pf = o && o.profiel && typeof o.profiel.naam === 'string' ? o.profiel : null;
+  if (pf) {
+    const r2 = [gr.aanhef, '', o.correctie
+      ? 'Hierbij opnieuw het afschrift van de ING-rekening van ' + pf.naam + ' over ' + m + ': er is na mijn vorige mail nog een boeking bij gekomen. Dit vervangt het afschrift dat ik je eerder stuurde (MT940 om in te lezen en de PDF met per regel wat het is).'
+      : 'Hierbij het afschrift van de ING-rekening van ' + pf.naam + ' over ' + m + ': het MT940-bestand om in te lezen en een PDF met per regel wat het is.', '', ...gr.slot];
+    return { onderwerp: pf.naam + ': afschrift ' + m + (o.correctie ? ' (correctie)' : ''), bericht: r2.join('\n') };
+  }
   const regels = [gr.aanhef, '', o && o.correctie
     ? 'Hierbij opnieuw het afschrift van de POT-rekening over ' + m + ': er is na mijn vorige mail nog een boeking bij gekomen. Dit vervangt het afschrift dat ik je eerder stuurde (MT940 om in te lezen en de PDF met per regel wat het is).'
     : 'Hierbij het afschrift van de POT-rekening over ' + m + ': het MT940-bestand om in te lezen en een PDF met per regel wat het is.'];

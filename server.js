@@ -4502,6 +4502,192 @@ async function potAfNaarFacturen(fdb, a, maand, j, o) {
   return { klaar: true, status: 200, j: { ok: true, route: 'facturen', facturen: { status: 'wachtrij', op: verstuurNa, modus: versturen ? 'versturen' : 'concept' }, verzendmodus: r.j.verzendmodus || null, melding: melding,
     gmail: APP_GMAIL_CONCEPTEN, afschrift: potAfAntwoord(j) } };
 }
+// ── wv4831: SLOEL en kostenmaatschap in de App Afschriften (bouwplan vault 01_Ontwikkeling/SLOEL en kostenmaatschap - saldo en afschriften
+// uit de app (wv4830, 15-12-2026).md). WAAROM: David 15-12-2026 — André (boekhouder) miste de SLOEL-mutaties sinds 11-8; "het saldo van de SLOEL
+// en de kostenmaatschap voor mij zichtbaar maken en hun MT940-afschriften net als bij de POT uit de app laten komen".
+// HOE: naast de POT-routes, zonder Facturen-wachtrij of bewijs (dat is POT-eigen): saldi van de drie rekeningen, maandlijst per rekening, afschrift
+// maken (bank-lezer zak-afschrift: saldi teruggerekend vanaf het ING-anker, kruiscontrole met het banksaldo; sluit het niet, dan géén afschrift),
+// downloaden, en een Gmail-concept aan André met de MT940 en de PDF (verse vingerafdruk; David verstuurt). Geheugen van de pod per rekening/maand:
+// BANK_DIR/zak-afschriften/pod.json. Geen bedragen, namen of IBAN's in api.log.
+const ZAK_AF_DIR = path.join(process.env.BANK_DIR || '/opt/data/bank', 'zak-afschriften');
+const ZAK_AF_STAAT = path.join(ZAK_AF_DIR, 'pod.json');
+const ZAK_AF_KORT_RE = /^(SLOEL|KM)$/;
+function zakAfStaat() {
+  try { const s = JSON.parse(fs.readFileSync(ZAK_AF_STAAT, 'utf8')); if (s && typeof s === 'object' && s.maanden && typeof s.maanden === 'object') return s; } catch (e) {}
+  return { maanden: {} };
+}
+function zakAfStaatKapot() {
+  let t;
+  try { t = fs.readFileSync(ZAK_AF_STAAT, 'utf8'); } catch (e) { return e.code !== 'ENOENT'; }
+  try { const s = JSON.parse(t); return !(s && typeof s === 'object' && s.maanden && typeof s.maanden === 'object'); } catch (e) { return true; }
+}
+function zakAfStaatZet(s) {
+  fs.mkdirSync(ZAK_AF_DIR, { recursive: true, mode: 0o700 });
+  const t = ZAK_AF_STAAT + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.tmp';
+  fs.writeFileSync(t, JSON.stringify(s), { mode: 0o600 });
+  fs.renameSync(t, ZAK_AF_STAAT);
+}
+function zakAfSaldoApp(x) {
+  const c = x && Number.isInteger(x.centen) ? x.centen / 100 : null;
+  return { kort: String(x && x.kort || '').slice(0, 8), naam: String(x && x.naam || '').slice(0, 80), saldo: c, peildatum: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.peildatum || '')) ? x.peildatum : null,
+    bron: ['bank', 'berekend', 'sluit_niet', 'geen', 'fout'].indexOf(x && x.bron) >= 0 ? x.bron : 'geen', opgehaald: typeof (x && x.opgehaald) === 'string' ? x.opgehaald : null,
+    reden: x && (x.bron === 'sluit_niet' || x.bron === 'fout') && typeof x.reden === 'string' ? x.reden.replace(/-?\d+\.\d{2}/g, '#').slice(0, 300) : undefined };
+}
+async function appZakSaldi(req, res, a) {
+  res._app.reden = 'afschriften-saldi';
+  let r;
+  try { r = await bankKind(['zak-afschrift-saldi'], {}, POT_AF_MAX_MS); } catch (e) { r = null; }
+  const j = r && r.j;
+  if (!j || j.ok !== true || !Array.isArray(j.rekeningen)) return appWeiger(res, 503, 'de saldi zijn nu niet te lezen; probeer het zo opnieuw', 'zak saldi fout');
+  appStuur(res, 200, { ok: true, rekeningen: j.rekeningen.slice(0, 6).map(zakAfSaldoApp) });
+}
+async function appZakMaanden(req, res, a, pad) {
+  // het app-pad kent alleen kleine letters (APP_ROUTE_RE): /app/pot-afschriften/zak/sloel|km
+  if (!/^(sloel|km)$/.test(pad)) return appWeiger(res, 404, 'onbekende rekening', 'zak rek');
+  const kort = pad.toUpperCase();
+  res._app.reden = 'afschriften ' + kort;
+  let r;
+  try { r = await bankKind(['zak-afschrift-maanden', '--rek', kort], {}, POT_AF_MAX_MS); } catch (e) { r = null; }
+  const j = r && r.j;
+  if (!j || j.ok !== true) {
+    const oud = j && typeof j.fout === 'string' && /^gebruik:/.test(j.fout), niet = j && typeof j.fout === 'string' && /niet ingesteld/.test(j.fout);
+    return appWeiger(res, 503, oud ? 'Afschriften wordt net bijgewerkt; probeer het over een paar minuten' : niet ? 'deze rekening is op de pod nog niet ingesteld voor afschriften; vraag de machinekamer' : 'de rekening is nu niet te lezen; probeer het zo opnieuw', 'zak maanden fout');
+  }
+  const st = zakAfStaat(), g = function (n) { return typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) / 100 : null; };
+  const maanden = (Array.isArray(j.maanden) ? j.maanden : []).filter(function (m) { return m && POT_AF_MAAND_RE.test(String(m.maand)); }).slice(0, 18).map(function (m) {
+    const sm = st.maanden[kort + '/' + m.maand] || {}, gm = m.gemaakt;
+    return { maand: m.maand, naam: potAfMaandNaam(m.maand), aantal: m.aantal, loopt_nog: m.loopt_nog === true, compleet: m.compleet === true, eerste: m.eerste === true,
+      gemaakt: gm ? { op: gm.op, aantal: gm.aantal, begin: g(gm.begin), eind: g(gm.eind), bij: g(gm.bij), af: g(gm.af), stuk_open: 0, vervangen_op: gm.vervangen_op || null } : null,
+      concept: sm.concept_op ? { op: sm.concept_op, actueel: !!(gm && sm.concept_sha === gm.sha_mt940), bijlagen: sm.bijlagen === 2 ? 2 : 0 } : null,
+      aangevraagd: sm.aangevraagd && !sm.concept_id ? sm.aangevraagd : null, facturen: null };
+  });
+  appStuur(res, 200, { ok: true, kort: kort, naam: String(j.naam || kort).slice(0, 80), vaste_plek: false, ontvanger_gezet: j.ontvanger_gezet === true, laatst_gelezen: j.laatst_gelezen || null,
+    saldo: zakAfSaldoApp(Object.assign({ kort: kort, naam: j.naam }, j.saldo || {})), maanden: maanden, verstuur_knop: false });
+}
+let zakAfBezig = false;
+async function zakAfMaakKind(kort, maand) {
+  let r;
+  try { r = await bankKind(['zak-afschrift', '--rek', kort, '--maand', maand], {}, POT_AF_MAX_MS); } catch (e) { return { ok: false, fout: 'bankkind faalde' }; }
+  const j = (r && r.j) || {};
+  if (j.ok === true) return j;
+  if (j.geweigerd === true) return { ok: false, geweigerd: true, reden: String(j.reden || 'geweigerd').replace(/-?\d+\.\d{2}/g, '#').slice(0, 300) };
+  return { ok: false, oud: typeof j.fout === 'string' && /^gebruik:/.test(j.fout), fout: 'geen afschrift' };
+}
+function zakAfUit(res, d) {
+  const kort = String(d && d.rek || ''), maand = String(d && d.maand || '');
+  if (!ZAK_AF_KORT_RE.test(kort)) { appWeiger(res, 400, 'rek als SLOEL of KM', 'zak rek'); return null; }
+  if (!POT_AF_MAAND_RE.test(maand)) { appWeiger(res, 400, 'maand als JJJJ-MM', 'zak maand'); return null; }
+  return { kort: kort, maand: maand };
+}
+async function appZakMaak(req, res, a, d) {
+  const k = zakAfUit(res, d); if (!k) return;
+  if (!potAfAan()) return appWeiger(res, 503, 'Afschriften wordt net bijgewerkt; probeer het over een paar minuten', 'zak uit');
+  if (zakAfBezig) return appWeiger(res, 409, 'er wordt al een afschrift gemaakt; probeer het zo nog eens', 'zak bezig');
+  res._app.reden = 'zak-maak ' + k.kort + ' ' + k.maand;
+  zakAfBezig = true;
+  let j;
+  try { j = await zakAfMaakKind(k.kort, k.maand); } finally { zakAfBezig = false; }
+  if (!j.ok) return appStuur(res, j.geweigerd ? 422 : 503, { ok: false, geweigerd: j.geweigerd === true,
+    fout: j.geweigerd ? j.reden : j.oud ? 'Afschriften wordt net bijgewerkt; probeer het over een paar minuten' : 'het afschrift kon niet gemaakt worden; probeer het zo opnieuw' });
+  appStuur(res, 200, { ok: true, afschrift: potAfAntwoord(Object.assign({}, j, { stuk_open: 0, ingekort86: 0 })) });
+}
+// Bestanden van één afschrift met dezelfde toetsen als POT (meta van die maand, veilige naam, sha256 gelijk aan meta én aan het kind als dat er is).
+async function zakAfBestanden(kort, maand, j) {
+  const dir = path.join(ZAK_AF_DIR, kort, maand);
+  let meta;
+  try { meta = JSON.parse(await fs.promises.readFile(path.join(dir, 'meta.json'), 'utf8')); } catch (e) { return null; }
+  if (!meta || meta.maand !== maand || meta.kort !== kort || !meta.bestanden) return null;
+  const uit = [];
+  let totaal = 0;
+  for (const soort of ['mt940', 'pdf']) {
+    const naam = meta.bestanden[soort], sha = meta['sha_' + soort];
+    if (typeof naam !== 'string' || !/^[A-Za-z0-9 ._-]{1,60}$/.test(naam) || /^\./.test(naam) || typeof sha !== 'string' || (j && (!j.sha256 || sha !== j.sha256[soort]))) return null;
+    let inhoud;
+    try {
+      const st = await fs.promises.stat(path.join(dir, naam));
+      if (!st.isFile() || totaal + st.size > POT_AF_BIJLAGE_MAX) return null;
+      inhoud = await fs.promises.readFile(path.join(dir, naam));
+    } catch (e) { return null; }
+    if (!inhoud.length || crypto.createHash('sha256').update(inhoud).digest('hex') !== sha) return null;
+    totaal += inhoud.length;
+    uit.push({ soort: soort, naam: naam, mime: soort === 'pdf' ? 'application/pdf' : 'application/octet-stream', bytes: inhoud });
+  }
+  return uit;
+}
+async function appZakBestand(req, res, a, rest) {
+  const m1 = /^(sloel|km)\/(\d{4}-(?:0[1-9]|1[0-2]))\/(mt940|pdf)$/.exec(rest);
+  if (!m1) return appWeiger(res, 404, 'onbekend', 'zak bestand pad');
+  const m0 = [m1[0], m1[1].toUpperCase(), m1[2], m1[3]];
+  if (!appTeller('bestand', APP_BESTAND_PER_UUR, 3600000)) return appWeiger(res, 429, 'te veel downloads dit uur (max ' + APP_BESTAND_PER_UUR + ')', 'grens bestand');
+  const b = await zakAfBestanden(m0[1], m0[2], null);
+  const x = b && b.find(function (y) { return y.soort === m0[3]; });
+  if (!x) return appWeiger(res, 404, 'dit afschrift is er (nog) niet, of klopt niet meer; maak het (opnieuw)', 'zak bestand weg');
+  res._app.reden = 'zak-bestand ' + m0[1] + ' ' + m0[2] + ' ' + m0[3];
+  appStuur(res, 200, { ok: true, naam: x.naam, type: m0[3] === 'pdf' ? 'application/pdf' : 'text/plain', grootte: x.bytes.length, sha256: crypto.createHash('sha256').update(x.bytes).digest('hex'), inhoud: x.bytes.toString('base64') });
+}
+async function appZakConcept(req, res, a, s, d) {
+  const k = zakAfUit(res, d); if (!k) return;
+  const sl = k.kort + '/' + k.maand;
+  if (!potAfAan()) return appWeiger(res, 503, 'Afschriften wordt net bijgewerkt; probeer het over een paar minuten', 'zak uit');
+  if (zakAfBezig) return appWeiger(res, 409, 'er wordt al een afschrift gemaakt; probeer het zo nog eens', 'zak bezig');
+  const geheim = process.env.N8N_WEBHOOK_MAILCONCEPT;
+  if (!geheim) return appWeiger(res, 503, 'het mailconcept-luik is op de pod niet ingericht; vraag de machinekamer', 'zak geen luik');
+  if (!appVersOk(a, s)) { res._app.reden = 'zak-concept, niet vers'; return appStuur(res, 403, { ok: false, fout: 'bevestig met je vingerafdruk', vers_nodig: true }); }
+  s.vers_tot = 0;   // één vingerafdruk = één concept
+  const nogmaals = d.nogmaals === true;
+  res._app.reden = 'zak-concept ' + sl;
+  zakAfBezig = true;
+  try {
+    const j = await zakAfMaakKind(k.kort, k.maand);
+    if (!j.ok) return appStuur(res, j.geweigerd ? 422 : 503, { ok: false, geweigerd: j.geweigerd === true, fout: j.geweigerd ? j.reden : 'het afschrift kon niet gemaakt worden; probeer het zo opnieuw' });
+    const afs = potAfAntwoord(Object.assign({}, j, { stuk_open: 0, ingekort86: 0 }));
+    if (j.nieuw || j.veranderd) return appStuur(res, 409, { ok: false, veranderd: true, afschrift: afs,
+      fout: j.veranderd ? 'Het afschrift is veranderd sinds je het maakte (een late boeking). Download de nieuwe bestanden, kijk ze na en druk dan nog eens.'
+        : 'Het afschrift is nu pas gemaakt. Kijk het eerst na en druk dan nog eens.' });
+    if (zakAfStaatKapot()) return appWeiger(res, 503, 'het geheugen van Afschriften op de pod is niet te lezen; vraag de machinekamer', 'zak staat kapot');
+    if (!j.ontvanger || !/^[^@\s]+@[^@\s]+$/.test(j.ontvanger)) return appWeiger(res, 409, 'de ontvanger (André) is op de pod nog niet ingesteld; vraag de machinekamer', 'zak geen ontvanger');
+    const st = zakAfStaat(), sm = st.maanden[sl] || {};
+    if (!nogmaals && sm.concept_id && sm.concept_sha === j.sha256.mt940)
+      return appStuur(res, 409, { ok: false, al_klaar: true, concept_op: sm.concept_op, fout: 'Er staat al een concept voor dit afschrift in Gmail (van ' + potAfWanneer(sm.concept_op) + ').' });
+    if (!nogmaals && sm.aangevraagd && !sm.concept_id && Date.now() - Date.parse(sm.aangevraagd) < 24 * 3600000)
+      return appStuur(res, 409, { ok: false, misschien_al: true, fout: 'Om ' + potAfWanneer(sm.aangevraagd) + ' is al een concept aangevraagd, maar de bevestiging kwam niet terug. Kijk eerst in Gmail bij Concepten; staat het er niet, kies dan Toch opnieuw.' });
+    const correctie = !!(sm.concept_sha && sm.concept_sha !== j.sha256.mt940 && j.mail_correctie);
+    const mail = correctie ? j.mail_correctie : j.mail;
+    const best = await zakAfBestanden(k.kort, k.maand, j);
+    if (!best) return appWeiger(res, 409, 'de bestanden van dit afschrift kloppen niet (meer); tik op Maak opnieuw en probeer het dan nog eens', 'zak concept bestanden');
+    const bijlagen = best.map(function (x) { return { naam: x.naam, mime: x.mime, inhoud_base64: x.bytes.toString('base64') }; });
+    sm.aangevraagd = new Date().toISOString(); delete sm.concept_id; st.maanden[sl] = sm; zakAfStaatZet(st);
+    const onderwerp = String(mail && mail.onderwerp || '').slice(0, 120);
+    const body = JSON.stringify({ secret: geheim, aan: j.ontvanger, onderwerp: onderwerp, bericht: String(mail && mail.bericht || '').slice(0, 2000), bijlagen: bijlagen });
+    let antw = null;
+    for (let poging = 0; poging < 2 && !antw; poging++) {
+      const url = await appWebhookUrl(POT_AF_MAILWF, null, 'potMailUrl', poging > 0);
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: body, signal: AbortSignal.timeout(30000) });
+      if (r.status === 404 && poging === 0) continue;
+      if (r.status === 400) { const e = new Error('mailconcept http 400'); e.geenConcept = true; throw e; }
+      if (r.status === 502) {
+        let jf = null; try { jf = await r.json(); } catch (e) { jf = null; }
+        const e = new Error('mailconcept http 502'); if (jf && jf.ok === false && typeof jf.fout === 'string') e.geenConcept = true; throw e;
+      }
+      if (!r.ok) throw new Error('mailconcept http ' + r.status);
+      antw = await r.json();
+    }
+    if (!antw || antw.ok !== true || typeof antw.concept_id !== 'string') throw new Error('mailconcept zonder concept_id');
+    if (antw.bijlagen !== bijlagen.length) throw new Error('mailconcept met ' + (Number(antw.bijlagen) | 0) + ' van ' + bijlagen.length + ' bijlagen');
+    const st2 = zakAfStaat(), sm2 = st2.maanden[sl] || {};
+    Object.assign(sm2, { concept_id: antw.concept_id.slice(0, 60), concept_op: new Date().toISOString(), concept_sha: j.sha256.mt940, correctie: correctie || undefined, bijlagen: bijlagen.length });
+    delete sm2.aangevraagd; st2.maanden[sl] = sm2; zakAfStaatZet(st2);
+    res._app.reden = 'zak-concept ' + sl + ' klaar';
+    return appStuur(res, 200, { ok: true, route: 'mailconcept', concept_op: sm2.concept_op, gmail: APP_GMAIL_CONCEPTEN, onderwerp: onderwerp, bijlagen: bijlagen.length, melding: 'Het mailconcept staat in Gmail.', afschrift: afs });
+  } catch (e) {
+    logError('zak-concept', new Error(String(e && e.message || e).replace(/https?:\/\/\S+/g, '<url>').slice(0, 120)));
+    if (e && e.geenConcept) {
+      try { const st3 = zakAfStaat(), sm3 = st3.maanden[sl]; if (sm3 && sm3.aangevraagd && !sm3.concept_id) { delete sm3.aangevraagd; zakAfStaatZet(st3); } } catch (e2) {}
+      return appWeiger(res, 502, 'het mailluik of Gmail nam het concept met de bestanden niet aan; er staat geen concept in Gmail. Probeer het later opnieuw', 'zak concept geweigerd');
+    }
+    return appWeiger(res, 502, 'het mailconcept kon niet gemaakt worden; probeer het later opnieuw', 'zak concept fout');
+  } finally { zakAfBezig = false; }
+}
 // ── projecten-entiteit-komende-deadlines: verhuisd naar server-delen/projecten-entiteit-komende-deadlines.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const projectenEntiteitKomendeDeadlinesDeel = laadDeel('projecten-entiteit-komende-deadlines', { appKort, appStaat, appStuur, appWeiger, appYmd, fs, logError, path, require, podMap: __dirname });
 const { APP_PROJ_STATUS, appDlEtiket, appProjCellen, appProjPlat, appProjTitel, appProjVault, appProjecten, appProjectenRoute } = projectenEntiteitKomendeDeadlinesDeel;
@@ -4853,6 +5039,11 @@ function handleApp(req, res) {
         if (route === 'POST /app/pot-afschriften/concept') return appPotConcept(req, res, a, s, d);
         if (route.indexOf('GET /app/pot-afschriften/bestand/') === 0) return appPotBestand(req, res, a, route.slice('GET /app/pot-afschriften/bestand/'.length));
         if (route.indexOf('GET /app/pot-afschriften/regels/') === 0) return appPotRegels(req, res, a, route.slice('GET /app/pot-afschriften/regels/'.length));   // wv4144 (2C76 a, b)
+        if (route === 'GET /app/pot-afschriften/saldi') return appZakSaldi(req, res, a);   // wv4831: saldo POT · SLOEL · kostenmaatschap
+        if (route === 'POST /app/pot-afschriften/zak/maak') return appZakMaak(req, res, a, d);   // wv4831: afschrift SLOEL/KM
+        if (route === 'POST /app/pot-afschriften/zak/concept') return appZakConcept(req, res, a, s, d);
+        if (route.indexOf('GET /app/pot-afschriften/zak-bestand/') === 0) return appZakBestand(req, res, a, route.slice('GET /app/pot-afschriften/zak-bestand/'.length));
+        if (route.indexOf('GET /app/pot-afschriften/zak/') === 0) return appZakMaanden(req, res, a, route.slice('GET /app/pot-afschriften/zak/'.length));
         if (route === 'GET /app/tel') return telAppStand(req, res, a);                       // wv264: ⚙ → Telefoon
         if (route === 'POST /app/tel/koppelcode') return telAppKoppelcode(req, res, reg, a, s);
         if (route === 'POST /app/tel/ontkoppel') return telAppOntkoppel(req, res, a, s, d);   // wv3862: {alleen: 'vingerja'}
