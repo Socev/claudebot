@@ -31,7 +31,10 @@ for (const [x, y] of [['const TEL_LEASE_MS = 3 * 60 * 1000;', 'const TEL_LEASE_M
                       // wv4739: rit-ronde.js en vj-moment.js laden in de vm; de ritklok via __zet('telRitNuMs')
                       ["if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'rit-ronde.js'));", "return require(path.resolve('rit-ronde.js'));"],
                       ["if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'vj-moment.js'));", "return require(path.resolve('vj-moment.js'));"],
-                      ['function telRitNuMs() { return Date.now(); }', 'function telRitNuMs() { return typeof globalThis.__ritNu === "function" ? globalThis.__ritNu() : Date.now(); }']]) {
+                      ['function telRitNuMs() { return Date.now(); }', 'function telRitNuMs() { return typeof globalThis.__ritNu === "function" ? globalThis.__ritNu() : Date.now(); }'],
+                      // wv4835: nu-blok.js laden in de vm; de punten voor het voorlezen via __zet('__ritPunten')
+                      ["if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'nu-blok.js'));", "return require(path.resolve('nu-blok.js'));"],
+                      ['async function telRitPuntenBron(nu) { return appNuVerzamel(nu, null); }', 'async function telRitPuntenBron(nu) { return globalThis.__ritPunten(nu); }']]) {
   if (blok.indexOf(x) < 0) toets('vervanging gevonden: ' + x, false); blok = blok.split(x).join(y);
 }
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'teltoets-'));
@@ -111,6 +114,7 @@ const ctxGlobals = () => ({ require, fs, path, crypto, Buffer, console, URL, set
   __ochtendKlok: () => ({ ymd: new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Amsterdam' }), uur: 12, werkdag: true }),   // wv4152
   jobs, enqueue, processJob, DEFAULT_WS: 'vault', sessionKey: (ws, c) => c, resolveKeuze: () => ({ runtime: 'claude', model: '' }),
   rol: rolStub, rolPrimair: () => rolStub.primair, rolEerste: Promise.resolve(), ROL_START_WACHT_MS: 100, ROL_KANT: 'olares', SPAARSTAND: false, SPAAR_STIL_TEKST: '',   // wv4017: zoals socev-app-poort (wv3909)
+  eindjesSql: async () => [],   // wv4835: het voorlezen vraagt elke Auto-melding 's middags de locatie (geen rijen = geen vertrek); § 8k2 zet zijn eigen
   fetch: nepFetch, SP_CHAT: '40687', logError: (w, e) => logs.push(w + ': ' + (e && e.message || JSON.stringify(e))),
   reqPath: (req) => { const u = req.url || ''; const i = u.indexOf('?'); return i === -1 ? u : u.slice(0, i); } });
 const EXPORT = '\n;globalThis.__h = { handleApp, appIsPad, handleTel, telIsPad, telStaat, appStaat, appNoodstop, appAan, appOntmasker, telAfsluiten, telSpreektekst, telOpname, telInfo, appInfo, telOpruim, TEL_ROUTE_RE, telMerkAgent, telZelfStart, telZelfNaRun, telAanwezig, telBelletje, agentsReg, TEL_ZELF_AANKONDIGING, telOnderwegVelden, telVraagzin, appBriefingLaad, telRij, telRitLaad: typeof telRitLaad === "function" ? telRitLaad : function () { return { open: {}, ritten: [] }; }, telRitNu: typeof telRitNu === "function" ? telRitNu : function () { return {}; }, telRitten: typeof telRitten === "function" ? telRitten : function () { return []; }, __zet: function (n, f) { globalThis[n] = f; }, __haal: function (n) { return globalThis[n]; } };';
@@ -1826,56 +1830,71 @@ srv.listen(0, '127.0.0.1', async () => {
       r = await stem('70.' + kd[70].tekst_id, 'Gedaan.');
       toets('8k2 grens kaartwoord per uur: 429, geen beurt', r.status === 429 && gestart.length === gNa, r.j);
       H.appStaat.tellers['tel-kaartwoord'] = [];
-      // het aanbod in de /tel-lus
+      // wv4835: bij vertrek van de praktijk leest Onderweg de onderweg-punten meteen voor (elke versie; vervangt het aanbod met tik)
       const VAST = Date.parse('2026-12-08T16:30:00Z');   // dinsdag 17:30
       let nuK = VAST;
       H.__zet('__ritNu', () => nuK);
-      let locRij = [{ klasse: 'werk', gemeten: wvIso(VAST - 6 * 60000) }], sqlN = 0;
-      H.__zet('eindjesSql', async (q) => { sqlN++; if (/count\(\*\)/.test(q)) return [{ n: locRij.length && locRij[0].klasse === 'werk' ? 4 : 0 }]; return locRij; });
+      let locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(VAST - 60000) }], sqlN = 0;
+      H.__zet('eindjesSql', async (q) => { sqlN++; if (/count\(\*\)/.test(q)) return [{ n: locRij.some((x) => x.klasse === 'werk') ? 4 : 0 }]; return locRij; });
+      let ritPunten = [
+        { sleutel: 'r1', bron: 'actie', titel: 'Haal de proefdoos op bij het proefpunt', entiteit: 'Privé' },
+        { sleutel: 'r2', bron: 'kaart', titel: 'Haal de proefdoos op bij het proefpunt (mee…', waar: 'auto' },
+        { sleutel: 'r3', bron: 'actie', titel: 'Beslis over de proefheffing', entiteit: 'Holding', deadline: '2026-12-08' },
+        { sleutel: 'r4', bron: 'actie', titel: 'Bel de proefgarage', entiteit: 'Privé' },
+      ];
+      H.__zet('__ritPunten', async () => ({ vandaag: '2026-12-08', alle: ritPunten }));
       const ritZet = (begin) => { H.telStaat.ritten = { open: { begin, laatst: Date.now(), soort: 'onderweg' }, ritten: [] }; };
       const lus = async (v) => { H.telStaat.ritAfweging = {}; const u = await tel('GET', '/tel/uit?plek=Auto' + (v ? '&v=' + v : ''), { sleutel: OWV }); await wacht(120); return u; };
-      const rij = () => H.telRij().filter((x) => x.rit_ronde);
+      const rij = () => H.telRij().filter((x) => x.rit_voorlees);
+      const rrDag = (d) => (JSON.parse(fs.readFileSync(path.join(DATA, 'rit-ronde.json'), 'utf8')).dagen[d || '2026-12-08'] || {});
       try { fs.unlinkSync(path.join(DATA, 'rit-ronde.json')); } catch (e) {}
-      ritZet(VAST - 5 * 60000);
-      await lus(21);
-      toets('8k2 aanbod: Onderweg 6.7 (versie 21) krijgt niets', rij().length === 0, rij());
-      locRij = [{ klasse: 'overig', gemeten: wvIso(VAST - 6 * 60000) }];
-      await lus(22);
-      toets('8k2 aanbod: niet vertrokken van de praktijk = niets', rij().length === 0, rij());
-      locRij = [{ klasse: 'werk', gemeten: wvIso(VAST - 6 * 60000) }];
-      ritZet(VAST - 60000);
-      await lus(22);
-      toets('8k2 aanbod: rit pas 1 min oud = niets', rij().length === 0, rij());
-      ritZet(VAST - 5 * 60000);
-      nuK = Date.parse('2026-12-08T12:30:00Z');   // 13:30: middagrit
-      await lus(22);
-      toets('8k2 aanbod: 13:30 (visite/lunch) = niets', rij().length === 0, rij());
+      ritZet(VAST - 2 * 60000);
+      locRij = [{ klasse: 'werk', status: 'Wakker', gemeten: wvIso(VAST - 30000) }, { klasse: 'werk', status: 'Autorijden', gemeten: wvIso(VAST - 5 * 60000) }];
+      await lus(20);
+      toets('8k2 voorlezen: na Autorijden weer gewoon op de praktijk = niets', rij().length === 0, rij());
+      locRij = [{ klasse: 'overig', status: 'Wakker', gemeten: wvIso(VAST - 60000) }];
+      ritZet(VAST - 90 * 60000);
+      await lus(20);
+      toets('8k2 voorlezen: Onderweg-rit staat al anderhalf uur open, geen vertrek gemeten = niets', rij().length === 0, rij());
+      locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(VAST - 60000) }];
+      nuK = Date.parse('2026-12-08T12:30:00Z');   // 13:30
+      await lus(20);
+      toets('8k2 voorlezen: 13:30 (visite/lunch) = niets', rij().length === 0, rij());
       nuK = Date.parse('2026-12-05T16:30:00Z');   // zaterdag
-      await lus(22);
-      toets('8k2 aanbod: zaterdag = niets', rij().length === 0, rij());
-      nuK = VAST;
-      let u1 = await lus(22);
+      await lus(20);
+      toets('8k2 voorlezen: zaterdag = niets', rij().length === 0, rij());
+      nuK = VAST; ritZet(VAST - 60000);
+      await lus(20);
       const x1 = rij()[0];
-      toets('8k2 aanbod: werkdag 17:30, rit van de praktijk, versie 22 = één item zelf met rit_ronde en het aantal kaarten', rij().length === 1 && x1.soort === 'zelf' && x1.rit_n >= 1 && /punten? in Voor jou/.test(x1.aankondiging), { rij: rij(), u1: u1.j });
+      toets('8k2 voorlezen: Onderweg 6.6, werkdag 17:30, Autorijden op de praktijk = één gesproken item met alleen de onderweg-punten, ontdubbeld',
+        rij().length === 1 && x1.soort === 'zelf' && !x1.aankondiging && !x1.rit_ronde && x1.spreek === 'Voor onderweg heb je twee punten.\nEén: Haal de proefdoos op bij het proefpunt.\nTwee: Bel de proefgarage.', rij());
       const ow = H.telOnderwegVelden(x1);
-      toets('8k2 uitgifte voor Onderweg: rit_ronde ja, rit_n, tekst = de aankondiging, geen wedervraag', ow.rit_ronde === 'ja' && ow.rit_n === x1.rit_n && ow.wedervraag === 'nee' && ow.tekst === x1.aankondiging, ow);
-      const rr = JSON.parse(fs.readFileSync(path.join(DATA, 'rit-ronde.json'), 'utf8'));
-      toets('8k2 rit-ronde.json: aangeboden vastgelegd (alleen tijden en tellingen)', !!rr.dagen['2026-12-08'] && rr.dagen['2026-12-08'].aangeboden.length === 1 && !/Proef/.test(JSON.stringify(rr)), rr);
-      await lus(22);
-      toets('8k2 aanbod: meteen nog eens = niets (geen tweede)', rij().length === 1, rij().length);
-      nuK = VAST + 16 * 60000; ritZet(nuK - 5 * 60000); locRij = [{ klasse: 'werk', gemeten: wvIso(nuK - 6 * 60000) }];
-      await lus(22);
-      toets('8k2 aanbod: niet getikt, 16 min later een nieuwe rit van de praktijk = tweede aanbod', rij().length === 2, rij().length);
-      nuK = VAST + 40 * 60000; ritZet(nuK - 5 * 60000); locRij = [{ klasse: 'werk', gemeten: wvIso(nuK - 6 * 60000) }];
-      await lus(22);
-      toets('8k2 aanbod: hooguit twee per dag', rij().length === 2, rij().length);
-      // tik = gespeeld = getikt
-      const it = H.telRij().find((x) => x.rit_ronde && !x.gespeeld);
-      r = await tel('POST', '/tel/gespeeld/' + it.id, { sleutel: OWV });
-      const rr2 = JSON.parse(fs.readFileSync(path.join(DATA, 'rit-ronde.json'), 'utf8')).dagen['2026-12-08'];
-      toets('8k2 tik op het aanbod (gespeeld) = getikt in rit-ronde.json', r.status === 200 && !!rr2.getikt && rr2.aangeboden.length === 2, rr2);
+      toets('8k2 uitgifte voor Onderweg: gewone spreektekst, geen rit_ronde, geen wedervraag', ow.tekst === x1.spreek && ow.rit_ronde === undefined && ow.wedervraag === 'nee', ow);
+      toets('8k2 rit-ronde.json: voorgelezen vastgelegd (alleen tijden en aantal)', rrDag().voorgelezen && rrDag().voorgelezen.length === 1 && rrDag().voorgelezen[0].n === 2 && !/proef/i.test(JSON.stringify(rrDag())), rrDag());
+      await lus(20);
+      toets('8k2 voorlezen: meteen nog eens = niets', rij().length === 1, rij().length);
+      nuK = VAST + 16 * 60000; locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(nuK - 60000) }];
+      await lus(20);
+      toets('8k2 voorlezen: 16 min later een nieuw vertrek = niets (net voorgelezen)', rij().length === 1, rij().length);
+      // gespeeld = vastgelegd
+      r = await tel('POST', '/tel/gespeeld/' + x1.id, { sleutel: OWV });
+      toets('8k2 voorleesitem gespeeld = gespeeld in rit-ronde.json', r.status === 200 && !!rrDag().voorgelezen[0].gespeeld, rrDag());
+      nuK = VAST + 50 * 60000; locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(nuK - 60000) }];
+      await lus(20);
+      toets('8k2 voorlezen: 50 min later een nieuw vertrek (visite, dan naar huis) = tweede keer', rij().length === 2, rij().length);
+      nuK = VAST + 110 * 60000; locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(nuK - 60000) }];
+      await lus(20);
+      toets('8k2 voorlezen: hooguit twee per dag', rij().length === 2, rij().length);
+      // geen onderweg-punten: niets (andere dag)
+      ritPunten = [{ sleutel: 'r3', bron: 'actie', titel: 'Beslis over de proefheffing', entiteit: 'Holding', deadline: '2026-12-09' }];
+      nuK = Date.parse('2026-12-09T16:30:00Z'); locRij = [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(nuK - 60000) }];
+      H.__zet('__ritPunten', async () => ({ vandaag: '2026-12-09', alle: ritPunten }));
+      await lus(20);
+      toets('8k2 voorlezen: alleen werkpunten = niets, wel een auditregel', !rij().some((x) => x.rit_voorlees === '2026-12-09') && /voorlezen niet: geen punten/.test(audit()), rij());
+      // niet gehoord = vervalt, nooit later als melding
+      H.telRij().filter((x) => x.rit_voorlees).forEach((x) => { x.tot = Date.now(); }); H.telOpruim();
+      toets('8k2 voorleesitem verlopen = weg uit de rij', rij().length === 0, rij());
       // 17:15: overslaan als de rit vast te stellen is
-      H.telRij().filter((x) => x.rit_ronde).forEach((x) => { x.tot = Date.now(); }); H.telOpruim();
       const m1715 = Date.parse('2026-12-08T16:15:00Z'), m1230 = Date.parse('2026-12-08T11:30:00Z');
       const ov = H.__haal('telRitSeintjeOverslaan');
       const zetDag = (d) => { const j = JSON.parse(fs.readFileSync(path.join(DATA, 'rit-ronde.json'), 'utf8')); j.dagen['2026-12-08'] = d; fs.writeFileSync(path.join(DATA, 'rit-ronde.json'), JSON.stringify(j)); };
@@ -1906,13 +1925,18 @@ srv.listen(0, '127.0.0.1', async () => {
       fs.writeFileSync(path.join(DATA, 'rit-ronde.json'), JSON.stringify({ versie: 1, uit: true, dagen: { '2026-12-08': { versie: 22 } } }));
       H.__zet('eindjesSql', async (q) => (/count/.test(q) ? [{ n: 4 }] : [{ klasse: 'werk', gemeten: wvIso(VAST - 6 * 60000) }]));
       toets('8k2 uit: 17:15 gewoon', (await ov(m1715)) === false);
-      nuK = Date.parse('2026-12-09T16:30:00Z'); ritZet(nuK - 5 * 60000);
+      zetDag({ versie: 22, seintje_overgeslagen: wvIso(m1715), moment: wvIso(m1715), voorgelezen: [{ t: wvIso(m1715 + 3600000), vertrek: wvIso(m1715 + 3500000), n: 1 }] });
+      toets('8k2 terugval: er werd voorgelezen = geen terugval', (await tv(Date.parse('2026-12-08T19:05:00Z'))) === null);
+      fs.writeFileSync(path.join(DATA, 'rit-ronde.json'), JSON.stringify({ versie: 1, uit: true, dagen: { '2026-12-08': { versie: 22 } } }));
+      nuK = Date.parse('2026-12-10T16:30:00Z'); ritZet(nuK - 60000);
+      H.__zet('eindjesSql', async (q) => (/count/.test(q) ? [{ n: 4 }] : [{ klasse: 'werk', status: 'Autorijden', gemeten: wvIso(nuK - 60000) }]));
+      H.__zet('__ritPunten', async () => ({ vandaag: '2026-12-10', alle: [{ sleutel: 'r4', bron: 'actie', titel: 'Bel de proefgarage', entiteit: 'Privé' }] }));
       await lus(22);
-      toets('8k2 uit: geen aanbod', !H.telRij().some((x) => x.rit_ronde === '2026-12-09'), rij());
+      toets('8k2 uit: niets voorgelezen', !H.telRij().some((x) => x.rit_voorlees === '2026-12-10'), rij());
       try { fs.unlinkSync(path.join(DATA, 'rit-ronde.json')); } catch (e) {}
       H.telStaat.ritten = null;
       toets('8k2 /health: rit_ronde-stand aanwezig', H.telInfo().rit_ronde !== undefined, H.telInfo().rit_ronde);
-      toets('8k2 tel-audit zonder kaarttekst', !/Proefformulier|proeffactuur|proefsleutel/.test(audit()) && /woord tik gedaan #70 -> 200/.test(audit()) && /aanbod \d+ kaarten/.test(audit()), audit().split('\n').filter((l) => /woord|rit-ronde/.test(l)).slice(-8));
+      toets('8k2 tel-audit zonder kaarttekst', !/Proefformulier|proeffactuur|proefsleutel/.test(audit()) && /woord tik gedaan #70 -> 200/.test(audit()) && /voorlezen \d+ punten/.test(audit()), audit().split('\n').filter((l) => /woord|rit-ronde/.test(l)).slice(-8));
       toets('8k2 geen onverwachte fouten (rit-ronde; alleen de bewust weggehaalde databank)', !logs.some((l) => /^rit-ronde|tel-kaartstem/.test(l) && !/databank weg/.test(l)), logs.filter((l) => /rit-ronde|tel-kaartstem/.test(l)));
     }
     toets('8y geen onverwachte fouten (gesprek, tik, autovragen)', !logs.some((l) => /tel-gesprek|tel-tik|briefing-autovragen/.test(l)), logs.filter((l) => /tel-gesprek|tel-tik|briefing-autovragen/.test(l)));

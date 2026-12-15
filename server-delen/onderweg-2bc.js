@@ -236,7 +236,7 @@ function telGespeeld(req, res, t, id) {
   if (!x) return telWeiger(res, 404, 'onbekend', 'onbekend item');
   if (x.soort === 'bezig') return telWeiger(res, 409, 'nog niet klaar', 'gespeeld op een lopende beurt');   // Fable #4
   const al = !!x.gespeeld;
-  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if (x.rit_ronde && typeof telRitGetikt === 'function') telRitGetikt(x); }
+  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if ((x.rit_ronde || x.rit_voorlees) && typeof telRitGetikt === 'function') telRitGetikt(x); }
   delete telStaat.audio[x.id];
   res._tel.reden = al ? 'gespeeld (al)' : 'gespeeld';
   res._tel.stil = false;

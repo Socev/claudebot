@@ -162,8 +162,14 @@ async function appVjDagTik(nu) {
 }
 // De tekst van het seintje: het blok en de eerste drie open punten ("Werkblok op Tolgaarde, 28: Betaal … · Meld … · Beslis …")
 const APP_VJ_PUNT_TEKENS = 52;
+// wv4835 (David 15-12-2026): de onderweg-punten (eigen blok rit) staan nooit in het seintje (die leest Onderweg voor bij vertrek), en hetzelfde
+// punt telt één keer (nu-blok.ontdubbel).
+let APP_VJ_NUBLOK;
+function appVjNuBlok() { if (APP_VJ_NUBLOK === undefined) { try { APP_VJ_NUBLOK = typeof __dirname === 'string' ? require(path.join(__dirname, 'nu-blok.js')) : null; } catch (e) { logError('voor-jou-seintje', e); APP_VJ_NUBLOK = null; } } return APP_VJ_NUBLOK; }
 function appVjSeintPuntenZin(r) {
-  const open = r.punten.filter(function (p) { return !p.af; });
+  const NB = appVjNuBlok();
+  let open = r.punten.filter(function (p) { return !p.af && p.thuisblok !== 'rit'; });
+  if (NB && NB.ontdubbel) open = NB.ontdubbel(open);
   if (!open.length) return null;
   const kort = function (t) { t = S.appVjGewoon ? S.appVjGewoon(String(t || '')) : String(t || ''); t = t.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > APP_VJ_PUNT_TEKENS ? t.slice(0, APP_VJ_PUNT_TEKENS - 1).trim() + '…' : t; };
   return (r.naam || 'Voor jou') + ', ' + open.length + ': ' + open.slice(0, 3).map(function (p) { return kort(p.titel); }).filter(Boolean).join(' · ');
@@ -204,7 +210,7 @@ async function appVjSeintTik(nu, terugvalM) {
       // het blok van dit moment (dezelfde lijst als de pagina Nu) en de termijnen erin
       try {
         const v = await S.appNuVerzamel(nu, null);
-        const rb = S.appNuBlok(v);
+        const rb = S.appNuBlok(v, null, false);   // wv4835: het seintje is nooit de rit (een open Onderweg-rit zei om 16:30 'Rit naar huis' op de praktijk)
         blok = rb.blok;
         const morgen = appYmd(nu + 864e5);
         const termijn = v.alle.filter(function (p) { return !p.af && /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline || '')) && p.deadline <= morgen; }).length;

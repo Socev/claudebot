@@ -51,7 +51,7 @@ function telVolgende(apparaat) {
   const eigen = open.find(function (x) { return x.soort !== 'zelf'; });
   if (eigen) return eigen;
   // uit zichzelf: meteen, dan één herhaling na TEL_ZELF_HERHAAL_MS; daarna alleen nog met een tik af te spelen (deel n)
-  return open.find(function (x) { return (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+  return open.find(function (x) { return (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
 }
 // Wat hardop gaat: alles tot een regel "Verder in de app:" (of "Verder in Telegram:"), zonder de VRAAG AAN DAVID-regel
 // (daarvoor één zin aan het eind), met de regels van Voorlezen in de app. Deterministisch, geen model.

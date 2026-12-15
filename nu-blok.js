@@ -173,4 +173,49 @@ function indeel(punten, ctx) {
   return { blok: blok, punten: inBlok, overig: overig, ook: ook, kopjes: volgorde.map(function (k) { return { id: k, naam: KOPJES[k] }; }) };
 }
 
-module.exports = { indeel, indeling, uitRegel, blokNu, blokNaam, entiteitSoort, rang, KOPJES, KOPJE_VOLGORDE, KOPJE_BLOK, BLOKKEN };
+// wv4835 (David 15-12-2026: "alleen echte onderweg-punten, niets dubbel, elk punt los"): hetzelfde punt uit het lijstje en uit Voor jou
+// telt één keer. Dubbel = na normaliseren (kleine letters, alleen letters en cijfers) gelijk, of de ene titel is de andere plus alleen een
+// staart met haakjesgroepen en/of een termijn ("Kerststukjes maken — wo 16 december (meester X) — uiterlijk 16-12" en "Kerststukjes
+// maken — wo 16 december"). Geen algemene begin-vergelijking: "Bel de garage (auto A)" en "(auto B)" blijven twee (Codex MOET 1).
+function dubbelNorm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+// termijn = uiterlijk/deadline, of voor/vóór/tot met een datum of dag erachter (Codex r2: "(voor auto A)" is inhoud)
+const TERMIJN = '(?:uiterlijk|deadline|(?:voor|vóór|tot)\\s+(?=\\d|(?:ma|di|wo|do|vr|za|zo)\\b|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|morgen|vandaag|overmorgen|eind|begin|medio))';
+const STAART_RE = [/\s*\([^()]*\)\s*$/, /\s*\([^()]*$/, new RegExp('\\s+[—–-]\\s*' + TERMIJN + '[^()]*$', 'i'), new RegExp('\\s*\\(' + TERMIJN + '[^()]*\\)\\s*$', 'i')];
+function dubbelKern(titel) {
+  let t = String(titel || '').trim();
+  for (let i = 0; i < 6; i++) {
+    const v = t;
+    STAART_RE.forEach(function (re) { t = t.replace(re, ''); });
+    t = t.replace(/[\s.,;:·…—–-]+$/, '');
+    if (t === v) break;
+  }
+  return dubbelNorm(t);
+}
+// meta: alleen wat zeker geen inhoud is eraf (termijnstaart, een afgekapte open haakjesgroep), gesloten haakjesgroepen blijven
+function dubbelMeta(titel) {
+  let t = String(titel || '').trim();
+  for (let i = 0; i < 4; i++) { const v = t; t = t.replace(STAART_RE[1], '').replace(STAART_RE[2], '').replace(STAART_RE[3], '').replace(/[\s.,;:·…—–-]+$/, ''); if (t === v) break; }
+  return dubbelNorm(t);
+}
+function dubbelSleutel(titel) { return { vol: dubbelNorm(titel), kern: dubbelKern(titel), meta: dubbelMeta(titel) }; }
+function ontdubbel(punten) {
+  const gezien = [];
+  return (Array.isArray(punten) ? punten : []).filter(function (p) {
+    const k = dubbelSleutel(p && p.titel);
+    if (!k.vol) return true;
+    const dubbel = gezien.some(function (g) { return g.vol === k.vol || (k.meta && k.meta === g.meta) || (k.kern && k.kern === g.vol) || (g.kern && g.kern === k.vol); });
+    if (!dubbel) gezien.push(k);
+    return !dubbel;
+  });
+}
+// wv4835: de punten die in de auto voorgelezen worden: open, eigen blok rit (ophalen, langs, brengen, tanken, bellen, regelen, of kaartveld
+// waar = auto), geen Ja/Nee-vraag; niet wat alleen meekomt omdat het vandaag of morgen moet. Volgorde: verlopen/vandaag eerst, dan het lijstje.
+function ritPunten(punten, vandaag) {
+  if (!isYmd(vandaag)) throw new Error('ritPunten: vandaag ontbreekt');
+  const uit = (Array.isArray(punten) ? punten : []).filter(function (p) { return p && !p.af && !p.vraag && indeling(p).blok === 'rit'; })
+    .map(function (p, i) { return Object.assign({}, p, { volg: Number.isFinite(Number(p.volg)) ? Number(p.volg) : i }); })
+    .sort(vergelijk(vandaag));
+  return ontdubbel(uit);
+}
+
+module.exports = { indeel, ritPunten, ontdubbel, dubbelSleutel, indeling, uitRegel, blokNu, blokNaam, entiteitSoort, rang, KOPJES, KOPJE_VOLGORDE, KOPJE_BLOK, BLOKKEN };

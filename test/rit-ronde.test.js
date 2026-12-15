@@ -81,3 +81,54 @@ test('dagbestand: onleesbaar = niets, tellingen zonder inhoud, 60 dagen', () => 
   assert.ok(!opslag.dagen['2026-01-01']);
   assert.strictEqual(B.stand().dagen_14.n.ja, 2);
 });
+
+// ── wv4835: voorlezen bij vertrek van de praktijk (verzonnen tijden) ──
+const DI1644 = Date.parse('2026-12-08T15:44:00Z');   // dinsdag 16:44
+const vb = (o) => Object.assign({ nu: DI1644 + 60000, uit: false, vertrek: DI1644, dag: {}, n: 2 }, o || {});
+const iso = (ms) => new Date(ms).toISOString();
+
+test('vertrekUit: Autorijden op de praktijk is het vertrek; daarna weer gewoon op de praktijk = geen vertrek', () => {
+  const nu = DI1644 + 60000;
+  assert.strictEqual(R.vertrekUit([{ klasse: 'werk', status: 'Wakker', gemeten: DI1644 - 240000 }, { klasse: 'werk', status: 'Autorijden', gemeten: DI1644 }], nu, null, null), DI1644);
+  assert.strictEqual(R.vertrekUit([{ klasse: 'overig', status: 'Autorijden', gemeten: DI1644 + 50000 }, { klasse: 'werk', status: 'Autorijden', gemeten: DI1644 }], nu, null, null), DI1644);
+  // auto even verzet: Autorijden, daarna weer Wakker op de praktijk
+  assert.strictEqual(R.vertrekUit([{ klasse: 'werk', status: 'Autorijden', gemeten: DI1644 - 300000 }, { klasse: 'werk', status: 'Wakker', gemeten: DI1644 - 60000 }], nu, null, null), null);
+  // te oud (21 min)
+  assert.strictEqual(R.vertrekUit([{ klasse: 'werk', status: 'Autorijden', gemeten: nu - 21 * 60000 }], nu, null, null), null);
+  // thuis of onderweg zonder praktijk: niets
+  assert.strictEqual(R.vertrekUit([{ klasse: 'thuis', status: 'Autorijden', gemeten: DI1644 }], nu, { begin: DI1644 - 300000 }, { klasse: 'thuis', gemeten: DI1644 - 400000 }), null);
+  // Codex MOET 2: daarna al thuis = geen vertrek meer
+  assert.strictEqual(R.vertrekUit([{ klasse: 'thuis', status: 'Wakker', gemeten: nu - 10000 }, { klasse: 'overig', status: 'Wakker', gemeten: DI1644 + 30000 }, { klasse: 'werk', status: 'Autorijden', gemeten: DI1644 }], nu, null, null), null);
+  assert.strictEqual(R.vertrekUit([{ klasse: 'overig', status: 'Wakker', gemeten: nu - 10000 }, { klasse: 'thuis', status: 'Wakker', gemeten: nu - 60000 }], nu, { begin: nu - 5 * 60000 }, { klasse: 'werk', gemeten: nu - 6 * 60000 }), null);
+  // terugval: geen Autorijden-melding, wel een Onderweg-rit die vlak na een praktijkmelding begon
+  assert.strictEqual(R.vertrekUit([{ klasse: 'overig', status: 'Wakker', gemeten: nu - 60000 }], nu, { begin: nu - 5 * 60000 }, { klasse: 'werk', gemeten: nu - 6 * 60000 }), nu - 5 * 60000);
+  // terugval: de Onderweg-rit staat al anderhalf uur open (15-12: rit 15:13–17:23, ertussen op de praktijk) = geen vertrek
+  assert.strictEqual(R.vertrekUit([], nu, { begin: nu - 90 * 60000 }, { klasse: 'werk', gemeten: nu - 91 * 60000 }), null);
+  // nog op de praktijk volgens de nieuwste melding
+  assert.strictEqual(R.vertrekUit([{ klasse: 'werk', status: 'Wakker', gemeten: nu - 60000 }], nu, { begin: nu - 5 * 60000 }, { klasse: 'werk', gemeten: nu - 6 * 60000 }), null);
+});
+
+test('magVoorlezen: de gewone rit en elke grens', () => {
+  assert.deepStrictEqual(R.magVoorlezen(vb()), { ja: true });
+  const nee = (o, reden) => { const r = R.magVoorlezen(vb(o)); assert.strictEqual(r.ja, false, reden); assert.strictEqual(r.reden, reden); };
+  nee({ uit: true }, 'uit');
+  nee({ nu: Date.parse('2026-12-05T15:45:00Z'), vertrek: Date.parse('2026-12-05T15:44:00Z') }, 'weekend');
+  nee({ nu: Date.parse('2026-12-08T12:30:00Z'), vertrek: Date.parse('2026-12-08T12:29:00Z') }, 'tijd');   // 13:30
+  nee({ vertrek: null }, 'niet van de praktijk');
+  nee({ nu: DI1644 + 21 * 60000 }, 'vertrek te oud');
+  nee({ n: 0 }, 'geen punten');
+  nee({ dag: { voorgelezen: [{ t: iso(DI1644 + 30000), vertrek: iso(DI1644) }] } }, 'deze rit al');
+  nee({ dag: { voorgelezen: [{ t: iso(DI1644 - 30 * 60000), vertrek: iso(DI1644 - 31 * 60000) }] } }, 'net voorgelezen');
+  nee({ dag: { voorgelezen: [{ t: iso(DI1644 - 200 * 60000), vertrek: iso(DI1644 - 201 * 60000) }, { t: iso(DI1644 - 100 * 60000), vertrek: iso(DI1644 - 101 * 60000) }] } }, 'genoeg vandaag');
+  // visite om 15:12, naar huis om 16:44: tweede keer mag
+  assert.deepStrictEqual(R.magVoorlezen(vb({ dag: { voorgelezen: [{ t: iso(DI1644 - 91 * 60000), vertrek: iso(DI1644 - 92 * 60000) }] } })), { ja: true });
+});
+
+test('voorleesTekst: elk punt een eigen zin met een telwoord; geen punten = niets', () => {
+  assert.strictEqual(R.voorleesTekst([]), null);
+  assert.strictEqual(R.voorleesTekst(['bel de garage …']), 'Voor onderweg heb je één punt. Bel de garage.');
+  const t = R.voorleesTekst(['Haal de proefdoos op bij het proefpunt', 'Bel de proefgarage.', 'tank']);
+  assert.strictEqual(t, 'Voor onderweg heb je drie punten.\nEén: Haal de proefdoos op bij het proefpunt.\nTwee: Bel de proefgarage.\nDrie: Tank.');
+  const veel = R.voorleesTekst(Array.from({ length: 15 }, (_, i) => 'punt ' + i));
+  assert.ok(/^Voor onderweg heb je 15 punten\./.test(veel) && /\nDertien: Punt 12\./.test(veel) && /\nPunt 15: Punt 14\.$/.test(veel), veel);
+});

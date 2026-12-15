@@ -80,7 +80,7 @@ function harnas(o) {
       if (fn === 'sb_app_locatie') return { klasse: 'thuis', plek: 'thuis', leeftijd_s: 60 };
       throw new Error('onbekend ' + fn);
     },
-    telRitNu: function () { return { rijdt: false }; },
+    telRitNu: function () { return { rijdt: o.rijdt === true }; },
     require: function (m) { return require(path.join(ROOT, m)); }, podMap: ROOT,
   };
   const nu = require('../server-delen/nu-pagina.js')(nuS);
@@ -383,7 +383,27 @@ test('Codex r2 MOET 1: niets open in het blok van nu, wel iets nieuws elders = t
     const r = await h.vj.appVjSeintTik(Z('2026-12-14T10:30:20Z'));
     assert.strictEqual(r.reden, 'nieuw');
     assert.strictEqual(h.pushes.length, 1);
-    assert.match(h.pushes[0].zin.zin, /^Voor jou, 2: /);
+    assert.match(h.pushes[0].zin.zin, /^Voor jou, 1: Iets in de schuur$/);   // wv4835: het ophaalpunt (blok rit) leest Onderweg voor, niet in het seintje
     assert.strictEqual(h.pushes[0].zin.punten, true);
+  } finally { h.opruim(); }
+});
+
+// wv4835 (David 15-12: "Ik kom thuis, en zie DIT als melding"): om 16:30 op de praktijk met een open Onderweg-rit was het seintje
+// "Rit naar huis, 4: …" met een werkbesluit en een dubbel punt. Nu: het blok uit klok en rooster (Afsluiten), zonder onderweg-punten, ontdubbeld.
+test('wv4835: 16:30 met een open Onderweg-rit = Afsluiten, geen onderweg-punten, niets dubbel', async function () {
+  const lijst = function () { return { datum: '2026-12-14', items: [
+    { positie: 1, regel: 'Haal het pakje op bij de winkel (Privé, open)', hard: '2026-12-15', knoppen: true, groep: 'week' },
+    { positie: 2, regel: 'Kerststukjes maken in de klas — wo 16 december (Privé, uiterlijk 15-12)', hard: '2026-12-15', knoppen: true, groep: 'week' },
+    { positie: 4, regel: 'Beslis over het aangiftetijdvak (Holding, uiterlijk 15-12)', hard: '2026-12-15', knoppen: true, groep: 'week' }], stapel: null }; };
+  const kaarten = [{ id: 11, soort: 'doen', titel: 'Kerststukjes maken in de klas — wo 16 december', status: 'open', aangemaakt: '2026-12-14T15:00:00Z', groep: 'todo', waar: 'thuis' }];
+  const h = harnas({ klok: () => Z('2026-12-14T05:55:00Z'), rooster: () => 'ja', acties: lijst, kaarten: () => kaarten, rijdt: true });
+  try {
+    await h.vj.appVjDagTik(Z('2026-12-14T05:55:00Z'));
+    const r = await h.vj.appVjSeintTik(Z('2026-12-14T15:30:20Z'));
+    assert.ok(r && r.zin, JSON.stringify(r));
+    const zin = h.pushes[0].zin.zin;
+    assert.match(zin, /^Afsluiten/);
+    assert.doesNotMatch(zin, /pakje/);
+    assert.strictEqual((zin.match(/Kerststukjes/g) || []).length, 1, zin);
   } finally { h.opruim(); }
 });

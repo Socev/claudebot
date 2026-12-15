@@ -105,3 +105,36 @@ test('entiteit uit een regel van het actielijstje', function () {
   assert.strictEqual(NB.entiteitSoort('Privé'), 'prive');
   assert.strictEqual(NB.entiteitSoort('GHAWA-ECG'), 'ghawa');
 });
+
+// wv4835: de onderweg-punten voor het voorlezen in de auto (alleen eigen blok rit, geen vraag, ontdubbeld)
+test('ritPunten: alleen echte onderweg-punten, niets dubbel, verlopen eerst', () => {
+  const r = NB.ritPunten([
+    { sleutel: 'x1', titel: 'Beslis of de Holding een ander aangiftetijdvak wil', entiteit: 'Holding', deadline: '2026-12-14' },   // werk, alleen "mee"
+    { sleutel: 'x2', bron: 'actie', titel: 'Haal de taart op bij de bakker in Proefstad — uiterlijk 15-12', entiteit: 'Privé', deadline: '2026-12-15' },
+    { sleutel: 'x3', bron: 'kaart', titel: 'Haal de taart op bij de bakker in Proefstad (Privé, mee…', waar: 'auto', deadline: null },   // zelfde punt uit Voor jou
+    { sleutel: 'x4', titel: 'Bel de proefgarage over de winterbanden', entiteit: 'Privé', deadline: '2026-12-13' },
+    { sleutel: 'x5', titel: 'Haal het pakje op', entiteit: 'Privé', vraag: true },   // een Ja/Nee-vraag
+    { sleutel: 'x6', titel: 'Tank de auto', entiteit: 'Privé', af: true },   // al gedaan
+    { sleutel: 'x7', titel: 'Kerststukjes maken in de klas', entiteit: 'Privé', deadline: '2026-12-14' },   // thuis, alleen "mee"
+  ], VANDAAG);
+  assert.deepStrictEqual(r.map((p) => p.sleutel), ['x4', 'x2']);
+  assert.throws(() => NB.ritPunten([], null));
+});
+
+test('ontdubbel: zelfde titel met alleen een haakjes- of termijnstaart extra telt één keer; verschillende taken blijven (Codex MOET 1)', () => {
+  const r = NB.ontdubbel([
+    { titel: 'Kerststukjes maken in de klas — wo 16 december (meester Proef) — uiterlijk 16-12' },
+    { titel: 'Kerststukjes maken in de klas — wo 16 december' },
+    { titel: 'Kerststukjes maken in de klas — wo 16 december.' },
+    { titel: 'Bel de garage (auto A)' }, { titel: 'Bel de garage (auto B)' },
+    { titel: 'Haal de lange proefbestelling op bij winkel één' }, { titel: 'Haal de lange proefbestelling op bij winkel twee' },
+    { titel: '' }, { titel: '' },
+  ]);
+  assert.deepStrictEqual(r.map((p) => p.titel), ['Kerststukjes maken in de klas — wo 16 december (meester Proef) — uiterlijk 16-12', 'Bel de garage (auto A)', 'Bel de garage (auto B)',
+    'Haal de lange proefbestelling op bij winkel één', 'Haal de lange proefbestelling op bij winkel twee', '', '']);
+  // Codex r2: (voor auto A) is inhoud, (voor vrijdag) een termijn
+  assert.strictEqual(NB.ontdubbel([{ titel: 'Bel de garage (voor auto A)' }, { titel: 'Bel de garage (voor auto B)' }]).length, 2);
+  assert.strictEqual(NB.ontdubbel([{ titel: 'Bel de garage (voor vrijdag)' }, { titel: 'Bel de garage — uiterlijk 18-12' }]).length, 1);
+  // andersom (eerst de kale titel) ook één
+  assert.strictEqual(NB.ontdubbel([{ titel: 'Bel de garage' }, { titel: 'Bel de garage (uiterlijk vrijdag)' }]).length, 1);
+});

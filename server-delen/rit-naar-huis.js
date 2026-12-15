@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, TEL_VOORJOU_MAX, appAudit, appGevoelig, appKort, appLeesStreng, appRegister, appRolOk, appSchrijfJson, appSha, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjSeintTik, appVjZichtbaar, appVoorJouKeuze, appVoorJouKnop, appYmd, crypto, logError, path, telAudio, telAudit, telGeldig, telRegister, telRij, telRijBewaar, telRitLaad, telSoort, telStaat, telStuur, telUit, telWeiger, telWek, vjMoment } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_PLEK_MAX_MS, appActieRoute, appNuRitActies, eindjesSql, telAppSessieVan, telViaApp, telVjKaart, telVjKaartVers
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_PLEK_MAX_MS, appActieRoute, appNuRitActies, appNuVerzamel, eindjesSql, telAppSessieVan, telViaApp, telVjKaart, telVjKaartVers
 // ── wv4739 (systeemreview 8-12, keuze 2 = K2; David koos 9-12-2026 08:18 "in de auto naar huis"): Voor jou in de auto naar huis ──────
 // Ontwerp, meting en review: mk-scripts/systeemreview-0812/bouw/k2/. Pure kant + dagbestand: rit-ronde.js. Hier de haken:
 //   telRitRondeLus  (/tel-lus, Onderweg): versie van vandaag vastleggen; bij plek=Auto het aanbod wegen (één item 'zelf' met rit_ronde,
@@ -88,44 +88,70 @@ async function telRitLocatie(t) {
   return x ? { klasse: String(x.klasse || ''), gemeten: Date.parse(x.gemeten) } : null;
 }
 function telRitNuMs() { return Date.now(); }   // tel-poort § 8k2 zet de klok vast
+// wv4835 (David 15-12-2026, "Ja, en bouw door"): bij vertrek van de praktijk leest Onderweg de onderweg-punten meteen voor (één gewoon
+// gesproken item, elke Onderweg-versie; geen tik, geen melding). Vervangt het aanbod met tik van wv4739 (eiste 6.8, kwam nooit).
+// De punten: nu-blok.ritPunten over dezelfde lijst als de pagina Nu (lijstje + open kaarten). Vastleggen vóór de rij, zoals het aanbod.
+const nuBlokMod = (function () { try { if (typeof __dirname !== 'string') return null; return require(path.join(__dirname, 'nu-blok.js')); } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) logError('rit-ronde', e); return null; } })();
+async function telRitPuntenBron(nu) { return S.appNuVerzamel(nu, null); }   // tel-poort § 8k2 vervangt deze regel
+async function telRitVertrekRijen(nu) {
+  const tot = new Date(nu + ritRonde.LOC_NA_MS).toISOString(), van = new Date(nu - ritRonde.VERTREK_MS).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(tot) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(van)) return [];
+  const r = await S.eindjesSql("select klasse, status, gemeten from secondbrain.locatie where gemeten <= '" + tot + "'::timestamptz and gemeten > '" + van + "'::timestamptz order by gemeten desc limit 40");
+  return (r || []).map(function (x) { return { klasse: String(x.klasse || ''), status: String(x.status || ''), gemeten: Date.parse(x.gemeten) }; });
+}
 async function telRitRondeLus(t, q) {
-  if (!ritRonde || !ritRondeBestand) return null;
+  if (!ritRonde || !ritRondeBestand || !ritRonde.magVoorlezen || !nuBlokMod) return null;
   const v = /^[0-9]{1,3}$/.test(String(q.get('v') || '')) ? Number(q.get('v')) : null;
   if (v) ritRondeBestand.versie(v);
   if (!(q.has('plek') && telStaat.plek[t.id] && telStaat.plek[t.id].auto)) return null;
   const nu = telRitNuMs(), dagNu = ritRonde.klok(nu).ymd;
   if (telUit() || telStaat.gestopt || telStaat.ritLoopt || Date.now() - (telStaat.ritAfweging[t.id] || 0) < TEL_RIT_ELKE_MS) return null;
   telStaat.ritAfweging[t.id] = Date.now();
-  const o = telRitLaad().open;
-  const basis = { nu: nu, uit: ritRondeBestand.uit(), versie: v, rit: o ? { begin: o.begin } : null, dag: ritRondeBestand.dag(dagNu) || {}, n: 1, loc: { klasse: 'werk', gemeten: o ? o.begin : nu } };
-  const voor = ritRonde.magAanbieden(basis);   // eerst de goedkope voorwaarden (geen databank)
+  const voor = ritRonde.magVoorlezen({ nu: nu, uit: ritRondeBestand.uit(), vertrek: nu, dag: ritRondeBestand.dag(dagNu) || {}, n: 1 });   // eerst zonder databank
   if (!voor.ja) return null;
   telStaat.ritLoopt = true;
   try {
-    const loc = await telRitLocatie(o.begin + ritRonde.LOC_NA_MS);
-    let n = 0;
-    try { n = await telRitKaartenN(); } catch (e) { logError('rit-ronde', e); return null; }
-    const nu2 = telRitNuMs(), o2 = telRitLaad().open;
-    const a = ritRonde.magAanbieden({ nu: nu2, uit: ritRondeBestand.uit(), versie: v, rit: o2 ? { begin: o2.begin } : null, dag: ritRondeBestand.dag(dagNu) || {}, n: n, loc: loc });
-    if (!a.ja) { if (a.reden !== basis.reden) telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'aanbod niet: ' + a.reden }); return null; }
+    const o = telRitLaad().open;
+    let vertrek = null;
+    try {
+      const rijen = await telRitVertrekRijen(nu);
+      const lb = o && Number.isFinite(o.begin) && !rijen.some(function (x) { return x.klasse === 'werk' && x.status === 'Autorijden'; }) ? await telRitLocatie(o.begin + ritRonde.LOC_NA_MS) : null;
+      vertrek = ritRonde.vertrekUit(rijen, nu, o ? { begin: o.begin } : null, lb);
+    } catch (e) { logError('rit-ronde', e); return null; }
+    if (vertrek == null) return null;
+    let titels = [];
+    try {
+      const vz = await telRitPuntenBron(nu);
+      titels = nuBlokMod.ritPunten(vz && vz.alle, vz && vz.vandaag).map(function (p) { return appKort(appVjGewoon(appVjOpmaakWeg(p.titel)), 200); }).filter(Boolean);
+    } catch (e) { logError('rit-ronde', e); return null; }
+    const nu2 = telRitNuMs();
+    const a = ritRonde.magVoorlezen({ nu: nu2, uit: ritRondeBestand.uit(), vertrek: vertrek, dag: ritRondeBestand.dag(dagNu) || {}, n: titels.length });
+    if (!a.ja) { telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'voorlezen niet: ' + a.reden }); return null; }
     const p = telStaat.plek[t.id];
     if (!p || !p.auto || Date.now() - p.t > S.TEL_PLEK_MAX_MS) return null;
-    // eerst vastleggen, dan pas in de rij: na een herstart nooit een tweede aanbod
-    const d = ritRondeBestand.werk(dagNu, function (x) { x.aangeboden = (Array.isArray(x.aangeboden) ? x.aangeboden : []).concat(new Date(nu2).toISOString()); x.n_kaarten = n; return true; });
+    const tekst = ritRonde.voorleesTekst(titels);
+    if (!tekst) return null;
+    // eerst vastleggen, dan pas in de rij: na een herstart nooit een tweede keer
+    const d = ritRondeBestand.werk(dagNu, function (x) { x.voorgelezen = (Array.isArray(x.voorgelezen) ? x.voorgelezen : []).concat({ t: new Date(nu2).toISOString(), vertrek: new Date(vertrek).toISOString(), n: titels.length }); return true; });
     if (!d) return null;
     const tx = Date.now();
-    const x = { id: crypto.randomBytes(8).toString('hex'), apparaat: t.id, soort: 'zelf', rit_ronde: dagNu, rit_n: n, spreek: ritRonde.OUD_DEEL, rest: false,
-      aankondiging: ritRonde.aankondiging(n), t_start: tx, t_klaar: tx, tot: tx + ritRonde.AANBOD_TTL_MS, k_gelogd: 'nvt' };
+    const x = { id: crypto.randomBytes(8).toString('hex'), apparaat: t.id, soort: 'zelf', rit_voorlees: dagNu, spreek: tekst, rest: false,
+      t_start: tx, t_klaar: tx, tot: tx + ritRonde.VOORLEES_TTL_MS, k_gelogd: 'nvt' };
     telRij().push(x);
     telRijBewaar();
-    telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'aanbod ' + n + ' kaarten' });
+    telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: t.id, reden: 'voorlezen ' + titels.length + ' punten' });
     telWek(t.id);
-    const au = telAudio(x, 0); if (au) au.catch(function () {});
+    const au = telAudio(x, 1); if (au) au.catch(function () {});   // het eerste deel alvast maken
     return x;
   } finally { telStaat.ritLoopt = false; }
 }
 function telRitGetikt(x) {
   if (!ritRondeBestand) return;
+  if (x.rit_voorlees) {   // wv4835: het voorleesitem is helemaal gespeeld
+    ritRondeBestand.werk(x.rit_voorlees, function (d) { const l = Array.isArray(d.voorgelezen) ? d.voorgelezen : []; const y = l[l.length - 1]; if (!y || y.gespeeld) return false; y.gespeeld = new Date().toISOString(); return true; });
+    telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: x.apparaat, reden: 'voorlezen gespeeld' });
+    return;
+  }
   ritRondeBestand.werk(x.rit_ronde, function (d) { if (d.getikt) return false; d.getikt = new Date().toISOString(); return true; });
   telAudit({ route: 'rit-ronde', m: '-', status: 200, apparaat: x.apparaat, reden: 'aanbod getikt' });
 }

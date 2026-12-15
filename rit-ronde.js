@@ -104,8 +104,68 @@ function seintjeOverslaan(a) {
 // Terugval: 17:15 overgeslagen, geen aanbod vandaag, 20:00–22:59, nog niet gedaan
 function terugvalNu(nu, dag) {
   const k = klok(nu);
-  return !!(dag && dag.seintje_overgeslagen && !(Array.isArray(dag.aangeboden) && dag.aangeboden.length) && !dag.terugval &&
+  return !!(dag && dag.seintje_overgeslagen && !(Array.isArray(dag.aangeboden) && dag.aangeboden.length) && !(Array.isArray(dag.voorgelezen) && dag.voorgelezen.length) && !dag.terugval &&
     k.min >= TERUGVAL_MIN && k.min < TOT_MIN);
+}
+
+// ── wv4835 (David 15-12-2026 "Ja, en bouw door"): voorlezen bij vertrek van de praktijk, in plaats van een aanbod met tik ──
+// David: "Ik stap in de auto, en in plaats van een voorgelezen bericht in de Onderweg-app verschijnt er een pop-upje". Het aanbod hierboven
+// (magAanbieden, item met rit_ronde) eiste Onderweg 6.8 en een tik; op de telefoon staat 6.6 en er kwam nooit iets. Nu: één gewoon
+// gesproken item (elke Onderweg-versie leest het meteen voor), alleen met de onderweg-punten (nu-blok.ritPunten). Ontwerp:
+// 01_Ontwikkeling/Rit naar huis voorlezen in Onderweg (bouwplan 15-12-2026).md. magAanbieden blijft voor de toetsen, de lus roept hem niet meer.
+const VERTREK_MS = 20 * 60 * 1000;     // vertrek van de praktijk hooguit 20 min geleden
+const ZELFDE_VERTREK_MS = 10 * 60 * 1000;
+const VOORLEES_TWEEDE_MS = 45 * 60 * 1000;   // een tweede keer (visite, daarna naar huis) pas ≥ 45 min later
+const VOORLEES_MAX = 2;
+const VOORLEES_TTL_MS = 20 * 60 * 1000;      // niet gehoord in de auto = vervalt (nooit later als melding)
+// Het vertrek van de praktijk (ms) of null. rijen: de locatiemeldingen van de laatste 20 min, nieuwste eerst ({klasse, status, gemeten ms}).
+// 1. de nieuwste melding "Autorijden" op de praktijk (klasse werk), mits er daarna geen gewone praktijkmelding kwam (dan staat hij er nog/weer);
+// 2. anders: de Onderweg-rit begon ≤ 20 min geleden en de laatste melding op/vóór ritbegin + 2 min is de praktijk (≤ 30 min ouder dan de rit).
+function vertrekUit(rijen, nu, rit, locBijBegin) {
+  const r = (Array.isArray(rijen) ? rijen : []).filter(function (x) { return x && Number.isFinite(x.gemeten) && x.gemeten <= nu + LOC_NA_MS && nu - x.gemeten <= VERTREK_MS; })
+    .sort(function (a, b) { return b.gemeten - a.gemeten; });
+  const i = r.findIndex(function (x) { return x.klasse === 'werk' && x.status === 'Autorijden'; });
+  // Codex MOET 2: een nieuwere melding thuis (al thuis) of gewoon op de praktijk (nog/weer daar) maakt het vertrek ongeldig
+  if (i >= 0) {
+    const terug = r.slice(0, i).some(function (x) { return x.klasse === 'thuis' || (x.klasse === 'werk' && x.status !== 'Autorijden'); });
+    return terug ? null : r[i].gemeten;
+  }
+  if (r.length && (r[0].klasse === 'werk' || r[0].klasse === 'thuis')) return null;   // nog op de praktijk of al thuis
+  if (rit && Number.isFinite(rit.begin) && r.some(function (x) { return x.klasse === 'thuis' && x.gemeten >= rit.begin; })) return null;
+  if (rit && Number.isFinite(rit.begin) && nu - rit.begin >= RIT_MIN_MS && nu - rit.begin <= VERTREK_MS) {
+    const l = locBijBegin;
+    if (l && l.klasse === 'werk' && Number.isFinite(l.gemeten) && l.gemeten <= rit.begin + LOC_NA_MS && rit.begin - l.gemeten <= LOC_VOOR_MS) return rit.begin;
+  }
+  return null;
+}
+// a: {nu, uit, vertrek (ms|null), dag: {voorgelezen: [{t, vertrek}]}, n} → {ja: true} of {ja: false, reden}
+function magVoorlezen(a) {
+  const nu = a.nu, k = klok(nu);
+  if (a.uit) return { ja: false, reden: 'uit' };
+  if (!k.werkdag) return { ja: false, reden: 'weekend' };
+  if (k.min < VAN_MIN || k.min >= TOT_MIN) return { ja: false, reden: 'tijd' };
+  if (!Number.isFinite(a.vertrek)) return { ja: false, reden: 'niet van de praktijk' };
+  if (nu - a.vertrek > VERTREK_MS) return { ja: false, reden: 'vertrek te oud' };
+  const eerder = (a.dag && Array.isArray(a.dag.voorgelezen) ? a.dag.voorgelezen : []).filter(function (x) { return x && Number.isFinite(Date.parse(x.t)); });
+  if (eerder.length >= VOORLEES_MAX) return { ja: false, reden: 'genoeg vandaag' };
+  if (eerder.some(function (x) { return Math.abs(Date.parse(x.vertrek) - a.vertrek) < ZELFDE_VERTREK_MS || Date.parse(x.t) >= a.vertrek; })) return { ja: false, reden: 'deze rit al' };
+  if (eerder.some(function (x) { return nu - Date.parse(x.t) < VOORLEES_TWEEDE_MS; })) return { ja: false, reden: 'net voorgelezen' };
+  if (!(a.n >= 1)) return { ja: false, reden: 'geen punten' };
+  return { ja: true };
+}
+// De gesproken tekst: elk punt een eigen zin met een rangwoord. titels: al schoon (zonder opmaak), in de volgorde van ritPunten.
+const TELWOORD = ['Eén', 'Twee', 'Drie', 'Vier', 'Vijf', 'Zes', 'Zeven', 'Acht', 'Negen', 'Tien', 'Elf', 'Twaalf', 'Dertien'];
+const AANTAL = ['geen', 'één', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen', 'tien', 'elf', 'twaalf', 'dertien'];
+function zin(t) {
+  t = String(t || '').replace(/\s+/g, ' ').trim().replace(/[\s.;:,·…—–-]+$/, '');
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) + '.' : '';
+}
+function voorleesTekst(titels) {
+  const z = (Array.isArray(titels) ? titels : []).map(zin).filter(Boolean);
+  if (!z.length) return null;
+  if (z.length === 1) return 'Voor onderweg heb je één punt. ' + z[0];
+  const aantal = z.length < AANTAL.length ? AANTAL[z.length] : String(z.length);
+  return ['Voor onderweg heb je ' + aantal + ' punten.'].concat(z.map(function (x, i) { return (i < TELWOORD.length ? TELWOORD[i] : 'Punt ' + (i + 1)) + ': ' + x; })).join('\n');
 }
 
 // ── het dagbestand ── io: {lees() -> json|null (null = onleesbaar), schrijf(json), nu?()}
@@ -147,11 +207,13 @@ function maak(io) {
     const j = lees();
     if (!j) return { leesbaar: false };
     const v = vandaag(), grens = klok(nuMs() - 14 * 86400000).ymd;
-    const s = { dagen: 0, aangeboden: 0, getikt: 0, overgeslagen: 0, terugval: 0, n: {} };
+    const s = { dagen: 0, aangeboden: 0, voorgelezen: 0, gespeeld: 0, getikt: 0, overgeslagen: 0, terugval: 0, n: {} };
     Object.keys(j.dagen).forEach(function (k) {
       const d = j.dagen[k]; if (k <= grens || !d) return;
       s.dagen++;
       if (Array.isArray(d.aangeboden) && d.aangeboden.length) s.aangeboden++;
+      if (Array.isArray(d.voorgelezen) && d.voorgelezen.length) s.voorgelezen++;
+      if (Array.isArray(d.voorgelezen) && d.voorgelezen.some(function (x) { return x && x.gespeeld; })) s.gespeeld++;
       if (d.getikt) s.getikt++;
       if (d.seintje_overgeslagen) s.overgeslagen++;
       if (d.terugval) s.terugval++;
@@ -162,5 +224,5 @@ function maak(io) {
   return { lees: lees, werk: werk, dag: dag, uit: uit, tel: tel, versie: versie, stand: stand, vandaag: vandaag };
 }
 
-module.exports = { VERSIE_MIN: VERSIE_MIN, AANBOD_TTL_MS: AANBOD_TTL_MS, OUD_DEEL: OUD_DEEL, LOC_NA_MS: LOC_NA_MS, klok: klok, woordUit: woordUit, woordPast: woordPast,
+module.exports = { VOORLEES_TTL_MS: VOORLEES_TTL_MS, VERTREK_MS: VERTREK_MS, vertrekUit: vertrekUit, magVoorlezen: magVoorlezen, voorleesTekst: voorleesTekst, VERSIE_MIN: VERSIE_MIN, AANBOD_TTL_MS: AANBOD_TTL_MS, OUD_DEEL: OUD_DEEL, LOC_NA_MS: LOC_NA_MS, klok: klok, woordUit: woordUit, woordPast: woordPast,
   magAanbieden: magAanbieden, aankondiging: aankondiging, isDerdeMoment: isDerdeMoment, seintjeOverslaan: seintjeOverslaan, terugvalNu: terugvalNu, maak: maak };
