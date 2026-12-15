@@ -1,0 +1,328 @@
+{
+ "_uitleg": "wv4826: de drie Socev-flows zoals Homey ze op 15-12-2026 21:53Z teruggaf (get_advanced_flow, structuredContent.advancedFlow); notitieteksten ingekort.",
+ "nacht": {
+  "id": "c6ff4a28-9763-45fc-9125-cab513671086",
+  "uri": "homey:advancedflow:c6ff4a28-9763-45fc-9125-cab513671086",
+  "name": "Socev – Beneden uit na middernacht",
+  "folder": null,
+  "triggerable": false,
+  "enabled": true,
+  "broken": false,
+  "cards": {
+   "d35c25d8-5c3a-4d76-b433-bff821cf8b98": {
+    "type": "trigger",
+    "x": 0,
+    "y": 80,
+    "id": "homey:manager:cron:time_exactly",
+    "args": {
+     "time": "00:30"
+    },
+    "outputSuccess": [
+     "94dd4f46-77a5-4e15-9e87-3f4610e7e4ae"
+    ]
+   },
+   "94dd4f46-77a5-4e15-9e87-3f4610e7e4ae": {
+    "type": "condition",
+    "x": 380,
+    "y": 80,
+    "id": "homey:zone:855113f1-f488-4223-b675-2f01270f573e:is_active",
+    "inverted": true,
+    "outputTrue": [
+     "db47e592-5411-419c-8913-a3024fd31025"
+    ]
+   },
+   "8414488b-7ab5-427c-9779-34d0daff06c1": {
+    "type": "trigger",
+    "x": 0,
+    "y": 260,
+    "id": "homey:manager:cron:time_exactly",
+    "args": {
+     "time": "02:00"
+    },
+    "outputSuccess": [
+     "db47e592-5411-419c-8913-a3024fd31025"
+    ]
+   },
+   "db47e592-5411-419c-8913-a3024fd31025": {
+    "type": "any",
+    "x": 760,
+    "y": 180,
+    "outputSuccess": [
+     "4cf099fc-fe96-406d-b514-c85043e47c19"
+    ]
+   },
+   "4cf099fc-fe96-406d-b514-c85043e47c19": {
+    "type": "condition",
+    "x": 900,
+    "y": 160,
+    "id": "homey:manager:logic:equal_boolean",
+    "droptoken": "homey:manager:logic|69e49ced-118b-4423-9120-36f04768abef",
+    "inverted": true,
+    "outputTrue": [
+     "c97950af-45da-42de-9c6d-0f5690c7ae09"
+    ]
+   },
+   "c97950af-45da-42de-9c6d-0f5690c7ae09": {
+    "type": "action",
+    "x": 1280,
+    "y": 160,
+    "id": "homey:manager:notifications:create_notification",
+    "args": {
+     "text": "Socev: lampen beneden uit (nachtronde)"
+    },
+    "outputSuccess": [
+     "32b4abd4-f0b0-4623-b24d-c4b1fc7e6ac7",
+     "abb52c31-b428-4048-a2bf-63393ac40a23",
+     "e64991c4-faef-4ea5-aad5-d8b191c8e301",
+     "991f8b8c-1e77-47d1-8a84-f2a831ad9728",
+     "ed72440d-72a7-4f40-9f99-d8f94c016a1f",
+     "709bd3b4-fe38-42de-ba1e-3fc05b0fcc05",
+     "737b7659-4ecf-49a9-b88e-da7b933760c7",
+     "9bd82016-de33-4245-8a0f-e64d0975692e"
+    ]
+   },
+   "32b4abd4-f0b0-4623-b24d-c4b1fc7e6ac7": {
+    "type": "action",
+    "x": 1680,
+    "y": 0,
+    "id": "homey:zone:9eb2975d-49ea-4033-8db0-105a3e982117:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "abb52c31-b428-4048-a2bf-63393ac40a23": {
+    "type": "action",
+    "x": 1680,
+    "y": 80,
+    "id": "homey:zone:47be2066-63e1-4c00-b534-a043b5fbbf31:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "e64991c4-faef-4ea5-aad5-d8b191c8e301": {
+    "type": "action",
+    "x": 1680,
+    "y": 160,
+    "id": "homey:zone:2ab5a003-0120-4c01-80f2-a237dcf4ba14:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "991f8b8c-1e77-47d1-8a84-f2a831ad9728": {
+    "type": "action",
+    "x": 1680,
+    "y": 240,
+    "id": "homey:zone:290aaef0-8f14-4c96-aacf-09e52d8f8166:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "ed72440d-72a7-4f40-9f99-d8f94c016a1f": {
+    "type": "action",
+    "x": 1680,
+    "y": 320,
+    "id": "homey:zone:0fe1cd89-9ad2-44fc-ad0e-a96862ad5481:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "709bd3b4-fe38-42de-ba1e-3fc05b0fcc05": {
+    "type": "action",
+    "x": 1680,
+    "y": 400,
+    "id": "homey:device:944151dd-3b1b-42d7-a396-e78a99a8efd8:off"
+   },
+   "737b7659-4ecf-49a9-b88e-da7b933760c7": {
+    "type": "action",
+    "x": 1680,
+    "y": 480,
+    "id": "homey:device:b89132e9-ac50-4d4f-a868-d8a03e4db711:off"
+   },
+   "9bd82016-de33-4245-8a0f-e64d0975692e": {
+    "type": "action",
+    "x": 1680,
+    "y": 560,
+    "id": "homey:device:60937236-3136-4905-850b-5db6066c7787:off"
+   },
+   "582e350b-a8e9-431b-bf76-0b17fba73a85": {
+    "type": "note",
+    "x": 0,
+    "y": 420,
+    "value": "(notitie)",
+    "color": "yellow"
+   }
+  }
+ },
+ "dag": {
+  "id": "34fea3ff-f317-45c5-89c5-91899d9055f6",
+  "uri": "homey:advancedflow:34fea3ff-f317-45c5-89c5-91899d9055f6",
+  "name": "Socev – Overdag lampen uit",
+  "folder": null,
+  "triggerable": false,
+  "enabled": true,
+  "broken": false,
+  "cards": {
+   "bbda2c28-9294-434f-aff1-6d9601f4fcfa": {
+    "type": "trigger",
+    "x": 0,
+    "y": 80,
+    "id": "homey:manager:cron:time_exactly",
+    "args": {
+     "time": "09:30"
+    },
+    "outputSuccess": [
+     "03322ff5-a046-49f6-aab3-1093b8a9ab44"
+    ]
+   },
+   "9ad05a5f-7b0c-4cf7-8086-6d93b3fcf6a1": {
+    "type": "trigger",
+    "x": 0,
+    "y": 220,
+    "id": "homey:manager:cron:time_exactly",
+    "args": {
+     "time": "13:00"
+    },
+    "outputSuccess": [
+     "03322ff5-a046-49f6-aab3-1093b8a9ab44"
+    ]
+   },
+   "03322ff5-a046-49f6-aab3-1093b8a9ab44": {
+    "type": "any",
+    "x": 380,
+    "y": 150,
+    "outputSuccess": [
+     "f3890078-3a96-4efb-9a9c-20bf0ed11530"
+    ]
+   },
+   "f3890078-3a96-4efb-9a9c-20bf0ed11530": {
+    "type": "condition",
+    "x": 520,
+    "y": 130,
+    "id": "homey:manager:cron:after_sunrise",
+    "inverted": false,
+    "outputTrue": [
+     "32419232-bdf6-44de-8811-e7a5d9dc70da"
+    ]
+   },
+   "32419232-bdf6-44de-8811-e7a5d9dc70da": {
+    "type": "condition",
+    "x": 900,
+    "y": 130,
+    "id": "homey:manager:logic:equal_boolean",
+    "droptoken": "homey:manager:logic|69e49ced-118b-4423-9120-36f04768abef",
+    "inverted": true,
+    "outputTrue": [
+     "56cd8aa6-30e7-4899-b648-050b68c93473"
+    ]
+   },
+   "56cd8aa6-30e7-4899-b648-050b68c93473": {
+    "type": "action",
+    "x": 1280,
+    "y": 130,
+    "id": "homey:manager:notifications:create_notification",
+    "args": {
+     "text": "Socev: lampen binnen uit (dagronde)"
+    },
+    "outputSuccess": [
+     "ccd1e259-d6a9-4970-8325-cbb0e48f1569",
+     "ea17e52f-b016-4a5c-9b1f-5bba8ff9a18b",
+     "3c408e42-2e51-4d34-aee0-c37c8963ff34"
+    ]
+   },
+   "ccd1e259-d6a9-4970-8325-cbb0e48f1569": {
+    "type": "action",
+    "x": 1680,
+    "y": 40,
+    "id": "homey:zone:855113f1-f488-4223-b675-2f01270f573e:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "ea17e52f-b016-4a5c-9b1f-5bba8ff9a18b": {
+    "type": "action",
+    "x": 1680,
+    "y": 130,
+    "id": "homey:zone:b840a982-a3a7-4513-9d96-902d81128f5c:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "3c408e42-2e51-4d34-aee0-c37c8963ff34": {
+    "type": "action",
+    "x": 1680,
+    "y": 220,
+    "id": "homey:zone:6a48add5-7349-4ff3-84b9-812e2d706e50:turn_off",
+    "args": {
+     "class": "light"
+    }
+   },
+   "8b0d04b3-6c71-4559-9f85-2b2b61828677": {
+    "type": "note",
+    "x": 0,
+    "y": 360,
+    "value": "(notitie)",
+    "color": "yellow"
+   }
+  }
+ },
+ "buiten": {
+  "id": "c66d052b-08ae-423b-bb53-8888c7af1b85",
+  "uri": "homey:advancedflow:c66d052b-08ae-423b-bb53-8888c7af1b85",
+  "name": "Socev – Buitenlamp overdag weer uit",
+  "folder": null,
+  "triggerable": false,
+  "enabled": true,
+  "broken": false,
+  "cards": {
+   "a9a71243-ad4a-48c9-a0ca-ba3169151d5f": {
+    "type": "trigger",
+    "x": 0,
+    "y": 80,
+    "id": "homey:device:2fdac91c-45d2-488b-995f-e83f3a58ba2e:onoff_true_duration",
+    "args": {
+     "duration": 10,
+     "unit": "minutes"
+    },
+    "outputSuccess": [
+     "06b586fe-ea2a-42a9-b78f-5c723d4a4d13"
+    ]
+   },
+   "06b586fe-ea2a-42a9-b78f-5c723d4a4d13": {
+    "type": "condition",
+    "x": 380,
+    "y": 80,
+    "id": "homey:manager:cron:daytime",
+    "inverted": false,
+    "outputTrue": [
+     "4b30c12c-43f1-4dce-9382-a7d7e7e8e89e"
+    ]
+   },
+   "c9d96325-4971-4a49-9d99-2851cec27348": {
+    "type": "action",
+    "x": 1140,
+    "y": 80,
+    "id": "homey:manager:notifications:create_notification",
+    "args": {
+     "text": "Socev: buitenlamp overdag weer uit"
+    }
+   },
+   "4b30c12c-43f1-4dce-9382-a7d7e7e8e89e": {
+    "type": "action",
+    "x": 760,
+    "y": 80,
+    "id": "homey:device:2fdac91c-45d2-488b-995f-e83f3a58ba2e:off",
+    "args": {},
+    "outputSuccess": [
+     "c9d96325-4971-4a49-9d99-2851cec27348"
+    ]
+   },
+   "b11fb2f2-2ba1-4203-9797-062c3bf71acd": {
+    "type": "note",
+    "x": 0,
+    "y": 260,
+    "value": "(notitie)",
+    "color": "yellow"
+   }
+  }
+ }
+}

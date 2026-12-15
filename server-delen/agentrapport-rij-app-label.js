@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem
+  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, homeyWachtNeem
 // ── wv3316 (OVIS Code fase 3, bouwplan § 5d.4): een agentrapport van een rij met app-label landt in het app-gesprek ──
 // Alleen bron agentrapport in kanaal machinekamer met een agent_job uit het agentregister waarvan het label bij precies één app uit het
 // register past (code-apps.js appVanAgentLabel; geen of twee treffers = machinekamer). Een rapport met een VRAAG AAN DAVID blijft in de
@@ -62,7 +62,7 @@ async function berichtNieuw(res, d) {
   // wv315 (§ 4.13): een agendaknop (✅ uitvoeren of ↩️ ongedaan) van AI - Agenda-knoppen; alleen bij bron agenda. De nonce blijft hier.
   let ag = null;
   if (d.agenda !== undefined) {
-    if (bron !== 'agenda' && bron !== 'sms') return berichtStuur(res, 400, { ok: false, fout: 'agenda alleen bij bron agenda of sms' });
+    if (bron !== 'agenda' && bron !== 'sms' && bron !== 'homey') return berichtStuur(res, 400, { ok: false, fout: 'agenda alleen bij bron agenda, sms of homey' });
     ag = S.appAgendaUitBericht(d.agenda, Date.now());
     if (typeof ag === 'string') return berichtStuur(res, 400, { ok: false, fout: ag });
   }
@@ -71,6 +71,12 @@ async function berichtNieuw(res, d) {
   if (bron === 'sms') {
     smsV = ag && typeof S.smsWachtNeem === 'function' ? S.smsWachtNeem(ag.nonce) : null;
     if (!smsV || ag.soort !== 'uitvoeren') return berichtStuur(res, 400, { ok: false, fout: 'bron sms alleen voor een sms-voorstel van de pod' });
+  }
+  // wv4826: bron homey = een lampflow-voorstel van de pod zelf (homey.js homeyFlowVoorstel); model en sha's staan bij de nonce, nooit in de body
+  let homeyV = null;
+  if (bron === 'homey') {
+    homeyV = ag && typeof S.homeyWachtNeem === 'function' ? S.homeyWachtNeem(ag.nonce) : null;
+    if (!homeyV || ag.soort !== 'uitvoeren') return berichtStuur(res, 400, { ok: false, fout: 'bron homey alleen voor een lampflow-voorstel van de pod' });
   }
   let tekst = typeof S.appOpenKnip === 'function' ? S.appOpenKnip(d.tekst.replace(/\r\n?/g, '\n')) : d.tekst.replace(/\r\n?/g, '\n');   // wv1712: een bericht stuurt nooit de weergave
   if (!tekst.trim()) return berichtStuur(res, 400, { ok: false, fout: 'geen tekst' });
@@ -158,6 +164,7 @@ async function berichtNieuw(res, d) {
     if (ag.reeks) agk[id].reeks = ag.reeks;   // wv3740: regel van een reekskaart
     agk[id].knoppen[ag.soort] = S.appAgendaKnopNieuw(ag, d.tekst);   // wv3687: met kaart-hash als n8n die meegaf
     if (smsV) agk[id].sms = smsV;   // wv3664: de ✅ verstuurt dan deze sms (appSmsKnop) in plaats van Agenda-knoppen aan te roepen
+    if (homeyV) agk[id].homey_flow = homeyV;   // wv4826: de ✅ schrijft dan deze lampflow (homeyFlowKnop in homey.js)
     if (!S.appAgendaKnoppenBewaar()) { delete agk[id]; return berichtStuur(res, 500, { ok: false, fout: 'agendaknop niet op te slaan', terugval: true }); }
   }
   const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: briefKlein ? briefKlein.antwoord : tekst, ok: true,

@@ -5,6 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_AGENDA_GEEN_ANTWOORD, APP_AGENDA_MARGE_MS, APP_AGENDA_NONCE_RE, APP_AGENDA_ONGEDAAN_MS, APP_AGENDA_PER_UUR, APP_AGENDA_SOORTEN, APP_AGENDA_UITKOMST, APP_AGENDA_VERLOPEN, APP_JOB_RE, APP_KANALEN, appAgendaBezig, appAgendaKnop, appAgendaKnopBody, appAgendaKnopN8n, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaLink, appAgendaPlat, appAgendaVorm, appKnopSleutel, appRolOk, appSmsKnop, appStuur, appTeller, appVersOk, appWeiger, logError } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): homeyFlowKnop
 // ── einde wv3668 ──
 // Volgorde (contract wv315; synchroon tot en met bezig, Fable #11): velden, entry, kanaal, knop, bezig, klaar, verlopen,
 // vingerafdruk (verbruikt), bezig + bewaren, grens, rol, sleutel; dan n8n.
@@ -27,7 +28,7 @@ async function appAgendaRoute(req, res, a, s, d) {
   if (!(nu <= Number(K.verloopt) + APP_AGENDA_MARGE_MS)) { res._app.reden = 'agenda verlopen'; return appStuur(res, 410, { ok: false, fout: APP_AGENDA_VERLOPEN, melding: APP_AGENDA_VERLOPEN, verlopen: true, agenda: appAgendaVorm(e, nu) }); }
   // ✅ en ↩️: verse vingerafdruk, controleren én verbruiken vóór de eerste await (twee tabbladen = niet twee drukken; wv135 #5)
   let versOud = null;
-  if (keuze === 'ja') {
+  if (keuze === 'ja' && !e.homey_flow) {   // wv4826: lampflow-voorstel zonder verse vingerafdruk (ontwerp § 3: alleen lampen-uit in eigen flows, één tik terug)
     if (!appVersOk(a, s)) { res._app.reden = 'agenda, niet vers'; return appStuur(res, 403, { ok: false, fout: 'bevestig met je vingerafdruk', vers_nodig: true }); }
     versOud = s.vers_tot; s.vers_tot = 0;
   }
@@ -45,6 +46,10 @@ async function appAgendaRoute(req, res, a, s, d) {
   if (e.sms) {   // wv3664: sms-voorstel; zonder de sms-code in deze versie (vm-knipsel, terugrol) nooit naar Agenda-knoppen
     if (typeof appSmsKnop === 'function') return appSmsKnop(res, id, knop, keuze, terug);
     terug(); return appWeiger(res, 503, 'versturen van sms zit niet in deze versie van de pod', 'sms ontbreekt');
+  }
+  if (e.homey_flow) {   // wv4826: lampflow-voorstel; zonder homey.js in deze versie nooit naar Agenda-knoppen
+    if (typeof S.homeyFlowKnop === 'function') return S.homeyFlowKnop(res, id, knop, keuze, terug);
+    terug(); return appWeiger(res, 503, 'lampflows aanpassen zit niet in deze versie van de pod', 'homey-flow ontbreekt');
   }
   if (!appKnopSleutel()) { terug(); return appWeiger(res, 503, 'de agendaknoppen zijn hier nog niet ingericht; probeer het later opnieuw', 'agenda geen sleutel'); }
   const u = await appAgendaNaarN8n(id, knop, keuze, K, e);   // wv3740: gedeeld met de reekskaart

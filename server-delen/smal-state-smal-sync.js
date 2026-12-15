@@ -176,6 +176,12 @@ async function smalActie(actie, d, wie) {
   if (actie === 'vastgoed') return vastgoedSmal(d);   // wv4227: Socev leest Vastgoed (kern, tab, zoek); nooit schrijven   // wv3756: Socev in het gewone gesprek (stand, dagboekregel); nooit handelen
   if (actie === 'aireport') return typeof S.AIREPORT_POD !== 'undefined' && S.AIREPORT_POD ? S.AIREPORT_POD.smal(d, wie) : { status: 404, j: { ok: false, fout: 'aireport.js zit niet in deze release' } };   // wv4465: AI Report (zoek/tools: Socev; link/meet/toelaat/stand: API_SECRET)
   if (actie === 'homey') return S.HOMEY_POD ? S.HOMEY_POD.homeySmal(d, wie) : (!wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'homey alleen vanuit de machinekamer (API_SECRET)' } } : { status: 404, j: { ok: false, fout: 'homey.js zit niet in deze release' } });   // wv3460: Homey (Athom MCP), alleen API_SECRET (zie homeySmal in homey.js; wv3886)
+  if (actie === 'homey/flow') {   // wv4826: Socev leest en stelt voor (Socev-sleutel of API_SECRET); schrijven pas na Davids ✅ (homey.js)
+    if (!S.HOMEY_POD || typeof S.HOMEY_POD.homeyFlowSmal !== 'function') return { status: 404, j: { ok: false, fout: 'lampflows zitten niet in deze release' } };
+    if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen lampflow aanpassen' } };
+    if (String(d.opdracht || '') === 'voorstel' && !wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een lampflow-voorstel kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail of rapport' } };
+    return S.HOMEY_POD.homeyFlowSmal(d, wie);
+  }
   if (actie === 'tibber') return S.tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
   if (actie === 'nmbrs') return S.nmbrsSmal(d, wie);   // wv2797: Nmbrs (salarisadministratie), alleen API_SECRET (zie nmbrsSmal)
   if (actie === 'ah') return typeof S.ahSmal === 'function' ? S.ahSmal(d, wie) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv2703: AH-kassabonnen (stand, ronde), alleen API_SECRET; wv4554: bonnen/bon/producten/maand ook met de Socev-sleutel (alleen lezen)

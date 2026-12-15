@@ -96,7 +96,8 @@ function appAgendaVorm(e, nu) {
     return { knop: k, open: !bezig && K.stand !== 'klaar' && Number.isFinite(v) && nu < v + APP_AGENDA_MARGE_MS, verloopt: Number.isFinite(v) ? new Date(v).toISOString() : null,
       pagina: bezig ? 'bezig' : typeof K.pagina === 'string' ? K.pagina : null, uitkomst: typeof K.uitkomst === 'string' ? K.uitkomst : null,
       link: K.pagina === 'uitgevoerd' ? appAgendaLink(K.link) : null };   // wv3703
-  }), reeks: e.reeks && typeof e.reeks === 'object' ? { id: e.reeks.id, nr: e.reeks.nr, van: e.reeks.van } : undefined };   // wv3740
+  }), reeks: e.reeks && typeof e.reeks === 'object' ? { id: e.reeks.id, nr: e.reeks.nr, van: e.reeks.van } : undefined,   // wv3740
+    vers: e.homey_flow ? false : undefined };   // wv4826: lampflow-✅ zonder verse vingerafdruk (de app slaat dan het ontgrendelen over)
 }
 // wv3703 (besluit nr 353, David Ja 21-11-2026): de Google-link van de afspraak die n8n na een ✅ meegeeft; alleen de bekende vorm,
 // anders geen link (nooit verzinnen of doorgeven wat n8n niet als afspraaklink herkende).

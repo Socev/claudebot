@@ -64,7 +64,7 @@ function verzoekToets(methode, url, rpc) {
   if (u.pathname === TOKEN_PAD) { if (rpc) throw new HomeyFout('pad', 'geen JSON-RPC op het tokenendpoint'); return u.href; }
   if (u.pathname !== MCP_PAD) throw new HomeyFout('pad', 'Homey-pad niet toegestaan');
   if (!rpc || typeof rpc !== 'object' || Array.isArray(rpc) || rpc.jsonrpc !== '2.0' || !METHODEN.has(rpc.method)) throw new HomeyFout('pad', 'MCP-methode niet toegestaan');
-  if (rpc.method === 'tools/call') leesToets(rpc.params);
+  if (rpc.method === 'tools/call') { if (flowModus && rpc.params && FLOW_SCHRIJFLIJST.indexOf(rpc.params.name) >= 0) flowToets(rpc.params); else leesToets(rpc.params); }   // wv4826: flowtools alleen in een flow-opdracht van het kind
   return u.href;
 }
 // tools/call alleen met een naam uit LEESLIJST en precies deze argumentvorm (wv3462).
@@ -213,10 +213,17 @@ async function kluisBewaar(deps, waarde) {
   }
   throw new HomeyFout('kluis', 'nieuw token niet in de kluis: ' + laatste);
 }
-async function ronde(deps, soort) {
+// wv4826: extra = { invoer (mee naar het kind), wachtMs (slot hooguit zo lang afwachten), voor() (onder het slot, vóór Athom: null = door,
+// anders { reden, fout } en stoppen) }; soort uit FLOW_OPDRACHTEN = die kindopdracht.
+async function slotWacht(dir, ms, wacht) {
+  const tot = Date.now() + (ms || 0);
+  for (;;) { if (slotNeem(dir)) return true; if (Date.now() >= tot) return false; await (wacht || slaap)(Math.min(1000, Math.max(50, tot - Date.now()))); }
+}
+async function ronde(deps, soort, extra) {
   const dir = deps.dir, uit = { ok: false, begin: new Date().toISOString() };
-  if (!slotNeem(dir)) return Object.assign(uit, { reden: 'bezig', fout: 'er loopt al een Homey-ronde' });
+  if (!(extra && extra.wachtMs ? await slotWacht(dir, extra.wachtMs, deps.wacht) : slotNeem(dir))) return Object.assign(uit, { reden: 'bezig', fout: 'er loopt al een Homey-ronde' });
   try {
+    if (extra && typeof extra.voor === 'function') { const v = await extra.voor(); if (v) return Object.assign(uit, v); }
     let k;
     try { k = await deps.kluisLees(); } catch (e) { return Object.assign(uit, { reden: 'kluis', fout: 'kluis niet bereikbaar; niets ververst' }); }
     if (!k || !k.client_id || !k.client_secret) return Object.assign(uit, { reden: 'sleutel', fout: 'client-id of -secret ontbreekt in de kluis' });
@@ -237,7 +244,8 @@ async function ronde(deps, soort) {
     noodWis(dir);
     uit.geroteerd = !!(nieuw && nieuw !== refresh);
     uit.verloopt_s = v.j.verloopt_s || null;
-    const r = await deps.kind(soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', { access: v.j._access });   // wv3586: nu = momentopname voor de App Energie
+    const flowOpdracht = FLOW_OPDRACHTEN.indexOf(soort) >= 0;
+    const r = await deps.kind(flowOpdracht ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, flowOpdracht && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
     const j = r.j || { ok: false, reden: 'kind', fout: 'meten gaf geen JSON (exit ' + r.code + ')' };   // wv3482: ook een gestopt kind heeft een reden
     return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, verloopt_s: uit.verloopt_s });
   } catch (e) {
@@ -576,6 +584,540 @@ function blokZet(pagina, blok) {
   return t.replace(/\s*$/, '') + '\n\n' + KOP + '\n\n' + blok + '\n';
 }
 
+// ── wv4826: Homey fase 2 — Socev stelt een wijziging voor aan zijn eigen drie lampflows; de pod schrijft pas na Davids ✅ ──────────
+// WAAROM. David 8-12-2026: "flows aanpassen is heel wenselijk". Fase 1 (wv4679, wv4782) zette drie Socev-flows in Homey via een
+// machinekamerscript; elke wens kostte een machinekamerbeurt. Ontwerp + Codex-review (GO, ronde 4): mk-scripts/wv4681/ontwerp.md;
+// registerrij homey-socev-flows (Davids Ja met vingerafdruk 15-12-2026 22:49).
+// HOE. Socev stuurt nooit flow-JSON, alleen wijzigingen uit een vaste woordenlijst (flowToepas). De pod bewaart per flow een MODEL
+// (canonieke kopie HOMEY_DIR/socev-flows/<naam>.json, met versie en sha256; vorige versies in versies/, laatste 20). flowRender maakt
+// daaruit de advanced-flow-JSON (kaartsleutels uuid v5, vaste opmaak). flowKaartToets is de tweede, onafhankelijke grens (vaste kaartlijst
+// per flow); hij draait in het hoofdproces én in het kind, vlak voor update_advanced_flow (verzoekToets → flowToets).
+// SCHRIJVEN (alleen kind flow-schrijf, na Davids ✅; het hoofdproces houdt ronde.lock vast): (1) canoniek sha == basis van het voorstel,
+// (2) Homey teruglezen = render(basis), anders "zelf aangepast" en niets schrijven, (3) transactie bezig-<flow>.json met fsync, dan
+// update_advanced_flow, (4) teruglezen: = nieuw → canonieke kopie nieuw; = oud met een antwoord van Athom → niet gelukt; = oud zonder
+// antwoord of iets anders → transactie blijft staan als blokkade tot de machinekamer (schrijf-flows.js ACTIE=herstel). Nooit blind
+// opnieuw schrijven, nooit zelf terugzetten of uitzetten.
+const FLOW_NAMEN = Object.freeze(['nacht', 'dag', 'buiten']);
+const FLOW_TITEL = Object.freeze({ nacht: 'Socev – Beneden uit na middernacht', dag: 'Socev – Overdag lampen uit', buiten: 'Socev – Buitenlamp overdag weer uit' });
+const FLOW_KORT = Object.freeze({ nacht: 'de nachtronde', dag: 'de dagronde', buiten: 'de buitenlamp-flow' });
+const FLOW_MELDING = Object.freeze({ nacht: 'Socev: lampen beneden uit (nachtronde)', dag: 'Socev: lampen binnen uit (dagronde)', buiten: 'Socev: buitenlamp overdag weer uit' });
+// Binnenzones die uit mogen (actie altijd "alle lampen in de zone uit"); namen zijn de Homey-namen. Boven = Eerste verdieping, Zolder.
+const FLOW_ZONES = Object.freeze({ '9eb2975d-49ea-4033-8db0-105a3e982117': 'Woonkamer', '47be2066-63e1-4c00-b534-a043b5fbbf31': 'Eetkamer',
+  '2ab5a003-0120-4c01-80f2-a237dcf4ba14': 'Keuken', '290aaef0-8f14-4c96-aacf-09e52d8f8166': 'WC', '0fe1cd89-9ad2-44fc-ad0e-a96862ad5481': 'Berging',
+  '855113f1-f488-4223-b675-2f01270f573e': 'Begane grond', 'b840a982-a3a7-4513-9d96-902d81128f5c': 'Eerste verdieping', '6a48add5-7349-4ff3-84b9-812e2d706e50': 'Zolder' });
+const FLOW_BOVEN = Object.freeze(['b840a982-a3a7-4513-9d96-902d81128f5c', '6a48add5-7349-4ff3-84b9-812e2d706e50']);
+// Losse apparaten die uit mogen (gemeten 15-12-2026): klasse light binnen (niet Voortuin, Achtertuin, Zwembadtechniek, Tolgaarde; niet de
+// buitenlamp, niet de virtuele Slaapmodus) plus de kerstboom-stekker. Namen staan in HOMEY_DIR/socev-flows/namen.json (niet in de code).
+const FLOW_APPARATEN = Object.freeze(['1b3b5a48-0aee-4f45-b672-c3e1eb722b17', '2da48eee-d76f-4af2-bba2-6e8f13c19cfd', '4070a706-2152-4c26-8f8b-ed6ff1385648',
+  '471d1890-5508-4678-97bb-a6b57126ff4c', '4b40606d-0032-42ce-9003-0ce4821f9d38', '5864e262-4d01-4d1e-9eab-b79cc02a2941', '6403c11f-09a6-40c4-bb5e-cd5edddcae9d',
+  '703d0462-2c01-4cfb-8631-1139cc33ebe0', '77bcdb13-2364-46bd-b4e8-3b5a5d293dc0', '79e3110a-c33b-44ba-8242-6bbba17ad9c9', '81c68b16-97f9-4d59-8924-e5902efd25e7',
+  '89290df0-8d5b-4bbe-a454-f364471a58da', '9214968e-e56c-4899-84b8-b91b2313c580', '944151dd-3b1b-42d7-a396-e78a99a8efd8', '948c39e2-0bb1-4657-a5f3-767ea874b40c',
+  '99b2d5b5-a749-42a1-aa1c-561cc8b07a2e', 'a2ae895f-d7f5-416f-af76-ca21d64635c4', 'a54639bd-9632-4490-8e43-a87cdf9d088f', 'b58ac11a-be20-47ad-a138-2f28a0b953b8',
+  'b89132e9-ac50-4d4f-a868-d8a03e4db711', 'bc68c934-48fe-4298-9014-6baba251c7dd', 'cae2f764-5a22-4894-9c42-ccdeee32bf94', 'd7c9bb39-5381-44f8-a8a4-4d5090bbcf6e',
+  'df52ccb0-aad8-4258-821f-5bb153bfe35d', 'e91c77ac-7d76-4f5f-9d08-6e00ee1739bc', 'f2f960a5-5092-4777-a524-780747a9c84b', 'fcd05614-edaf-4d2f-be03-b1eaf3f32c34',
+  'ff01d6b9-001a-40bc-af4e-dbb4a8f98d81', '60937236-3136-4905-850b-5db6066c7787']);
+const FLOW_ZONE_ACTIEF = '855113f1-f488-4223-b675-2f01270f573e';   // Begane grond: "niemand bewoog net" (alleen vóór de laatste nachttijd)
+const FLOW_VAR_AANWEZIG = '69e49ced-118b-4423-9120-36f04768abef';   // variabele Aanwezigheidsimulatie: staat hij aan, dan doet de flow niets
+const FLOW_LAMP_BUITEN = '2fdac91c-45d2-488b-995f-e83f3a58ba2e';
+const FLOW_SCHRIJFLIJST = Object.freeze(['list_homeys', 'get_advanced_flow', 'update_advanced_flow']);
+const FLOW_OPDRACHTEN = Object.freeze(['flow-lees', 'flow-herstel', 'flow-schrijf', 'flow-omzet']);
+const FLOW_NS = Buffer.from('8a3c5e1f2b7d4c6a9e0f1a2b3c4d5e6f', 'hex');   // vaste naamruimte voor de uuid v5-kaartsleutels
+const FLOW_TIJDEN_MAX = 4, FLOW_WIJZ_MAX = 5, FLOW_VERSIES = 20, FLOW_DUUR = [5, 60];
+const HOMEY_ID_VORM = /^[0-9a-f]{24}$/;
+let flowModus = null, flowDir = null;   // alleen in het kind gezet (kindFlow): zonder modus geen flowtool
+
+function stabiel(v) {
+  if (Array.isArray(v)) return '[' + v.map(stabiel).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stabiel(v[k]); }).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function uuid5(naam) {
+  const h = crypto.createHash('sha1').update(FLOW_NS).update(String(naam), 'utf8').digest();
+  h[6] = (h[6] & 0x0f) | 0x50; h[8] = (h[8] & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString('hex');
+  return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20, 32);
+}
+function tijdMin(t) { const m = typeof t === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t) : null;   // review wv4826 MOET 1: alleen tekst (geen ['01:00'])
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function nachtVolg(t) { const m = tijdMin(t); return m < 12 * 60 ? m + 1440 : m; }
+function tijdenSorteer(naam, tijden) { return tijden.slice().sort(function (a, b) { return naam === 'nacht' ? nachtVolg(a) - nachtVolg(b) : tijdMin(a) - tijdMin(b); }); }
+function tijdMag(naam, t) {
+  const m = tijdMin(t);
+  if (m == null || m % 5) return false;
+  if (naam === 'nacht') return m >= 21 * 60 || m <= 5 * 60;
+  if (naam === 'dag') return m >= 7 * 60 && m <= 17 * 60;
+  return false;
+}
+function tijdenTekst(t) { return t.length <= 1 ? t.join('') : t.slice(0, -1).join(', ') + ' en ' + t[t.length - 1]; }
+
+// Model → [] (goed) of foutregels. Vorm: nacht/dag {aan, tijden[], zones[], apparaten[]}; buiten {aan, duur_min}.
+function flowModelToets(naam, m) {
+  if (FLOW_NAMEN.indexOf(naam) < 0) return ['onbekende flow'];
+  if (!gewoon(m)) return ['model ontbreekt'];
+  const fout = [];
+  const k = Object.keys(m).sort().join(',');
+  if (naam === 'buiten') {
+    if (k !== 'aan,duur_min') fout.push('velden: aan, duur_min');
+    if (typeof m.aan !== 'boolean') fout.push('aan is ja/nee');
+    if (!Number.isInteger(m.duur_min) || m.duur_min < FLOW_DUUR[0] || m.duur_min > FLOW_DUUR[1]) fout.push('duur 5 tot en met 60 minuten');
+    return fout;
+  }
+  if (k !== 'aan,apparaten,tijden,zones') return ['velden: aan, tijden, zones, apparaten'];
+  if (typeof m.aan !== 'boolean') fout.push('aan is ja/nee');
+  if (!Array.isArray(m.tijden) || m.tijden.length < 1 || m.tijden.length > FLOW_TIJDEN_MAX) fout.push('1 tot en met ' + FLOW_TIJDEN_MAX + ' tijden');
+  else {
+    if (new Set(m.tijden).size !== m.tijden.length) fout.push('twee keer dezelfde tijd');
+    m.tijden.forEach(function (t) { if (!tijdMag(naam, t)) fout.push('tijd ' + String(t).slice(0, 8) + ' niet toegestaan (' + (naam === 'nacht' ? '21:00 tot 05:00' : '07:00 tot 17:00') + ', per 5 minuten)'); });
+  }
+  if (!Array.isArray(m.zones) || !m.zones.every(function (z) { return Object.hasOwn(FLOW_ZONES, z); }) || new Set(m.zones).size !== m.zones.length) fout.push('zones alleen uit de vaste lijst, elk één keer');
+  if (!Array.isArray(m.apparaten) || !m.apparaten.every(function (a) { return FLOW_APPARATEN.indexOf(a) >= 0; }) || new Set(m.apparaten).size !== m.apparaten.length) fout.push('lampen alleen uit de vaste lijst, elk één keer');
+  if (!fout.length && m.zones.length + m.apparaten.length < 1) fout.push('minstens één ruimte of lamp');
+  return fout;
+}
+// Vaste volgorde, zodat hetzelfde model altijd dezelfde sha en dezelfde flow geeft.
+function flowModelVast(naam, m) {
+  if (naam === 'buiten') return { aan: m.aan, duur_min: m.duur_min };
+  const zk = Object.keys(FLOW_ZONES);
+  return { aan: m.aan, tijden: tijdenSorteer(naam, m.tijden), zones: zk.filter(function (z) { return m.zones.indexOf(z) >= 0; }),
+    apparaten: FLOW_APPARATEN.filter(function (a) { return m.apparaten.indexOf(a) >= 0; }) };
+}
+function flowSha(naam, m) { return sha(stabiel({ flow: naam, model: flowModelVast(naam, m) })); }
+
+function flowNotitie(naam, m) {
+  const slot = ' Beheerd door Socev: wijzigen gaat via Socev met Davids ✅. Pas je hem zelf aan in de Homey-app, dan laat Socev hem staan.';
+  if (naam === 'buiten') return 'Staat de buitenlamp overdag ' + m.duur_min + ' minuten aan (bijvoorbeeld na het openen van het voordeurslot), dan gaat hij weer uit. Na zonsondergang doet deze flow niets.' + slot;
+  const wat = m.zones.map(function (z) { return FLOW_ZONES[z]; }).join(', ') + (m.apparaten.length ? (m.zones.length ? ' en ' : '') + m.apparaten.length + ' losse lamp' + (m.apparaten.length === 1 ? '' : 'en') : '');
+  if (naam === 'nacht') return 'Om ' + tijdenTekst(m.tijden) + ' gaan uit: ' + wat + '.' + (m.tijden.length > 1 ? ' Een tijd vóór de laatste alleen als op de begane grond niemand net bewoog.' : '') + ' Nooit als Aanwezigheidsimulatie aan staat.' + slot;
+  return 'Elke dag om ' + tijdenTekst(m.tijden) + ' gaan uit: ' + wat + '; alleen na zonsopgang en nooit als Aanwezigheidsimulatie aan staat.' + slot;
+}
+// Model → advanced-flow-JSON (pure functie). Nacht: alle tijden vóór de laatste via "Begane grond inactief", de laatste altijd; dan
+// Aanwezigheidsimulatie = nee → melding → lampen uit. Dag: tijden → na zonsopgang → Aanwezigheidsimulatie = nee → melding → lampen uit.
+// Buiten: Lamp Buiten N minuten aan → overdag → Lamp Buiten uit → melding.
+function flowRender(naam, model) {
+  const f = flowModelToets(naam, model);
+  if (f.length) throw new HomeyFout('model', 'model ' + naam + ': ' + f.join('; '));
+  const m = flowModelVast(naam, model);
+  const k = function (rol) { return uuid5('wv4826|' + naam + '|' + rol); };
+  const cards = {};
+  if (naam === 'buiten') {
+    cards[k('trigger')] = { type: 'trigger', id: 'homey:device:' + FLOW_LAMP_BUITEN + ':onoff_true_duration', args: { duration: m.duur_min, unit: 'minutes' }, x: 0, y: 80, outputSuccess: [k('overdag')] };
+    cards[k('overdag')] = { type: 'condition', id: 'homey:manager:cron:daytime', inverted: false, x: 380, y: 80, outputTrue: [k('uit')] };
+    cards[k('uit')] = { type: 'action', id: 'homey:device:' + FLOW_LAMP_BUITEN + ':off', args: {}, x: 760, y: 80, outputSuccess: [k('melding')] };
+    cards[k('melding')] = { type: 'action', id: 'homey:manager:notifications:create_notification', args: { text: FLOW_MELDING.buiten }, x: 1140, y: 80 };
+    cards[k('notitie')] = { type: 'note', value: flowNotitie(naam, m), color: 'yellow', x: 0, y: 260 };
+    return { name: FLOW_TITEL[naam], enabled: m.aan, cards: cards };
+  }
+  const acties = m.zones.map(function (z) { return k('zone:' + z); }).concat(m.apparaten.map(function (a) { return k('apparaat:' + a); }));
+  let y = 80;
+  if (naam === 'nacht') {
+    const eerder = m.tijden.slice(0, -1), laatste = m.tijden[m.tijden.length - 1];
+    eerder.forEach(function (t) { cards[k('tijd:' + t)] = { type: 'trigger', id: 'homey:manager:cron:time_exactly', args: { time: t }, x: 0, y: y, outputSuccess: [k('stil')] }; y += 140; });
+    if (eerder.length) cards[k('stil')] = { type: 'condition', id: 'homey:zone:' + FLOW_ZONE_ACTIEF + ':is_active', inverted: true, x: 380, y: 80, outputTrue: [k('elke')] };
+    cards[k('tijd:' + laatste)] = { type: 'trigger', id: 'homey:manager:cron:time_exactly', args: { time: laatste }, x: 0, y: y, outputSuccess: [k('elke')] };
+    cards[k('elke')] = { type: 'any', x: 760, y: 180, outputSuccess: [k('aanwezig')] };
+    cards[k('aanwezig')] = { type: 'condition', id: 'homey:manager:logic:equal_boolean', droptoken: 'homey:manager:logic|' + FLOW_VAR_AANWEZIG, inverted: true, x: 900, y: 160, outputTrue: [k('melding')] };
+  } else {
+    m.tijden.forEach(function (t) { cards[k('tijd:' + t)] = { type: 'trigger', id: 'homey:manager:cron:time_exactly', args: { time: t }, x: 0, y: y, outputSuccess: [k('elke')] }; y += 140; });
+    cards[k('elke')] = { type: 'any', x: 380, y: 150, outputSuccess: [k('zon')] };
+    cards[k('zon')] = { type: 'condition', id: 'homey:manager:cron:after_sunrise', inverted: false, x: 520, y: 130, outputTrue: [k('aanwezig')] };
+    cards[k('aanwezig')] = { type: 'condition', id: 'homey:manager:logic:equal_boolean', droptoken: 'homey:manager:logic|' + FLOW_VAR_AANWEZIG, inverted: true, x: 900, y: 130, outputTrue: [k('melding')] };
+  }
+  cards[k('melding')] = { type: 'action', id: 'homey:manager:notifications:create_notification', args: { text: FLOW_MELDING[naam] }, x: 1280, y: 160, outputSuccess: acties };
+  m.zones.forEach(function (z, i) { cards[k('zone:' + z)] = { type: 'action', id: 'homey:zone:' + z + ':turn_off', args: { class: 'light' }, x: 1680, y: i * 80 }; });
+  m.apparaten.forEach(function (a, i) { cards[k('apparaat:' + a)] = { type: 'action', id: 'homey:device:' + a + ':off', args: {}, x: 1680, y: (m.zones.length + i) * 80 }; });
+  cards[k('notitie')] = { type: 'note', value: flowNotitie(naam, m), color: 'yellow', x: 0, y: Math.max(y, 420) };
+  return { name: FLOW_TITEL[naam], enabled: m.aan, cards: cards };
+}
+// Vergelijkbare vorm, los van kaartsleutels, plek, notitietekst en wat Athom er bij teruglezen bij zet (ownerUri, lege uitgangen,
+// id "undefined:undefined" bij any). Gelijk = zelfde naam, aan/uit, kaarten (soort, id, args, droptoken, inverted) en verbindingen.
+function flowNorm(f) {
+  const a = f && gewoon(f.advancedFlow) ? f.advancedFlow : f;
+  if (!a || typeof a !== 'object') return null;
+  const cards = a.cards && typeof a.cards === 'object' ? a.cards : {};
+  const sig = {};
+  Object.keys(cards).forEach(function (key) {
+    const c = cards[key] || {}, t = String(c.type || '');
+    const args = c.args && typeof c.args === 'object' && Object.keys(c.args).length ? c.args : {};
+    sig[key] = stabiel([t, t === 'any' || t === 'note' ? '' : String(c.id || ''), t === 'note' ? null : args, c.droptoken || null, t === 'condition' ? c.inverted === true : null]);
+  });
+  const regels = Object.keys(cards).map(function (key) {
+    const c = cards[key] || {};
+    return sig[key] + '>' + ['outputSuccess', 'outputTrue', 'outputFalse', 'outputError'].map(function (u) {
+      return u + '=' + (Array.isArray(c[u]) ? c[u].map(function (x) { return Object.hasOwn(sig, x) ? sig[x] : '?' + String(x).slice(0, 40); }).sort().join('|') : '');
+    }).join(';');
+  }).sort();
+  return stabiel({ name: a.name, enabled: a.enabled === true, cards: regels });
+}
+// Flow uit Homey → model (eenmalige omzetting en schrijf-flows.js); null als de flow niet in de modelvorm past.
+function flowModelUit(naam, f) {
+  const a = f && gewoon(f.advancedFlow) ? f.advancedFlow : f;
+  if (!a || !a.cards) return null;
+  const cs = Object.keys(a.cards).map(function (key) { return a.cards[key] || {}; });
+  let m;
+  if (naam === 'buiten') {
+    const t = cs.find(function (c) { return c.type === 'trigger'; });
+    m = { aan: a.enabled === true, duur_min: t && t.args ? t.args.duration : null };
+  } else {
+    m = { aan: a.enabled === true, tijden: cs.filter(function (c) { return c.type === 'trigger' && c.id === 'homey:manager:cron:time_exactly'; }).map(function (c) { return c.args && c.args.time; }),
+      zones: [], apparaten: [] };
+    cs.forEach(function (c) {
+      const z = /^homey:zone:([0-9a-f-]{36}):turn_off$/.exec(c.type === 'action' ? c.id || '' : '');
+      const d = /^homey:device:([0-9a-f-]{36}):off$/.exec(c.type === 'action' ? c.id || '' : '');
+      if (z) m.zones.push(z[1]);
+      if (d) m.apparaten.push(d[1]);
+    });
+  }
+  if (flowModelToets(naam, m).length) return null;
+  m = flowModelVast(naam, m);
+  return flowNorm(flowRender(naam, m)) === flowNorm(a) ? m : null;
+}
+
+// Tweede, onafhankelijke grens (overgezet uit mk-scripts/wv4676/schrijf-flows.js, nu per flow): alleen deze kaarten, deze velden.
+const KAART_VELDEN = new Set(['type', 'id', 'args', 'droptoken', 'inverted', 'value', 'color', 'x', 'y', 'outputSuccess', 'outputTrue', 'outputFalse', 'outputError']);
+function flowKaartToets(f, naam) {
+  const fout = [];
+  if (FLOW_NAMEN.indexOf(naam) < 0) return ['onbekende flow'];
+  if (!gewoon(f)) return ['geen flow'];
+  if (f.name !== FLOW_TITEL[naam]) fout.push('naam is niet "' + FLOW_TITEL[naam] + '"');
+  if (typeof f.enabled !== 'boolean') fout.push('enabled ontbreekt');
+  const vreemd = Object.keys(f).filter(function (k) { return ['name', 'enabled', 'cards'].indexOf(k) < 0; });
+  if (vreemd.length) fout.push('onbekende velden: ' + vreemd.join(','));
+  const kaarten = gewoon(f.cards) ? f.cards : {};
+  const ids = Object.keys(kaarten);
+  if (!ids.length || ids.length > 50) fout.push('aantal kaarten');
+  let aanwezig = 0;
+  const binnen = naam !== 'buiten';
+  ids.forEach(function (k) {
+    const c = kaarten[k];
+    if (!UUID.test(k)) fout.push(k.slice(0, 40) + ': kaartsleutel geen uuid');
+    if (!gewoon(c)) { fout.push(k.slice(0, 40) + ': geen kaart'); return; }
+    Object.keys(c).forEach(function (v) { if (!KAART_VELDEN.has(v)) fout.push(k + ': veld ' + String(v).slice(0, 20)); });
+    ['outputSuccess', 'outputTrue', 'outputFalse', 'outputError'].forEach(function (u) {
+      if (c[u] === undefined) return;
+      if (!Array.isArray(c[u])) { fout.push(k + ': ' + u + ' geen lijst'); return; }
+      c[u].forEach(function (x) { if (typeof x !== 'string' || !Object.hasOwn(kaarten, x)) fout.push(k + ': uitgang naar onbekende kaart'); });
+    });
+    const a = c.args === undefined ? {} : c.args;
+    const argsLeeg = gewoon(a) && Object.keys(a).length === 0;
+    const geenDrop = c.droptoken === undefined || c.droptoken === null;
+    const ok = (function () {
+      if (!gewoon(a)) return false;
+      if (c.type === 'note') return typeof c.value === 'string' && c.value.length < 1000 && ['yellow', 'red', 'green', 'blue'].indexOf(c.color) >= 0 && argsLeeg && c.id === undefined;
+      if (c.type === 'any') return c.id === undefined && argsLeeg && geenDrop;
+      if (!geenDrop && c.type !== 'condition') return false;
+      if (c.type === 'trigger') {
+        if (!binnen) return c.id === 'homey:device:' + FLOW_LAMP_BUITEN + ':onoff_true_duration' && Object.keys(a).sort().join(',') === 'duration,unit' &&
+          Number.isInteger(a.duration) && a.duration >= FLOW_DUUR[0] && a.duration <= FLOW_DUUR[1] && a.unit === 'minutes';
+        return c.id === 'homey:manager:cron:time_exactly' && Object.keys(a).join(',') === 'time' && tijdMag(naam, a.time);
+      }
+      if (c.type === 'condition') {
+        if (c.id === 'homey:manager:logic:equal_boolean') { aanwezig++; return binnen && argsLeeg && c.droptoken === 'homey:manager:logic|' + FLOW_VAR_AANWEZIG && c.inverted === true; }
+        if (!geenDrop) return false;
+        if (c.id === 'homey:manager:cron:after_sunrise') return naam === 'dag' && argsLeeg && c.inverted === false;
+        if (c.id === 'homey:manager:cron:daytime') return naam === 'buiten' && argsLeeg && c.inverted === false;
+        if (c.id === 'homey:zone:' + FLOW_ZONE_ACTIEF + ':is_active') return naam === 'nacht' && argsLeeg && c.inverted === true;
+        return false;
+      }
+      if (c.type === 'action') {
+        if (c.id === 'homey:manager:notifications:create_notification') return Object.keys(a).join(',') === 'text' && a.text === FLOW_MELDING[naam];
+        const z = /^homey:zone:([0-9a-f-]{36}):turn_off$/.exec(String(c.id || ''));
+        if (z) return binnen && Object.hasOwn(FLOW_ZONES, z[1]) && Object.keys(a).join(',') === 'class' && a.class === 'light';
+        const d = /^homey:device:([0-9a-f-]{36}):off$/.exec(String(c.id || ''));
+        if (d) return argsLeeg && (binnen ? FLOW_APPARATEN.indexOf(d[1]) >= 0 : d[1] === FLOW_LAMP_BUITEN);
+        return false;
+      }
+      return false;
+    })();
+    if (!ok) fout.push(k + ': kaart niet op de vaste lijst (' + String(c.type).slice(0, 12) + ' ' + String(c.id || '').slice(0, 80) + ')');
+  });
+  if (binnen && aanwezig !== 1) fout.push('precies één voorwaarde Aanwezigheidsimulatie = nee');
+  return fout;
+}
+
+// Woordenlijst. Elke wijziging {soort, …}; hooguit 5, allemaal op deze flow. Zone/lamp met id of met de exacte naam (namen: {id: naam}).
+const WIJZ_VELDEN = Object.freeze({ tijd_naar: 'naar,soort,van', tijd_erbij: 'soort,tijd', tijd_eraf: 'soort,tijd', zone_erbij: 'soort,zone', zone_eraf: 'soort,zone',
+  apparaat_erbij: 'apparaat,soort', apparaat_eraf: 'apparaat,soort', duur: 'minuten,soort', flow_aan: 'soort', flow_uit: 'soort', terugzetten: 'soort,versie' });
+function flowZoek(wat, lijst, namen) {
+  if (typeof wat !== 'string' || !wat.trim() || wat.length > 80) return null;
+  const w = wat.trim();
+  if (lijst.indexOf(w) >= 0) return w;
+  const t = lijst.filter(function (id) { return typeof namen[id] === 'string' && namen[id].toLowerCase() === w.toLowerCase(); });
+  return t.length === 1 ? t[0] : t.length > 1 ? 'dubbel' : null;
+}
+// → { model, terug_naar } of een foutzin (400). versieLees(nr) → model van een eerdere eigen versie of null.
+function flowToepas(naam, basis, wijzigingen, o) {
+  o = o || {};
+  if (FLOW_NAMEN.indexOf(naam) < 0) return 'flow: nacht, dag of buiten';
+  if (!Array.isArray(wijzigingen) || !wijzigingen.length || wijzigingen.length > FLOW_WIJZ_MAX) return 'wijzigingen: 1 tot en met ' + FLOW_WIJZ_MAX;
+  let m = JSON.parse(JSON.stringify(flowModelVast(naam, basis)));
+  const zn = Object.keys(FLOW_ZONES), an = o.apparaatNamen || {};
+  let terug = null;
+  for (let i = 0; i < wijzigingen.length; i++) {
+    const w = wijzigingen[i], nr = 'wijziging ' + (i + 1) + ': ';
+    if (!gewoon(w) || typeof w.soort !== 'string' || !Object.hasOwn(WIJZ_VELDEN, w.soort)) return nr + 'onbekende soort (' + Object.keys(WIJZ_VELDEN).join(', ') + ')';
+    const velden = Object.keys(w).filter(function (k) { return k !== 'flow'; }).sort().join(',');
+    if (velden !== WIJZ_VELDEN[w.soort]) return nr + w.soort + ' heeft precies de velden ' + WIJZ_VELDEN[w.soort].split(',').filter(function (x) { return x !== 'soort'; }).join(', ');
+    if (w.flow !== undefined && w.flow !== naam) return nr + 'alle wijzigingen op één flow';
+    const s = w.soort;
+    if (s === 'flow_aan' || s === 'flow_uit') { m.aan = s === 'flow_aan'; continue; }
+    if (s === 'terugzetten') {
+      if (i !== 0 || wijzigingen.length !== 1) return nr + 'terugzetten staat alleen';
+      const v = Number.isInteger(w.versie) && w.versie > 0 && typeof o.versieLees === 'function' ? o.versieLees(w.versie) : null;
+      if (!v) return nr + 'versie ' + String(w.versie).slice(0, 10) + ' bestaat niet (meer)';
+      m = JSON.parse(JSON.stringify(flowModelVast(naam, v))); terug = w.versie; continue;
+    }
+    if (s === 'duur') {
+      if (naam !== 'buiten') return nr + 'duur alleen voor de buitenlamp';
+      if (!Number.isInteger(w.minuten) || w.minuten < FLOW_DUUR[0] || w.minuten > FLOW_DUUR[1]) return nr + 'duur 5 tot en met 60 minuten';
+      m.duur_min = w.minuten; continue;
+    }
+    if (naam === 'buiten') return nr + s + ' kan niet bij de buitenlamp (alleen duur, aan, uit, terugzetten)';
+    if (s === 'tijd_naar') {
+      const j = m.tijden.indexOf(w.van);
+      if (j < 0) return nr + 'tijd ' + String(w.van).slice(0, 8) + ' staat er niet in (nu: ' + m.tijden.join(', ') + ')';
+      if (!tijdMag(naam, w.naar)) return nr + 'tijd ' + String(w.naar).slice(0, 8) + ' niet toegestaan (' + (naam === 'nacht' ? '21:00 tot 05:00' : '07:00 tot 17:00') + ', per 5 minuten)';
+      m.tijden[j] = w.naar;
+    } else if (s === 'tijd_erbij') {
+      if (!tijdMag(naam, w.tijd)) return nr + 'tijd ' + String(w.tijd).slice(0, 8) + ' niet toegestaan (' + (naam === 'nacht' ? '21:00 tot 05:00' : '07:00 tot 17:00') + ', per 5 minuten)';
+      if (m.tijden.indexOf(w.tijd) >= 0) return nr + 'tijd ' + w.tijd + ' staat er al in';
+      m.tijden.push(w.tijd);
+    } else if (s === 'tijd_eraf') {
+      const j = m.tijden.indexOf(w.tijd);
+      if (j < 0) return nr + 'tijd ' + String(w.tijd).slice(0, 8) + ' staat er niet in';
+      m.tijden.splice(j, 1);
+    } else if (s === 'zone_erbij' || s === 'zone_eraf') {
+      const z = flowZoek(w.zone, zn, FLOW_ZONES);
+      if (!z || z === 'dubbel') return nr + 'ruimte niet op de vaste lijst (' + zn.map(function (x) { return FLOW_ZONES[x]; }).join(', ') + ')';
+      const j = m.zones.indexOf(z);
+      if (s === 'zone_erbij') { if (j >= 0) return nr + FLOW_ZONES[z] + ' staat er al in'; m.zones.push(z); }
+      else { if (j < 0) return nr + FLOW_ZONES[z] + ' staat er niet in'; m.zones.splice(j, 1); }
+    } else {
+      const a = flowZoek(w.apparaat, FLOW_APPARATEN, an);
+      if (a === 'dubbel') return nr + 'twee lampen heten zo; noem het id (zie opdracht lees)';
+      if (!a) return nr + 'lamp niet op de vaste lijst (zie opdracht lees)';
+      const j = m.apparaten.indexOf(a);
+      if (s === 'apparaat_erbij') { if (j >= 0) return nr + 'die lamp staat er al in'; m.apparaten.push(a); }
+      else { if (j < 0) return nr + 'die lamp staat er niet in'; m.apparaten.splice(j, 1); }
+    }
+  }
+  const f = flowModelToets(naam, m);
+  if (f.length) return f.join('; ');
+  m = flowModelVast(naam, m);
+  if (flowSha(naam, m) === flowSha(naam, basis)) return 'dit voorstel verandert niets';
+  return { model: m, terug_naar: terug };
+}
+// Gewone taal voor David: wat verandert er (alleen wat anders wordt).
+function flowVerschil(naam, oud, nieuw, namen) {
+  const n = namen || {}, r = [];
+  const lamp = function (a) { return typeof n[a] === 'string' && n[a] ? n[a] : 'lamp ' + a.slice(0, 8); };
+  if (oud.aan !== nieuw.aan) r.push(nieuw.aan ? 'Flow weer aan.' : 'Flow uit (doet dan niets meer tot je hem weer aanzet).');
+  if (naam === 'buiten') { if (oud.duur_min !== nieuw.duur_min) r.push('Buitenlamp uit na ' + oud.duur_min + ' → ' + nieuw.duur_min + ' minuten.'); return r; }
+  if (stabiel(oud.tijden) !== stabiel(nieuw.tijden)) {
+    r.push('Tijden: ' + tijdenTekst(oud.tijden) + ' → ' + tijdenTekst(nieuw.tijden) + '.');
+    // review wv4826 ZOU 1: in de nacht geldt alleen de laatste tijd altijd; zeg welke tijden alleen bij een stille begane grond gelden
+    if (naam === 'nacht') r.push('Om ' + nieuw.tijden[nieuw.tijden.length - 1] + ' altijd' + (nieuw.tijden.length > 1 ? '; om ' + tijdenTekst(nieuw.tijden.slice(0, -1)) + ' alleen als op de begane grond niemand net bewoog' : '') + '.');
+  }
+  const bij = nieuw.zones.filter(function (z) { return oud.zones.indexOf(z) < 0; }).map(function (z) { return FLOW_ZONES[z]; })
+    .concat(nieuw.apparaten.filter(function (a) { return oud.apparaten.indexOf(a) < 0; }).map(lamp));
+  const af = oud.zones.filter(function (z) { return nieuw.zones.indexOf(z) < 0; }).map(function (z) { return FLOW_ZONES[z]; })
+    .concat(oud.apparaten.filter(function (a) { return nieuw.apparaten.indexOf(a) < 0; }).map(lamp));
+  if (bij.length) r.push('Gaat nu ook uit: ' + bij.join(', ') + '.');
+  if (af.length) r.push('Gaat niet meer uit: ' + af.join(', ') + '.');
+  return r;
+}
+function flowKinderenBoven(naam, oud, nieuw) {
+  return naam === 'nacht' && nieuw.zones.some(function (z) { return FLOW_BOVEN.indexOf(z) >= 0 && oud.zones.indexOf(z) < 0; });
+}
+function flowSamenvat(naam, m) {
+  if (naam === 'buiten') return 'de buitenlamp gaat overdag na ' + m.duur_min + ' minuten weer uit' + (m.aan ? '' : ' (flow staat uit)');
+  return FLOW_KORT[naam] + ' is nu ' + tijdenTekst(m.tijden) + (m.aan ? '' : ' (flow staat uit)');
+}
+function flowBericht(naam, oud, nieuw, namen, terugNaar) {
+  const r = flowVerschil(naam, oud, nieuw, namen);
+  return '💡 **Lampflow aanpassen** — ' + FLOW_TITEL[naam] + '\n\n' + (terugNaar ? 'Terug naar versie ' + terugNaar + '.\n' : '') + r.join('\n') +
+    (flowKinderenBoven(naam, oud, nieuw) ? '\n\nLet op: boven slapen de kinderen.' : '') + '\n\n✅ = zo zetten in Homey. ❌ = niets veranderen.';
+}
+
+// ── opslag (HOMEY_DIR/socev-flows, 700; bestanden 600) ─────────────────────────────────────────────────────────────────────────
+function flowMap(dir) { return path.join(dir, 'socev-flows'); }
+function schrijfVast(p, j) {
+  fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+  const tmp = p + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
+  const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+  try { fs.writeSync(fd, JSON.stringify(j, null, 1) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, p);
+  try { const d = fs.openSync(path.dirname(p), 'r'); fs.fsyncSync(d); fs.closeSync(d); } catch (e) {}
+}
+function flowRegLees(dir) { try { const j = JSON.parse(fs.readFileSync(path.join(dir, 'socev-flows.json'), 'utf8')); return gewoon(j) ? j : {}; } catch (e) { return {}; } }
+function flowRegId(dir, naam) { const r = flowRegLees(dir)[naam]; return r && typeof r.id === 'string' && UUID.test(r.id) ? r.id : null; }
+function flowRegNaam(dir, id) { const r = flowRegLees(dir); return FLOW_NAMEN.find(function (n) { return r[n] && r[n].id === id; }) || null; }
+function flowCanoniekLees(dir, naam) {
+  if (FLOW_NAMEN.indexOf(naam) < 0) return null;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(flowMap(dir), naam + '.json'), 'utf8'));
+    if (!j || j.flow !== naam || !Number.isInteger(j.versie) || flowModelToets(naam, j.model).length || j.sha !== flowSha(naam, j.model)) return null;
+    return j;
+  } catch (e) { return null; }
+}
+function flowVersieLees(dir, naam, versie) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(flowMap(dir), 'versies', naam + '-' + Number(versie) + '.json'), 'utf8'));
+    return j && j.flow === naam && j.versie === versie && !flowModelToets(naam, j.model).length ? j.model : null;
+  } catch (e) { return null; }
+}
+function flowCanoniekZet(dir, naam, model, door, nonce) {
+  const oud = flowCanoniekLees(dir, naam), m = flowModelVast(naam, model);
+  const j = { flow: naam, versie: (oud ? oud.versie : 0) + 1, sha: flowSha(naam, m), model: m, sinds: new Date().toISOString(), door: String(door || '').slice(0, 40), nonce: nonce || undefined };
+  schrijfVast(path.join(flowMap(dir), 'versies', naam + '-' + j.versie + '.json'), j);
+  schrijfVast(path.join(flowMap(dir), naam + '.json'), j);
+  try {
+    const vd = path.join(flowMap(dir), 'versies');
+    fs.readdirSync(vd).filter(function (f) { const v = new RegExp('^' + naam + '-(\\d+)\\.json$').exec(f); return v && Number(v[1]) <= j.versie - FLOW_VERSIES; })
+      .forEach(function (f) { try { fs.unlinkSync(path.join(vd, f)); } catch (e) {} });
+  } catch (e) {}
+  return j;
+}
+function flowTxPad(dir, naam) { return path.join(flowMap(dir), 'bezig-' + naam + '.json'); }
+function flowTxLees(dir, naam) { try { return JSON.parse(fs.readFileSync(flowTxPad(dir, naam), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : { onleesbaar: true }; } }
+function flowTxWis(dir, naam) { try { fs.unlinkSync(flowTxPad(dir, naam)); } catch (e) { if (e.code !== 'ENOENT') throw e; } try { const d = fs.openSync(flowMap(dir), 'r'); fs.fsyncSync(d); fs.closeSync(d); } catch (e) {} }
+function flowNamenLees(dir) { try { const j = JSON.parse(fs.readFileSync(path.join(flowMap(dir), 'namen.json'), 'utf8')); return gewoon(j) && gewoon(j.apparaten) ? j : { apparaten: {} }; } catch (e) { return { apparaten: {} }; } }
+function flowApparaatNamen(dir) { const n = flowNamenLees(dir).apparaten, o = {}; FLOW_APPARATEN.forEach(function (a) { if (n[a] && typeof n[a].naam === 'string') o[a] = n[a].naam; }); return o; }
+// Registerrij homey-socev-flows (toestemmingenregister; alleen die bron telt). Elke fout = uit.
+function flowRegisterAan(pad) {
+  try { const r = JSON.parse(fs.readFileSync(pad, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === 'homey-socev-flows' && x.status === 'aan'; })); }
+  catch (e) { return false; }
+}
+
+// ── poort in het kind: flowtools alleen in een flow-opdracht ─────────────────────────────────────────────────────────────────
+function flowToets(p) {
+  const nee = function (w) { throw new HomeyFout('pad', 'MCP-flowtool niet toegestaan' + (w ? ' (' + w + ')' : '')); };
+  if (!flowModus || !flowDir) nee('geen flow-opdracht');
+  if (!gewoon(p) || Object.keys(p).sort().join(',') !== 'arguments,name' || FLOW_SCHRIJFLIJST.indexOf(p.name) < 0 || !gewoon(p.arguments)) nee();
+  const a = p.arguments, k = Object.keys(a).sort().join(',');
+  if (p.name === 'list_homeys') { if (k !== '') nee('list_homeys zonder argumenten'); return true; }
+  if (p.name === 'get_advanced_flow') {
+    if (k !== 'flowId,homeyId' || !HOMEY_ID_VORM.test(String(a.homeyId)) || !flowRegNaam(flowDir, a.flowId)) nee('alleen een Socev-flow uit het register');
+    return true;
+  }
+  if (flowModus !== 'schrijf') nee('schrijven alleen in flow-schrijf');
+  if (k !== 'advancedFlow,advancedFlowId,homeyId' || !HOMEY_ID_VORM.test(String(a.homeyId))) nee('argumentvorm');
+  const naam = flowRegNaam(flowDir, a.advancedFlowId);
+  if (!naam) nee('alleen een Socev-flow uit het register');
+  const f = flowKaartToets(a.advancedFlow, naam);
+  if (f.length) nee('kaarttoets: ' + f.slice(0, 3).join('; '));
+  return true;
+}
+
+// ── kind: flow-lees | flow-herstel | flow-schrijf | flow-omzet (wv4826) ──────────────────────────────────────────────────────────
+function flowInhoud(res) {
+  if (res && res.isError) throw new HomeyFout('mcp', 'MCP-flowtool gaf een fout');
+  const sc = res && res.structuredContent;
+  if (gewoon(sc)) return sc;
+  throw new HomeyFout('mcp', 'MCP-flowtool zonder gestructureerd antwoord');
+}
+async function flowSessie(token) {
+  const staat = { sessie: null, protocol: PROTOCOL, n: 2 };
+  const init = await rpc(token, staat, 'initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Socev', version: '1.0' } }, 1);
+  if (typeof init.protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) staat.protocol = init.protocolVersion;
+  await rpc(token, staat, 'notifications/initialized', null, null);
+  const hs = flowInhoud(await rpc(token, staat, 'tools/call', { name: 'list_homeys', arguments: {} }, staat.n++));
+  const h = Array.isArray(hs.homeys) ? hs.homeys : [];
+  if (h.length !== 1 || !HOMEY_ID_VORM.test(String(h[0] && h[0].id))) throw new HomeyFout('homey', 'niet precies één Homey (' + h.length + ')');
+  staat.homeyId = h[0].id;
+  return staat;
+}
+async function flowHaal(token, staat, flowId) {
+  const r = flowInhoud(await rpc(token, staat, 'tools/call', { name: 'get_advanced_flow', arguments: { homeyId: staat.homeyId, flowId: flowId } }, staat.n++));
+  const a = gewoon(r.advancedFlow) ? r.advancedFlow : null;
+  if (!a || a.id !== flowId) throw new HomeyFout('mcp', 'get_advanced_flow gaf een andere of geen flow');
+  return a;
+}
+// Open transactie van één flow afhandelen (ontwerp § 3a). → 'geen' | 'nieuw' | 'oud' | 'onzeker' | 'conflict' | 'onleesbaar'
+async function flowHerstelEen(token, staat, dir, naam) {
+  const tx = flowTxLees(dir, naam);
+  if (!tx) return 'geen';
+  if (tx.onleesbaar || flowModelToets(naam, tx.oud_model).length || flowModelToets(naam, tx.nieuw_model).length) return 'onleesbaar';
+  const id = flowRegId(dir, naam);
+  if (!id) return 'onleesbaar';
+  const nu = flowNorm(await flowHaal(token, staat, id));
+  if (nu === flowNorm(flowRender(naam, tx.nieuw_model))) {
+    const c = flowCanoniekLees(dir, naam);
+    if (!c || c.sha !== flowSha(naam, tx.nieuw_model)) flowCanoniekZet(dir, naam, tx.nieuw_model, 'herstel', tx.nonce);
+    flowTxWis(dir, naam);
+    return 'nieuw';
+  }
+  if (nu === flowNorm(flowRender(naam, tx.oud_model))) {
+    if (tx.antwoord === true) { flowTxWis(dir, naam); return 'oud'; }
+    return 'onzeker';
+  }
+  return 'conflict';
+}
+async function kindFlow(opdracht, invoer, dir) {
+  const token = invoer.access;
+  if (typeof token !== 'string' || !TOKEN_VORM.test(token)) throw new HomeyFout('token', 'geen access token');
+  flowModus = opdracht === 'flow-schrijf' ? 'schrijf' : 'lees'; flowDir = dir;
+  const staat = await flowSessie(token);
+  if (opdracht === 'flow-lees' || opdracht === 'flow-omzet') {
+    // flow-lees: per flow gelijk aan de canonieke kopie? flow-omzet (machinekamer, eenmalig): canonieke kopie v1 uit de huidige flow,
+    // alleen als render(model) genormaliseerd precies gelijk is aan wat Homey teruggeeft en er nog geen canonieke kopie is.
+    const per = {};
+    for (const naam of FLOW_NAMEN) {
+      const id = flowRegId(dir, naam);
+      if (!id) { per[naam] = { fout: 'niet in het register' }; continue; }
+      const a = await flowHaal(token, staat, id);
+      const c = flowCanoniekLees(dir, naam);
+      const p = { enabled: a.enabled === true, broken: a.broken === true, canoniek: c ? c.versie : null, transactie: !!flowTxLees(dir, naam) };
+      if (c) p.gelijk = flowNorm(a) === flowNorm(flowRender(naam, c.model));
+      if (opdracht === 'flow-omzet' && !c) {
+        const m = flowModelUit(naam, a);
+        if (m) { flowCanoniekZet(dir, naam, m, 'omzetting'); p.omgezet = true; p.canoniek = 1; p.gelijk = true; }
+        else p.fout = 'past niet in de modelvorm of render wijkt af; niets vastgelegd';
+      }
+      per[naam] = p;
+    }
+    return { ok: Object.keys(per).every(function (n) { return !per[n].fout; }), soort: opdracht, per: per };
+  }
+  if (opdracht === 'flow-herstel') {
+    const per = {};
+    for (const naam of FLOW_NAMEN) if (flowTxLees(dir, naam)) per[naam] = await flowHerstelEen(token, staat, dir, naam);
+    return { ok: true, soort: opdracht, per: per };
+  }
+  // flow-schrijf (alleen na Davids ✅; het hoofdproces houdt het slot vast en toetste de registerrij onder dat slot)
+  const naam = invoer.flow;
+  if (FLOW_NAMEN.indexOf(naam) < 0) throw new HomeyFout('invoer', 'flow ontbreekt');
+  const uit = function (uitkomst, x) { return Object.assign({ ok: uitkomst === 'gelukt', soort: opdracht, flow: naam, uitkomst: uitkomst }, x || {}); };
+  if (flowTxLees(dir, naam)) {
+    const h = await flowHerstelEen(token, staat, dir, naam);
+    if (flowTxLees(dir, naam)) return uit('blokkade', { herstel: h });
+  }
+  const basis = flowCanoniekLees(dir, naam);
+  if (!basis || basis.sha !== invoer.basis_sha) return uit('verouderd');
+  if (flowModelToets(naam, invoer.nieuw_model).length || flowSha(naam, invoer.nieuw_model) !== invoer.nieuw_sha) throw new HomeyFout('invoer', 'nieuw model ongeldig');
+  const nieuwJson = flowRender(naam, invoer.nieuw_model);
+  const kt = flowKaartToets(nieuwJson, naam);
+  if (kt.length) throw new HomeyFout('kaarttoets', 'kaarttoets: ' + kt.slice(0, 3).join('; '));
+  const id = flowRegId(dir, naam);
+  if (!id) throw new HomeyFout('register', 'flow niet in het register');
+  const oudNorm = flowNorm(flowRender(naam, basis.model)), nieuwNorm = flowNorm(nieuwJson);
+  if (flowNorm(await flowHaal(token, staat, id)) !== oudNorm) return uit('zelf_aangepast');
+  const tx = { nonce: String(invoer.nonce || '').slice(0, 64), flow: naam, oud_sha: basis.sha, nieuw_sha: invoer.nieuw_sha, oud_model: basis.model,
+    nieuw_model: flowModelVast(naam, invoer.nieuw_model), sinds: new Date().toISOString(), antwoord: false };
+  schrijfVast(flowTxPad(dir, naam), tx);
+  let antwoord = false;
+  try { await rpc(token, staat, 'tools/call', { name: 'update_advanced_flow', arguments: { homeyId: staat.homeyId, advancedFlowId: id, advancedFlow: nieuwJson } }, staat.n++); antwoord = true; }
+  catch (e) {
+    // Athom antwoordde (JSON-RPC-fout, 401, 403, andere 4xx): de update is beëindigd. Netwerkfout, time-out of 5xx: onbekend of hij aankwam.
+    if (e && (e.reden === 'mcp' || e.reden === 'token' || e.reden === 'scope' || (e.reden === 'http' && e.status >= 400 && e.status < 500))) antwoord = true;
+    else if (!(e && (e.reden === 'netwerk' || e.reden === 'http'))) throw e;
+  }
+  if (antwoord) { tx.antwoord = true; schrijfVast(flowTxPad(dir, naam), tx); }
+  let terug;
+  try { terug = flowNorm(await flowHaal(token, staat, id)); } catch (e) { return uit('onzeker', { antwoord: antwoord }); }
+  if (terug === nieuwNorm) { const c = flowCanoniekZet(dir, naam, invoer.nieuw_model, 'david', tx.nonce); flowTxWis(dir, naam); return uit('gelukt', { versie: c.versie }); }
+  if (terug === oudNorm) { if (antwoord) { flowTxWis(dir, naam); return uit('niet_gelukt'); } return uit('onzeker', { antwoord: false }); }
+  return uit('conflict');
+}
+
 function kindStand(dir) {
   let t = null; try { t = JSON.parse(fs.readFileSync(path.join(dir, 'tools.json'), 'utf8')); } catch (e) {}
   return { ok: true, nood: !!noodLees(dir), dood: !!doodLees(dir), tools: t ? { tijd: t.tijd, server: t.server, aantal: t.tools, alleen_lezen: t.alleen_lezen, namen: (t.lijst || []).map(function (x) { return x.naam; }) } : null };
@@ -585,7 +1127,8 @@ async function kind(opdracht, invoer, dir) {
   if (opdracht === 'meet') return kindMeet(invoer, dir);
   if (opdracht === 'lees') return kindLees(invoer, dir);
   if (opdracht === 'nu') return kindNu(invoer, dir);   // wv3586
-  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stand');
+  if (FLOW_OPDRACHTEN.indexOf(opdracht) >= 0) return kindFlow(opdracht, invoer, dir);   // wv4826
+  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stand, ' + FLOW_OPDRACHTEN.join(', '));
   const id = String(invoer.client_id || ''), geheim = String(invoer.client_secret || '');
   if (!id || !geheim) throw new HomeyFout('sleutel', 'client-id of -secret ontbreekt');
   let form;
@@ -670,11 +1213,12 @@ function pod(S, mod) {
       const tijd = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16);
       const voorstel = reden === 'grant' ? 'koppeling dood (verlopen, ingetrokken of al gebruikt). Nieuwe inloglink: `POST /smal/homey {opdracht: link}` (API_SECRET) en die als Voor jou-kaart aan David geven. Niet herhalen tot David opnieuw inlogde.'
         : reden === 'kluis' ? 'het nieuwe refresh token staat als noodkopie in `/opt/data/homey/refresh.nood` (600); de volgende ronde zet hem eerst in de kluis. Kluis nagaan; daarna `POST /smal/homey {opdracht: meet}`.'
+        : reden === 'flow' ? 'een Socev-lampflow (wv4826) wacht op de machinekamer: open transactie of afwijking in `/opt/data/homey/socev-flows/` (bezig-<flow>.json). Eerst zelf lezen: `ACTIE=lees node /opt/data/mk-scripts/wv4676/schrijf-flows.js /tmp/x`; dan `ACTIE=herstel` (zie kop van dat script). Nooit blind opnieuw schrijven.'
         : reden === 'gat' ? 'de dongle gaf het laatste uur geen enkele fasewaarde (offline, stroomloos of uit Homey). Homey-app: staat de Energy Dongle online? Daarna `POST /smal/homey {opdracht: lees}`.'
         : 'api.log `homey` en `POST /smal/homey {opdracht: stand}` nalopen.';
       const rij = '\n## [direct] ' + tijd + ' — Homey (MCP): ' + String(tekst || reden).replace(/[\r\n]+/g, ' ').slice(0, 90) + ' (pod, automatisch) #homey\n' +
         '- status: open\n- van: pod homey (server.js, wv3460; hooguit 1× per dag per reden; kenmerk ' + kenmerk + ')\n' +
-        '- gevolg als er niets gebeurt: Socev ziet Homey (energie, apparaten) niet.\n- voorstel: ' + voorstel + '\n';
+        '- gevolg als er niets gebeurt: ' + (reden === 'flow' ? 'Socev kan deze lampflow niet meer aanpassen (David kan het zelf in de Homey-app).' : 'Socev ziet Homey (energie, apparaten) niet.') + '\n- voorstel: ' + voorstel + '\n';
       S.VV().schrijf(pad, t.slice(0, eerste.index) + rij + t.slice(eerste.index));
     } catch (e) { S.logError('homey-box', e); }
   }
@@ -828,8 +1372,136 @@ function pod(S, mod) {
     req.on('end', function () { if (te) return kaal404(); verder(new URLSearchParams(body)); });
     req.on('error', function () { kaal404(); });
   }
+  // ── wv4826: lampflows aanpassen (Socev stelt voor, David tikt ✅) ─────────────────────────────────────────────────────────────
+  // POST /smal/homey/flow {secret, opdracht: lees|voorstel, flow, wijzigingen[]} (Socev-sleutel of API_SECRET; voorstel met de Socev-sleutel
+  // alleen in een beurt die David zelf begon: server-delen/smal-state-smal-sync.js). Machinekamer extra: herstel, stand.
+  // Het voorstel gaat via de eigen /bericht (bron homey) met ✅/❌; model en sha's staan bij de nonce in agenda-knoppen.json (0600).
+  // ✅ (homeyFlowKnop, na de controles van appAgendaRoute; zonder verse vingerafdruk: ontwerp § 3) → claim op schijf → ronde
+  // flow-schrijf onder ronde.lock (10 s wachten), registerrij opnieuw onder het slot.
+  const HOMEY_FLOW_KNOP_MS = 12 * 3600 * 1000;
+  const HOMEY_REGISTER = process.env.HOMEY_REGISTER || '/opt/data/mk-scripts/toestemmingen.json';
+  const homeyWacht = new Map();   // nonce -> voorstel, alleen tijdens de eigen /bericht-aanroep van homeyFlowVoorstel
+  function homeyWachtNeem(nonce) { const v = homeyWacht.get(nonce); homeyWacht.delete(nonce); return v || null; }
+  function homeyFlowVoor() { return function () { return homeyMod.flowRegisterAan(HOMEY_REGISTER) ? null : { reden: 'toestemming_uit', fout: 'registerrij homey-socev-flows staat niet aan' }; }; }
+  async function homeyFlowRonde(opdracht, invoer, wachtMs) {
+    const u = homeySchoon(await homeyMod.ronde(homeyDeps(), opdracht, { invoer: invoer || {}, wachtMs: wachtMs || 0, voor: opdracht === 'flow-schrijf' ? homeyFlowVoor() : null }));
+    S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: opdracht, ok: u.ok === true, reden: u.reden || undefined, flow: u.flow || undefined, uitkomst: u.uitkomst || undefined }));
+    if (u.ok !== true && ['grant', 'kluis'].indexOf(u.reden) >= 0) homeyBoxRij(u.reden, u.fout);
+    return u;
+  }
+  function homeyFlowLees() {
+    const dir = S.HOMEY_DIR, namen = homeyMod.flowApparaatNamen(dir), flows = {};
+    homeyMod.FLOW_NAMEN.forEach(function (naam) {
+      const c = homeyMod.flowCanoniekLees(dir, naam);
+      if (!c) { flows[naam] = { titel: homeyMod.FLOW_TITEL[naam], fout: 'nog niet omgezet (machinekamer)' }; return; }
+      const m = c.model, o = { titel: homeyMod.FLOW_TITEL[naam], aan: m.aan, versie: c.versie, gewijzigd: c.sinds, door: c.door, wacht_op_machinekamer: !!homeyMod.flowTxLees(dir, naam) };
+      if (naam === 'buiten') o.duur_min = m.duur_min;
+      else { o.tijden = m.tijden; o.zones = m.zones.map(function (z) { return homeyMod.FLOW_ZONES[z]; }); o.lampen = m.apparaten.map(function (a) { return { id: a, naam: namen[a] || null }; }); }
+      flows[naam] = o;
+    });
+    const ruimte = homeyMod.flowNamenLees(dir).apparaten;
+    return { ok: true, flows: flows, kan: { zones: Object.keys(homeyMod.FLOW_ZONES).map(function (z) { return homeyMod.FLOW_ZONES[z]; }),
+      lampen: homeyMod.FLOW_APPARATEN.map(function (a) { return { id: a, naam: namen[a] || null, ruimte: ruimte[a] && typeof ruimte[a].ruimte === 'string' ? ruimte[a].ruimte : null }; }),
+      tijden: { nacht: '21:00 tot 05:00, per 5 minuten', dag: '07:00 tot 17:00, per 5 minuten', max: 4 }, buiten_minuten: '5 tot en met 60',
+      soorten: ['tijd_naar {van, naar}', 'tijd_erbij {tijd}', 'tijd_eraf {tijd}', 'zone_erbij {zone}', 'zone_eraf {zone}', 'apparaat_erbij {apparaat}', 'apparaat_eraf {apparaat}', 'duur {minuten} (buiten)', 'flow_aan', 'flow_uit', 'terugzetten {versie}'] },
+      uitleg: 'Alleen lezen. Een voorstel: opdracht voorstel met flow en wijzigingen (hooguit 5, één flow). Er verandert pas iets na Davids ✅ onder het voorstel in de app.' };
+  }
+  async function homeyFlowVoorstel(d) {
+    const dir = S.HOMEY_DIR, naam = String(d.flow || '');
+    if (homeyMod.FLOW_NAMEN.indexOf(naam) < 0) return { status: 400, j: { ok: false, fout: 'flow: nacht, dag of buiten' } };
+    if (!homeyMod.flowRegisterAan(HOMEY_REGISTER)) return { status: 403, j: { ok: false, uit: true, fout: 'lampflows aanpassen staat uit (toestemmingenregister, rij homey-socev-flows)' } };
+    let c = homeyMod.flowCanoniekLees(dir, naam);
+    if (!c) return { status: 409, j: { ok: false, fout: 'deze flow is nog niet omgezet; de machinekamer doet dat' } };
+    if (homeyMod.flowTxLees(dir, naam)) {   // open transactie: eerst onder het slot nagaan hoe Homey er nu bij staat (ontwerp § 3a)
+      const h = await homeyFlowRonde('flow-herstel', {}, 10000);
+      if (homeyMod.flowTxLees(dir, naam)) { homeyBoxRij('flow', 'open transactie op ' + naam + ' (' + String((h.per && h.per[naam]) || h.reden || '?') + ')'); return { status: 409, j: { ok: false, fout: 'de vorige wijziging aan deze flow is niet bevestigd; de machinekamer kijkt. Zeg David dat het even niet kan.' } }; }
+      c = homeyMod.flowCanoniekLees(dir, naam);
+    }
+    const namen = homeyMod.flowApparaatNamen(dir);
+    const t = homeyMod.flowToepas(naam, c.model, d.wijzigingen, { apparaatNamen: namen, versieLees: function (v) { return homeyMod.flowVersieLees(dir, naam, v); } });
+    if (typeof t === 'string') return { status: 400, j: { ok: false, fout: t } };
+    const kt = homeyMod.flowKaartToets(homeyMod.flowRender(naam, t.model), naam);
+    if (kt.length) return { status: 400, j: { ok: false, fout: 'kaarttoets: ' + kt.slice(0, 3).join('; ') } };
+    if (typeof S.homeyBericht !== 'function') return { status: 503, j: { ok: false, fout: 'berichten zitten niet in deze versie van de pod' } };
+    const nonce = crypto.randomBytes(16).toString('hex'), verloopt = Date.now() + HOMEY_FLOW_KNOP_MS;
+    const v = { flow: naam, basis_versie: c.versie, basis_sha: c.sha, nieuw_model: t.model, nieuw_sha: homeyMod.flowSha(naam, t.model), samenvat: homeyMod.flowSamenvat(naam, t.model) };
+    homeyWacht.set(nonce, v);
+    try {
+      const r = await S.homeyBericht({ kanaal: 'hoofd', bron: 'homey', klasse: 'normaal', tekst: homeyMod.flowBericht(naam, c.model, t.model, namen, t.terug_naar), agenda: { nonce: nonce, soort: 'uitvoeren', verloopt: verloopt } });
+      const j = r && r.j;
+      if (!r || r.status !== 200 || !j || j.ok !== true || typeof j.id !== 'string') return { status: 503, j: { ok: false, fout: 'voorstel niet in de app gezet (' + String((j && (j.fout || j.error)) || 'HTTP ' + (r && r.status)).slice(0, 80) + ')' } };
+      // één open voorstel per flow: een ouder voorstel op deze flow vervalt
+      try {
+        const agk = S.appAgendaKnoppen(); let weg = 0;
+        Object.keys(agk).forEach(function (id) {
+          const e = agk[id], K = e && e.knoppen && e.knoppen.uitvoeren;
+          if (id === j.id || !e || !e.homey_flow || e.homey_flow.flow !== naam || !K || K.stand !== 'open' || e.homey_flow.geclaimd) return;
+          K.stand = 'klaar'; K.sinds = null; K.pagina = 'vervallen'; K.uitkomst = 'Vervangen door een nieuwer voorstel; hier verandert niets.'; weg++;
+        });
+        if (weg) S.appAgendaKnoppenBewaar();
+      } catch (e) { S.logError('homey-flow-vervang', e); }
+      S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: 'flow-voorstel', flow: naam, bericht: j.id, basis: c.versie }));
+      return { status: 200, j: { ok: true, bericht: j.id, verloopt: new Date(verloopt).toISOString(), uitleg: 'Het voorstel staat in de app met ✅/❌. Er is niets veranderd; dat gebeurt pas na Davids ✅ (dat ziet hij onder de knop).' } };
+    } finally { homeyWacht.delete(nonce); }
+  }
+  async function homeyFlowSmal(d, wie) {
+    if (!homeyMod || typeof homeyMod.flowRender !== 'function') return { status: 404, j: { ok: false, fout: 'lampflows zitten niet in deze release' } };
+    if (!S.rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant' } };
+    const opdracht = String(d.opdracht || '');
+    if (opdracht === 'lees') return { status: 200, j: homeyFlowLees() };
+    if (opdracht === 'voorstel') return homeyFlowVoorstel(d);
+    if ((opdracht === 'herstel' || opdracht === 'stand' || opdracht === 'omzet') && wie && wie.mk) {
+      const u = await homeyFlowRonde(opdracht === 'herstel' ? 'flow-herstel' : opdracht === 'omzet' ? 'flow-omzet' : 'flow-lees', {}, 10000);
+      return { status: u.reden === 'bezig' ? 409 : 200, j: u };
+    }
+    return { status: 400, j: { ok: false, fout: 'opdracht: lees of voorstel' } };
+  }
+  const HOMEY_FLOW_TEKST = {
+    verouderd: '⚠️ Niets gewijzigd: deze flow is intussen al aangepast. Vraag Socev om een nieuw voorstel.',
+    zelf_aangepast: '⚠️ Je hebt deze flow zelf in Homey aangepast; ik laat hem staan. Er is niets gewijzigd.',
+    toestemming_uit: '⚠️ Niets gewijzigd: lampflows aanpassen staat uit.',
+    blokkade: '⚠️ Niets gewijzigd: de vorige wijziging aan deze flow is niet bevestigd. De machinekamer kijkt.',
+    niet_gelukt: '⚠️ Niet gelukt, er is niets veranderd.',
+    onzeker: '⚠️ Homey gaf geen bevestiging. Ik verander niets meer aan deze flow tot de machinekamer heeft gekeken.',
+    conflict: '⚠️ Homey geeft iets anders terug dan verwacht. Ik verander niets meer, de machinekamer kijkt.',
+  };
+  // Na alle controles van appAgendaRoute (knop open, niet verlopen, bezig gezet en bewaard, uurgrens, rol); geen verse vingerafdruk.
+  async function homeyFlowKnop(res, id, knop, keuze, terug) {
+    const e = S.appAgendaKnoppen()[id], K = S.appAgendaKnop(id, knop);
+    if (!e || !e.homey_flow || !K || knop !== 'uitvoeren' || !homeyMod || typeof homeyMod.flowRender !== 'function') { terug(); return S.appWeiger(res, 404, 'deze knop ken ik niet (meer)', 'homey-flow onbekend'); }
+    const hf = e.homey_flow;
+    const klaar = function (pagina, uitkomst, status) {
+      K.stand = 'klaar'; K.sinds = null; K.pagina = pagina; K.uitkomst = uitkomst;
+      S.appAgendaKnoppenBewaar();   // mislukt: gelogd; de claim stond al op schijf
+      res._app.reden = 'homey-flow ' + keuze + ' -> ' + pagina;
+      return S.appStuur(res, status || 200, { ok: pagina === 'uitgevoerd' || pagina === 'afgewezen', pagina: pagina, melding: uitkomst, agenda: S.appAgendaVorm(e) });
+    };
+    if (keuze === 'nee') return klaar('afgewezen', '❌ Niets gewijzigd.');
+    if (hf.geclaimd) {   // een eerdere ✅ ging al naar Homey (of de pod herstartte midden in die ronde): nooit een tweede schrijfactie
+      const t = 'Al afgehandeld: deze ✅ is al eerder gedrukt.';
+      K.stand = 'klaar'; K.sinds = null; K.pagina = 'gebruikt'; K.uitkomst = K.uitkomst || t; S.appAgendaKnoppenBewaar();
+      res._app.reden = 'homey-flow al geclaimd';
+      return S.appStuur(res, 409, { ok: false, al_afgehandeld: true, fout: t, melding: t, agenda: S.appAgendaVorm(e) });
+    }
+    hf.geclaimd = new Date().toISOString();
+    if (!S.appAgendaKnoppenBewaar()) { delete hf.geclaimd; terug(); return S.appWeiger(res, 500, 'opslaan lukte niet; probeer het zo opnieuw', 'homey-flow claim'); }
+    let u;
+    try { u = await homeyFlowRonde('flow-schrijf', { flow: hf.flow, nonce: id, basis_sha: hf.basis_sha, nieuw_model: hf.nieuw_model, nieuw_sha: hf.nieuw_sha }, 10000); }
+    catch (x) { S.logError('homey-flow-knop', x); u = { ok: false, reden: 'fout', fout: String(x && x.message || x).slice(0, 120) }; }
+    if (u.reden === 'bezig') {   // slot bezet (uurronde of ander voorstel): niets gebeurd, claim terug
+      delete hf.geclaimd; S.appAgendaKnoppenBewaar(); terug();
+      return S.appWeiger(res, 503, 'Homey is net bezig; probeer het zo opnieuw', 'homey-flow slot bezet');
+    }
+    if (u.ok === true && u.uitkomst === 'gelukt') return klaar('uitgevoerd', '✅ Staat in Homey: ' + (hf.samenvat || 'gewijzigd') + '.');
+    if (u.reden === 'toestemming_uit') return klaar('mislukt', HOMEY_FLOW_TEKST.toestemming_uit);
+    const w = u.uitkomst && Object.hasOwn(HOMEY_FLOW_TEKST, u.uitkomst) ? u.uitkomst : null;
+    if (w === 'zelf_aangepast' || w === 'blokkade' || w === 'onzeker' || w === 'conflict') homeyBoxRij('flow', w + ' op ' + hf.flow + ' (knop ' + id + ')');
+    if (!w && !u.uitkomst && homeyMod.flowTxLees(S.HOMEY_DIR, hf.flow)) { homeyBoxRij('flow', 'ronde faalde na het begin van de transactie op ' + hf.flow + ' (' + String(u.reden || 'fout') + ')'); return klaar('mislukt', HOMEY_FLOW_TEKST.onzeker); }
+    if (w) return klaar('mislukt', HOMEY_FLOW_TEKST[w]);
+    return klaar('mislukt', '⚠️ Niets gewijzigd: Homey was niet bereikbaar (' + String(u.reden || 'fout').slice(0, 30) + '). Vraag Socev straks om een nieuw voorstel.');
+  }
   function homeyStand() { return { bezig: homeyBezig, nu_bezig: homeyNuBezig, volgende: homeyVolgende, herpogingen: homeyHerpogingen, reeks: homeyMisReeks }; }   // alleen voor toetsen
-  return { homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
+  return { homeyWachtNeem, homeyFlowSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
 }
 
 if (require.main === module) {
@@ -845,4 +1517,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };
+module.exports = { FLOW_NAMEN, FLOW_TITEL, FLOW_ZONES, FLOW_APPARATEN, flowRender, flowNorm, flowModelUit, flowModelToets, flowModelVast, flowSha, flowKaartToets, flowToepas, flowBericht, flowVerschil, flowSamenvat, flowToets, flowCanoniekLees, flowCanoniekZet, flowVersieLees, flowTxLees, flowTxWis, flowRegLees, flowRegId, flowNamenLees, flowApparaatNamen, flowRegisterAan, uuid5, stabiel, kind, pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };
