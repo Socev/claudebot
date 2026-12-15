@@ -194,6 +194,17 @@ function bankBoxRij(m) {
       '- gevolg als er niets gebeurt: Socev ziet geen nieuwe ABN-saldi of -transacties; alleen de laatst bekende stand.\n' +
       '- voorstel: ' + (m.reden === 'sleutel' ? '`applicatie` via /smal/bank (API_SECRET) draaien; faalt die: nieuwe applicatie + sleutel in het Enable Banking Control Panel (Sleutelregister, klasse B) en opnieuw koppelen — langs David (kluis, sleutelportaal).'
         : (m.kaart || 'kaartstap niet gedraaid') + '. Staat er een kaart, dan ligt het bij David; anders de kaart nagaan (Supabase, mk_voor_jou_zet).') + '\n'
+      // wv4817: de Facturen-koerier (server.js facturenDirectBox) meldt hier ook; vóór wv4817 viel dat in de bunq-tak (vals bunq-alarm 3-12 en 14-12)
+      : m.bron === 'facturen-direct' ? '\n## [direct] ' + tijd + ' — Facturen-koerier: ' + String(m.kop || 'directe verzending').replace(/[\r\n]+/g, ' ').slice(0, 60) + ' (pod, automatisch)\n' +
+      '- status: open\n- van: pod facturen-ronde (server.js facturenDirectBox na de koerier-ronde; hooguit 1× per dag per soort)\n' +
+      '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').slice(0, 300) + '\n' +
+      '- gevolg als er niets gebeurt: de koerier verstuurt die factuur nooit opnieuw direct; hij zoekt hem na 30 min op het kenmerk of hij er een concept in Gmail van maakt (de factuur toont het). bunq en de bankronde staan hier los van.\n' +
+      '- voorstel: /health `facturen.koerier` en het besluitspoor (verzendwijze) bij de factuur nalopen; de n8n-run van de Facturen-verzender rond dit tijdstip bekijken (antwoord van Gmail). Niets opnieuw versturen.\n'
+      : m.bron && m.bron !== 'bunq' ? '\n## [direct] ' + tijd + ' — bankluis-melding van onbekende bron ' + String(m.bron).replace(/[^\w.-]/g, '').slice(0, 30) + ': ' + String(m.kop || 'zonder kop').replace(/[\r\n]+/g, ' ').slice(0, 60) + ' (pod, automatisch)\n' +
+      '- status: open\n- van: pod bankBoxRij (server-delen/bankluis.js; deze bron heeft nog geen eigen tak)\n' +
+      '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').slice(0, 200) + '\n' +
+      '- gevolg als er niets gebeurt: niet bekend; de kop zegt alleen wie meldde.\n' +
+      '- voorstel: de aanroeper zoeken (`grep -rn "bron: \'' + String(m.bron).replace(/[^\w.-]/g, '').slice(0, 30) + '\'"` in de pod-code) en hem een eigen tak in bankBoxRij geven.\n'
       : '\n## [direct] ' + tijd + ' — bunq-leesroute geweigerd: ' + (ip ? 'thuis-IP gewijzigd of sleutel ingetrokken' : 'antwoord zonder geldige handtekening') + ' (bankluis, automatisch)\n' +
       '- status: open\n- van: pod bankluis (bunq-lezer.js via /smal/bank; hooguit 1×/dag)\n' +
       '- gemeten: ' + String(m.tekst || '').replace(/[\r\n]+/g, ' ').slice(0, 200) + '\n' +
