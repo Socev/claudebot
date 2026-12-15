@@ -20,10 +20,11 @@ const MODEL_ALIASSEN = {
   codex: 'codex:',
   claude: 'claude:',
   // Derde brein (27-9-2026): Gemini via de Antigravity CLI ('agy'). Het model-id draagt zelf het
-  // denkniveau (-high/-medium/-low); 'gemini:' zonder model = Gemini 3.8 Flash op CLAUDE_EFFORT.
+  // denkniveau (-high/-medium/-low/-xhigh); 'gemini:' zonder model = wat agy kiest (15-12: Gemini 4 Neon High) op CLAUDE_EFFORT.
+  // wv4837 (15-12): de Gemini 3-ids bestaan niet meer in agy; flash = het snelle Gemini 4-model, geminipro = het zware.
   gemini: 'gemini:',
-  flash: 'gemini:gemini-3.8-flash-high',
-  geminipro: 'gemini:gemini-3.1-pro-high',
+  flash: 'gemini:gemini-4-hydrogen-high',
+  geminipro: 'gemini:gemini-4-carbon-high',
   // Opus 5.5 (22-9-2026): $4/$20 in plaats van $5/$25, ~40% goedkoper te draaien en ruim 30%
   // sneller dan Opus 5, en volgens Anthropic terughoudender met moeilijk terug te draaien
   // handelingen. Vereist Claude Code >= 2.1.280; het image dat die CLI meebrengt is die van 22-9.

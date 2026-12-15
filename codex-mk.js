@@ -256,15 +256,24 @@ function rolloutControle(pad, outdir) {
   return { ok: treffers.length === 0, treffers: treffers.slice(0, 20), opdrachten: r.opdrachten.length };
 }
 
-// Weekmeter uit de rollout: eerste en laatste rate_limits.primary (ChatGPT-plan team heeft alleen een weekvenster).
+// Weekmeter uit de rollout: eerste en laatste weekvenster (window_minutes >= 10080) uit rate_limits.primary of .secondary.
+// wv4837 (15-12): de ChatGPT-backend geeft nu primary = 5-uursvenster (300 min) en secondary = week; tot 5-11 alleen primary = week.
+// Zonder window_minutes telt primary nog als week (oude vorm), zoals codex_review.py.
+function weekVenster(rl) {
+  if (!rl || typeof rl !== 'object') return null;
+  const kand = [rl.primary, rl.secondary].filter(function (v) { return v && typeof v.used_percent === 'number' && typeof v.window_minutes === 'number' && v.window_minutes >= 10080; });
+  if (kand.length) return kand.sort(function (a, b) { return b.window_minutes - a.window_minutes; })[0];
+  const pr = rl.primary;
+  return pr && typeof pr.used_percent === 'number' && pr.window_minutes == null ? pr : null;
+}
 function weekmeter(pad) {
   let tekst = ''; try { tekst = fs.readFileSync(pad, 'utf8'); } catch (e) { return null; }
   let begin = null, eind = null;
   for (const l of tekst.split('\n')) {
     if (l.indexOf('rate_limits') < 0) continue;
     let r; try { r = JSON.parse(l); } catch (e) { continue; }
-    const rl = r && r.payload && r.payload.rate_limits, pr = rl && rl.primary;
-    if (!pr || typeof pr.used_percent !== 'number') continue;
+    const pr = weekVenster(r && r.payload && r.payload.rate_limits);
+    if (!pr) continue;
     const m = { used_percent: pr.used_percent, window_minutes: pr.window_minutes || null,
       resets_at: typeof pr.resets_at === 'number' ? new Date(pr.resets_at * 1000).toISOString() : null };
     if (!begin) begin = m;

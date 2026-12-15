@@ -4393,7 +4393,7 @@ async function bewijs(o) {
       brein.gemini = false;
       r = await vraag('POST', '/app/modellen', { wat: 'standaard', runtime: 'gemini' }, { pot: P.jar });
       toets('16 runtime niet ingelogd -> 409 met reden, en in de stand uitgeschakeld', r.status === 409 && /niet ingelogd/.test(r.j.fout) && brein.zetten.length === 1, JSON.stringify(r.j));
-      r = await vraag('POST', '/app/modellen', { wat: 'model', runtime: 'gemini', model: 'gemini-3.1-pro-high' }, { pot: P.jar });
+      r = await vraag('POST', '/app/modellen', { wat: 'model', runtime: 'gemini', model: 'gemini-4-carbon-high' }, { pot: P.jar });
       toets('16 model kiezen bij een uitgeschakelde runtime -> 409 (K4)', r.status === 409 && brein.zetten.length === 1, JSON.stringify(r.j));
       r = await vraag('GET', '/app/modellen', undefined, { pot: P.jar });
       toets('16 stand: gemini uit met reden', /niet ingelogd/.test(r.j.runtimes[2].uit || ''), JSON.stringify(r.j.runtimes[2]));

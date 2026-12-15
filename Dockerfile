@@ -69,7 +69,10 @@ RUN npm install -g @anthropic-ai/claude-code
 # 2-10-2026 naar 0.160.0, na een naast-elkaar-toets tegen 0.153.4: zelfde events (thread.started,
 # turn.started, item.completed/agent_message, turn.completed), -o en resume <thread> werken,
 # prompt met '-' ok, rollout-bestanden op dezelfde plek.
-RUN npm install -g @openai/codex@0.160.0
+# 15-12-2026 (wv4837) naar 0.177.4: gpt-6.3-astra en gpt-6.2-sol eisen client >= 0.166 (0.160 kreeg 400 model_not_in_accessible_catalog).
+# Naast-elkaar-toets tegen 0.160.0: zelfde --json-events, -o, resume <thread> en prompt met '-'; de codex-mk-config (Terra) zonder
+# 'unrecognized'-meldingen, skills/ alleen .system met marker. Let op: rate_limits.primary is nu het 5-uursvenster (ook met 0.160).
+RUN npm install -g @openai/codex@0.177.4
 RUN curl -fsSL https://rclone.org/install.sh | bash || true
 # Derde brein (27-9-2026): Antigravity CLI (levert 'agy', Gemini op Davids Google AI Pro-login),
 # via het officiele installatiescript naar /usr/local/bin. Het script kent geen versievlag, dus

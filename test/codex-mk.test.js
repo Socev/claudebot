@@ -151,6 +151,14 @@ test('weekmeter: eerste en laatste rate_limits.primary', function () {
   assert.strictEqual(M.weekmeter(rollout([cmd('ls')])), null);
 });
 
+test('weekmeter wv4837: primary = 5-uursvenster, secondary = week -> de week telt', function () {
+  const rl2 = function (vijf, week) { return { type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: vijf, window_minutes: 300, resets_at: 1797389725 }, secondary: { used_percent: week, window_minutes: 10080, resets_at: 1797976525 } } } }; };
+  const w = M.weekmeter(rollout([rl2(90, 12), cmd('ls'), rl2(95, 13)]));
+  assert.strictEqual(w.begin.used_percent, 12); assert.strictEqual(w.eind.used_percent, 13); assert.strictEqual(w.eind.window_minutes, 10080);
+  const alleen5 = { type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: 99, window_minutes: 300 }, secondary: null } } };
+  assert.strictEqual(M.weekmeter(rollout([alleen5])), null, 'alleen een 5-uursvenster is geen weekmeter');
+});
+
 test('n8n-lees: alleen GET, alleen vaste paden en parameters', function () {
   assert.deepStrictEqual(M.n8nLeesPad('POST', '/mk/n8n-lees/workflows'), { fout: 405 });
   assert.deepStrictEqual(M.n8nLeesPad('DELETE', '/mk/n8n-lees/run/12'), { fout: 405 });

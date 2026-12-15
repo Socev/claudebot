@@ -19,9 +19,11 @@ const APP_RUNTIME_NAAM = { claude: 'Claude (Anthropic)', codex: 'Codex (OpenAI)'
 const APP_MODEL_KEUZES = {
   claude: [
     { id: 'claude-opus-5-5', naam: 'Opus 5.5', noot: 'het dagelijkse brein' },
-    { id: 'claude-fable-5-1', naam: 'Fable 5.1', noot: 'zwaarst; voor moeilijk werk' },
+    { id: 'claude-fable-5-2', naam: 'Fable 5.2', noot: 'zwaarst; voor moeilijk werk' },   // wv4837: proefbeurt via /agent 15-12
     { id: 'claude-sonnet-5-5', naam: 'Sonnet 5.5', noot: 'sneller en lichter' },
-    { id: 'claude-haiku-4-5-20251001', naam: 'Haiku 4.5', noot: 'snelst; alleen licht werk' },
+    { id: 'claude-haiku-5-5', naam: 'Haiku 5.5', noot: 'snelst; alleen licht werk' },        // wv4837: proefbeurt via /agent 15-12
+    { id: 'claude-fable-5-1', naam: 'Fable 5.1', noot: 'vorige versie' },                    // antwoordde 15-12 nog; blijft kiesbaar
+    { id: 'claude-haiku-4-5-20251001', naam: 'Haiku 4.5', noot: 'vorige versie' },
   ],
   codex: [
     { id: 'gpt-5.6-sol', naam: 'GPT-5.6 Sol', noot: 'dagelijks op de Codex-stand' },
@@ -31,9 +33,12 @@ const APP_MODEL_KEUZES = {
     { id: 'gpt-5.6-luna', naam: 'GPT-5.6 Luna', noot: 'snelst' },
   ],
   gemini: [
-    { id: '', naam: 'Gemini 3.8 Flash (standaard)', noot: 'wat de Gemini-CLI zelf kiest' },
-    { id: 'gemini-3.8-flash-high', naam: 'Gemini 3.8 Flash, diep', noot: 'Flash met hoog denkniveau' },
-    { id: 'gemini-3.1-pro-high', naam: 'Gemini 3.1 Pro, diep', noot: 'zwaarder' },
+    // wv4837 (15-12): agy 1.5.30 kent alleen nog Gemini 4 (neon/carbon/hydrogen); gemini-3.8-flash-high en gemini-3.1-pro-high
+    // gaven finished_reason "error". Indeling volgens Google (Vertex-modellijst): Carbon = frontiermodel voor diep werk (Pro-achtig),
+    // Hydrogen = snelheid en zuinigheid (Flash-achtig), Neon daartussen. agy zonder --model kiest gemini-4-neon-high (transcript).
+    { id: '', naam: 'Gemini 4 Neon (standaard)', noot: 'wat de Gemini-CLI zelf kiest' },
+    { id: 'gemini-4-carbon-high', naam: 'Gemini 4 Carbon, diep', noot: 'zwaarst; voor moeilijk werk' },
+    { id: 'gemini-4-hydrogen-high', naam: 'Gemini 4 Hydrogen', noot: 'snel en zuinig' },
   ],
 };
 // Wat een wissel naar dit brein betekent (Fable-review wv138 M2); de app toont het op de kaart en in de bevestiging.

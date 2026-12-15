@@ -26,9 +26,10 @@ module.exports = function maak(S) {
 //   anders zou een beurt die al taken of concepten maakte alles dubbel doen (review 27-9).
 // - Hartslag: agy schrijft elk gesprek live naar conversations/<id>.db(-wal) (SQLite in
 //   WAL-modus; de .db zelf verandert pas bij het afsluiten). Gemeten 27-9.
-const AGY_EFFORT = CLAUDE_EFFORT === 'xhigh' ? 'high' : CLAUDE_EFFORT;   // agy kent low|medium|high|max
+// agy 1.5.30 kent none|low|medium|high|xhigh|max, maar niet elk model heeft xhigh (Gemini 4 Carbon niet): xhigh blijft high.
+const AGY_EFFORT = CLAUDE_EFFORT === 'xhigh' ? 'high' : CLAUDE_EFFORT;
 function agyEffortVoor(model) {
-  return (model && /-(low|medium|high|max)$/i.test(model)) ? '' : AGY_EFFORT;
+  return (model && /-(low|medium|high|xhigh|max)$/i.test(model)) ? '' : AGY_EFFORT;   // wv4837: ook -xhigh draagt zelf het niveau
 }
 function agyGesprekMtime(basis) {
   let m = 0;
