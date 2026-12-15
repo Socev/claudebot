@@ -106,6 +106,20 @@ geval.moet5_dagblik_patient_blijft_a = (M) => { const d = reken(M, dag([P('08:30
   return bots(d, 19).uitkomst === 'a'; };
 geval.alleen_jij_en_gezin_botsen = (M) => { const d = reken(M, dag([P('09:00', '09:15')]), [G(20, 'werk', '09:00', '09:30'), G(21, 'hagro', '09:00', '09:30')]);
   return d.botsingen.length === 0; };
+geval.wv4818_kind_in_gezin_botst_niet = (M) => { const d = reken(M, dag([P('13:00', '13:15')], [S('13:00', '14:00', 'consult')]),
+    [G(40, 'gezin', '13:00', '14:00', 'Kindnaam Psycholoog'), G(41, 'gezin', '13:00', '13:30', 'Proef - sportles'), G(42, 'gezin', '13:00', '14:00', 'Kindnaam schoolreisje')]);
+  return d.botsingen.length === 0; };
+geval.wv4818_ouders_en_david_in_gezin_botsen_wel = (M) => { const d = reken(M, dag([P('13:00', '13:15')], [S('13:00', '14:00', 'consult')]),
+    [G(43, 'gezin', '13:00', '14:00', 'Psycholoog OUDERS'), G(44, 'gezin', '13:00', '13:30', 'Proef - David'), G(45, 'gezin', '13:00', '13:30', 'samen eten'), G(52, 'gezin', '13:00', '13:30', 'Oudergesprek school')]);
+  return bots(d, 43).uitkomst === 'a' && bots(d, 44).uitkomst === 'a' && bots(d, 45).uitkomst === 'a' && bots(d, 52).uitkomst === 'a'; };
+geval.wv4818_gezin_zonder_titel_blijft_tellen = (M) => { const d = reken(M, dag([P('13:00', '13:15')]), [G(46, 'gezin', '13:00', '13:30'), G(47, 'gezin', '13:00', '13:30', '   ')]);
+  return bots(d, 46).uitkomst === 'a' && bots(d, 47).uitkomst === 'a'; };
+geval.wv4818_eigen_agenda_altijd = (M) => { const d = reken(M, dag([P('13:00', '13:15')]), [G(48, 'david', '13:00', '13:30', 'Kindnaam Psycholoog')]);
+  return bots(d, 48).uitkomst === 'a'; };
+geval.wv4818_niet_gezien_kind_ook_weg = (M) => { const d = reken(M, null, [G(49, 'gezin', '09:00', '09:30', 'Kindnaam tandarts'), G(50, 'gezin', '09:00', '09:30', 'Psycholoog - Ouders')]);
+  return !bots(d, 49) && bots(d, 50).uitkomst === 'nb'; };
+geval.wv4818_titel_niet_in_botsing = (M) => { const d = reken(M, dag([P('13:00', '13:15')]), [G(51, 'gezin', '13:00', '13:30', 'Psycholoog OUDERS ' + MERK)]);
+  return bots(d, 51).uitkomst === 'a' && !JSON.stringify(d.botsingen).includes(MERK); };
 
 // ── 1. de gevallen op de echte module ──
 const M = require(path.resolve('promedico-betekenis.js'));
@@ -206,6 +220,7 @@ const A = M.maakApp({ leesStaat: () => staatUit, rpc: async (fn, b) => { rpcAanr
     ['MOET 4 kleur dekt niets', [["de kleur zegt niets over beschikbaarheid', dekt: false", "de kleur zegt niets over beschikbaarheid', dekt: true"]], ['moet4_kleur_dekt_niets']],
     ['MOET 5 open uren alleen uit de werkweek', [["else if (x.weergave !== 'werkweek')", 'else if (false)']], ['moet5_dagblik_geen_open_uren']],
     ['ZOU 2 oud = niet beoordeelbaar', [['if (uit.oud) { uit.botsingen.push(nb(', 'if (false) { uit.botsingen.push(nb(']], ['zou2_oud_niet_beoordeelbaar']],
+    ['wv4818 Gezin-afspraak van een ander telt niet', [['return !t || GEZIN_DAVID_RE.test(t);', 'return true;']], ['wv4818_kind_in_gezin_botst_niet', 'wv4818_niet_gezien_kind_ook_weg']],
     ['dag zonder blik ≠ vrij', [["uit.open_bepaalbaar = false; uit.open_reden = 'niet gezien in Promedico (niet: vrij)';", 'uit.open_bepaalbaar = true; uit.open_reden = null;']], ['niet_gezien_is_niet_vrij']],
     ['patiëntblok nooit tekst (beide lagen)', [['  // 1 patiënt\n', '  basis.omschrijving = b.omschrijving || null;\n  // 1 patiënt\n'], ['if (b.patient) { delete kaal.omschrijving;', 'if (false) { delete kaal.omschrijving;']], ['r1_patient_zonder_tekst']],
   ];

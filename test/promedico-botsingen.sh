@@ -29,7 +29,7 @@ const Bl = (van, tot, soort, o) => Object.assign({ van, tot, soort, kleur: '#884
 const dag = (gezienMs, blokken, sjabloon, o) => Object.assign({ gezien_ms: gezienMs, weergave: 'werkweek', periode_van: '2026-11-16', periode_tot: '2026-11-20',
   dag: { sjabloon: sjabloon || [], blokken: blokken || [] } }, o || {});
 // Google-spiegelrij zoals sb_kalender_tijdlijn hem geeft (tijden in UTC)
-const G = (id, agenda, b, e, o) => Object.assign({ bron_soort: 'google_spiegel', hele_dag: false, begin_tijd: b, eind_tijd: e, event_id: id, sync_agenda: agenda, titel: MERK[3], status: 'actief' }, o || {});
+const G = (id, agenda, b, e, o) => Object.assign({ bron_soort: 'google_spiegel', hele_dag: false, begin_tijd: b, eind_tijd: e, event_id: id, sync_agenda: agenda, titel: agenda === 'gezin' ? 'Ouders ' + MERK[3] : MERK[3], status: 'actief' }, o || {});
 
 // ── de standaardnacht: vandaag di 17-11-2026 03:36 (CET), spiegel 03:30 van vannacht ──
 const NU = Z('2026-11-17T02:36:00Z'), AMS = { datum: '2026-11-17', uur: 3, min: 36 };
@@ -129,6 +129,11 @@ geval.p4_alleen_a_b_zeker = async (M) => {
     regels[2] === '- di 17-11 10:00–10:30 (je agenda): Promedico-spreekuur staat open 10:00–10:30 — Promedico gezien ma 16-11 14:46' &&
     /event 103 · 15:45–16:45 · d afgedekt · zeker/.test(t) && /event 106 · 09:00–09:30 · c controleer · onzeker/.test(t) && /event 110 · 14:00–14:30 · b spreekuur open 14:00–14:30 · waarschijnlijk/.test(t) &&
     /event 105 · 18:00–19:00 · buiten Promedico-tijd/.test(t) && !/event 104/.test(t) && r.detail.gemeld === 2 && r.detail.per_uitkomst.a === 1 && r.detail.per_uitkomst.b === 2;
+};
+geval.wv4818_kind_in_gezin_niet_gemeld = async (M) => {   // wv4818: afspraak van een kind (Gezin, titel zonder David/ouders) op een geboekte patiënt
+  const e = omgeving(M, { rijen: [G(301, 'gezin', '2026-11-17T08:00:00Z', '2026-11-17T08:30:00Z', { titel: 'Kindnaam psycholoog ' + MERK[3] })] });
+  const r = await e.doe(); const t = e.pagina('2026-W47');
+  return r.ok && e.buffer.length === 0 && !/event 301/.test(t) && r.detail.per_uitkomst.a === 0 && !t.includes(MERK[3]);
 };
 geval.p4_meer_dan_vijf = async (M) => {
   const st = staatStandaard(); const rijen = [];

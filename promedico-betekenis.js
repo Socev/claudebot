@@ -38,6 +38,17 @@ const MAX_DAGEN = 62;
 const OPEN_SOORTEN = ['consult', 'visite', 'belletje'];
 const WEEKDAGEN = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 const BOTS_AGENDA = ['david', 'gezin'];
+// wv4818 (David 15-12-2026: "dat is een afspraak van Ilvy ... het maakt helemaal niet uit dat ik Promedico heb"): uit de Gezin-agenda telt
+// een afspraak alleen als botsing als de titel over David of de ouders gaat (ouders, ouderavond, oudergesprek). Afspraken van de kinderen, Cynthia of sport liggen niet naast
+// zijn spreekuur. Davids eigen agenda telt altijd; een Gezin-afspraak zonder titel blijft tellen (onbekend = voorzichtig, zoals vóór wv4818).
+// De titel wordt alleen getoetst, nooit doorgegeven (pagina en melding blijven zonder Google-tekst).
+const GEZIN_DAVID_RE = /(^|[^\p{L}])(david|ds|ouder\p{L}*|papa|wij|samen|gezin|iedereen|familie)($|[^\p{L}])/iu;
+function telAlsBotsing(e) {
+  if (!e || !BOTS_AGENDA.includes(e.agenda)) return false;
+  if (e.agenda !== 'gezin') return true;
+  const t = typeof e.titel === 'string' ? e.titel.trim() : '';
+  return !t || GEZIN_DAVID_RE.test(t);
+}
 const AGENDA_NAAM = { david: 'je agenda', gezin: 'Gezin', werk: 'Werk', hagro: 'HAGRO' };
 const PATIENT_LABEL = { consult: 'consult', visite: 'visite', belletje: 'belletje', brief_info: 'brief' };
 const PAD_RE = /^\/app\/promedico\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/;
@@ -172,7 +183,7 @@ function betekenDag(x, google, o) {
   if (!x || !x.dag) {
     uit.status = 'niet gezien';
     uit.open_bepaalbaar = false; uit.open_reden = 'niet gezien in Promedico (niet: vrij)';
-    for (const e of g) if (BOTS_AGENDA.includes(e.agenda)) uit.botsingen.push(nb(e, 'niet gezien in Promedico'));
+    for (const e of g) if (telAlsBotsing(e)) uit.botsingen.push(nb(e, 'niet gezien in Promedico'));
     return uit;
   }
   uit.gezien_ms = x.gezien_ms; uit.gezien_op = new Date(x.gezien_ms).toISOString(); uit.gezien_tekst = gezienTekst(x.gezien_ms); uit.weergave = x.weergave;
@@ -225,7 +236,7 @@ function betekenDag(x, google, o) {
 
   // botsingen
   for (const e of g) {
-    if (!BOTS_AGENDA.includes(e.agenda)) continue;
+    if (!telAlsBotsing(e)) continue;
     if (uit.oud) { uit.botsingen.push(nb(e, 'niet recent gezien (' + uit.gezien_tekst + ')')); continue; }
     const E = [[e.van, e.tot]];
     const pat = snij(E, patient.map(iv));                                  // a: altijd eerst (MOET 2)
@@ -351,5 +362,5 @@ function maakApp(o) {
   return { app, info };
 }
 
-module.exports = { betekenDag, beteken, maakApp, maakWoorden, standaardWoorden, googlePerDag, isoWeek, samen, zonder, snij, min, hhmm,
+module.exports = { telAlsBotsing, betekenDag, beteken, maakApp, maakWoorden, standaardWoorden, googlePerDag, isoWeek, samen, zonder, snij, min, hhmm,
   PAD_RE, MAX_DAGEN, VERSIE, OUD_MS, DAGBREED_MIN };

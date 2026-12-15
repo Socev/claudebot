@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -293,6 +293,7 @@ async function smalActie(actie, d, wie) {
     schrijfLog(S.nu() + ' energie-lezen ' + velden({ opdracht: String(d.opdracht || 'nu').slice(0, 20), ok: u.ok, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.ok ? 200 : 400, j: u };
   }
+  if (actie === 'afgevinkt') return S.afgevinktSmal(d);   // wv4818: Davids Gedaan-vinkjes in de app, voor nakijk.py (alleen lezen)
   if (actie === 'rooster') {
     // wv4328 (David Ja 27-11-2026, doorgeefluik 7e0c5460): nakijk.py kijkt vóór "waarnemer nog gezocht" in het artsenrooster (DocPlan-feeds
     // rooster-tg/gh-artsen en -gezocht). Alleen lezen: per dag per praktijk wie er staat en hoeveel GEZOCHT-diensten open of vervallen zijn.
