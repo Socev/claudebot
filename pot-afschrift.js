@@ -139,6 +139,36 @@ function verrijk(p, v, eigen, stukken) {
   return { wat: wat, stuk: stuk, soort: soort, afwijkt: afwijkt, bewijs: bewijs };
 }
 
+// ── wv4830: zakelijke ING-rekeningen (SLOEL, kostenmaatschap) via hetzelfde afschrift ──
+// profiel = { kort: 'SLOEL'|'KM', naam: 'Stichting …', bank: 'ING', bic: 'INGBNL2A' }. Zonder profiel blijft alles POT/ABN (byte voor byte).
+// ING via Enable Banking geeft andere omschrijvingsregels dan ABN ("Naam: …", "Omschrijving: …" over meerdere regels, "Machtiging ID: …",
+// "Incassant ID: …", "Datum/Tijd: …"). ingRegels zet ze om naar de ABN-vorm die velden()/veld86() al kennen: eerste regel = type
+// ('SEPA Incasso algemeen doorlopend' bij een incasso, 'SEPA Overboeking' bij een tegenrekening, anders de eerste bankregel zelf = vrije vorm).
+const ING_SLEUTEL = /^(Naam|Omschrijving|IBAN|BIC|Kenmerk|Machtiging ID|Incassant ID|Datum\/Tijd|Valutadatum|Overige partij|Doorlopende incasso|Eenmalige incasso)\s*(:\s?|$)/;
+function ingRegels(regels, soort, tegenIban) {
+  const rl = (Array.isArray(regels) ? regels : []).map(function (x) { return String(x == null ? '' : x); });
+  // betaalautomaat, bankkosten, onbekend: vrije vorm; de rest op één regel met voorloopspatie (velden() plakt anders na 32 tekens zonder spatie)
+  if (!rl.length || !/^Naam\s*:/.test(rl[0])) return rl.length > 1 ? [rl[0], ' ' + rl.slice(1).join(' ')] : rl;
+  const v = {}; let k = null;
+  rl.forEach(function (r) {
+    const m = ING_SLEUTEL.exec(r);
+    if (m) { k = m[1]; v[k] = r.slice(m[0].length).trim(); }
+    else if (k) v[k] = (v[k] ? v[k] + ' ' : '') + r.trim();
+  });
+  const inc = /incasso/i.test(String(soort || '')) || v['Machtiging ID'] != null || v['Incassant ID'] != null;
+  const uit = [inc ? 'SEPA Incasso algemeen doorlopend' : (tegenIban || v.IBAN) ? 'SEPA Overboeking' : String(v.Naam || rl[0])];
+  const zet = function (sl, w) { if (w != null && String(w).trim() !== '') uit.push(sl + ': ' + String(w).replace(/\s+/g, ' ').trim()); };
+  zet('Naam', v.Naam); zet('Omschrijving', v.Omschrijving); zet('IBAN', v.IBAN); zet('Kenmerk', v.Kenmerk);
+  zet('Machtiging', v['Machtiging ID']); zet('Incassant', v['Incassant ID']);
+  return uit;
+}
+function verrijkProfiel(p, v) {
+  const bij = p.b > 0;
+  if (!p.tegen_iban && /^Kosten /i.test(v.type)) return { wat: 'Bankkosten', stuk: 'niet nodig', soort: 'bankkosten', afwijkt: false, bewijs: null };
+  if (bij) return { wat: PRAKTIJK.test(p.naam) ? 'Bijdrage praktijk' : 'Ontvangst', stuk: '', soort: 'ontvangsten', afwijkt: false, bewijs: null };
+  return { wat: /Incasso/.test(v.type) ? 'Incasso' : p.tegen_iban ? 'Betaling' : 'Pinbetaling of overig', stuk: '', soort: 'overig', afwijkt: false, bewijs: null };
+}
+
 // ── wv4157 (2C93): bewijs per post uit bronnen die er al zijn ─────────────
 // Puur. bewijs = { facturen: {bankluis-sleutel: 'factuur <nr>'} | null, loon: {label, regels: [{iban, centen}]} | null,
 // praktijk: {op_sleutel: {d1-sleutel: {praktijk}}} | null }. Alleen exacte koppelingen: factuur op de bankluis-sleutel (Facturen kopieert
@@ -453,6 +483,8 @@ function maak(inv) {
   const iban = String(inv.rekening && inv.rekening.iban || '').replace(/\s+/g, '').toUpperCase();
   if (!/^NL\d{2}[A-Z]{4}\d{10}$/.test(iban)) throw new Weigering('rekening zonder geldige IBAN');
   const valuta = (inv.rekening && inv.rekening.valuta) || 'EUR';
+  const pf = inv.profiel && typeof inv.profiel === 'object' ? inv.profiel : null;   // wv4830
+  if (pf && !(/^[A-Z]{2,8}$/.test(String(pf.kort || '')) && typeof pf.naam === 'string' && /^[A-Z]{6}[A-Z0-9]{2}$/.test(String(pf.bic || '')))) throw new Weigering('profiel ongeldig');
   if (!/^\d{4}-\d{2}-\d{2}T/.test(String(inv.gemaakt || ''))) throw new Weigering('gemaakt ontbreekt');
   const eind = laatsteDag(maand), vandaag = String(inv.vandaag || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(vandaag) || vandaag <= eind) throw new Weigering('de maand ' + maandNaam(maand) + ' loopt nog; het afschrift kan vanaf de 3e van de maand erna');
@@ -463,7 +495,9 @@ function maak(inv) {
 
   const naarIntern = function (p, waar) {
     if (!p || typeof p.datum !== 'string' || !Number.isFinite(Number(p.bedrag)) || !Number.isFinite(Number(p.saldo_na))) throw new Weigering(waar + ': post zonder datum, bedrag of saldo');
-    return Object.assign({}, p, { b: c(p.bedrag), s: c(p.saldo_na), tegen_iban: p.tegen_iban ? String(p.tegen_iban).replace(/\s+/g, '').toUpperCase() : null });
+    const ti = p.tegen_iban ? String(p.tegen_iban).replace(/\s+/g, '').toUpperCase() : null;
+    const extra = pf && pf.bank === 'ING' ? { regels: ingRegels(p.regels, p.soort_bank, ti) } : {};   // wv4830
+    return Object.assign({}, p, extra, { b: c(p.bedrag), s: c(p.saldo_na), tegen_iban: ti });
   };
   const posten = (inv.posten || []).map(function (p) { return naarIntern(p, 'maand'); });
   posten.forEach(function (p) { if (p.datum.slice(0, 7) !== maand) throw new Weigering('post buiten de maand in de invoer'); });
@@ -472,7 +506,7 @@ function maak(inv) {
   if (voorDag.some(function (p) { return p.datum !== voorDag[0].datum; }) || voorDag[0].datum >= maand + '-01') throw new Weigering('dag ervoor: ongeldige invoer');
   // beginsaldo = eind van de laatste dag ervoor (multiset; geldt voor elke geldige volgorde). Ontbreekt er een post tussen die dag en de
   // maand, dan sluit de keten van de eerste maanddag hieronder niet (Fable wv787 #5: gaten vallen zo op).
-  const begin = dagEind(voorDag);
+  let begin = dagEind(voorDag);
   if (begin === null) throw new Weigering('saldi sluiten niet op ' + dagNL(voorDag[0].datum));
   if (inv.vorigEind != null && Number(inv.vorigEind) !== begin)
     throw new Weigering('het eindsaldo van ' + maandNaam(maandPlus(maand, -1)) + ' is veranderd sinds dat afschrift gemaakt is (late boeking); maak dat afschrift opnieuw en stuur het André als correctie, daarna kan ' + maandNaam(maand));
@@ -487,6 +521,10 @@ function maak(inv) {
     saldo = l[l.length - 1].s;
   });
   const eindSaldo = saldo;
+  // wv4830: afschrift vanaf een dag binnen de maand (alleen met profiel): eerdere posten gaan op in het beginsaldo (de ontvanger heeft ze al)
+  const vanaf = pf && /^\d{4}-\d{2}-\d{2}$/.test(String(inv.vanaf || '')) && inv.vanaf.slice(0, 7) === maand && inv.vanaf > maand + '-01' ? inv.vanaf : null;
+  if (vanaf) { const weg = volgorde.filter(function (p) { return p.datum < vanaf; }); if (weg.length) begin = weg[weg.length - 1].s; volgorde.splice(0, weg.length); }
+  const startDag = vanaf || maand + '-01';
 
   // regels en verrijking
   const eigen = new Set((inv.eigenIbans || []).map(function (x) { return String(x).replace(/\s+/g, '').toUpperCase(); }));
@@ -496,14 +534,14 @@ function maak(inv) {
     const q = Object.assign({}, p, { naam: naam });
     let r86;
     try { r86 = regels86(q, v); } catch (e) { if (e instanceof Weigering) throw new Weigering(e.message + ' (post ' + (idx + 1) + ' op ' + dagNL(p.datum) + ')'); throw e; }
-    const vr = verrijk(q, v, eigen, inv.stukken);
+    const vr = pf ? verrijkProfiel(q, v) : verrijk(q, v, eigen, inv.stukken);
     return { idx: idx, p: q, v: v, r86: r86, vr: vr };
   });
 
   // MT940 (ABN-vorm: kop, :20:ABN AMRO BANK NV, :28:<JJ><dag van het jaar>/1, :60F: op de laatste dag van de maand ervoor, geen :64:)
-  const L = ['ABNANL2A', '940', 'ABNANL2A', ':20:ABN AMRO BANK NV', ':25:' + iban,
+  const L = (pf ? [pf.bic, '940', pf.bic, ':20:' + pf.kort + jjmmdd(eind)] : ['ABNANL2A', '940', 'ABNANL2A', ':20:ABN AMRO BANK NV']).concat([':25:' + iban,
     ':28:' + eind.slice(2, 4) + String(dagVanJaar(eind)).padStart(3, '0') + '/1',
-    ':60F:' + (begin < 0 ? 'D' : 'C') + jjmmdd(plusDagen(maand + '-01', -1)) + valuta + bedrag940(begin)];
+    ':60F:' + (begin < 0 ? 'D' : 'C') + jjmmdd(plusDagen(startDag, -1)) + valuta + bedrag940(begin)]);
   rijen.forEach(function (r) {
     const code = /^\d{3}$/.test(String(r.p.code || '')) ? 'N' + r.p.code : 'NMSC';
     L.push(':61:' + jjmmdd(r.p.datum) + r.p.datum.slice(5, 7) + r.p.datum.slice(8, 10) + (r.p.b < 0 ? 'D' : 'C') + bedrag940(r.p.b) + code + 'NONREF');
@@ -544,36 +582,40 @@ function maak(inv) {
   const uit = uitleg(telling, stand);
   const shaMt = crypto.createHash('sha256').update(mt940, 'latin1').digest('hex');
   const g = String(inv.gemaakt);
+  // wv4830: tegenpartij/omschrijving van een post in vrije vorm (pin, bankkosten ING): eerste bankregel = tegenpartij, rest = omschrijving
+  const tpVrij = function (r) { return pf && !r.p.naam ? r.v.type : ''; };
+  const omVrij = function (r) { return pf && !r.v.Omschrijving && r.r86.deel.vorm === 'vrij' ? r.v.vrij.slice(r.v.type.length).trim() : ''; };
   const pdf = maakPdf({
-    titel: 'POT POH-GGZ — rekeningafschrift ' + maandNaam(maand),
-    ondertitel: 'ABN AMRO-rekening ' + iban.replace(/(.{4})(?=.)/g, '$1 ') + ' · ' + dagNL(maand + '-01') + ' t/m ' + dagNL(eind),
-    kop: [['Beginsaldo ' + dagNL(plusDagen(maand + '-01', -1)), '€ ' + eur(begin)], ['Eindsaldo ' + dagNL(eind), '€ ' + eur(eindSaldo)],
+    titel: (pf ? pf.naam : 'POT POH-GGZ') + ' — rekeningafschrift ' + maandNaam(maand),
+    ondertitel: (pf ? (pf.bank || 'Bank') + '-rekening ' : 'ABN AMRO-rekening ') + iban.replace(/(.{4})(?=.)/g, '$1 ') + ' · ' + dagNL(startDag) + ' t/m ' + dagNL(eind),
+    kop: [['Beginsaldo ' + dagNL(plusDagen(startDag, -1)), '€ ' + eur(begin)], ['Eindsaldo ' + dagNL(eind), '€ ' + eur(eindSaldo)],
       ['Totaal bij', '€ ' + eur(telling.bij)], ['Totaal af', '€ ' + eur(telling.af)], ['Aantal posten', String(telling.aantal)],
-      ['Stuk nodig (?)', String(telling.stuk_open)], ['Nagekeken', uit.kort]],
+      ['Stuk nodig (?)', String(telling.stuk_open)], pf ? ['Bron', 'bankkoppeling ' + (pf.bank || '')] : ['Nagekeken', uit.kort]],
     samenvatting: ['salarissen', 'loonheffing', 'pensioen', 'overig', 'bankkosten', 'eigen', 'ontvangsten'].filter(function (k) { return telling.per_soort[k]; })
       .map(function (k) { return { wat: SOORT_NAAM[k], aantal: telling.per_soort[k].aantal, af: telling.per_soort[k].af, bij: telling.per_soort[k].bij }; }),
     rijen: rijen.map(function (r) {
-      return { datum: dagNL(r.p.datum).replace(/-\d{4}$/, ''), tegenpartij: r.p.naam || (r.vr.soort === 'bankkosten' ? 'ABN AMRO Bank N.V.' : ''),
-        omschrijving: r.v.Omschrijving || (r.vr.soort === 'bankkosten' ? r.v.vrij.replace(/^ABN AMRO Bank N\.V\.\s*/, '') : ''), wat: r.vr.wat, stuk: r.vr.stuk, afwijkt: r.vr.afwijkt,
+      return { datum: dagNL(r.p.datum).replace(/-\d{4}$/, ''), tegenpartij: r.p.naam || tpVrij(r) || (r.vr.soort === 'bankkosten' ? 'ABN AMRO Bank N.V.' : ''),
+        omschrijving: r.v.Omschrijving || omVrij(r) || (r.vr.soort === 'bankkosten' ? r.v.vrij.replace(/^ABN AMRO Bank N\.V\.\s*/, '') : ''), wat: r.vr.wat, stuk: r.vr.stuk, afwijkt: r.vr.afwijkt,
         af: r.p.b < 0 ? eur(-r.p.b) : '', bij: r.p.b > 0 ? eur(r.p.b) : '', saldo: eur(r.p.s) };
     }),
-    voet: ['Gemaakt door Socev op ' + dagNL(g.slice(0, 10)) + ' uit de bankkoppeling (ABN AMRO via Enable Banking); geen officieel bankafschrift. Bewijs: loonrun = rekening en bedrag gelijk aan de loonrun (Nmbrs); voorschot = in OVIS POT van die praktijk;',
+    voet: pf ? ['Gemaakt door Socev op ' + dagNL(g.slice(0, 10)) + ' uit de bankkoppeling (' + (pf.bank || 'bank') + ' via Enable Banking); geen officieel bankafschrift.',
+      'Saldi teruggerekend vanaf ' + (pf.anker || 'het banksaldo') + '. MT940 sha256 ' + shaMt.slice(0, 16) + '…'] : ['Gemaakt door Socev op ' + dagNL(g.slice(0, 10)) + ' uit de bankkoppeling (ABN AMRO via Enable Banking); geen officieel bankafschrift. Bewijs: loonrun = rekening en bedrag gelijk aan de loonrun (Nmbrs); voorschot = in OVIS POT van die praktijk;',
       'factuur = gekoppeld in Facturen; loonadministratie = uit de salarisadministratie; niet nodig = geen bon nodig; ? = hier hoort een bon of factuur bij; ontbreekt = stuk ontbreekt. MT940 sha256 ' + shaMt.slice(0, 16) + '…'],
-    stand: stand ? { titel: 'Stand per praktijk — POT POH-GGZ t/m ' + dagNL(eind), rijen: stand.rijen, noot: stand.noot } : null,
+    stand: stand && !pf ? { titel: 'Stand per praktijk — POT POH-GGZ t/m ' + dagNL(eind), rijen: stand.rijen, noot: stand.noot } : null,
     pdfDatum: g.slice(0, 4) + g.slice(5, 7) + g.slice(8, 10) + g.slice(11, 13) + g.slice(14, 16) + g.slice(17, 19) + 'Z',
   });
   const shaPdf = crypto.createHash('sha256').update(pdf).digest('hex');
   // wv4144 (2C76 a): de posten zelf voor Davids eigen scherm (zelfde regels als de PDF, in boekingsvolgorde). Nooit naar een log.
   const regelsApp = rijen.map(function (r) {
-    return { datum: r.p.datum, tegenpartij: r.p.naam || (r.vr.soort === 'bankkosten' ? 'ABN AMRO Bank N.V.' : ''),
-      omschrijving: String(r.v.Omschrijving || (r.vr.soort === 'bankkosten' ? r.v.vrij.replace(/^ABN AMRO Bank N\.V\.\s*/, '') : '')).slice(0, 140),
+    return { datum: r.p.datum, tegenpartij: r.p.naam || tpVrij(r) || (r.vr.soort === 'bankkosten' ? 'ABN AMRO Bank N.V.' : ''),
+      omschrijving: String(r.v.Omschrijving || omVrij(r) || (r.vr.soort === 'bankkosten' ? r.v.vrij.replace(/^ABN AMRO Bank N\.V\.\s*/, '') : '')).slice(0, 140),
       wat: r.vr.wat, soort: r.vr.soort, stuk: r.vr.stuk, vraag: r.vr.stuk === '?' || r.vr.stuk === 'ontbreekt', afwijkt: r.vr.afwijkt === true, bedrag: r.p.b / 100, saldo: r.p.s / 100 };
   });
   return {
     ok: true, maand: maand, mt940: mt940, pdf: pdf, sha256: { mt940: shaMt, pdf: shaPdf }, telling: telling, regels: regelsApp, uitleg: uit.lang,
     stand: stand ? { rijen: stand.rijen.map(function (x) { return { praktijk: x.praktijk, verwacht: x.verwacht / 100, betaald: x.betaald / 100, verschil: (x.verwacht - x.betaald) / 100,
       afronding: Math.abs(x.verwacht - x.betaald) <= 100 * x.termijnen }; }), noot: stand.noot } : null,
-    bestandsnamen: { mt940: 'POT-' + maand + '.sta', pdf: 'POT-afschrift ' + maand + '.pdf' },
+    bestandsnamen: { mt940: (pf ? pf.kort : 'POT') + '-' + maand + '.sta', pdf: (pf ? pf.kort : 'POT') + '-afschrift ' + maand + '.pdf' },
   };
 }
 function zelfcontrole(mt940, verwacht) {
@@ -664,4 +706,4 @@ function vergelijk(nu, toen) {
   return { vorige_maand: toen.maand, zelfde: zelfde, soorten: soorten, nieuw: nieuw.slice(0, 20), ontbreekt: weg.slice(0, 20), tekst: tekst };
 }
 
-module.exports = { maakAfschrift, standUitMonitor, mailConcept, vraagLijst, vergelijk, isCompleet, koppelBewijs, d1Sleutel, uitleg, maandNaam, laatsteDag, velden, swiftX, breek, dagEind, dagVolgorde, maakPdf, Weigering, MAANDEN };
+module.exports = { ingRegels, maakAfschrift, standUitMonitor, mailConcept, vraagLijst, vergelijk, isCompleet, koppelBewijs, d1Sleutel, uitleg, maandNaam, laatsteDag, velden, swiftX, breek, dagEind, dagVolgorde, maakPdf, Weigering, MAANDEN };
