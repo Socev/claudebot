@@ -77,5 +77,17 @@ t('tweede keer: zelfde afschrift, zelfde gemaakt', j2.ok === true && j2.nieuw ==
 j = bl(['zak-afschrift-maanden', '--rek', 'PRF']);
 t('maandlijst: september gemaakt, saldo uit de bank', j.ok === true && j.maanden.find((x) => x.maand === '2026-09').gemaakt && j.saldo.bron === 'bank' && j.saldo.centen === 117500, j);
 t('--rek POT geweigerd', /--rek als SLOEL of KM/.test(bl(['zak-afschrift-maanden', '--rek', 'POT']).fout || ''));
+// Codex MOET 1: een post vóór het anker die verdwijnt (of een nieuwe vóór het anker) laat het niet meer sluiten, ook met een kloppend banksaldo
+A.zakSaldoZet(a, REK, { geboekt: 1175.00, soort: 'ITBD', peildatum: '2026-12-10' }, '2026-12-10T06:00:00Z');
+t('vingerafdruk vóór het anker staat in de instelling', A.zakAfInstelling(a).PRF.voor_anker_aantal === 5 && A.zakAfInstelling(a).PRF.voor_anker_centen === 11750, A.zakAfInstelling(a).PRF);
+a.db.prepare("UPDATE transacties SET vervangen_door = 999 WHERE sleutel = 's2'").run();   // de post van 3-9 (− 20,50) is weg
+let zm = A.zakSaldi(a, 'PRF');
+t('post vóór het anker weg: sluit niet, ook al klopt het banksaldo', zm.controle.sluit === false && zm.controle.bron === 'voor_anker', zm.controle);
+t('post vóór het anker weg: geen afschrift, reden noemt de ankerdag', /posten tot en met de ankerdag zijn veranderd/.test(fout(() => A.zakAfschriftInvoer(a, 'PRF', '2026-09')) || ''));
+t('post vóór het anker weg: geen saldo in het scherm', A.zakAfschriftMaanden(a, 'PRF').saldo.bron === 'sluit_niet');
+a.db.prepare("UPDATE transacties SET vervangen_door = NULL WHERE sleutel = 's2'").run();
+t('post terug: sluit weer', A.zakSaldi(a, 'PRF').controle.sluit === true);
+const cfg0 = A.zakAfInstelling(a); delete cfg0.PRF.voor_anker_aantal; A.metaZet(a, 'zak_afschrift_rekeningen', JSON.stringify(cfg0));
+t('instelling zonder vingerafdruk (van vóór deze toets): sluit niet', A.zakSaldi(a, 'PRF').controle.sluit === false);
 console.log('\n' + g + ' groen, ' + f + ' rood'); process.exit(f ? 1 : 0);
 JS

@@ -5683,8 +5683,8 @@ async function bewijs(o) {
         { kort: 'SLOEL', naam: 'Stichting Proef', centen: 100050, peildatum: '2026-12-08', bron: 'berekend' },
         { kort: 'KM', naam: 'Kostenmaatschap Proef', centen: null, peildatum: '2026-12-10', bron: 'sluit_niet', reden: 'saldo sluit niet op het anker: het banksaldo van 2026-12-10 wijkt 12.34 af' }] } };
       r = await vraag('GET', '/app/pot-afschriften/saldi', undefined, { pot: P.jar });
-      toets('20g2 saldi: drie rekeningen in euro, bron, geen IBAN, afwijking zonder bedrag', r.status === 200 && r.j.rekeningen.length === 3 && r.j.rekeningen[0].saldo === 12345.67 && r.j.rekeningen[1].bron === 'berekend' &&
-        r.j.rekeningen[2].saldo === null && /sluit niet/.test(r.j.rekeningen[2].reden) && !/12\.34|NL00ABNA/.test(JSON.stringify(r.j)), JSON.stringify(r.j).slice(0, 400));
+      toets('20g2 saldi: drie rekeningen in euro, bron, geen IBAN, afwijking mét bedrag (Davids eigen scherm)', r.status === 200 && r.j.rekeningen.length === 3 && r.j.rekeningen[0].saldo === 12345.67 && r.j.rekeningen[1].bron === 'berekend' &&
+        r.j.rekeningen[2].saldo === null && /sluit niet.*12\.34/.test(r.j.rekeningen[2].reden) && !/NL00ABNA/.test(JSON.stringify(r.j)), JSON.stringify(r.j).slice(0, 400));
       kAntw['zak-afschrift-maanden'] = { code: 0, j: { ok: true, kort: 'SLOEL', naam: 'Stichting Proef', ontvanger_gezet: true, laatst_gelezen: '2026-12-15T06:00:00Z', saldo: { centen: 100050, peildatum: '2026-12-08', bron: 'berekend' },
         maanden: [{ maand: '2026-12', aantal: 1, loopt_nog: true, compleet: false, gemaakt: null }, { maand: '2026-11', aantal: 8, loopt_nog: false, compleet: true,
           gemaakt: { op: '2026-12-15T14:00:00Z', aantal: 8, begin: 7528.74, eind: 10449.97, bij: 151.64, af: 122.43, sha_mt940: 'a'.repeat(64) } }] } };
@@ -5722,7 +5722,7 @@ async function bewijs(o) {
       toets('20g2 maak: rek POT -> 400', r.status === 400, r.status);
       kAntw['zak-afschrift'] = { code: 0, j: { ok: false, geweigerd: true, maand: '2026-11', reden: 'saldo sluit niet op het anker: wijkt 12.34 af' } };
       r = await vraag('POST', '/app/pot-afschriften/zak/maak', { rek: 'SLOEL', maand: '2026-11' }, { pot: P.jar });
-      toets('20g2 maak: sluit niet -> 422 met reden, zonder bedrag', r.status === 422 && /sluit niet/.test(r.j.fout) && !/12\.34/.test(r.j.fout), JSON.stringify(r.j));
+      toets('20g2 maak: sluit niet -> 422 met reden en bedrag', r.status === 422 && /sluit niet.*12\.34/.test(r.j.fout), JSON.stringify(r.j));
       // concept
       const sP = () => H.appStaat.sessies[crypto.createHash('sha256').update(P.jar.sessie).digest('hex')];
       const calls = [], oudFetch = ctx.fetch, oudUrl = ctx.appWebhookUrl;

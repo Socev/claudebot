@@ -1814,11 +1814,18 @@ function zakAfInstel(a, rekeningen) {
     if (!/^NL\d{2}[A-Z]{4}\d{10}$/.test(ib || '')) throw new Error(k + ': geen NL-IBAN');
     if (typeof r.naam !== 'string' || r.naam.trim().length < 2 || r.naam.length > 80) throw new Error(k + ': naam 2-80 tekens');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.anker_dag || '')) || !Number.isInteger(r.anker_centen)) throw new Error(k + ': anker_dag JJJJ-MM-DD en anker_centen (geheel getal)');
-    zakRekVan(a, ib);   // de rekening moet in de zakelijke database staan
-    uit[k] = { iban: ib, naam: r.naam.trim(), anker_dag: r.anker_dag, anker_centen: r.anker_centen };
+    const rk = zakRekVan(a, ib);   // de rekening moet in de zakelijke database staan
+    // Codex wv4831 MOET 1: de bankcontrole dekt alleen posten ná het anker. Daarom bij het instellen (direct na de vergelijking met Davids
+    // ING-export, mk-scripts/wv4830/anker.py) een vingerafdruk van alle geboekte posten t/m de ankerdag: verdwijnt of verandert er later
+    // een, dan sluit het niet meer (geen afschrift).
+    uit[k] = Object.assign({ iban: ib, naam: r.naam.trim(), anker_dag: r.anker_dag, anker_centen: r.anker_centen }, zakVoorAnker(a, rk.rek, r.anker_dag));
   });
   metaZet(a, ZAK_AF_META, JSON.stringify(uit));
   return Object.keys(uit);
+}
+function zakVoorAnker(a, rek, dag) {
+  const l = a.db.prepare('SELECT t.bedrag FROM transacties t WHERE t.rek = ? AND ' + POT_BOEKT + ' AND t.datum IS NOT NULL AND t.datum <= ?').all(rek, dag);
+  return { voor_anker_aantal: l.length, voor_anker_centen: l.reduce(function (s, r) { return s + Math.round(Number(r.bedrag) * 100); }, 0) };
 }
 function zakRekVan(a, iban) {
   const ib = ibanNorm(iban);
@@ -1865,6 +1872,12 @@ function zakSaldi(a, kort) {
   });
   const sb = zakSaldoLees(a, rk.rek);
   const controle = { bron: 'anker', sluit: null, peildatum: null, bank_centen: null, anker_centen_op_peildatum: null };
+  // posten t/m de ankerdag gelijk aan het moment van instellen? (zonder vingerafdruk: oude instelling, opnieuw instellen)
+  const va = zakVoorAnker(a, rk.rek, cfg.anker_dag);
+  if (!Number.isInteger(cfg.voor_anker_aantal) || va.voor_anker_aantal !== cfg.voor_anker_aantal || va.voor_anker_centen !== cfg.voor_anker_centen) {
+    Object.assign(controle, { bron: 'voor_anker', sluit: false, voor_anker: { nu: va, ingesteld: { voor_anker_aantal: cfg.voor_anker_aantal, voor_anker_centen: cfg.voor_anker_centen } } });
+    return { rk: rk, cfg: cfg, rijen: rijen, posten: posten, eindVan: eindVan, controle: controle };
+  }
   if (sb) {
     const pd = /^\d{4}-\d{2}-\d{2}$/.test(String(sb.peildatum || '')) ? sb.peildatum : amsDag(sb.peildatum) || amsDag(sb.opgehaald);
     const verwacht = pd ? eindOp(pd) : null;
@@ -1882,6 +1895,8 @@ function zakAfschriftPost(r, saldoCenten) {
     regels: rl, code: null, soort_bank: j && j.bank_transaction_code && typeof j.bank_transaction_code.description === 'string' ? j.bank_transaction_code.description : null, categorie: null };
 }
 function zakNiet(ctl) {
+  if (ctl.bron === 'voor_anker') return 'saldo sluit niet op het anker: de posten tot en met de ankerdag zijn veranderd sinds het instellen (' + ctl.voor_anker.ingesteld.voor_anker_aantal +
+    ' toen, ' + ctl.voor_anker.nu.voor_anker_aantal + ' nu; som ' + ((ctl.voor_anker.nu.voor_anker_centen - (ctl.voor_anker.ingesteld.voor_anker_centen || 0)) / 100).toFixed(2) + ' anders); geen afschrift tot dat is uitgezocht';
   return 'saldo sluit niet op het anker: het banksaldo van ' + ctl.peildatum + ' wijkt ' + ((ctl.bank_centen - ctl.anker_centen_op_peildatum) / 100).toFixed(2) +
     ' af van het teruggerekende saldo (ontbreekt er een post, of is het anker verouderd?); geen afschrift tot dat is uitgezocht';
 }
