@@ -162,5 +162,40 @@ async function appNuRitActies() {
   // eerst wat verlopen is of het eerst moet, dan de volgorde van het lijstje
   return uit.sort(function (a, b) { return (a.deadline || '9999') < (b.deadline || '9999') ? -1 : (a.deadline || '9999') > (b.deadline || '9999') ? 1 : 0; });
 }
-  return { appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId };
+// wv4833 (David 15-12-2026 16:58 in de auto, "Ja, en bouw door" 17:28): Socev kon in een [AUTO]-beurt niet zien wat er in het blok Nu
+// staat. POST /smal/nu {blok?} geeft dezelfde indeling als GET /app/nu, maar als tekst: alleen open punten (niets afgehandeld), zonder
+// knoppen, actie-object of kaartstatus. blok: 'nu' (zoals de app: rit als Onderweg een rit meldt), of vast 'rit' | 'thuis' | 'werk' |
+// 'weekend' | 'alles' (in de auto vraagt Socev rit, ook als Onderweg nog geen rit meldt). Alleen lezen; hier komt geen knop bij.
+const APP_NU_SMAL_BLOK = ['nu', 'rit', 'thuis', 'werk', 'weekend', 'alles'];
+async function appNuSmal(d) {
+  d = d || {};
+  const vraag = d.blok == null || d.blok === '' ? 'nu' : String(d.blok);
+  if (APP_NU_SMAL_BLOK.indexOf(vraag) < 0) return { status: 400, j: { ok: false, fout: 'blok is een van: ' + APP_NU_SMAL_BLOK.join(', ') } };
+  const nu = Date.now();
+  const v = await appNuVerzamel(nu, null);
+  const k = v.klok;
+  let r;
+  try {
+    if (vraag === 'nu') r = appNuBlok(v, k);
+    else {
+      r = nuBlok().indeel(v.alle, { vandaag: v.vandaag, blok: vraag });
+      r.naam = nuBlok().blokNaam(r.blok, { min: k.min, praktijkdag: v.moment.praktijkdag, praktijk: v.moment.praktijk });
+    }
+  } catch (e) { logError('smal-nu', e); return { status: 503, j: { ok: false, fout: 'je lijst is nu niet in te delen' } }; }
+  const vorm = function (p) {
+    const x = { titel: p.titel, bij: p.onder ? (p.entiteit ? p.entiteit + ' · ' + p.onder : p.onder) : p.entiteit || null,
+      kopje: nuBlok().KOPJES[p.kopje] || p.kopje || null, blok: p.thuisblok || null, deadline: p.deadline || null,
+      verlopen: !!p.verlopen, vandaag_of_morgen: !!p.mee, vraag: !!p.vraag, bron: p.bron === 'kaart' ? 'Voor jou' : 'lijstje' };
+    return x;
+  };
+  const open = function (p) { return !p.af; };
+  const punten = r.punten.filter(open).map(vorm);
+  const overig = r.overig.filter(open);
+  const ook = { werk: 0, rit: 0, thuis: 0 };
+  overig.forEach(function (p) { if (ook[p.thuisblok] !== undefined) ook[p.thuisblok]++; });
+  return { status: 200, j: { ok: true, blok: r.blok, naam: r.naam, gevraagd: vraag, rijdt: v.rit.rijdt === true, vandaag: v.vandaag,
+    praktijkdag: v.moment.praktijkdag, open: punten.length, punten: punten, ook: ook,
+    fouten: v.fouten, bijgewerkt: new Date(nu).toISOString() } };
+}
+  return { appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId, appNuSmal };
 };

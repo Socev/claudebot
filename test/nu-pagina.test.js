@@ -132,3 +132,32 @@ test('/app/nu: praktijkdag uit de locatie als het rooster niet te lezen is; een 
   assert.strictEqual(r4.j.praktijkdag, false);
   assert.strictEqual(r4.j.praktijkdag_bron, 'geen');
 });
+
+// wv4833: POST /smal/nu (appNuSmal) — dezelfde indeling als tekst, alleen open punten, geen knoppen of sleutels
+test('/smal/nu: blok nu volgt de app; vast blok rit ook zonder Onderweg-rit; alleen open, geen knop- of kaartvelden', async function () {
+  const m = maak({ rijdt: false });
+  const r = await m.deel.appNuSmal({ blok: 'rit' });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.j.blok, 'rit');
+  assert.strictEqual(r.j.gevraagd, 'rit');
+  assert.strictEqual(r.j.rijdt, false);
+  const t = r.j.punten.map(function (p) { return p.titel; });
+  assert.ok(t.indexOf('Haal het pakje op bij de winkel') >= 0, 'route-punt');
+  assert.ok(t.indexOf('Vandaag nog iets') >= 0, 'vandaag gaat mee');
+  assert.ok(t.indexOf('Net afgevinkt') < 0, 'afgehandeld niet');
+  assert.ok(t.indexOf('Sleutel vernieuwen') < 0, 'pc-kaart niet in de rit');
+  r.j.punten.forEach(function (p) {
+    assert.deepStrictEqual(Object.keys(p).sort(), ['bij', 'blok', 'bron', 'deadline', 'kopje', 'titel', 'vandaag_of_morgen', 'verlopen', 'vraag']);
+  });
+  assert.strictEqual(r.j.open, r.j.punten.length);
+  const pak = r.j.punten.find(function (p) { return p.titel === 'Haal het pakje op bij de winkel'; });
+  assert.strictEqual(pak.kopje, 'Route');
+  assert.strictEqual(pak.bron, 'lijstje');
+  const th = await maak({}).deel.appNuSmal({ blok: 'thuis' });
+  assert.ok(th.j.punten.some(function (p) { return p.titel === 'Iets in de schuur' && p.bron === 'Voor jou'; }));
+  const nu = await maak({ rijdt: true }).deel.appNuSmal({});
+  assert.strictEqual(nu.j.blok, 'rit');
+  assert.strictEqual(nu.j.gevraagd, 'nu');
+  const fout = await maak({}).deel.appNuSmal({ blok: 'zolder' });
+  assert.strictEqual(fout.status, 400);
+});
