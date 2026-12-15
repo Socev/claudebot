@@ -2026,14 +2026,85 @@ function potEersteMag(p, potEerste) {
 }
 function slugKort(id) { return String(id).replace(/^org:/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20).replace(/-+$/, '') || 'x'; }
 
+// wv4819 (David 15-12: "Wat zegt die pagina dan? Wat is er dan gewijzigd?"): een BB7-regel op de kaart zegt wat er veranderde,
+// wanneer en door wie, wat de pagina zegt en wat het register nu zegt, en of er echt iets terug te zetten valt.
+const BB7_WIE = { buiten: 'iemand rechtstreeks in de databank (zonder naam)', machinekamer: 'de machinekamer', socev: 'Socev', pod: 'de pod' };
+const BB7_KOLOM = { vault_pagina: 'de koppeling naar de pagina', vault_pad: 'de map van de pagina', bron_pagina: 'de bronpagina', naam: 'de naam',
+  aliassen: 'de andere namen', agb: 'de AGB-code', iban: 'het rekeningnummer', kvk: 'het KvK-nummer', status: 'de status', waarde: 'de waarde',
+  waarde_norm: 'de waarde', actief: 'aan/uit', rol: 'de rol', soort: 'de soort', opmerking: 'de opmerking', concept: 'concept/definitief', herkomst: 'de herkomst' };
+function bb7Tijd(iso) {
+  const s = String(iso || '').trim().replace(' ', 'T'), d = new Date(/T\d{2}:\d{2}$/.test(s) ? s + ':00Z' : s);
+  if (isNaN(d)) return null;
+  return new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d).replace(',', '');
+}
+function bb7Wie(w) { return BB7_WIE[w] || (w ? '"' + kort(w, 30) + '"' : 'onbekend'); }
+// "knoop update door buiten 2026-11-09T09:00 [vault_pagina]; …" → "op 9 nov 10:00 door …: de koppeling naar de pagina en bij 2 kenmerken de bronpagina"
+function bb7Wijzigingen(detail) {
+  const re = /(knoop(?:_handvat|_contact)?) (insert|update|delete) door (\S+) (\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?: \[([^\]]*)\])?/g, groep = {}, volg = [];
+  let m;
+  while ((m = re.exec(String(detail || '')))) {
+    const g = m[4] + '|' + m[3];
+    if (!groep[g]) { groep[g] = { tijd: m[4], wie: m[3], delen: {} }; volg.push(g); }
+    const kol = (m[5] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    const wat = m[2] === 'insert' ? 'nieuw' : m[2] === 'delete' ? 'weggehaald' : (kol.map(function (c) { return BB7_KOLOM[c] || c; }).join(' en ') || 'iets');
+    const sl = m[1] + '|' + wat;
+    groep[g].delen[sl] = (groep[g].delen[sl] || 0) + 1;
+  }
+  return volg.map(function (g) {
+    const x = groep[g];
+    const delen = Object.keys(x.delen).map(function (sl) {
+      const tabel = sl.split('|')[0], wat = sl.split('|')[1], n = x.delen[sl];
+      if (tabel === 'knoop') return wat === 'nieuw' ? 'de rij aangemaakt' : wat === 'weggehaald' ? 'de rij weggehaald' : wat;
+      const ding = tabel === 'knoop_contact' ? (n === 1 ? 'contactgegeven' : 'contactgegevens') : (n === 1 ? 'kenmerk' : 'kenmerken');
+      return wat === 'nieuw' ? n + ' ' + ding + ' toegevoegd' : wat === 'weggehaald' ? n + ' ' + ding + ' weggehaald' : 'bij ' + (n === 1 ? 'een' : n) + ' ' + ding + ' ' + wat;
+    });
+    return 'op ' + (bb7Tijd(x.tijd) || x.tijd) + ' door ' + bb7Wie(x.wie) + ': ' + delen.join(', ');
+  });
+}
+function bb7PaginaNaam(pad) { return String(pad || '').split('/').pop().replace(/\.md$/i, ''); }
+// wat de pagina zegt tegenover wat het register nu zegt (naam, pagina, AGB); gelijk: true | false | 'geen-pagina' | null (geen rij)
+function bb7Stand(k, p) {
+  if (!k) return { tekst: 'De rij staat niet (meer) in het register.', gelijk: null };
+  if (!p) return { tekst: 'De pagina bij deze rij vind ik niet terug (register: "' + kort(bb7PaginaNaam(k.vault_pagina) || '(geen)', 80) + '").', gelijk: 'geen-pagina' };
+  const zegt = 'De pagina zegt: naam "' + kort(p.naam || '', 60) + '", pagina "' + kort(bb7PaginaNaam(p.pad), 80) + '"' + (p.agb ? ', AGB-code ' + p.agb : '') + '.';
+  const anders = [['naam', p.naam, k.naam], ['pagina', p.pad, k.vault_pagina], ['AGB-code', p.agb, k.agb]].filter(function (x) { return x[1] && String(x[1]) !== String(x[2] || ''); });
+  if (!anders.length) return { tekst: zegt + ' Het register zegt nu hetzelfde.', gelijk: true };
+  return { tekst: zegt + ' Het register zegt nu: ' + anders.map(function (x) { return x[0] + ' "' + kort(x[0] === 'pagina' ? bb7PaginaNaam(x[2]) : (x[2] || '(leeg)'), 80) + '"'; }).join(', ') + '.', gelijk: false };
+}
+function bb7KaartZin(b, nm, k, p) {
+  const id = b.bevinding_id, det = String(b.detail || '');
+  const kmk = /\brij \d+ \(([^)]+)\)/.exec(det), soort = kmk ? (KENMERK_WOORD[kmk[1]] || VELD_WOORD[kmk[1]] || kmk[1]) : 'een gegeven';
+  if (/-actief-zonder-kaart-\d+$/.test(id)) return nm + ': een kenmerk (' + soort + ') staat aan met een Ja die bij geen beslist kaart hoort. Ik zet het terug op voorstel; dan komt het op een gewone kaart bij je terug.';
+  if (/-actief-\d+$/.test(id)) return nm + ': een kenmerk (' + soort + ') staat aan zonder dat jij er Ja op zei. Ik zet het terug op voorstel; dan komt het op een gewone kaart bij je terug.';
+  if (/-herkomst-\d+$/.test(id)) return nm + ': een kenmerk (' + soort + ') staat in het register zonder bekende herkomst (niet van de pagina, niet van een kaart). Ik zoek uit wie het schreef en zet het recht.';
+  let wat;
+  if (/-laatst-door$/.test(id)) {
+    const x = /laatst_door = (\S+) \(([^)]*)\)/.exec(det);
+    wat = x ? 'het register is het laatst veranderd ' + (bb7Tijd(x[2]) ? 'op ' + bb7Tijd(x[2]) + ' ' : '') + 'door ' + bb7Wie(x[1]) + ', niet via de pagina' : 'het register is buiten de pagina om veranderd';
+  } else {
+    const w = bb7Wijzigingen(det);
+    wat = w.length ? 'buiten de pagina om veranderd ' + w.join('; ') : 'buiten de pagina om veranderd (' + kort(b.samenvatting || 'details niet bekend', 120) + ')';
+  }
+  const st = bb7Stand(k, p);
+  return nm + ': ' + wat + '. ' + st.tekst + ' ' + (st.gelijk === true ? 'Er is niets terug te zetten; bij Ja streep ik deze melding af.'
+    : st.gelijk === false ? 'Bij Ja zet ik het register terug op wat de pagina zegt.'
+    : st.gelijk === 'geen-pagina' ? 'Bij Ja zoek ik uit waar de pagina is; zonder pagina zet ik niets terug.' : 'Bij Ja zoek ik uit waar de rij gebleven is.');
+}
+
 // Bibliothecaris: open bevindingen met een voorstel in gewone taal (BB4 alleen log; kritiek BB3 heeft een eigen kaart)
-function kaartBiblio(reg, o) {
+function kaartBiblio(reg, o, paginas) {
   const nu = o.nu, geh = kaartGeheugen(reg, nu), wk = isoWeek(nu);
   const sleutel = 'intake-biblio-' + wk.jaar + '-' + String(wk.week).padStart(2, '0');
   if (geh.sleutels.has(sleutel)) return { reden: 'deze week al een Bibliothecariskaart' };
   if ((reg.kaarten || []).some(function (k) { return k.soort === 'biblio' && k.status === 'open'; })) return { reden: 'er staat nog een Bibliothecariskaart open' };
   const knopen = (reg.knopen || []).slice().sort(function (a, b) { return b.id.length - a.id.length; });
-  function naamUit(bid) { const rest = bid.replace(/^BB\d-/, ''); const k = knopen.find(function (x) { return rest === x.id || rest.indexOf(x.id + '-') === 0; }); return k ? kort(k.naam, 50) : null; }
+  function knoopUit(bid) { const rest = bid.replace(/^BB\d-/, ''); return knopen.find(function (x) { return rest === x.id || rest.indexOf(x.id + '-') === 0; }) || null; }
+  function naamUit(bid) { const k = knoopUit(bid); return k ? kort(k.naam, 50) : null; }
+  function paginaVan(k) {   // wv4819: de leesbare pagina van deze knoop (eerst die het register noemt, anders de enige met dit id)
+    if (!k || !Array.isArray(paginas)) return null;
+    const ps = paginas.filter(function (p) { return p.id === k.id && !(p.fouten || []).length; });
+    return ps.find(function (p) { return p.pad === k.vault_pagina; }) || (ps.length === 1 ? ps[0] : null);
+  }
   const kandidaten = (reg.bevindingen || []).filter(function (b) {
     if (!/^BB[1235678]$/.test(b.check_id) || (b.check_id === 'BB3' && b.ernst === 'serious')) return false;
     if (VJ_BEVINDING_RE.test(b.bevinding_id)) return false;   // wv1009: plek 5 is machinestaat; de Voor jou-ronde en de machinekamer handelen het af
@@ -2062,7 +2133,7 @@ function kaartBiblio(reg, o) {
       BB3: nm + ': pagina en register lopen uiteen. Ik werk het register bij en zoek uit waarom.',
       BB5: 'Een kenmerk staat bij twee organisaties (' + kort(String(b.samenvatting || '').replace(/^.*\(/, '').replace(/\).*$/, '').split('/').map(function (id) { const k = knopen.find(function (x) { return x.id === id; }); return k ? k.naam : id.replace(/^org:/, ''); }).join(' en '), 80) + '). Ik zoek uit bij wie het hoort en haal het bij de ander van de pagina.',
       BB6: nm + ': de pagina is niet te lezen. Ik herstel hem.',
-      BB7: nm + ': is buiten de gewone weg gewijzigd. Ik zet het terug zoals de pagina zegt.',
+      BB7: b.check_id === 'BB7' ? bb7KaartZin(b, nm, knoopUit(b.bevinding_id), paginaVan(knoopUit(b.bevinding_id))) : '',
       BB8: nm + ': in het automatische blok onderaan de pagina is met de hand iets veranderd. Ik zet dat in de pagina zelf; daarna maakt OVIS het blok opnieuw.' }[b.check_id];
     return nr + '. ' + z;
   });
@@ -2121,7 +2192,7 @@ function plan(reg, paginas, o) {
   const soorten = o.soorten || ['kritiek', 'bundel', 'biblio', 'feit'], uit = { kaarten: [], redenen: {} };
   if (soorten.indexOf('kritiek') >= 0) kaartenKritiek(reg, paginas, o).forEach(function (k) { uit.kaarten.push(k); });
   if (soorten.indexOf('bundel') >= 0) { const b = kaartBundel(reg, paginas, o); if (b.kaart) uit.kaarten.push(b.kaart); else uit.redenen.bundel = b.reden; }
-  if (soorten.indexOf('biblio') >= 0) { const b = kaartBiblio(reg, o); if (b.kaart) uit.kaarten.push(b.kaart); else uit.redenen.biblio = b.reden; }
+  if (soorten.indexOf('biblio') >= 0) { const b = kaartBiblio(reg, o, paginas); if (b.kaart) uit.kaarten.push(b.kaart); else uit.redenen.biblio = b.reden; }
   if (soorten.indexOf('feit') >= 0) { const b = kaartFeiten(reg, o); if (b.kaart) uit.kaarten.push(b.kaart); else uit.redenen.feit = b.reden; }   // wv1789
   return uit;
 }

@@ -545,6 +545,24 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
     reg = regBasis(); reg.bevindingen = [{ bevinding_id: 'BB2-org:aon-geen-pagina', check_id: 'BB2', status: 'open', samenvatting: 'x' }];
     reg.kaarten = [{ sleutel: 'intake-biblio-2026-43', soort: 'biblio', status: 'ja', beslist_op: new Date(NU - 3 * 86400000).toISOString(), regels: [{ nr: 1, tabel: 'structuur_state', id: 'BB2-org:aon-geen-pagina' }] }];
     toets('7 Bibliothecaris: na een Ja 28 dagen niet opnieuw op de kaart (diffreview #9)', !R.kaartBiblio(reg, { nu: NU }).kaart);
+    // wv4819: BB7 zegt wat er veranderde, wanneer, door wie, wat de pagina zegt en of er iets terug te zetten valt
+    { const r7 = { knopen: [{ id: 'per:pim-proef', naam: 'Pim Proef', vault_pagina: 'P/Pim Proef - test.md' }], kaarten: [], bevindingen: [{ bevinding_id: 'BB7-per:pim-proef-spoor-20261109', check_id: 'BB7', ernst: 'warning', status: 'open',
+        samenvatting: '3 wijziging(en)', detail: 'knoop update door buiten 2026-11-09T09:00 [vault_pagina]; knoop_handvat update door buiten 2026-11-09T09:00 [bron_pagina]; knoop_handvat update door buiten 2026-11-09T09:00 [bron_pagina]; knoop update door machinekamer 2026-11-09T09:02 [naam]. Voorstel: x' }] };
+      const pg = { id: 'per:pim-proef', naam: 'Pim Proef', pad: 'P/Pim Proef - test.md', fouten: [] };
+      const z1 = R.kaartBiblio(r7, { nu: NU }, [pg]).kaart.stappen[0];
+      toets('7 BB7 gelijk: wat, wanneer (NL-tijd), door wie, pagina, niets terug te zetten', /op 9 nov 10:00 door iemand rechtstreeks in de databank \(zonder naam\): de koppeling naar de pagina, bij 2 kenmerken de bronpagina; op 9 nov 10:02 door de machinekamer: de naam/.test(z1)
+        && /De pagina zegt: naam "Pim Proef", pagina "Pim Proef - test"\. Het register zegt nu hetzelfde\. Er is niets terug te zetten/.test(z1) && !/buiten de gewone weg/.test(z1), z1);
+      r7.knopen[0].naam = 'Pim Proeff';
+      const z2 = R.kaartBiblio(r7, { nu: NU }, [pg]).kaart.stappen[0];
+      toets('7 BB7 anders: registerwaarde erbij, terugzetten', /Het register zegt nu: naam "Pim Proeff"\. Bij Ja zet ik het register terug op wat de pagina zegt/.test(z2), z2);
+      const z3 = R.kaartBiblio(r7, { nu: NU }, []).kaart.stappen[0];
+      toets('7 BB7 pagina weg: niets terugzetten', /vind ik niet terug.*zonder pagina zet ik niets terug/.test(z3), z3);
+      r7.bevindingen[0].detail = undefined;
+      const z4 = R.kaartBiblio(r7, { nu: NU }).kaart.stappen[0];
+      toets('7 BB7 zonder detail (oude databank): samenvatting, geen fout', /buiten de pagina om veranderd \(3 wijziging\(en\)\)/.test(z4), z4);
+      r7.bevindingen = [{ bevinding_id: 'BB7-per:pim-proef-actief-12', check_id: 'BB7', ernst: 'serious', status: 'open', detail: 'rij 12 (mail). Voorstel: terug naar voorgesteld.' }];
+      const z5 = R.kaartBiblio(r7, { nu: NU }, [pg]).kaart.stappen[0];
+      toets('7 BB7 actief kenmerk zonder Ja: soort in gewone taal, terug op voorstel', /een kenmerk \(mailadres\) staat aan zonder dat jij er Ja op zei/.test(z5), z5); }
     // uitkomst voor Socev
     const U = R.uitkomstZin;
     toets('7 uitkomst: Ja met aantallen, Nee, al beslist, fout, vaste plek', /de pod heeft 3 gegevens vastgezet/.test(U('bundel', 'ja', { ok: true, status: 'ja', actief: 3, overgeslagen: [] }))
