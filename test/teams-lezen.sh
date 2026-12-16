@@ -26,7 +26,8 @@ const ts = function (ms) { return `to_timestamp(${ms / 1000})`; };
       ('m3','c1','Proefoverleg artsen','Piet Proef','Gisteren al gezegd', ${ts(NU - 30 * U)}, 'twijfel'),
       ('m4','c1','Proefoverleg artsen','Piet Proef','heel oud', ${ts(NU - 90 * 24 * U)}, 'zakelijk'),
       ('m5','c2','Proefoverleg assistentes','Jan Test','Zie '' 100% bijlage', ${ts(NU - 5 * U)}, 'zakelijk'),
-      ('m6','c3','Kees Nep','Kees Nep','los bericht', ${ts(NU - 50 * U)}, 'zakelijk');`);
+      ('m6','c3','Kees Nep','Kees Nep','los bericht', ${ts(NU - 50 * U)}, 'zakelijk'),
+      ('m7','c3','Kees Nep','Kees Nep','Proefpatient Nepper belde over zijn proefrecept', ${ts(NU - 3 * U)}, 'patient');`);
     const L = M.maak({ sql: async function (q) { return sql(q); }, tabellen: { bericht: S + '.teams_berichten', hartslag: S + '.hartslag' }, nuMs: function () { return NU; } });
     let r = await L.actie({ opdracht: 'gesprekken' });
     toets('gesprekken: 3, nieuwste eerst', r.ok && r.gesprekken.length === 3 && r.gesprekken[0].naam === 'Proefoverleg artsen', r);
@@ -36,6 +37,9 @@ const ts = function (ms) { return `to_timestamp(${ms / 1000})`; };
          values ('teams', 'proef', 60, 360, 1, to_timestamp(${(NU - 7 * 60000) / 1000}), 0, true);`);
     r = await L.actie({ opdracht: 'lees', gesprek: 'Kees Nep', dagen: 7 });
     toets('stempel: ronde 7 min', r.minuten_sinds_ophaalronde === 7, r);
+    toets('wv4860: patiëntbericht zichtbaar met (mogelijk medisch)', r.ok && /Kees Nep: Proefpatient Nepper belde over zijn proefrecept \(mogelijk medisch\)$/.test(r.berichten), r);
+    r = await L.actie({ opdracht: 'zoek', zoek: 'proefrecept' });
+    toets('wv4860: zoek vindt patiëntbericht, met (mogelijk medisch)', r.ok && r.aantal === 1 && /\(mogelijk medisch\)/.test(r.berichten), r);
     r = await L.actie({ opdracht: 'lees', gesprek: 'proefoverleg artsen' });
     toets('lees exact, standaard 7 dagen: 3 berichten oud → nieuw', r.ok && r.dagen === 7 && r.aantal === 3 && /Gisteren al gezegd \(twijfel\)[\s\S]*dienst\?[\s\S]*David Proef: Ik doe het$/.test(r.berichten), r);
     toets('lees: tijd in NL-tijd', r.berichten.indexOf('[2026-06-10 19:00] David Proef: Ik doe het') >= 0, r.berichten);

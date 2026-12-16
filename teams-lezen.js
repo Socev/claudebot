@@ -2,7 +2,8 @@
 // wv4857 (David 16-12-2026: "alles wat ik kan lezen ook door jou gelezen kan worden"): Socev kon in het gesprek alleen de Teams-dagdumps in de
 // vault lezen (pas na de nachtextractie), niet de berichten zelf. De meelezer (werk-pc → n8n "AI - Teams meelezen") zet ze in
 // secondbrain.teams_berichten; hier de leeskant van POST /smal/teams: alleen SELECT op teams_berichten en de hartslagstempel, niets gemarkeerd
-// (verwerkt_op blijft van de nachtextractie). Alle gesprekken zijn leesbaar (David is de enige gebruiker); de klasse (zakelijk/twijfel) staat erbij.
+// (verwerkt_op blijft van de nachtextractie). Alle gesprekken zijn leesbaar (David is de enige gebruiker); de klasse (zakelijk/twijfel) staat erbij;
+// wv4860: ook patiëntgebonden berichten (klasse 'patient') worden bewaard en hier getoond, met "(mogelijk medisch)" erachter.
 // Grenzen: lees hooguit 60 dagen en 200 berichten, zoek hooguit 180 dagen en 100 treffers.
 // io: { sql(q) -> Promise<rijen[]> }  (server.js: eindjesSql, de eigen databank via sbBeheerQuery)
 
@@ -15,7 +16,7 @@ function geheel(v, min, max, standaard) { const n = parseInt(v, 10); return Numb
 const TIJD = "to_char(tijd at time zone 'Europe/Amsterdam', 'YYYY-MM-DD HH24:MI')";
 function regel(r) {
   const tekst = String(r.tekst || '').replace(/\r/g, '');
-  return '[' + (r.t || '?') + '] ' + (r.afzender || 'onbekend') + ': ' + tekst + (r.klasse === 'twijfel' ? ' (twijfel)' : '');
+  return '[' + (r.t || '?') + '] ' + (r.afzender || 'onbekend') + ': ' + tekst + (r.klasse === 'twijfel' ? ' (twijfel)' : r.klasse === 'patient' ? ' (mogelijk medisch)' : '');
 }
 
 function maak(io) {
