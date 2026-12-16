@@ -147,7 +147,7 @@ function maak(o) {
     let fd;
     try { fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o640); }
     catch (e) { return { ok: false, fout: e.code === 'EEXIST' ? 'bestand bestaat al (vraag opnieuw)' : 'kon niet schrijven in de jobmap', link: link(id) }; }
-    // 0640 los gezet (umask): met de standaard-ACL van een socev-jobmap wordt het ACL-masker r--, dus socev leest, schrijft niet
+    // 0640 los gezet (umask): met de standaard-ACL van een socev-jobmap krijgt socev via de ACL-mask alleen r-- (lezen, niet schrijven)
     let goed = false;
     try { fs.fchmodSync(fd, 0o640); let w = 0; while (w < b.data.length) w += fs.writeSync(fd, b.data, w, b.data.length - w); goed = true; }
     finally { fs.closeSync(fd); if (!goed) { try { fs.unlinkSync(p); } catch (e) { /* weg */ } } }   // Codex ZOU 1: geen half bestand achterlaten
