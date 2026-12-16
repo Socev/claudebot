@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -92,6 +92,15 @@ async function smalSyncFouten() {
     const f = (e && Array.isArray(e.errors) ? e.errors : []).slice(0, 200).map(function (x) { return { pad: String(x.path || '').slice(0, 400), fout: String(x.error || '').slice(0, 300) }; });
     return { status: 200, j: { ok: true, aantal: f.length, fouten: f } };
   } catch (e) { return { status: 503, j: { ok: false, fout: 'Syncthing niet te meten: ' + String(e && e.message || e).slice(0, 160) } }; }
+}
+// wv4859: lui gemaakt (immichMl bestaat pas als memorylane geladen is); null als module of koppeling ontbreekt
+let immichLezenM;
+function immichLezen() {
+  if (immichLezenM !== undefined) return immichLezenM;
+  const p = path.join(__dirname, 'immich-lezen.js');
+  if (!S.immichMl || !require('fs').existsSync(p)) return null;
+  try { immichLezenM = require(p).maak({ immich: S.immichMl, io: S.IO, jobs: jobs }); } catch (e) { logError('immich-lezen', e); immichLezenM = null; }
+  return immichLezenM;
 }
 async function smalActie(actie, d, wie) {
   wie = wie || {};
@@ -291,6 +300,14 @@ async function smalActie(actie, d, wie) {
     if (!m) return { status: 404, j: { ok: false, fout: actie + '-lezen.js zit niet in deze release' } };
     const u = await m.actie(d);
     schrijfLog(S.nu() + ' ' + actie + '-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), ok: u.ok, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
+    return { status: u.ok ? 200 : 400, j: u };
+  }
+  if (actie === 'immich') {
+    // wv4859: Davids foto's in Immich lezen vanuit het gesprek (albums, album, zoek, bekijk; logica en grenzen in immich-lezen.js, witte lijst in
+    // immich.js). Leeslog zonder zoektekst, albumnaam, persoon, plaats of foto-id.
+    if (!immichLezen()) return { status: 404, j: { ok: false, fout: 'immich-lezen.js of de Immich-koppeling zit niet in deze release' } };
+    const u = await immichLezen().actie(d);
+    schrijfLog(S.nu() + ' immich-lezen ' + velden({ opdracht: String(d.opdracht || 'albums').slice(0, 20), ok: u.ok, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.ok ? 200 : 400, j: u };
   }
   if (actie === 'locatie') {

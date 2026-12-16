@@ -38,6 +38,13 @@
  *   GET  /api/timeline/buckets?order=desc&visibility=timeline                 maanden met foto's, nieuwste eerst (geen albumId)
  *   GET  /api/timeline/bucket?timeBucket=<datum>&order=desc&visibility=timeline   foto-ids van die maand (geen coördinaten)
  *   Precies deze queryvorm; elke andere sleutel of waarde (userId, personId, withPartners, isFavorite, withCoordinates …) = geweigerd.
+ * Socev leest foto's (wv4859, David 16-12-2026: "alles wat ik kan lezen moet jij ook kunnen lezen"; route POST /smal/immich, immich-lezen.js).
+ * Alleen zoeken, niets wijzigen; geen eigen filter op inhoud (wat Immich zelf standaard weglaat, zoals de vergrendelde map, blijft weg):
+ *   POST /api/search/smart     {query, size ≤ 50, withExif?, personIds?, takenAfter?, takenBefore?, city?, country?, page ≤ 20}   slimme zoek
+ *   POST /api/search/metadata  {size ≤ 50, order?, withExif?, personIds?, takenAfter?, takenBefore?, city?, country?, page ≤ 20}
+ *                              (minstens één van personIds/takenAfter/takenBefore/city/country)                                   zoeken op persoon/plaats/datum
+ *   GET  /api/search/person?name=<tekst ≤ 100>                                                                                     personen op naam
+ *   Elk ander veld (visibility, withDeleted, isArchived, albumIds, filter …) = geweigerd.
  * Al het andere (DELETE, PUT op een foto, andere PATCH-velden, foto's verplaatsen of uit een album halen, delen, ander pad, andere query, andere
  * body) weigert verzoek() vóór er iets over de lijn gaat. Doorverwijzingen worden niet gevolgd.
  * PRIVACY. Nooit de sleutel, albumnamen of foto-inhoud in logs of fouten; alleen HTTP-status en het soort verzoek.
@@ -119,6 +126,26 @@ async function leesBegrensd(res, max) {
   }
   return Buffer.concat(delen, n);
 }
+// wv4859: zoeken (alleen lezen). Body in precies deze vorm; zie de kop.
+const ZOEK_FILTERS = ['personIds', 'takenAfter', 'takenBefore', 'city', 'country'];
+const MAX_ZOEK = 50;
+function weigerZoek(pad, sleutels, body) {
+  if (sleutels.length) return 'query';
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return 'body';
+  const slim = pad === '/api/search/smart';
+  const mag = ['size', 'withExif', 'page'].concat(ZOEK_FILTERS, slim ? ['query'] : ['order']);
+  if (!Object.keys(body).every(function (k) { return mag.indexOf(k) >= 0; })) return 'body';
+  if (slim && (typeof body.query !== 'string' || !body.query.trim() || body.query.length > 300)) return 'body';
+  if (!Number.isInteger(body.size) || body.size < 1 || body.size > MAX_ZOEK) return 'body';
+  if (body.page !== undefined && (!Number.isInteger(body.page) || body.page < 1 || body.page > 20)) return 'body';
+  if (body.withExif !== undefined && body.withExif !== true) return 'body';
+  if (body.order !== undefined && body.order !== 'asc' && body.order !== 'desc') return 'body';
+  if (body.personIds !== undefined && (!Array.isArray(body.personIds) || !body.personIds.length || body.personIds.length > 5 || !body.personIds.every(u))) return 'body';
+  for (const k of ['takenAfter', 'takenBefore']) if (body[k] !== undefined && (typeof body[k] !== 'string' || !DATUM_RE.test(body[k]) || !Number.isFinite(Date.parse(body[k])))) return 'body';
+  for (const k of ['city', 'country']) if (body[k] !== undefined && (typeof body[k] !== 'string' || !body[k].trim() || body[k].length > 100)) return 'body';
+  if (!slim && !ZOEK_FILTERS.some(function (k) { return body[k] !== undefined; })) return 'body';
+  return null;
+}
 // Witte lijst: geeft null (toegestaan) of de reden van weigeren. pad zonder query; query als object; body als object of undefined.
 function weiger(methode, pad, query, body) {
   const q = query || {};
@@ -142,9 +169,11 @@ function weiger(methode, pad, query, body) {
       : alleen(['albumId', 'timeBucket', 'order', 'withCoordinates']) && u(q.albumId) && typeof q.timeBucket === 'string' && BUCKET_RE.test(q.timeBucket)
       && (q.order === undefined || q.order === 'asc' || q.order === 'desc') && (q.withCoordinates === undefined || q.withCoordinates === 'true') ? null : 'query';
     if ((m = /^\/api\/assets\/([0-9a-f-]{36})\/thumbnail$/.exec(pad)) && u(m[1])) return alleen(['size']) && (q.size === 'thumbnail' || q.size === 'preview') ? null : 'query';
+    if (pad === '/api/search/person') return sleutels.length === 1 && typeof q.name === 'string' && q.name.trim() && q.name.length <= 100 ? null : 'query';   // wv4859
     if ((m = /^\/api\/assets\/([0-9a-f-]{36})\/video\/playback$/.exec(pad)) && u(m[1])) return sleutels.length ? 'query' : null;   // wv2938: video lezen (naar bestand)
     return 'pad';
   }
+  if (methode === 'POST' && (pad === '/api/search/smart' || pad === '/api/search/metadata')) return weigerZoek(pad, sleutels, body);   // wv4859
   if (methode === 'POST' && pad === '/api/assets') {
     // wv2614: alleen een nieuwe foto in Socevs eigen vorm (zie kop); multipart wordt pas in verzoek() gebouwd
     if (sleutels.length) return 'query';
@@ -391,6 +420,42 @@ function maak(o) {
     }
     return uit;
   }
+  // ── wv4859: Socev zoekt foto's (alleen lezen) ──
+  // Eén zoekresultaat kort: id, plaatselijke opnametijd (localDateTime), plaats/land, soort, favoriet, waar hij staat (archief/vergrendeld zoals
+  // Immich het teruggeeft; wij laten niets weg), bestandsnaam en beschrijving. Geen pad op de schijf, geen eigenaar.
+  function fotoKort(a) {
+    if (!a || !u(a.id)) return null;
+    const ex = a.exifInfo && typeof a.exifInfo === 'object' ? a.exifInfo : {};
+    const lt = typeof a.localDateTime === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(a.localDateTime) ? a.localDateTime : null;
+    const kort = function (x, n) { return typeof x === 'string' && x.trim() ? x.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : undefined; };
+    return { id: a.id, dag: lt ? lt.slice(0, 10) : plaatselijkeDag(a.fileCreatedAt, null), tijd: lt ? lt.slice(11, 16) : undefined,
+      video: a.type === 'VIDEO' || undefined, duur: a.type === 'VIDEO' ? duurSec(a.duration) || undefined : undefined,
+      plaats: kort(ex.city, 80), land: kort(ex.country, 80), fav: a.isFavorite === true || undefined,
+      waar: typeof a.visibility === 'string' && a.visibility !== 'timeline' ? a.visibility : undefined, prullenbak: a.isTrashed === true || undefined,
+      naam: kort(a.originalFileName, 120), beschrijving: kort(ex.description, 300) };
+  }
+  // x = { tekst?, personen?: [uuid], van?: ISO, tot?: ISO, stad?, land?, max ≤ 50, pagina? } → { fotos, totaal, volgende }
+  // Met tekst: slimme zoek (betekenis); zonder: zoeken op persoon/plaats/datum, nieuwste eerst.
+  async function zoekFotos(x) {
+    const body = { size: Math.max(1, Math.min(MAX_ZOEK, x.max || 25)), withExif: true };
+    if (x.tekst) body.query = x.tekst; else body.order = 'desc';
+    if (x.personen && x.personen.length) body.personIds = x.personen;
+    if (x.van) body.takenAfter = x.van;
+    if (x.tot) body.takenBefore = x.tot;
+    if (x.stad) body.city = x.stad;
+    if (x.land) body.country = x.land;
+    if (x.pagina && x.pagina > 1) body.page = x.pagina;
+    const r = await verzoek('POST', x.tekst ? '/api/search/smart' : '/api/search/metadata', undefined, body);
+    const as = r && r.assets && typeof r.assets === 'object' ? r.assets : {};
+    const fotos = (Array.isArray(as.items) ? as.items : []).map(fotoKort).filter(Boolean);
+    return { fotos: fotos, totaal: Number.isFinite(as.total) ? as.total : fotos.length, volgende: as.nextPage != null && as.nextPage !== '' };
+  }
+  // Personen op naam (Immich-gezichten die David een naam gaf) → [{ id, naam }]
+  async function zoekPersonen(naam) {
+    const r = await verzoek('GET', '/api/search/person', { name: String(naam).slice(0, 100) });
+    return (Array.isArray(r) ? r : []).filter(function (p) { return p && u(p.id) && typeof p.name === 'string' && p.name; })
+      .map(function (p) { return { id: p.id, naam: p.name.slice(0, 80) }; });
+  }
   // maat 'klein' = thumbnail (± 250 px), 'groot' = preview (± 1440 px). Nooit het origineel.
   async function beeld(assetId, maat) {
     if (!u(assetId)) throw new Error('immich: ongeldige foto');
@@ -491,7 +556,7 @@ function maak(o) {
     }
     return { bytes: n, mime: ct };
   }
-  return { albums, album, maakAlbum, hernoemAlbum, albumFotos, albumSpoor, nieuwsteFotos, albumTijdPlek, beeld, verzoek, basis, fotoInfo, origineel, albumsVan, uploaden, stapelen, inAlbum, mijnId, magStapelen, videoNaarBestand };
+  return { albums, album, maakAlbum, hernoemAlbum, albumFotos, zoekFotos, zoekPersonen, albumSpoor, nieuwsteFotos, albumTijdPlek, beeld, verzoek, basis, fotoInfo, origineel, albumsVan, uploaden, stapelen, inAlbum, mijnId, magStapelen, videoNaarBestand };
 }
 
 // Zit er nog metadata (Exif/XMP, met mogelijk de plek of het toestel) in een beeld? Dan delen we het niet naar buiten.
