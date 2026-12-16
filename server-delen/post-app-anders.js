@@ -176,7 +176,8 @@ async function appAnders(req, res, reg, a, s, d) {
   if (ah) appStaat.andersIds[ah] = { t: Date.now(), job: null, kanaal: kanaal };
   const bijVerval = function () { if (ah && appStaat.andersIds && appStaat.andersIds[ah]) delete appStaat.andersIds[ah]; };   // Opus-review KAN 6: vervallen = opnieuw sturen mag
   const knopTekst = uitgang === 'lukt_niet' ? 'Lukt niet' : uitgang === 'doe_jij' ? 'Doe jij het' : uitgang === 'opmerking' ? 'Gedaan, met opmerking' : '✎ Anders';   // wv4194
-  const st = appStartBeurt(a, kanaal, promptTekst, { soort: 'knop', bijStart: bijStart, bijVerval: bijVerval, tekst: knopTekst + (toel ? ': ' + toel : '') + ' — bij ' + (soort === 'kaart' ? 'de kaart ' : soort === 'lijstje' ? 'de actie ' : 'het agendavoorstel ') + (soort === 'agenda' ? '' : socevRij.replace(/^(Voor jou-kaart |Actielijstje [^:]*: )/, '')) });
+  const st = appStartBeurt(a, kanaal, promptTekst, { soort: 'knop', bijStart: bijStart, bijVerval: bijVerval, anders: toel || undefined,   // wv4843: Davids eigen toelichting (doorgeefregel)
+    tekst: knopTekst + (toel ? ': ' + toel : '') + ' — bij ' + (soort === 'kaart' ? 'de kaart ' : soort === 'lijstje' ? 'de actie ' : 'het agendavoorstel ') + (soort === 'agenda' ? '' : socevRij.replace(/^(Voor jou-kaart |Actielijstje [^:]*: )/, '')) });
   if (!st.job_id) { if (ah) delete appStaat.andersIds[ah]; return appStartFout(res, st); }
   if (ah) appStaat.andersIds[ah].job = st.job_id;
   if (uitgang) appVjUitgangZet(d.id, uitgang, st.job_id);   // wv4194: Socev kijkt ernaar / Socev doet het, zolang deze beurt loopt

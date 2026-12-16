@@ -430,6 +430,7 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
     app: { kanaal: kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, soort: meta.soort, tekst: meta.tekst, tel: meta.tel || undefined,
       invoer: meta.upload ? meta.upload.lijst.map(function (x) { return x.doel; }) : [], rij: meta.rij || undefined, antwoord_op: meta.antwoord_op || undefined,
       antwoord_op_eigen: meta.antwoord_op ? meta.antwoord_op_eigen === true : undefined,   // wv4703: citeert David een antwoord van Socev zelf?
+      anders: meta.soort === 'knop' && typeof meta.anders === 'string' && meta.anders.trim() ? meta.anders : undefined,   // wv4843: Davids Anders-toelichting (alleen uit appKnop)
       draad: (kanaal === 'ovis-nza' && meta.draad) || undefined, over: (kanaal === 'hoofd' && meta.over) || undefined } };   // wv4235   // wv3156: doorvraag in een vraagdraad
   // wv628 (§ 4.2 1a): een getypt machinekamer-bericht staat tot zijn start ook op schijf (rij.json), zodat een herstart het niet
   // stil weggooit; weg bij de start (gestart), bij Haal terug en bij de noodstop.

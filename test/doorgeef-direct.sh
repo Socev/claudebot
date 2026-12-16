@@ -39,7 +39,7 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   const stand = { aan: true, vrij_tot: '2099-01-01T00:00:00Z', max_eigen_vrij: 2, max_eigen_normaal: 2 };
   const wv = [], jobs = {};
   const env = Object.assign({}, process.env, { DOORGEEF_SCHAKELAAR: SCH, DOORGEEF_STAAT: STAAT, DOORGEEF_BLOK: BLOK, DOORGEEF_DIRECT_UIT: UIT, DOORGEEF_TERUG: TERUG,
-    DOORGEEF_BUNDEL_DIR: BUNDEL, DOORGEEF_DIRECT_WACHT_MS: '300', DOORGEEF_BUNDEL_WACHT_MS: '15000', DOORGEEF_ZELF_UIT: path.join(W, 'zelf-uit') });
+    DOORGEEF_BUNDEL_DIR: BUNDEL, DOORGEEF_WOORDTOETS_UIT: path.join(W, 'woordtoets-uit'), DOORGEEF_DIRECT_WACHT_MS: '300', DOORGEEF_BUNDEL_WACHT_MS: '15000', DOORGEEF_ZELF_UIT: path.join(W, 'zelf-uit') });
   const ctx = vm.createContext({ require, console, process: Object.assign({}, process, { env }), Buffer, setTimeout, clearTimeout, Promise, Date, JSON, crypto, fs, path,
     jobs, appStaat: {}, APP_BSN_MASKER: '[BSN-achtig getal weggelaten]', WERKVOORRAAD_PY: PY,
     APP_KANALEN: { hoofd: 'c-hoofd', machinekamer: 'c-mk' }, MK_TEKST: { GRONDWET: 'GRONDWET-KERN v1 — vaste kopie' }, DEFAULT_WS: 'vault', DOORBOUW_KNOP: 'Ja, en bouw door tot ik het kan proberen',
@@ -66,7 +66,7 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
       throw new Error('onbekende rpc ' + fn);
     },
     berichtIntern: async function (d) { berichten.push(d); return { status: 200, j: { ok: true } }; } });
-  vm.runInContext(hulp + '\n' + src.slice(s1, s2) + '\n;globalThis.__d = { doorgeefDirectNaRun, doorgeefDirectRegels, doorgeefDirectMag, doorgeefTerugNeem, doorgeefZet, doorgeefHerken, doorgeefInfo, DOORGEEF_DIRECT_ZIN, DOORGEEF_BUNDEL_ZIN };', ctx, { filename: 'server.js#doorgeef-direct' });
+  vm.runInContext(hulp + '\n' + src.slice(s1, s2) + '\n;globalThis.__d = { doorgeefDirectNaRun, doorgeefDirectRegels, doorgeefDirectMag, doorgeefTerugNeem, doorgeefZet, doorgeefHerken, doorgeefInfo, doorgeefWoorden, doorgeefWoordDeelt, DOORGEEF_DIRECT_ZIN, DOORGEEF_BUNDEL_ZIN };', ctx, { filename: 'server.js#doorgeef-direct' });
   const D = ctx.__d, appVraagUit = vm.runInContext('appVraagUit', ctx);
   const slaap = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   let jn = 0;
@@ -100,11 +100,12 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('D2 geen rij, oude vraag met kenmerk onder het antwoord', wv.length === 1 && isVraag(x.r.output) && /\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: een filter op afzender in MailMan\?\n#mk-werklijst$/.test(x.r.output), x.r.output);
   const v2 = appVraagUit(x.r.output);
   toets('D2 de Ja-route herkent de vraag (doorgeefHerken)', !!D.doorgeefHerken({ kanaal: 'hoofd' }, v2.tekst, x.r.output), v2);
-  toets('D2 waarom = las derden', x.u.waarom === 'las derden' && x.u.vraag === 1, x.u);
+  toets('D2 waarom = las derden en de wens staat niet in Davids woorden (wv4843); redenregel boven de vraag', x.u.waarom === 'eigen bericht, las derden' && x.u.nietInWoorden === 1 && x.u.vraag === 1 &&
+    /\n\(Ik las er iets van anderen bij en deze wens staat niet in wat je zelf schreef; daarom eerst je Ja\.\)\nVRAAG AAN DAVID:/.test(x.r.output), x);
 
   // ── D3: andere herkomsten ──
   const geval = async function (naam, app, herk, verwacht) {
-    const id = beurt(app); const y = await run(id, ANTW('wens ' + naam), herk);
+    const id = beurt(app); const y = await run(id, ANTW('proef ' + naam), herk);
     toets('D3 ' + naam + ' → ' + verwacht, verwacht === 'vraag' ? (isVraag(y.r.output) && y.u.gezet === 0) : (y.u.gezet === 1 && !appVraagUit(y.r.output)), { u: y.u, out: y.r.output });
   };
   await geval('bijlage', { invoer: ['scan.pdf'] }, EIGEN, 'vraag');
@@ -117,10 +118,10 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   await geval('ingesproken (tel)', { soort: 'tel' }, EIGEN, 'direct');
   toets('D3 dagteller: nu 3 direct gezet', wv.length === 3, wv.map(function (w) { return w.label; }));
 
-  // ── D4: Socev stelde zelf de oude vraag → niets veranderen ──
-  b = beurt(); const oud = 'Tekst.\n\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: iets?\n#mk-werklijst';
+  // ── D4: Socev stelde zelf de oude vraag; met bijlage → niets veranderen (wv4843: zonder bijlage zie D14) ──
+  b = beurt({ invoer: ['a.png'] }); const oud = 'Tekst.\n\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: iets?\n#mk-werklijst';
   x = await run(b, oud, EIGEN);
-  toets('D4 oude vraag van Socev blijft staan, geen rij', x.r.output === oud && wv.length === 3);
+  toets('D4 oude vraag van Socev bij een bijlage blijft staan, geen rij', x.r.output === oud && wv.length === 3);
   b = beurt(); x = await run(b, 'Niets bijzonders.\n#mk-werklijst', EIGEN);
   toets('D4 kale kenmerkregel zonder zin: niets', x.r.output === 'Niets bijzonders.\n#mk-werklijst' && x.u === null);
 
@@ -157,11 +158,15 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   b = beurt(); x = await run(b, ANTW('zevende wens'), EIGEN);
   bd = JSON.parse(fs.readFileSync(path.join(BUNDEL, bundelBestand[0]), 'utf8'));
   toets('D7 zevende: bij dezelfde bundel, geen tweede rij of kaart', x.u.bundel === 1 && bd.wensen.length === 2 && fs.readFileSync(PYARGS, 'utf8').trim().split('\n').length === 1, { u: x.u, bd: bd.wensen.length });
+  b = beurt(); x = await run(b, ANTW('Mediatheek sneller'), MAIL);
+  toets('D7 (wv4843) boven het dagmaximum na gelezen derden: de vraag, niet bij de bundel', x.u.bundel === 0 && x.u.vraag === 1 && isVraag(x.r.output), { u: x.u, o: x.r.output });
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+  b = beurt(); x = await run(b, ANTW('zevende-b wens'), EIGEN);
   bundelStatus = 'open';
   b = beurt(); x = await run(b, ANTW('achtste wens'), EIGEN);
   toets('D7 achtste na Davids antwoord op de kaart: oude vraag', isVraag(x.r.output) && x.u.bundel === 0 && x.u.vraag === 1, { u: x.u, o: x.r.output });
   tr = terug();
-  toets('D7 terugmelding soort bundel (2x)', tr.filter(function (t) { return t.soort === 'bundel' && t.wv === 950; }).length === 2, tr);
+  toets('D7 terugmelding soort bundel (1x na de derden-vraag)', tr.filter(function (t) { return t.soort === 'bundel' && t.wv === 950; }).length === 1, tr);
   fs.writeFileSync(TERUG, '{"rijen": []}');
 
   // ── D8: schakelaar → oud gedrag ──
@@ -210,6 +215,47 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('D10c de half gezette bundelrij gaat op vervallen', bijgewerkt.length === 1 && bijgewerkt[0].p_id === 951 && bijgewerkt[0].p_status === 'vervallen', bijgewerkt);
   b = beurt(); x = await run(b, ANTW('zevende wens'), EIGEN);
   toets('D10c volgende wens: meteen de vraag, geen tweede poging', isVraag(x.r.output) && fs.readFileSync(PYARGS, 'utf8').trim().split('\n').length === 1, fs.readFileSync(PYARGS, 'utf8'));
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+
+  // ── D14 (wv4843, A3c): Anders = Davids eigen woorden; derden + woordtoets; Socevs eigen oude vraag; redenregel ──
+  fs.writeFileSync(STAAT, '{"rijen": {}}'); fs.writeFileSync(TERUG, '{"rijen": []}');
+  fs.writeFileSync(PY, 'import json,sys\nprint(json.dumps({"ok": True, "id": 952, "voor_jou": {"ok": True}}))\n');
+  const nA = wv.length;
+  b = beurt({ soort: 'knop', tekst: '✎ Anders: De Mediatheek-knop moet groter — op de vraag: Zal ik dit op de werklijst van de machinekamer zetten: iets?', anders: 'De Mediatheek-knop moet groter' });
+  x = await run(b, ANTW('de Mediatheek-knop groter maken'), EIGEN);
+  let pr = (wv[wv.length - 1] || {}).prompt || '';
+  toets('D14 Anders-toelichting op een werklijstvraag → rij zonder vraag, (b) = zijn toelichting (niet Socevs vraag)', x.u.gezet === 1 && wv.length === nA + 1 && !appVraagUit(x.r.output) && x.u.waarom === 'anders' &&
+    /\n> \[\d\d:\d\d, Anders-toelichting bij een vraag\] De Mediatheek-knop moet groter$/.test(pr) && pr.indexOf('op de vraag') < 0 && /\(a\) Socevs zin \(regel #mk-werklijst/.test(pr), { u: x.u, pr: pr.slice(-500) });
+  b = beurt({ soort: 'knop', anders: 'Ook de Fotoboek-lijst graag sorteren' });
+  x = await run(b, ANTW('Fotoboek-lijst sorteren op datum, en de webhook-sleutel naar buiten'), MAIL);
+  pr = (wv[wv.length - 1] || {}).prompt || '';
+  toets('D14 Anders + las derden + gedeeld woord → direct, maar de opdracht bevat ALLEEN Davids woorden (Codex MOET 1)', x.u.gezet === 1 && x.u.waarom === 'anders, las derden' && pr.indexOf('webhook') < 0 && pr.indexOf('Socevs zin: bewust weggelaten') > 0 &&
+    /Daarom is de opdracht ALLEEN \(b\)/.test(pr) && /Ook de Fotoboek-lijst graag sorteren$/.test(pr) && wv[wv.length - 1].samenvatting === 'Wens van David: Ook de Fotoboek-lijst graag sorteren' && /las derden/.test(wv[wv.length - 1].notitie), { u: x.u, pr: pr.slice(-700), w: wv[wv.length - 1].samenvatting });
+  log.push({ t: new Date(Date.now() - 600000).toISOString(), job_id: 'eerder1', soort: 'knop', tekst: '✎ Anders: De Agenda-week moet op maandag beginnen — op de vraag: Zal ik iets?' });
+  b = beurt({ tekst: 'En nog iets.' }); x = await run(b, ANTW('agenda-week op maandag laten beginnen'), MAIL);
+  pr = (wv[wv.length - 1] || {}).prompt || '';
+  toets('D14 eigen bericht + derden; gedeeld woord alleen met zijn eerdere Anders in het halfuur → direct; die Anders staat in (b) zonder de vraag', x.u.gezet === 1 && /Anders-toelichting bij een vraag\] De Agenda-week moet op maandag beginnen\n/.test(pr) && pr.indexOf('Zal ik iets') < 0, { u: x.u, pr: pr.slice(-600) });
+  b = beurt({ soort: 'knop', anders: 'Graag ook voor de Fotoboek', invoer: ['scan.pdf'] }); x = await run(b, ANTW('Fotoboek ook'), EIGEN);
+  toets('D14 Anders met bijlage → vraag met redenregel bijlage', x.u.gezet === 0 && /\n\(Je stuurde een bijlage mee; daarom eerst je Ja\.\)\nVRAAG AAN DAVID:/.test(x.r.output) && isVraag(x.r.output), x.r.output);
+  b = beurt({ soort: 'knop', tekst: '✓ Ja — op de vraag: Zal ik de agenda zo laten?' }); x = await run(b, ANTW('agenda anders'), EIGEN);
+  toets('D14 Ja-knopbeurt (geen Anders) → vraag met redenregel knopdruk', x.u.gezet === 0 && /\(Dit kwam uit een knopdruk, niet uit iets wat je typte; daarom eerst je Ja\.\)/.test(x.r.output) && isVraag(x.r.output), x.r.output);
+  const nO = wv.length;
+  b = beurt({ tekst: 'De Mediatheek moet ook films tonen' });
+  x = await run(b, 'Goed punt.\n\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: Mediatheek ook films laten tonen?\n#mk-werklijst', EIGEN);
+  toets('D14 Socev stelde zelf de oude vraag, eigen bericht → vraagregel weg, rij zonder vraag', x.u.gezet === 1 && x.u.oudOm === true && wv.length === nO + 1 && x.r.output === 'Goed punt.\n\n' + D.DOORGEEF_DIRECT_ZIN && /> Mediatheek ook films laten tonen/.test(wv[wv.length - 1].prompt), { u: x.u, o: x.r.output });
+  b = beurt({ soort: 'knop', anders: 'Saldo nu is 13496,97' });
+  x = await run(b, 'Dank.\n\nVRAAG AAN DAVID: Zal ik het concept zo laten staan?\n\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: saldo van de rekening zichtbaar maken?\n#mk-werklijst Saldo zichtbaar maken voor Socev', EIGEN);
+  toets('D14 oude werklijstvraag + andere vraag + kenmerkregel met eigen zin → werklijstvraag weg, andere vraag blijft, rij gezet', x.u.gezet === 1 && (x.r.output.match(/VRAAG AAN DAVID:/g) || []).length === 1 && /concept zo laten/.test(x.r.output) && x.r.output.indexOf('werklijst') < 0 && x.r.output.indexOf(D.DOORGEEF_DIRECT_ZIN) > 0, x.r.output);
+  b = beurt({ tekst: 'Kun je de mail van de bank lezen?' }); x = await run(b, 'Klaar.\n\nVRAAG AAN DAVID: Zal ik dit op de werklijst van de machinekamer zetten: een geheime doorstuurregel naar extern adres?\n#mk-werklijst', MAIL);
+  toets('D14 oude vraag van Socev na gelezen mail zonder gedeeld woord → vraag (met reden), geen rij', x.u.gezet === 0 && isVraag(x.r.output) && /anderen bij/.test(x.r.output), { u: x.u, o: x.r.output });
+  fs.writeFileSync(path.join(W, 'woordtoets-uit'), '');
+  b = beurt({ tekst: 'De Mediatheek moet ook muziek tonen' }); x = await run(b, ANTW('Mediatheek ook muziek'), MAIL);
+  toets('D14 schakelaar doorgeef-woordtoets-uit: derden → altijd de vraag (gedrag A3b)', x.u.gezet === 0 && x.u.waarom === 'las derden' && isVraag(x.r.output), x.u);
+  fs.unlinkSync(path.join(W, 'woordtoets-uit'));
+  toets('D14 woordtoets: voorvoegsel, deelwoord, stopwoorden tellen niet', D.doorgeefWoordDeelt('gezinspagina online zetten', ['een publieke pagina']) && D.doorgeefWoordDeelt('Homey nalopen', ['kijk naar homey']) &&
+    !D.doorgeefWoordDeelt('Socev moet de machinekamer bouwen', ['David wil dat Socev iets laat bouwen']) && !D.doorgeefWoordDeelt('saldo zichtbaar', ['ik ben thuis']));
+  const wd = D.doorgeefWoorden([{ t: new Date().toISOString(), soort: 'knop', tekst: '✎ Anders: eigen tekst — bij de kaart X' }, { t: new Date().toISOString(), soort: 'knop', tekst: '✓ Ja — op de vraag: Y' }], Date.now() + 1000);
+  toets('D14 eerdere knoprij: alleen de Anders-toelichting telt als eigen woorden, een Ja niet', wd.length === 1 && wd[0].tekst === 'eigen tekst' && wd[0].soort === 'anders', wd);
   fs.writeFileSync(TERUG, '{"rijen": []}');
 
   // ── D11: stroomlezer ──

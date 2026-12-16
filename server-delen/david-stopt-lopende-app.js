@@ -257,6 +257,7 @@ async function appKnop(req, res, reg, a, s, d, kaart) {
       .then(function (x) { return (x[0] || '') + (x[1] || ''); });
   };
   const st = appStartBeurt(a, rij.kanaal, tekst, { soort: 'knop', job_id: jobId2, bijStart: bijStartMet, bijVerval: bijVerval, knop_sleutel: sleutel,
+    anders: keuze === 'anders' && toel && !(kaart && kaart.regels) ? toel : undefined,   // wv4843 (A3c): Davids eigen getypte Anders-toelichting (niet Socevs vraag) voor de doorgeefregel
     upload: kaart && kaart.upload ? kaart.upload : undefined,   // wv1343: scankaart geeft Socev de scan mee (kopie)
     tekst: kaart && kaart.regels ? kaart.regels.knop : (keuze === 'eigen' ? '✓ ' + eigen.tekst : keuze === 'ja' ? (doorbouw ? '✓ Ja, en bouw door' : '✓ Ja') + (gevoeligJa ? ' (vingerafdruk)' : '') : keuze === 'nee' ? (kaart && kaart.stop ? '■ Stop' : '✗ Nee') : '✎ Anders: ' + toel) + ' — op de vraag: ' + vz });
   if (!st.job_id) {
