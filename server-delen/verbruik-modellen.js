@@ -26,11 +26,15 @@ const APP_MODEL_KEUZES = {
     { id: 'claude-haiku-4-5-20251001', naam: 'Haiku 4.5', noot: 'vorige versie' },
   ],
   codex: [
-    { id: 'gpt-5.6-sol', naam: 'GPT-5.6 Sol', noot: 'dagelijks op de Codex-stand' },
-    { id: 'gpt-6-astra', naam: 'GPT-6 Astra', noot: 'zwaarst; plannen en reviews' },
+    // wv4839 (16-12): met codex-cli 0.177.4 gaven gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra en gpt-6-luna elk een geslaagde
+    // proefbeurt via POST /run (wv138-route); gpt-6-astra en gpt-5.6-sol antwoordden ook nog en blijven als vorige versie.
+    // gpt-5.6-terra en gpt-5.6-luna zijn eruit (opgevolgd door 6.1 Terra en 6 Luna).
+    { id: 'gpt-6.2-sol', naam: 'GPT-6.2 Sol', noot: 'dagelijks op de Codex-stand' },
+    { id: 'gpt-6.3-astra', naam: 'GPT-6.3 Astra', noot: 'zwaarst; plannen en reviews' },
     { id: 'gpt-6.1-terra', naam: 'GPT-6.1 Terra', noot: 'sneller, scherp geprijsd' },   // wv2078: codex exec -m gpt-6.1-terra antwoordde 31-10
-    { id: 'gpt-5.6-terra', naam: 'GPT-5.6 Terra', noot: 'sneller (vorige versie)' },
-    { id: 'gpt-5.6-luna', naam: 'GPT-5.6 Luna', noot: 'snelst' },
+    { id: 'gpt-6-luna', naam: 'GPT-6 Luna', noot: 'snelst' },
+    { id: 'gpt-6-astra', naam: 'GPT-6 Astra', noot: 'vorige versie' },
+    { id: 'gpt-5.6-sol', naam: 'GPT-5.6 Sol', noot: 'vorige versie' },
   ],
   gemini: [
     // wv4837 (15-12): agy 1.5.30 kent alleen nog Gemini 4 (neon/carbon/hydrogen); gemini-3.8-flash-high en gemini-3.1-pro-high

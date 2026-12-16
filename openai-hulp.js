@@ -43,6 +43,11 @@ const PRIJZEN = {
   // wv2078: gelezen 31-10-2026 op developers.openai.com/api/docs/pricing (Standard en Batch, korte én lange context > 272k; schrijven = 12h write)
   'gpt-6.1-terra': { in: 1, cache: 0.05, schrijf: 2.5, uit: 5, b_in: 0.5, b_cache: 0.025, b_schrijf: 1.25, b_uit: 2.5, datum: '2026-10-31',
     lang_p: { in: 2, cache: 0.1, schrijf: 5, uit: 7.5, b_in: 1, b_cache: 0.05, b_schrijf: 2.5, b_uit: 3.75 } },
+  // wv4839: gelezen 16-12-2026 op developers.openai.com/api/docs/pricing(.md), tabellen Standard en Batch, kort en lang (> 272k); schrijven = 12h write
+  'gpt-6.3-astra': { in: 8, cache: 0.4, schrijf: 20, uit: 40, b_in: 4, b_cache: 0.2, b_schrijf: 10, b_uit: 20, datum: '2026-12-16',
+    lang_p: { in: 16, cache: 0.8, schrijf: 40, uit: 60, b_in: 8, b_cache: 0.4, b_schrijf: 20, b_uit: 30 } },
+  'gpt-6.2-sol': { in: 2, cache: 0.1, schrijf: 5, uit: 10, b_in: 1, b_cache: 0.05, b_schrijf: 2.5, b_uit: 5, datum: '2026-12-16',
+    lang_p: { in: 4, cache: 0.2, schrijf: 10, uit: 15, b_in: 2, b_cache: 0.1, b_schrijf: 5, b_uit: 7.5 } },
   'gpt-6-astra': { in: 10, cache: 1, schrijf: 25, uit: 50, b_in: 5, b_cache: 0.5, b_schrijf: 12.5, b_uit: 25 },
   'gpt-6-sol': { in: 2, cache: 0.2, schrijf: 5, uit: 10, b_in: 1, b_cache: 0.1, b_schrijf: 2.5, b_uit: 5 },
   'gpt-6-luna': { in: 0.10, cache: 0.01, schrijf: 0.25, uit: 0.50, b_in: 0.05, b_cache: 0.005, b_schrijf: 0.125, b_uit: 0.25 },

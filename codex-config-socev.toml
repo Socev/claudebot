@@ -5,7 +5,7 @@
 
 # Standaardmodel; per beurt te overrulen met runtime.json (models.codex) of
 # een modelalias op /run. Slug geverifieerd 5-9-2026 (learn.chatgpt.com/docs/models).
-model = "gpt-6-astra"
+model = "gpt-6.3-astra"  # wv4839 16-12 (codex-cli 0.177.4); was gpt-6-astra
 
 # De container is de sandbox (zelfde redenering als claude --permission-mode
 # bypassPermissions); server.js geeft de bypass-vlag ook nog expliciet mee.

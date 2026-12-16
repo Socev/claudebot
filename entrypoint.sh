@@ -25,7 +25,7 @@ if [ ! -f "$CODEX_HOME/config.toml" ]; then
   fi
 fi
 # 4. de schakelaar: standaard Claude, geen fallback (David kiest, niet parallel).
-[ -f /opt/data/runtime.json ] || printf '{ "default": "claude", "fallback": "", "models": { "codex": "gpt-6-astra" } }\n' > /opt/data/runtime.json
+[ -f /opt/data/runtime.json ] || printf '{ "default": "claude", "fallback": "", "models": { "codex": "gpt-6.3-astra" } }\n' > /opt/data/runtime.json
 # Volume kan root-owned aangemaakt zijn; geef het aan 'claude'. Sinds wv699 niet meer `chown -R`: de thuismap van socev
 # (1002) blijft van socev (anders verliest een terugdraai van fase 2 het hoofdkanaal, Fable #7), bestanden die socev in de
 # vault maakte blijven van socev (ze hebben een ACL voor claude), en -h: een symlink wordt zelf omgezet, nooit zijn doel.

@@ -318,6 +318,7 @@ test('wv2078: cyclus zonder begin = einde min een jaar; delen van maanden; oorde
 test('wv2078: prijzen GPT-6.1 Terra (ook lange context en batch) en beeldmodellen', function () {
   const kos = H._intern.kosten;
   assert.ok(H.PRIJZEN['gpt-6.1-terra'] && H.PRIJZEN['gpt-5.6-terra']);
+  assert.ok(H.PRIJZEN['gpt-6.3-astra'].in === 8 && H.PRIJZEN['gpt-6.3-astra'].lang_p.uit === 60 && H.PRIJZEN['gpt-6.2-sol'].b_uit === 5, 'wv4839: prijzen nieuwe GPT-modellen');
   assert.strictEqual(kos('gpt-6.1-terra', { input_tokens: 2e5, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 1e5 }, output_tokens: 1e6 }, false).usd, 0.2 + 0.25 + 5);
   assert.strictEqual(kos('gpt-6.1-terra-2026-10-26', { input_tokens: 2e5, input_tokens_details: { cached_tokens: 2e5 }, output_tokens: 0 }, false).usd, 0.01);
   assert.strictEqual(kos('gpt-6.1-terra', { input_tokens: 2e5, output_tokens: 1e6 }, true).usd, 2.6);
@@ -391,7 +392,8 @@ test('server.js: route alleen met API_SECRET, op de primaire kant; vraag loopt d
   assert.ok(/uit\.openai = openaiAppRegel\(\)/.test(src), '/app/tokens');
   assert.ok(/route === 'GET \/app\/tokens\/openai' \|\| route === 'GET \/app\/tokens' \|\|/.test(src), 'dispatch /app/tokens/openai');
   assert.ok(/route === 'GET \/app\/tokens\/openai'\) \{[^]{0,200}openaiVerbruik\(\)/.test(src), 'appTokens geeft openaiVerbruik');
-  assert.ok(/terra: 'codex:gpt-6\.1-terra'/.test(src) && /id: 'gpt-6\.1-terra'/.test(src) && /id: 'gpt-5\.6-terra'/.test(src), 'alias en keuzelijst');
+  assert.ok(/terra: 'codex:gpt-6\.1-terra'/.test(src) && /id: 'gpt-6\.1-terra'/.test(src) && !/id: 'gpt-5\.6-terra'/.test(src), 'alias en keuzelijst');
+  assert.ok(/astra: 'codex:gpt-6\.3-astra'/.test(src) && /sol: 'codex:gpt-6\.2-sol'/.test(src) && /luna: 'codex:gpt-6-luna'/.test(src) && /id: 'gpt-6\.3-astra'/.test(src) && /id: 'gpt-6\.2-sol'/.test(src) && /id: 'gpt-6-luna'/.test(src) && !/id: 'gpt-5\.6-luna'/.test(src), 'wv4839: nieuwe GPT-keuzes');
   const n = await nepApi();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oai-srv-'));
   fs.writeFileSync(path.join(dir, 'openai.json'), JSON.stringify({ aan: true }));

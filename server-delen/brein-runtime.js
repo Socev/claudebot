@@ -9,7 +9,7 @@ module.exports = function maak(S) {
 // Eén pod, drie CLI's (claude, codex, agy), één schakelaar. De keuze per beurt komt, in deze
 // volgorde, uit: (1) body.runtime, (2) een modelalias met voorvoegsel,
 // (3) runtime.json op het volume (de maandstand), (4) 'claude'.
-// runtime.json: { "default": "claude", "fallback": "", "models": { "codex": "gpt-6-astra" } }
+// runtime.json: { "default": "claude", "fallback": "", "models": { "codex": "gpt-6.3-astra" } }
 // 'fallback' staat standaard LEEG: David wil kiezen, niet parallel draaien.
 // Staat hij gevuld, dan neemt het andere brein een beurt over als het eerste
 // een limietfout geeft - zonder sessiegeheugen, met één regel uitleg vooraf.

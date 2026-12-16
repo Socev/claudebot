@@ -13,10 +13,10 @@ const MODEL_ALIASSEN = {
   // meteen de Codex-runtime; wat achter de dubbele punt staat is het model
   // (leeg = de standaard uit runtime.json of config.toml). Zo kan een workflow
   // of David zeggen "model: astra" zonder apart runtime: codex mee te geven.
-  astra: 'codex:gpt-6-astra',   // zwaarste: plannen, reviews (slugs: learn.chatgpt.com/docs/models, 5-9-2026)
-  sol: 'codex:gpt-5.6-sol',     // dagelijks brein op de Codex-stand (tegenhanger van Opus)
+  astra: 'codex:gpt-6.3-astra', // zwaarste: plannen, reviews (wv4839 16-12: was gpt-6-astra; vereist codex-cli >= 0.166)
+  sol: 'codex:gpt-6.2-sol',     // dagelijks brein op de Codex-stand (tegenhanger van Opus; wv4839 16-12: was gpt-5.6-sol)
   terra: 'codex:gpt-6.1-terra', // sneller, goedkoper in het venster (wv2078, David 31-10: GPT-6.1 Terra; gpt-5.6-terra blijft kiesbaar)
-  luna: 'codex:gpt-5.6-luna',   // snelste
+  luna: 'codex:gpt-6-luna',     // snelste (wv4839 16-12: was gpt-5.6-luna)
   codex: 'codex:',
   claude: 'claude:',
   // Derde brein (27-9-2026): Gemini via de Antigravity CLI ('agy'). Het model-id draagt zelf het
