@@ -169,8 +169,8 @@ async function teLezenSmal(d) {
     return { status: 200, j: { ok: true, punt: Object.assign(kop(p), { tekst: String(p.bericht || ''), afgekapt: !!p.afgekapt }) } };
   }
   const lijst = punten.slice(0, TEL_TELEZEN_SMAL_MAX).map(function (p) {
-    const vol = String(p.bericht || '');
-    return Object.assign(kop(p), { tekst: telTeLezenTekst(p), ingekort: !!p.afgekapt || appSpreektekst(vol).length > TEL_TELEZEN_TEKENS });
+    const t = telTeLezenTekst(p);   // knipt bij "Verder in de app:", op ± 1.500 tekens of bij de grens van Te lezen, en zegt dat dan op de laatste regel
+    return Object.assign(kop(p), { tekst: t, ingekort: /\nDe rest staat in de app\.$/.test(t) });
   });
   return { status: 200, j: { ok: true, open: punten.length, punten: lijst, meer: Math.max(0, punten.length - lijst.length), bijgewerkt: new Date().toISOString() } };
 }

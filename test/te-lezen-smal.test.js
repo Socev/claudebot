@@ -52,6 +52,7 @@ test('/smal/te-lezen: open punten zoals Onderweg, titel + voorleestekst, Moet ie
   assert.strictEqual(a.titel, 'Socev zocht het uit');
   assert.ok(/^Socev zocht het uit\nKort rapport\.\nDe rest staat in de app\.$/.test(a.tekst), 'tot "Verder in de app", zonder opmaak: ' + JSON.stringify(a.tekst));
   assert.strictEqual(a.bestanden, 1);
+  assert.strictEqual(a.ingekort, true, 'geknipt bij "Verder in de app" telt als ingekort (Codex MOET 1)');
   assert.strictEqual(a.merk, 'probeer');
   assert.strictEqual(b.titel, 'Antwoord op: Wat staat er morgen?');
   assert.strictEqual(b.ingekort, true);
