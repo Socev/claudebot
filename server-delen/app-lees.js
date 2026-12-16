@@ -26,6 +26,7 @@ module.exports = function maak(S) {
   // Het vaste leesapparaat: geen echt apparaat (id kan nooit in het register staan: dat zijn 16 hex), soort 'reist' zoals Davids telefoon
   // (geen vaste plek, dus geen invoerslot en geen plekregels), en in de audit van de app herkenbaar als socev-lezer.
   const APP_LEZER = Object.freeze({ id: 'socev-lezer', naam: 'Socev (alleen lezen)', soort: 'reist', vaste_plek: null, actief: true });
+  const appLezer = APP_LEZER;
 
   // Witte lijst: scherm → pad, en (deel) welke vervolgpaden onder dat pad mogen; alleenDeel = het kale pad is geen route.
   // Nieuw scherm = één regel. Alleen GET-routes zonder schrijfwerk (nagemeten in wv4856: geen appGezien/bewaar/schrijf in de handler).
@@ -155,7 +156,8 @@ module.exports = function maak(S) {
     const req = nepReq(w.pad, !!w.r.nietGezien), res = nepRes();
     const klaar = new Promise(function (ok) {
       let af = false;
-      const t = setTimeout(function () { if (!af) { af = true; ok(null); } }, APP_LEES_TIJD_MS);
+      // Codex ZOU 1: bij de tijdgrens ook het verzoek en de response afbreken (een bron die erin pipet, stopt dan ook)
+      const t = setTimeout(function () { if (!af) { af = true; try { res.destroy(new Error('app-lees tijdgrens')); req.destroy(); } catch (e) {} ok(null); } }, APP_LEES_TIJD_MS);
       res.on('finish', function () { if (!af) { af = true; clearTimeout(t); ok(res._uitkomst()); } });
       res.on('error', function () { if (!af) { af = true; clearTimeout(t); ok(null); } });
     });
@@ -182,5 +184,5 @@ module.exports = function maak(S) {
     return { status: 200, j: uit };
   }
 
-  return { APP_LEES_SCHERMEN, APP_LEES_NOOIT, APP_LEZER, appInternLeesMag, appIsInternLees, appLeesPad, appLeesSmal, appLezer: APP_LEZER, appLezerSessie };
+  return { APP_LEES_SCHERMEN, APP_LEES_NOOIT, APP_LEZER, appInternLeesMag, appIsInternLees, appLeesPad, appLeesSmal, appLezer, appLezerSessie };
 };

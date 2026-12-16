@@ -105,7 +105,7 @@ nep.listen(0, '127.0.0.1', async () => {
     const b = await smal({ scherm: 'bestanden' });
     toets('L3 bestanden: 200, json met items (leeg in de proef)', b.s === 200 && b.j.ok && b.j.soort === 'json' && Array.isArray(b.j.json.items) && b.j.json.nu_ms === undefined, b.t.slice(0, 300));
     const g = await smal({ scherm: 'gesprek', deel: 'machinekamer' });
-    toets('L4 gesprek machinekamer: door de poort', g.s === 200 && g.j && [401, 403].indexOf(g.j.status) < 0, g.t.slice(0, 300));
+    toets('L4 gesprek machinekamer: 200 met items (Codex ZOU 2)', g.s === 200 && g.j && g.j.status === 200 && g.j.json && Array.isArray(g.j.json.items), g.t.slice(0, 300));
     const f1 = await smal({ scherm: 'sleutels' }), f2 = await smal({ scherm: 'rapport', deel: '../x' }), f3 = await smal({ scherm: 'rapport' }), f4 = await smal({ scherm: 'tabula', deel: 'blad/x/../../sleutels' });
     toets('L5 onbekend scherm (sleutels) / fout deel / deel ontbreekt: 400', f1.s === 400 && f2.s === 400 && f3.s === 400 && f4.s === 400, [f1.s, f2.s, f3.s, f4.s].join(','));
     const r404 = await smal({ scherm: 'rapport', deel: '0123456789abcdef' });
