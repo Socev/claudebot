@@ -613,22 +613,26 @@ function maak(opt) {
   // te lezen is (link, map weg) telt als onleesbaar (grens, nooit "niets gevonden"); een register dat er niet is, telt niet.
   function registerRegels(gr) {
     const uit = [];
-    let onleesbaar = false;
+    let onleesbaar = false, afgekapt = false;
     REGISTERS.forEach(function (pad) {
       let st = null;
-      try { st = fs.lstatSync(path.join(VAULT, pad)); } catch (e) { return; }
+      try { st = fs.lstatSync(path.join(VAULT, pad)); } catch (e) {
+        if (e && e.code === 'ENOENT') return;   // Codex MOET 1: alleen "bestaat niet" telt niet; EACCES of I/O = onleesbaar
+        onleesbaar = true; fout('zoek-snel-register', e); return;
+      }
       let t = null;
       try { t = st.isFile() ? VV.lees(path.join(VAULT, pad)) : null; } catch (e) { t = null; }
       if (typeof t !== 'string') { onleesbaar = true; fout('zoek-snel-register', new Error('register onleesbaar: ' + pad)); return; }
       let n = 0;
-      t.slice(0, 200000).split('\n').some(function (r, i) {
+      if (t.length > 1000000) afgekapt = true;   // Codex MOET 2: een afgekapt register is een grens, nooit stil
+      t.slice(0, 1000000).split('\n').some(function (r, i) {
         r = r.replace(/\r$/, '');
         if (!gr.some(function (g) { return raakt(r, g); })) return false;
         uit.push({ pad: pad, nr: i + 1, tekst: r });
         return ++n >= GREP_PER_BESTAND;
       });
     });
-    return { regels: uit, onleesbaar: onleesbaar };
+    return { regels: uit, onleesbaar: onleesbaar, afgekapt: afgekapt };
   }
 
   function grep(gr) {
@@ -670,7 +674,7 @@ function maak(opt) {
         const reg = registerRegels(gr);
         reg.regels.forEach(function (r) { regels.push(r); });
         // wv3423 (B80): exit 2 = grep kon iets niet lezen (map of bestand); telt als grens, nooit als "niets gevonden"
-        klaar({ regels: regels, afgekapt: te, code: code, onleesbaar: LW.grepOnleesbaar(code) || reg.onleesbaar, wortels: wortels.map(function (w) { return w.wortel; }) });
+        klaar({ regels: regels, afgekapt: te || reg.afgekapt, code: code, onleesbaar: LW.grepOnleesbaar(code) || reg.onleesbaar, wortels: wortels.map(function (w) { return w.wortel; }) });
       });
     });
   }
