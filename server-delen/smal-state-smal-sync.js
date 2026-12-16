@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
+  const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
@@ -282,6 +282,15 @@ async function smalActie(actie, d, wie) {
     if (!signalLezen) return { status: 404, j: { ok: false, fout: 'signal-lezen.js zit niet in deze release' } };
     const u = await signalLezen.actie(d);
     schrijfLog(S.nu() + ' signal-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), soort: u.soort || undefined, dagen: u.dagen, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
+    return { status: u.ok ? 200 : 400, j: u };
+  }
+  if (actie === 'teams' || actie === 'drive') {
+    // wv4857: Teams (eigen databank) en Davids privé-Drive (rclone) lezen vanuit het gesprek; logica en grenzen in teams-lezen.js / drive-lezen.js.
+    // Leeslog zonder inhoud, zoekwoord, gespreknaam, map of bestandsnaam.
+    const m = actie === 'teams' ? teamsLezen : driveLezen;
+    if (!m) return { status: 404, j: { ok: false, fout: actie + '-lezen.js zit niet in deze release' } };
+    const u = await m.actie(d);
+    schrijfLog(S.nu() + ' ' + actie + '-lezen ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), ok: u.ok, aantal: u.aantal, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.ok ? 200 : 400, j: u };
   }
   if (actie === 'locatie') {

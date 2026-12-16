@@ -21,7 +21,8 @@ const SESSIE_ROUTES = {
   'agenda-wachter': ['wachter-kaart', 'wachter-correcties'],
   'vault-concierge': ['state:concierge', 'sync-fouten'],
   'cijfer-meester': ['zorgdata'],                     // app-kanaal
-  'cijfermeester': ['zorgdata']                       // @cijfermeester_bot
+  'cijfermeester': ['zorgdata'],                      // @cijfermeester_bot
+  '40687': ['zorgdata']                               // wv4857: hoofdkanaal (Socev in gesprek met David) leest de Cijfer-Meester-databank (alleen zd_lezer)
 };
 const BEURTPAS_BESTAND = 'beurtpas';                  // in de jobmap, naast in/ en out/ (wachter-state.py en zd.py: dirname(OUTDIR))
 function beurtpasVoor(jobId, chatId) { return SECRET ? crypto.createHmac('sha256', SECRET).update('wv1030-beurtpas|' + jobId + '|' + chatId).digest('hex') : ''; }

@@ -46,6 +46,18 @@ const signalLezen = (function () {
   if (!fs.existsSync(p)) return null;
   try { return require(p).maak({ sql: eindjesSql }); } catch (e) { logError('signal-lezen', e); return null; }
 })();
+// wv4857: Teams lezen vanuit het gesprek (POST /smal/teams), alleen SELECT via eindjesSql; Davids privé-Drive lezen (POST /smal/drive) via de
+// bestaande rclone-koppeling, alleen lsjson/query/copyid naar een eigen tijdelijke map (zie drive-lezen.js).
+const teamsLezen = (function () {
+  const p = path.join(__dirname, 'teams-lezen.js');
+  if (!fs.existsSync(p)) return null;
+  try { return require(p).maak({ sql: eindjesSql }); } catch (e) { logError('teams-lezen', e); return null; }
+})();
+const driveLezen = (function () {
+  const p = path.join(__dirname, 'drive-lezen.js');
+  if (!fs.existsSync(p)) return null;
+  try { const m = require(p); return m.maak(m.podIo()); } catch (e) { logError('drive-lezen', e); return null; }
+})();
 const openEindjes = (function () {
   const p = path.join(__dirname, 'open-eindjes.js');
   if (!fs.existsSync(p)) return null;
@@ -87,5 +99,5 @@ async function eindjesTik() {
   try { await openEindjes.kaartStap(); } catch (e) { logError('open-eindjes-kaart', e); } finally { eindjesTikBezig = false; }
 }
 if (openEindjes && SERVER_ECHT) { setInterval(function () { eindjesTik(); }, 60000).unref(); }
-  return { eindjesSql, locatieLezen, openEindjes, openEindjesInfo, signalLezen };
+  return { driveLezen, eindjesSql, locatieLezen, openEindjes, openEindjesInfo, signalLezen, teamsLezen };
 };
