@@ -59,7 +59,7 @@ jobs:
           if echo "$C" | grep -nE "[\"'\`]POST[\"'\`]" | grep -vE "methode === 'POST'|'/v1/session-server'"; then echo "::error::POST buiten /v1/session-server"; exit 1; fi
           if [ "$(echo "$C" | grep -c "roep(ctx, 'POST'")" != "1" ]; then echo "::error::meer dan één POST-aanroep in bunq-lezer.js"; exit 1; fi
           # één netwerkaanroep, en die gaat altijd eerst door padToets
-          if [ "$(echo "$C" | grep -cE "\bfetch\(")" != "1" ] || ! echo "$C" | grep -qE "const url = padToets\(methode, padQuery"; then echo "::error::fetch buiten roep() of zonder padToets"; exit 1; fi
+          if [ "$(echo "$C" | grep -cE "\bfetch\(")" != "1" ] || ! grep -qE "const url = padToets\(methode, padQuery" <<< "$C"; then echo "::error::fetch buiten roep() of zonder padToets"; exit 1; fi
           if echo "$C" | grep -nE "\b(http|https|net|tls|undici)\b'\)|require\('(node:)?(http|https|net|tls|child_process)'" ; then echo "::error::bunq-lezer.js mag geen eigen netwerk- of procesmodules laden"; exit 1; fi
           echo "bunq-lezer.js: alleen lezen."
 
@@ -102,7 +102,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           C=$(grep -vE '^\s*(\*|//)' paypal-zakelijk-lezer.js)
-          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! echo "$C" | grep -qE "const url = padToets\(methode, padQuery\);"; then echo "::error::fetch buiten roep() of zonder padToets"; exit 1; fi
+          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! grep -qE "const url = padToets\(methode, padQuery\);" <<< "$C"; then echo "::error::fetch buiten roep() of zonder padToets"; exit 1; fi
           if echo "$C" | grep -nE "require\(|process\.|child_process|import\("; then echo "::error::paypal-zakelijk-lezer.js laadt een module of leest process"; exit 1; fi
           if echo "$C" | grep -oE "['\"\`]/v[0-9]/[^'\"\`]*['\"\`]" | sort -u | grep -vxE "'/v1/oauth2/token'|'/v1/reporting/transactions'"; then echo "::error::paypal-zakelijk-lezer.js kent een ander PayPal-pad"; exit 1; fi
           F=$(grep -vE '^\s*(\*|//)' facturen-paypal.js)
@@ -122,11 +122,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           C=$(grep -vE '^\s*(\*|//)' homey.js)
-          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! echo "$C" | grep -qE "const doel = verzoekToets\('POST', BASIS \+ pad, o\.rpc\);" || ! echo "$C" | grep -qE "redirect: 'error'"; then echo "::error::fetch buiten roep(), zonder verzoekToets of met redirects"; exit 1; fi
-          if ! echo "$C" | grep -qE "^const METHODEN = new Set\(\['initialize', 'notifications/initialized', 'tools/list', 'tools/call'\]\);$"; then echo "::error::homey.js: MCP-methoden buiten initialize/tools/list/tools/call"; exit 1; fi
-          if ! echo "$C" | grep -qE "^const LEESLIJST = Object\.freeze\(\['list_devices', 'get_insights_log_entries_number'\]\);$" || ! echo "$C" | grep -qE "^const RESOLUTIE = 'lastHour';$" || ! echo "$C" | grep -qF "  if (rpc.method === 'tools/call') { if (flowModus && rpc.params && FLOW_SCHRIJFLIJST.indexOf(rpc.params.name) >= 0) flowToets(rpc.params); else leesToets(rpc.params); }"; then echo "::error::homey.js: tools/call zonder de vaste leeslijst"; exit 1; fi
+          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! grep -qE "const doel = verzoekToets\('POST', BASIS \+ pad, o\.rpc\);" <<< "$C" || ! grep -qE "redirect: 'error'" <<< "$C"; then echo "::error::fetch buiten roep(), zonder verzoekToets of met redirects"; exit 1; fi
+          if ! grep -qE "^const METHODEN = new Set\(\['initialize', 'notifications/initialized', 'tools/list', 'tools/call'\]\);$" <<< "$C"; then echo "::error::homey.js: MCP-methoden buiten initialize/tools/list/tools/call"; exit 1; fi
+          if ! grep -qE "^const LEESLIJST = Object\.freeze\(\['list_devices', 'get_insights_log_entries_number'\]\);$" <<< "$C" || ! grep -qE "^const RESOLUTIE = 'lastHour';$" <<< "$C" || ! grep -qF "  if (rpc.method === 'tools/call') { if (flowModus && rpc.params && FLOW_SCHRIJFLIJST.indexOf(rpc.params.name) >= 0) flowToets(rpc.params); else leesToets(rpc.params); }" <<< "$C"; then echo "::error::homey.js: tools/call zonder de vaste leeslijst"; exit 1; fi
           if echo "$C" | grep -nE "\b(set_devices_capabilities_values|rename_device|move_device_to_zone|set_variable|create_variable|rename_variable|start_flow|create_standard_flow|update_standard_flow|create_advanced_flow|set_mood)\b"; then echo "::error::homey.js noemt een schrijftool"; exit 1; fi
-          if ! echo "$C" | grep -qxF "const FLOW_SCHRIJFLIJST = Object.freeze(['list_homeys', 'get_advanced_flow', 'update_advanced_flow']);" || [ "$(echo "$C" | grep -c "update_advanced_flow")" != "2" ] || ! echo "$C" | grep -qxF "  if (flowModus !== 'schrijf') nee('schrijven alleen in flow-schrijf');" || ! echo "$C" | grep -qxF "  const f = flowKaartToets(a.advancedFlow, naam);"; then echo "::error::homey.js: update_advanced_flow buiten flowToets/flow-schrijf"; exit 1; fi
+          if ! grep -qxF "const FLOW_SCHRIJFLIJST = Object.freeze(['list_homeys', 'get_advanced_flow', 'update_advanced_flow']);" <<< "$C" || [ "$(echo "$C" | grep -c "update_advanced_flow")" != "2" ] || ! grep -qxF "  if (flowModus !== 'schrijf') nee('schrijven alleen in flow-schrijf');" <<< "$C" || ! grep -qxF "  const f = flowKaartToets(a.advancedFlow, naam);" <<< "$C"; then echo "::error::homey.js: update_advanced_flow buiten flowToets/flow-schrijf"; exit 1; fi
           if echo "$C" | grep -nE "require\(['\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|undici)['\"]\)|import\(|process\.binding"; then echo "::error::homey.js laadt een netwerk- of procesmodule"; exit 1; fi
           if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|homey\.js$)' | xargs grep -nE "mcp\.athom\.com|api\.athom\.com" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan homey.js roept Athom aan"; exit 1; fi
           echo "homey.js: alleen lezen, plus de eigen lampflows via flowToets."
@@ -139,10 +139,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           C=$(grep -vE '^\s*(\*|//)' aireport.js)
-          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! echo "$C" | grep -qE "const doel = verzoekToets\('POST', BASIS \+ pad, o\.rpc, o\.toegelaten\);" || ! echo "$C" | grep -qE "redirect: 'error'"; then echo "::error::aireport.js: fetch buiten roep(), zonder verzoekToets of met redirects"; exit 1; fi
-          if ! echo "$C" | grep -qE "^const METHODEN = new Set\(\['initialize', 'notifications/initialized', 'tools/list', 'tools/call'\]\);$"; then echo "::error::aireport.js: MCP-methoden buiten initialize/tools/list/tools/call"; exit 1; fi
-          if ! echo "$C" | grep -qE "^  if \(rpc\.method === 'tools/call'\) leesToets\(rpc\.params, toegelaten\);$" || ! echo "$C" | grep -qE "x\.alleen_lezen === true && x\.destructief !== true\) uit\[x\.naam\]"; then echo "::error::aireport.js: tools/call zonder leeslijst + readOnlyHint"; exit 1; fi
-          if ! echo "$C" | grep -qE "^const SCOPE = 'articles:read';$" || ! echo "$C" | grep -qE "if \(!scopeOk\(j\.scope\)\) throw"; then echo "::error::aireport.js: scope niet beperkt tot articles:read"; exit 1; fi
+          if [ "$(echo "$C" | grep -cE "\bfetch\s*\(")" != "1" ] || ! grep -qE "const doel = verzoekToets\('POST', BASIS \+ pad, o\.rpc, o\.toegelaten\);" <<< "$C" || ! grep -qE "redirect: 'error'" <<< "$C"; then echo "::error::aireport.js: fetch buiten roep(), zonder verzoekToets of met redirects"; exit 1; fi
+          if ! grep -qE "^const METHODEN = new Set\(\['initialize', 'notifications/initialized', 'tools/list', 'tools/call'\]\);$" <<< "$C"; then echo "::error::aireport.js: MCP-methoden buiten initialize/tools/list/tools/call"; exit 1; fi
+          if ! grep -qE "^  if \(rpc\.method === 'tools/call'\) leesToets\(rpc\.params, toegelaten\);$" <<< "$C" || ! grep -qE "x\.alleen_lezen === true && x\.destructief !== true\) uit\[x\.naam\]" <<< "$C"; then echo "::error::aireport.js: tools/call zonder leeslijst + readOnlyHint"; exit 1; fi
+          if ! grep -qE "^const SCOPE = 'articles:read';$" <<< "$C" || ! grep -qE "if \(!scopeOk\(j\.scope\)\) throw" <<< "$C"; then echo "::error::aireport.js: scope niet beperkt tot articles:read"; exit 1; fi
           if echo "$C" | grep -nE "require\(['\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|undici)['\"]\)|import\(|process\.binding"; then echo "::error::aireport.js laadt een netwerk- of procesmodule"; exit 1; fi
           if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|aireport\.js$)' | xargs grep -nE "aireport\.nl" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan aireport.js roept AI Report aan"; exit 1; fi
           echo "aireport.js: alleen lezen."
