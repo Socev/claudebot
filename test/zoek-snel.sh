@@ -108,7 +108,7 @@ const SLEUTEL = 'sk-ant-api03-' + 'Q7x9K2m4P8r1T5v3W6y0Z'.repeat(2);
   toets('3 Sev: woordgrens (Maarsseveen niet), medewerkerpagina wel, "gelezen als" in de prompt', !/Maarsseveen/.test(p3c) && /24-08-1980/.test(p3c) && /GELEZEN ALS \(woordenlijst\): Sev → Sevilay Baructu-Aydin/.test(p3c), p3c);
   aanroepen = 0;
   const leeg = await z.zoek('Wat is de wifi-code van de camper');
-  toets('3 geen treffers: geen modelaanroep, melding "niets gevonden" met de doorzochte delen (wv1289)', leeg.soort === 'geen' && aanroepen === 0 && /^Niets gevonden\. Ik zocht in Zakelijk en Privé \(ook notulen, gesprekken en gezondheid\), niet in ruwe bronnen/.test(leeg.melding) && leeg.dekking.paginas === 0, leeg);
+  toets('3 geen treffers: geen modelaanroep, melding "niets gevonden" met de doorzochte delen (wv1289)', leeg.soort === 'geen' && aanroepen === 0 && /^Niets gevonden\. Ik zocht in Zakelijk en Privé \(ook notulen, gesprekken en gezondheid\) en het Documentenregister, niet in ruwe bronnen/.test(leeg.melding) && leeg.dekking.paginas === 0, leeg);
   // een zoekwortel die socev door een link vervangt, wordt niet gevolgd (Fable vooraf #1)
   fs.renameSync(path.join(VAULT, '20_Prive'), path.join(VAULT, '20_Prive-echt'));
   fs.symlinkSync(path.join(W, 'buiten'), path.join(VAULT, '20_Prive'));
@@ -682,6 +682,39 @@ const SLEUTEL = 'sk-ant-api03-' + 'Q7x9K2m4P8r1T5v3W6y0Z'.repeat(2);
     bVan = () => { throw new Error('vaultzoek ontbreekt'); };
     r13 = await z13.zoek('Wat is de kleur van de zeppelinhangar');
     toets('13d betekenis-index kapot: misser blijft een misser, stand fout, geen lijst', r13.soort === 'geen' && r13.mogelijk_stand === 'fout' && (r13.mogelijk || []).length === 0, r13);
+    antwoordVan = null;
+  }
+
+  // ── 16. wv4850 (David 16-12: "Paspoortnummer David"): het Documentenregister in 00_Systeem doet mee, de rest van 00_Systeem niet ──
+  {
+    zet('00_Systeem/Documentenregister.md', ['---', 'type: register', 'updated: 2026-07-26', '---', '# Documentenregister', '',
+      '| Document | Nummer | Vervalt |', '|---|---|---|', '| Paspoort **Pietje Puk** | **XX12AB345** | 2031-10-07 |', '| ID-kaart **Klaas Vaak** | _nog aanleveren_ | 2028-05-01 |', ''].join('\n'));
+    zet('00_Systeem/Ander.md', 'Paspoort Pietje Puk ZZ99ZZ999 (systeempagina buiten bereik)\n');
+    zet('20_Prive/Familie/Pietje Puk.md', '# Pietje Puk\nPietje gaat op reis; paspoort ligt in de la.\n');
+    antwoordVan = null; aanroepen = 0;
+    const r16 = await z.zoek('Wat is het paspoortnummer van Pietje Puk');
+    const p16 = laatsteprompt ? laatsteprompt.prompt : '';
+    toets('16 paspoortnummer: register in de context, andere systeempagina niet', aanroepen === 1 && /### 00_Systeem\/Documentenregister\.md \(bijgewerkt 2026-07-26\)/.test(p16) &&
+      /XX12AB345/.test(p16) && !/ZZ99ZZ999/.test(p16), p16);
+    toets('16 registerregel met alle zoektermen gaat vóór de titelpagina', p16.indexOf('### 00_Systeem/Documentenregister.md') >= 0 &&
+      p16.indexOf('### 00_Systeem/Documentenregister.md') < p16.indexOf('### 20_Prive/Familie/Pietje Puk.md'), p16);
+    toets('16 bron-enum kent het register', laatsteprompt.schema.properties.bronnen.items.enum.indexOf('00_Systeem/Documentenregister.md') >= 0, laatsteprompt.schema.properties.bronnen.items);
+    toets('16 dekkingszin noemt het Documentenregister', /en het Documentenregister/.test(Z.meldingVoor('leeg', { paginas: 0, volledig: true }) || ''), Z.meldingVoor('leeg', { paginas: 0, volledig: true }));
+    aanroepen = 0;
+    await z.zoek('id-kaart Klaas Vaak');
+    toets('16 id-kaart: synoniem vindt de registerregel', aanroepen === 1 && /ID-kaart \*\*Klaas Vaak\*\*/.test(laatsteprompt.prompt), laatsteprompt.prompt);
+    // een register dat socev door een link vervangt: niet gevolgd, telt als onleesbaar (nooit "niets gevonden")
+    fs.writeFileSync(path.join(W, 'buiten', 'reg.md'), 'Paspoort Pietje Puk LEKT99999\n');
+    fs.renameSync(path.join(VAULT, '00_Systeem/Documentenregister.md'), path.join(VAULT, '00_Systeem/Documentenregister-echt.md'));
+    fs.symlinkSync(path.join(W, 'buiten', 'reg.md'), path.join(VAULT, '00_Systeem/Documentenregister.md'));
+    const fz = [];
+    const z16 = Z.maak({ vault: VAULT, claude: nepClaude, fout: (w) => fz.push(w) });
+    aanroepen = 0; laatsteprompt = null;
+    const r16b = await z16.zoek('Wat is het paspoortnummer van Pietje Puk');
+    toets('16 register als link: niet gevolgd, fout gemeld, geen "niets gevonden"', (!laatsteprompt || !/LEKT99999/.test(laatsteprompt.prompt)) && fz.indexOf('zoek-snel-register') >= 0 &&
+      !/^Niets gevonden/.test(r16b.melding || ''), { fz, m: r16b.melding, d: r16b.dekking });
+    fs.unlinkSync(path.join(VAULT, '00_Systeem/Documentenregister.md'));
+    fs.renameSync(path.join(VAULT, '00_Systeem/Documentenregister-echt.md'), path.join(VAULT, '00_Systeem/Documentenregister.md'));
     antwoordVan = null;
   }
 

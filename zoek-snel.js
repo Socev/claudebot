@@ -47,6 +47,11 @@ const MAX_REGELS = 40, MAX_CONTEXT = 8 * 1024, MAX_REGEL = 300, KOP_REGELS = 25,
 const MAX_BLOK_REGELS = 24, MAX_BLOK = 2048, MAX_BLOK_EERST = 800, MAX_ALINEA_REGELS = 6;
 const GREP_MS = 3000, GREP_MAX_UIT = 4 * 1024 * 1024, GREP_PER_BESTAND = 200;
 const WORTELS = ['10_Zakelijk', '20_Prive'];
+// wv4850 (David 16-12 07:27, "Paspoortnummer David" → "niet in wat ik bekeek"): losse registers buiten de wortels die Davids eigen
+// feiten dragen. Het Documentenregister (00_Systeem) is de enige plek met paspoort- en ID-nummers van het gezin; de kopieën staan in Bronnen
+// (buiten Zoek snel). Elk register wordt per beurt via vault-veilig gelezen (O_NOFOLLOW) en regel voor regel met dezelfde zoektermen als
+// grep doorzocht; geen hele map 00_Systeem (box, logboeken: ruis). Laag 2 (tekstindex) en laag 1 (feitenlijst) kennen ze niet; laag 3 wel.
+const REGISTERS = ['00_Systeem/Documentenregister.md'];
 // wv1931 (David 28-10: "Jij schermt af wat ik al heb"): Gezondheid, Gesprekken en Notulen zijn Davids eigen pagina's en horen in de snelle
 // laag. Bronnen, raw_input, Conversaties en Archief blijven erbuiten omdat het ruwe kopieën zijn van wat al op de pagina's staat
 // (snelheid en ruis, geen afscherming); Zoek breder (vault-rag) en Socev doorzoeken ze wel.
@@ -89,9 +94,16 @@ const SYNONIEM = {
   adres: ['adres', 'postcode', 'straat', 'bezoekadres', 'postadres'], postcode: ['postcode', 'adres'],
   mailadres: ['mailadres', 'e-mail', 'email', 'e-mailadres'], 'e-mailadres': ['e-mailadres', 'mailadres', 'e-mail'], email: ['email', 'e-mail', 'mailadres'],
   kenteken: ['kenteken', 'kentekens'], kentekens: ['kenteken', 'kentekens'], "auto's": ['auto'], autos: ['auto'],
-  website: ['website', 'site', 'url'], link: ['link', 'url', 'http'], agb: ['agb', 'agb-code'], 'agb-code': ['agb'], big: ['big-nummer', 'big-registratie'],
+  website: ['website', 'site', 'url'], link: ['link', 'url', 'http'], agb: ['agb', 'agb-code'], 'agb-code': ['agb'], big: ['big-nummer', 'big-registratie'], 'big-nummer': ['big-nummer', 'big-registratie', 'big'],
   bsn: ['bsn', 'burgerservicenummer'], burgerservicenummer: ['bsn', 'burgerservicenummer'], polisnummer: ['polisnummer', 'polis'],
   openingstijden: ['openingstijden', 'geopend', 'open'], werkdagen: ['werkdagen', 'werkt op', 'werkdag'],
+  // wv4850: documentnummers (Documentenregister: "Paspoort **David** | **NV…**", "ID-kaart **Cynthia**")
+  paspoort: ['paspoort', 'paspoortnummer'], paspoortnummer: ['paspoortnummer', 'paspoort'], pasnummer: ['paspoort', 'id-kaart', 'pasnummer'],
+  'id-kaart': ['id-kaart', 'identiteitskaart', 'id-bewijs'], idkaart: ['id-kaart', 'identiteitskaart'], identiteitskaart: ['identiteitskaart', 'id-kaart'],
+  'id-nummer': ['id-kaart', 'identiteitskaart', 'id-bewijs', 'paspoort'], 'id-bewijs': ['id-bewijs', 'id-kaart', 'paspoort'], id: ['id-kaart', 'id-bewijs', 'identiteitskaart'],
+  identiteitsbewijs: ['id-bewijs', 'id-kaart', 'paspoort', 'identiteitsbewijs'], legitimatie: ['id-bewijs', 'id-kaart', 'paspoort', 'legitimatie'],
+  rijbewijs: ['rijbewijs', 'rijbewijsnummer'], rijbewijsnummer: ['rijbewijsnummer', 'rijbewijs'],
+  documentnummer: ['documentnummer', 'paspoort', 'id-kaart', 'rijbewijs'],
 };
 const FEITWOORD = new Set(Object.keys(SYNONIEM).concat(['datum', 'tarief', 'kosten', 'prijs', 'nummer', 'code', 'adres', 'dagen']));
 
@@ -345,7 +357,7 @@ const MELDING = {
 // "niet gevonden"; ook zonder treffers zegt de melding welke delen van het Brein doorzocht zijn.
 const WORTEL_NAAM = { '10_Zakelijk': 'Zakelijk', '20_Prive': 'Privé' };
 const BLOK_DICHT = /voorgesteld|wachtwoord|password|passwd|pincode|\bpin\b|token|secret|api[-_ ]?key|sleutel|credential|inloggegevens/i;
-const DOORZOCHT = 'Ik zocht in Zakelijk en Privé (ook notulen, gesprekken en gezondheid), niet in ruwe bronnen, conversaties, archief en systeempagina\'s.';
+const DOORZOCHT = 'Ik zocht in Zakelijk en Privé (ook notulen, gesprekken en gezondheid) en het Documentenregister, niet in ruwe bronnen, conversaties, archief en andere systeempagina\'s.';
 const VOLLEDIG = 'Vraag het Socev voor een volledige zoektocht.';
 const pag = function (n) { return n + (n === 1 ? ' pagina' : ' pagina\'s'); };
 function dekkingZin(d) {
@@ -372,7 +384,7 @@ function meldingVoor(soort, d) {
 const aantal = function (n, een, meer) { return n + ' ' + (n === 1 ? een : meer); };
 const PAD_OK = function (pad) {
   return typeof pad === 'string' && pad.length < 400 && /\.md$/i.test(pad) && !/(^|\/)\.\.?(\/|$)/.test(pad) && pad.indexOf('\0') < 0 &&
-    WORTELS.some(function (w) { return pad.indexOf(w + '/') === 0; });
+    (WORTELS.some(function (w) { return pad.indexOf(w + '/') === 0; }) || REGISTERS.indexOf(pad) >= 0);
 };
 // Eén regel in gewone taal over wat elke laag doorzocht (David 25-10: "zoeken en DENKEN dat je alles kreeg, is schadelijk"). l = {feitenlijst,
 // tekstindex, zoektocht}; metZoektocht = false als de melding de zoektocht al beschrijft (meldingVoor). Leeg als er niets te zeggen valt.
@@ -597,6 +609,28 @@ function maak(opt) {
     return uit;
   }
 
+  // wv4850: regels uit de registers (REGISTERS) die een zoekterm raken, in grep-vorm { pad, nr, tekst }. Een register dat bestaat maar niet
+  // te lezen is (link, map weg) telt als onleesbaar (grens, nooit "niets gevonden"); een register dat er niet is, telt niet.
+  function registerRegels(gr) {
+    const uit = [];
+    let onleesbaar = false;
+    REGISTERS.forEach(function (pad) {
+      let st = null;
+      try { st = fs.lstatSync(path.join(VAULT, pad)); } catch (e) { return; }
+      let t = null;
+      try { t = st.isFile() ? VV.lees(path.join(VAULT, pad)) : null; } catch (e) { t = null; }
+      if (typeof t !== 'string') { onleesbaar = true; fout('zoek-snel-register', new Error('register onleesbaar: ' + pad)); return; }
+      let n = 0;
+      t.slice(0, 200000).split('\n').some(function (r, i) {
+        r = r.replace(/\r$/, '');
+        if (!gr.some(function (g) { return raakt(r, g); })) return false;
+        uit.push({ pad: pad, nr: i + 1, tekst: r });
+        return ++n >= GREP_PER_BESTAND;
+      });
+    });
+    return { regels: uit, onleesbaar: onleesbaar };
+  }
+
   function grep(gr) {
     return new Promise(function (klaar) {
       const wortels = openWortels();
@@ -632,8 +666,11 @@ function maak(opt) {
           if (/(^|\/)\.\.(\/|$)/.test(pad)) return;
           regels.push({ pad: pad, nr: Number(m[3]), tekst: m[4] });
         });
+        // wv4850: de losse registers, zelfde termen (raakt = de grep-patronen in JS), hooguit GREP_PER_BESTAND regels per register
+        const reg = registerRegels(gr);
+        reg.regels.forEach(function (r) { regels.push(r); });
         // wv3423 (B80): exit 2 = grep kon iets niet lezen (map of bestand); telt als grens, nooit als "niets gevonden"
-        klaar({ regels: regels, afgekapt: te, code: code, onleesbaar: LW.grepOnleesbaar(code), wortels: wortels.map(function (w) { return w.wortel; }) });
+        klaar({ regels: regels, afgekapt: te, code: code, onleesbaar: LW.grepOnleesbaar(code) || reg.onleesbaar, wortels: wortels.map(function (w) { return w.wortel; }) });
       });
     });
   }
@@ -808,7 +845,8 @@ function maak(opt) {
         const delen = r.pad.split('/'), naam = delen[delen.length - 1].replace(/\.md$/i, ''), map = delen[delen.length - 2] || '';
         const over = gr.map(function (g) { return isVariant(naam, g) || (/^index$/i.test(naam) && isVariant(map.replace(/_/g, ' '), g)); });
         const inPad = gr.map(function (g) { return raakt(delen.join(' ').replace(/_/g, ' ').replace(/\.md$/i, ''), g); });
-        x = { pad: r.pad, regels: [], over: over, inPad: inPad, entiteit: over.some(Boolean), termen: new Set(), titel: over.some(Boolean) };
+        x = { pad: r.pad, regels: [], over: over, inPad: inPad, entiteit: over.some(Boolean), termen: new Set(), titel: over.some(Boolean),
+          register: REGISTERS.indexOf(r.pad) >= 0, regAlle: false };
         perPad.set(r.pad, x);
       }
       let n = 0, alleenPad = 0, exact = false;
@@ -818,6 +856,7 @@ function maak(opt) {
         else if (x.inPad[i]) alleenPad++;
       });
       if (!n) return;
+      if (x.register && n === gr.length) x.regAlle = true;   // wv4850: een registerregel met alle zoektermen ("Paspoort Cynthia") gaat vóór
       x.regels.push({ nr: r.nr, tekst: r.tekst, score: n * 10 + alleenPad * 6 + (x.entiteit ? 5 : 0) + (exact ? 3 : 0) });
     });
     const paginas = [];
@@ -835,7 +874,7 @@ function maak(opt) {
     const inBand = function (r) { return r.score >= beste - 10; };
     const kandidaat = paginas.filter(function (x) { return x.regels.some(inBand); });
     kandidaat.sort(function (a, b) {
-      return (b.titel ? 1 : 0) - (a.titel ? 1 : 0) || b.termen.size - a.termen.size || b.beste - a.beste || (a.pad < b.pad ? -1 : a.pad > b.pad ? 1 : 0);
+      return (b.regAlle ? 1 : 0) - (a.regAlle ? 1 : 0) || (b.titel ? 1 : 0) - (a.titel ? 1 : 0) || b.termen.size - a.termen.size || b.beste - a.beste || (a.pad < b.pad ? -1 : a.pad > b.pad ? 1 : 0);
     });
     const gekozen = kandidaat.slice(0, MAX_PAGINAS);
     const perPagina = gekozen.length > 1 ? Math.floor(MAX_CONTEXT / 2) : MAX_CONTEXT;
