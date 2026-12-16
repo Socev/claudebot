@@ -62,8 +62,8 @@ function maak(io) {
     const dagen = geheel(d.dagen, 1, MAX_DAGEN, 7);
     const max = geheel(d.max, 1, MAX_BERICHTEN, MAX_BERICHTEN);
     // de nieuwste max berichten, oud → nieuw getoond; max + 1 ophalen zodat 'afgekapt' echt is
-    let rijen = await io.sql('select t, afzender, tekst, klasse from (select ' + TIJD + ' as t, tijd, afzender, tekst, klasse from ' + T.bericht +
-      ' where conversation_id = ' + sqlTekst(k.g.id) + ' and tijd >= ' + sinds(dagen) + ' order by tijd desc, message_id desc limit ' + (max + 1) + ') x order by tijd');
+    let rijen = await io.sql('select t, afzender, tekst, klasse from (select ' + TIJD + ' as t, tijd, message_id, afzender, tekst, klasse from ' + T.bericht +
+      ' where conversation_id = ' + sqlTekst(k.g.id) + ' and tijd >= ' + sinds(dagen) + ' order by tijd desc, message_id desc limit ' + (max + 1) + ') x order by tijd, message_id');
     const afgekapt = rijen.length > max;
     if (afgekapt) rijen = rijen.slice(rijen.length - max);
     return Object.assign({ ok: true, gesprek: k.g.naam || '(geen naam)', dagen: dagen, aantal: rijen.length, afgekapt: afgekapt }, await versheid(),
