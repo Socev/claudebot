@@ -60,8 +60,10 @@ function maak(o) {
   // echte tabellen: geldigheid uit financien-advies.js, nu met 2026 als laatste jaar
   const D = require(path.resolve('financien-advies.js'));
   const echt = W.plan(D.geldigheid(), '2026-12-03', {});
-  toets('echte tabellen: op 3-12-2026 één rij voor box 2, aftrek, excessief lenen en gebruikelijk loon (zolang 2026 het laatste jaar is)',
-    D.geldigheid().every((g) => g.laatste_jaar !== 2026) || (echt.length === 1 && ['box2', 'aftrek', 'excessief_lenen', 'gebruikelijk_loon'].every((g) => echt[0].groepen.indexOf(g) >= 0)), echt);
+  // wv3437: sinds 2027 deels is ingevuld (box 2, aftrek, excessief lenen; gebruikelijk loon nog niet) precies de tabellen die op 31-12-2026 aflopen
+  const af26 = D.geldigheid().filter((g) => g.laatste_jaar === 2026).map((g) => g.groep).sort();
+  toets('echte tabellen: op 3-12-2026 één rij voor precies de tabellen met 2026 als laatste jaar, geen voor de rest',
+    af26.length ? (echt.length === 1 && JSON.stringify(echt[0].groepen.slice().sort()) === JSON.stringify(af26)) : echt.length === 0, { echt, af26 });
 
   const srv = require(require('path').resolve('test/server-bron.js')).plat(), blok = srv.slice(srv.indexOf('async function tarievenWachterTik'), srv.indexOf('async function tarievenWachterTik') + 2500);
   toets('server.js: tik elk uur alleen op de echte pod en rol primair, staat in klokken, blok via mkBlokVoor, box via ovisBoxRij',

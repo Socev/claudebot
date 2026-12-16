@@ -56,10 +56,15 @@ const ENTITEIT = /primum non nocere|tolgaarde|groenhouten|praktijkhouders|kosten
 // gemengde tegenpartijen: één naam, heel verschillende posten (review ZOU 2)
 const GEMENGD = /paypal|tikkie|bol\.?com|amazon|amzn|mollie|stripe|klarna|riverty|billink|alipay|buckaroo|adyen|pay\.nl|\bccv\b|sumup|online payment/i;
 const CREDITCARD = /\bcreditcard\b|zie rekeningoverzicht/i, CONTANT = /\bcash\b|\bcontant\b/i;
-// Box 2 (aanmerkelijk belang) per jaar: schijfgrens per persoon, laag en hoog tarief. Bron: rendement.nl en holdwise.nl, gelezen 7-11-2026
-// (de pagina van de Belastingdienst zelf niet); ontbreekt het jaar, dan geen indicatie (ontwerp § 3.5).
-const TARIEVEN = { box2: { 2025: { grens: 67804, laag: 0.245, hoog: 0.31 }, 2026: { grens: 68843, laag: 0.245, hoog: 0.31 } },
-  box2_bron: 'rendement.nl / holdwise.nl, gelezen 7-11-2026' };
+// Box 2 (aanmerkelijk belang) per jaar: schijfgrens per persoon, laag en hoog tarief. 2025/2026: rendement.nl en holdwise.nl, gelezen 7-11-2026
+// (de pagina van de Belastingdienst zelf niet). 2027 (wv3437, gelezen 16-12-2026): de wettekst zoals de Eerste Kamer hem 15-12-2026 aannam:
+// Novelle uitbreiding vermogenswinstbelasting box 3 (37 053, art. II A: 23,5 % / 29 % vanaf 1-1-2027, art. VI: 24,5 % / 31 % vanaf 2031) en
+// Belastingplan 2027 (37 022, art. XLVIIIB: geen indexatie van art. 2.12 in 2027-2031, dus de grens blijft € 68.843). 2028-2030 staan ook al
+// in de wet, maar blijven hier leeg tot de tarieven-wachter er een rij voor zet (één jaar tegelijk, zodat 'geldig tot' klopt met wat gecontroleerd is).
+// Ontbreekt het jaar, dan geen indicatie (ontwerp § 3.5).
+const TARIEVEN = { box2: { 2025: { grens: 67804, laag: 0.245, hoog: 0.31 }, 2026: { grens: 68843, laag: 0.245, hoog: 0.31 },
+  2027: { grens: 68843, laag: 0.235, hoog: 0.29 } },
+  box2_bron: '2025-2026: rendement.nl / holdwise.nl, gelezen 7-11-2026; 2027: wettekst Belastingplan 2027 (37 022) en novelle box 3 (37 053), door de Eerste Kamer aangenomen 15-12-2026 (eerstekamer.nl), gelezen 16-12-2026' };
 // de woningpagina: de eerste "Woning *.md" in 20_Prive/Huis met een taxatietabel (geen adres in de code: deze repo is openbaar)
 const D_WONING = path.join('20_Prive', 'Huis');
 const P_HOLD = path.join('10_Zakelijk', 'Holding', 'Financieel', 'Kerncijfers - HOLD.md');

@@ -22,7 +22,7 @@
 //       wel (vraag 22a/22b: betaald bij jaarruimte en bij reserveringsruimte). Staat daar beide 0: seintje "laat de jaarruimte berekenen".
 //       Is er in de tabel een nieuwer aangiftejaar dan de nieuwste tekstversie, dan geen seintje (dan zou het over een oud jaar gaan).
 //   A7  DGA-rode vlaggen uit het Holding-blok: schuld aan de eigen BV's boven de grens excessief lenen (met en zonder woninglening; of
-//       die meetelt hangt van de voorwaarden af), het geplande dividend samen met wat dat jaar al is uitgekeerd boven de 24,5 %-schijf
+//       die meetelt hangt van de voorwaarden af), het geplande dividend samen met wat dat jaar al is uitgekeerd boven de eerste schijf
 //       van box 2, de rekening-courant boven het maximum uit het contract, en het loon in de aangifte onder het normbedrag gebruikelijk
 //       loon (alleen als signaal). Een grens zonder tarief/bron voor dat jaar geeft geen vlag. Geen vlag = geen advies.
 //   A8  box 3 — alleen "laat berekenen" zolang de box 3-inventaris (beleggingen, vorderingen, schulden, rekening-courant; pagina
@@ -41,12 +41,12 @@ const OV_T = require('./financien-overzicht.js').TARIEVEN;
 const TARIEVEN = {
   spaarrente: { laag: 1.25, hoog: 1.51, op: '2026-11-07',
     bron: 'vrij opneembaar sparen: ABN AMRO 1,25 % (raisin.com, okt 2026), bunq basisrente 1,51 % (keuze.nl); niet bij de banken zelf gecontroleerd' },
-  aftrek: { 2026: 37.56, op: '2026-11-07', bron: 'maximaal aftrektarief eigen woning 2026 (Kamerantwoord; homefinance.nl, Prinsjesdag 2025); niet bij de Belastingdienst zelf gecontroleerd' },
+  aftrek: { 2026: 37.56, 2027: 38.02, op: '2026-12-16', bron: 'maximaal aftrektarief eigen woning = tarief tweede schijf box 1. 2026: 37,56 % (Kamerantwoord; homefinance.nl, Prinsjesdag 2025). 2027: 38,02 % uit de tabel van art. 2.10 Wet IB 2001 in het Belastingplan 2027 (37 022), door de Eerste Kamer aangenomen 15-12-2026 (eerstekamer.nl); nog niet bij de Belastingdienst zelf gecontroleerd' },
   depositogarantie: { grens: 100000, op: '2026-11-07', bron: 'depositogarantiestelsel (DNB): € 100.000 per persoon per bank' },
   // wv2626: box 2 uit financien-overzicht.js (één bron voor het tarief), grens per persoon
-  box2: Object.assign({ op: '2026-11-07', bron: OV_T.box2_bron + '; grens van de 24,5 %-schijf per persoon (fiscaal partners elk)' }, OV_T.box2),
-  excessief_lenen: { 2024: 500000, 2025: 500000, 2026: 500000, op: '2026-11-07',
-    bron: 'Wet excessief lenen bij eigen vennootschap: schulden van DGA en fiscaal partner samen aan de eigen BV\'s boven € 500.000 op 31-12 (SRA-advieswijzer 2026, onderneming.nl); verlaging vanaf 2027 is een voornemen; niet bij de Belastingdienst zelf gecontroleerd' },
+  box2: Object.assign({ op: '2026-12-16', bron: OV_T.box2_bron + '; grens van de eerste schijf per persoon (fiscaal partners elk)' }, OV_T.box2),
+  excessief_lenen: { 2024: 500000, 2025: 500000, 2026: 500000, 2027: 420000, op: '2026-12-16',
+    bron: 'Wet excessief lenen bij eigen vennootschap: schulden van DGA en fiscaal partner samen aan de eigen BV\'s boven de grens op 31-12. Tot en met 2026 € 500.000 (SRA-advieswijzer 2026, onderneming.nl); 2027 € 420.000 (novelle box 3, 37 053, art. II B, door de Eerste Kamer aangenomen 15-12-2026, eerstekamer.nl; daarna elk jaar € 80.000 lager tot € 100.000 in 2031)' },
   gebruikelijk_loon: { 2025: 56000, 2026: 58000, op: '2026-11-07',
     bron: 'normbedrag gebruikelijk loon DGA (SRA, dec 2025; Kamerbrief maart 2026); de echte norm kan hoger of lager zijn; niet bij de Belastingdienst zelf gecontroleerd' },
 };
@@ -99,7 +99,7 @@ const REGELS = {
     rekensom: 'geen bedrag: lijfrentepremie bij jaarruimte en bij reserveringsruimte uit de nieuwste aangifte (vraag 22a en 22b)', drempel: 'in de nieuwste aangifte beide € 0',
     reken: function (i) { return i.jaarruimte === 0 && i.reservering === 0 ? { euro_jaar: null, band: null } : null; } },
   A7: { titel: 'Holding: rode vlaggen voor de adviseur', zekerheid: 'laat toetsen', actie: 'adviseur',
-    rekensom: 'geen bedrag: ruwe cijfers naast de grens (excessief lenen, 24,5 %-schijf box 2, maximum rekening-courant, normbedrag gebruikelijk loon)',
+    rekensom: 'geen bedrag: ruwe cijfers naast de grens (excessief lenen, eerste schijf box 2, maximum rekening-courant, normbedrag gebruikelijk loon)',
     drempel: 'minstens één cijfer over zijn grens; zonder grens voor dat jaar geen vlag',
     reken: function (i) {
       const v = [];
@@ -327,7 +327,7 @@ function advies(A, a, o) {
     div.forEach(function (y) {
       br.push({ tekst: 'Dividend ' + y.jaar + ' al uitgekeerd (bruto)', waarde: eur(y.al), bron: 'DGA-reconstructie' });
       br.push({ tekst: 'Dividend ' + y.jaar + ' gepland (bruto, planning ' + dgD(y.datum) + ')', waarde: eur(y.gepland), bron: 'planning op de besluitpagina Holding' });
-      if (y.grens != null) br.push({ tekst: 'Grens 24,5 %-schijf box 2 ' + y.jaar + ' (per persoon)', waarde: eur(y.grens), bron: T.box2.bron + ' (' + T.box2.op + ')' });
+      if (y.grens != null) br.push({ tekst: 'Grens eerste schijf box 2 ' + y.jaar + ' (per persoon)', waarde: eur(y.grens), bron: T.box2.bron + ' (' + T.box2.op + ')' });
     });
     if (rcH != null && rcMax != null) {
       br.push({ tekst: 'Rekening-courant bij de Holding (reconstructie)', waarde: eur(rcH), bron: 'DGA-reconstructie' });
@@ -343,7 +343,7 @@ function advies(A, a, o) {
       deadline: vl.indexOf('box2_schijf') >= 0 && over.length ? over[0].datum : null, bronnen: br,
       zin: function () {
         const z = [];
-        if (vl.indexOf('box2_schijf') >= 0) over.forEach(function (y) { z.push('Dividend ' + y.jaar + ': al ' + eur(y.al) + ' bruto uitgekeerd en ' + eur(y.gepland) + ' gepland (planning ' + dgD(y.datum) + '); samen boven de grens van de 24,5 %-schijf (' + eur(y.grens) + ' per persoon, met een fiscaal partner telt de verdeling).'); });
+        if (vl.indexOf('box2_schijf') >= 0) over.forEach(function (y) { z.push('Dividend ' + y.jaar + ': al ' + eur(y.al) + ' bruto uitgekeerd en ' + eur(y.gepland) + ' gepland (planning ' + dgD(y.datum) + '); samen boven de grens van de eerste box 2-schijf (' + eur(y.grens) + ' per persoon, met een fiscaal partner telt de verdeling).'); });
         if (vl.indexOf('excessief_lenen') >= 0) z.push('Schuld aan de eigen BV\'s ' + eur(schuld) + ', boven de grens excessief lenen (' + eur(lg) + ' op 31-12).');
         if (vl.indexOf('excessief_lenen_met_woning') >= 0) z.push('Met de woninglening is de schuld aan de eigen BV\'s ' + eur((schuld || 0) + (wlj ? wlj.stand : 0)) + ', boven de grens excessief lenen (' + eur(lg) + '); of de woninglening meetelt hangt van de voorwaarden af.');
         if (vl.indexOf('rc_boven_maximum') >= 0) z.push('Rekening-courant ' + eur(rcH) + ', boven het maximum uit het contract (' + eur(rcMax) + ').');
