@@ -131,7 +131,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const VERSIE = 'mailman-2.18';   // wv4597: echt vanzelf weg (soort vanzelf achter config.json inbox_uit[postvak].vanzelf met Davids Ja op de bevroren lijst; Haal terug = afzender op Nooit) en regel na proefweek 5 aangescherpt (zou_versie 6); wv4769: privé-factuurmail nooit archiveren (ook niet zolang privé/zakelijk open is) en onbetaalde privéfactuur terug in de inbox (terug zoals Geen factuur); wv4745: factuurmail via Intake (INTAKE + Intake-correctie naar FACTUUR, factuur in Facturen) ook uit de inbox (archief met intake: true); wv4324: proefweek vanzelf weg voor de vierde keer aangescherpt (tariefkaart/ingangsdatum, review van een mens, agenda-antwoord, overgeslagen taak; school-apps en Google-bedrijfsprofiel als afzender) en opnieuw gestart (zou_versie 5); wv4283: Socev-labels eraf na afloop (soort opdracht_weg, achter labelset2.ids van de drie labels); wv4326: Intake-poort (config.json intake_poort; mail van Jev zonder verband → OVERIG); wv3318: proefweek vanzelf weg voor de derde keer aangescherpt (storing/hersteld, mislukt/niet geplaatst, wijziging met ingangsdatum, export/download, tegoed/cadeaukaart/punten, kosten/tarief, kenteken/gegevens, berichten van mensen via een platform; geldoverboekdiensten en school-app als afzender) en opnieuw gestart (zou_versie 4); wv2968: proefweek vanzelf weg opnieuw aangescherpt (verificatie, storing/schijf, budget/proefperiode, onderhoud, aanvraag, locatie, FW/RE, persoonlijk adres op bedrijfsdomein, beleggen/betaaldiensten/gemeente) en opnieuw gestart (zou_versie 3); wv3092: CONCEPT_KLAAR (concept van Socev in de draad; eraf als het concept weg is), achter labelset2.ids.CONCEPT_KLAAR; wv2469: proefweek vanzelf weg aangescherpt (betaal-/termijnwoorden, bank/overheid/loon/kluis-afzenders, persoonlijke adressen nooit) en opnieuw gestart (zou_versie 2); wv2548: Doktersmaten gelijk met privé achter config.json gedeeld_gelijk (tekst, Jev, labelset 2, live; nooit uitgangen/afgedaan/zaken/overstap); wv2455: proefweek 'vanzelf weg' (schaduw: zaak.zou_weg, tabel wegzet_afzender, Nooit per afzender), teller jij_open, voorwerkbron voor mailvoorwerk.js; wv2259: inbox_uit (Ecobank-meldingen en factuurmail uit de inbox na verwerking; terug bij Geen factuur); wv2218: zaakregister (Mail-laag stap 3, alleen lezen; achter config.json zaken); wv2208: Ecobank-transactiemeldingen vaste regel OVERIG (geen NIEUWSBRIEF, geen Jev); wv2196: TWIJFEL alleen intern (geen Gmail-label meer, opruimen), labels op de hele draad; wv2189: factuur alleen betalen zonder actievlag; afgedaan (actievlag weg na Davids archiveren) achter actielabel_weg; wv2036: statuslabels (factuurstap) achter statuslabels; wv2033 (B8a): labels als routering achter labelset2
+const VERSIE = 'mailman-2.19';   // wv4847: Intake-poort V4 (pdf/xml + Jev factuur >= 0,7 of bekende Facturen-afzender = verband); wv4597: echt vanzelf weg (soort vanzelf achter config.json inbox_uit[postvak].vanzelf met Davids Ja op de bevroren lijst; Haal terug = afzender op Nooit) en regel na proefweek 5 aangescherpt (zou_versie 6); wv4769: privé-factuurmail nooit archiveren (ook niet zolang privé/zakelijk open is) en onbetaalde privéfactuur terug in de inbox (terug zoals Geen factuur); wv4745: factuurmail via Intake (INTAKE + Intake-correctie naar FACTUUR, factuur in Facturen) ook uit de inbox (archief met intake: true); wv4324: proefweek vanzelf weg voor de vierde keer aangescherpt (tariefkaart/ingangsdatum, review van een mens, agenda-antwoord, overgeslagen taak; school-apps en Google-bedrijfsprofiel als afzender) en opnieuw gestart (zou_versie 5); wv4283: Socev-labels eraf na afloop (soort opdracht_weg, achter labelset2.ids van de drie labels); wv4326: Intake-poort (config.json intake_poort; mail van Jev zonder verband → OVERIG); wv3318: proefweek vanzelf weg voor de derde keer aangescherpt (storing/hersteld, mislukt/niet geplaatst, wijziging met ingangsdatum, export/download, tegoed/cadeaukaart/punten, kosten/tarief, kenteken/gegevens, berichten van mensen via een platform; geldoverboekdiensten en school-app als afzender) en opnieuw gestart (zou_versie 4); wv2968: proefweek vanzelf weg opnieuw aangescherpt (verificatie, storing/schijf, budget/proefperiode, onderhoud, aanvraag, locatie, FW/RE, persoonlijk adres op bedrijfsdomein, beleggen/betaaldiensten/gemeente) en opnieuw gestart (zou_versie 3); wv3092: CONCEPT_KLAAR (concept van Socev in de draad; eraf als het concept weg is), achter labelset2.ids.CONCEPT_KLAAR; wv2469: proefweek vanzelf weg aangescherpt (betaal-/termijnwoorden, bank/overheid/loon/kluis-afzenders, persoonlijke adressen nooit) en opnieuw gestart (zou_versie 2); wv2548: Doktersmaten gelijk met privé achter config.json gedeeld_gelijk (tekst, Jev, labelset 2, live; nooit uitgangen/afgedaan/zaken/overstap); wv2455: proefweek 'vanzelf weg' (schaduw: zaak.zou_weg, tabel wegzet_afzender, Nooit per afzender), teller jij_open, voorwerkbron voor mailvoorwerk.js; wv2259: inbox_uit (Ecobank-meldingen en factuurmail uit de inbox na verwerking; terug bij Geen factuur); wv2218: zaakregister (Mail-laag stap 3, alleen lezen; achter config.json zaken); wv2208: Ecobank-transactiemeldingen vaste regel OVERIG (geen NIEUWSBRIEF, geen Jev); wv2196: TWIJFEL alleen intern (geen Gmail-label meer, opruimen), labels op de hele draad; wv2189: factuur alleen betalen zonder actievlag; afgedaan (actievlag weg na Davids archiveren) achter actielabel_weg; wv2036: statuslabels (factuurstap) achter statuslabels; wv2033 (B8a): labels als routering achter labelset2
 const STROMEN = ['intake', 'factuur', 'info', 'twijfel'];
 const STANDEN = ['uit', 'schaduw', 'live'];
 const STANDEN_KIESBAAR = ['uit', 'schaduw'];            // live alleen via standRoute: verse vingerafdruk + live_toegestaan (B5)
@@ -514,6 +514,9 @@ function verkoopOordeel(pdfs) {
   return l.length > 0 && l.every(function (x) { return x && !x.fout && !x.overgeslagen && x.vacshing === true && x.shingrix === true; });
 }
 
+// wv4847: vanaf deze Jev-factuurkans (met pdf/xml) is een tegengehouden mail toch verband V4 (gemeten: DiscountOffice 0,81/0,83, polis 0,79;
+// de hard_in-grens van de factuurvraag is 0,85, daaronder viel zo'n bestelfactuur in twijfel en sinds de poort op OVERIG)
+const POORT_FACTUUR_GRENS = 0.7;
 // wv4326 Intake-poort: geldt alleen voor een besluit van Jev (of Twijfel omdat Jev niet mocht), nooit voor factuur, regel, draad of _AI_
 function poortGeldt(stroom, reden) {
   const r = String(reden || '');
@@ -832,7 +835,7 @@ function zouWeg(x) {
 }
 
 const K = { adresVan, naamVan, domeinVan, adressenVan, veiligeRegex, toetsVoorwaarden, regelPast, normaliseer, besluitRegels, eersteRegel, regelStroom, jevVragen,
-  jevState, leesJev, besluitJev, poortGeldt, botsing, labelPlan, zorgmail, venster, isPdfOfXml, LABELS, STROMEN, VERWERKT_LABEL, ERAF,
+  jevState, leesJev, besluitJev, poortGeldt, POORT_FACTUUR_GRENS, botsing, labelPlan, zorgmail, venster, isPdfOfXml, LABELS, STROMEN, VERWERKT_LABEL, ERAF,
   labelset2Lees, conceptLabelId, opdrachtLabelIds, OPDRACHT_LABELS, CONCEPT_LABEL, CONCEPT_POGINGEN, toetsRegelLabels, labelPlan2, alleenBetalen, ecobankMelding, DRAAD_LABELS, ERF_LABELS, DRAAD_SOORTEN, VLAG_LIJSTEN, L2_VAST, L2_OPTIONEEL, L2_REGEL, L2_ERAF, STAP_LABEL, STAP_ERAF, STAP_POGINGEN,
   authPass, verkoopKandidaat, verkoopAnkers, verkoopVelden, verkoopCenten, verkoopOordeel, VERKOOP_DOMEINEN, VERKOOP_POSTVAK, VERKOOP_LABEL,
   laagBericht, laagDraad, LAAG_VERSIE, LAGEN, LAAG_REDENEN, FACTUUR_FASEN, zouWeg, VANZELF_REDENEN, VANZELF_NIET_RE, VANZELF_VERSIE, VANZELF_NIET_AFZENDER_RE, VANZELF_VRIJ_RE, persoonAdres };
@@ -987,18 +990,23 @@ function maak(o) {
    * V3 afzender in de contacten (o.contactAdressen). Zonder verband en stand 'aan': stroom info, reden geen_verband (OVERIG in Gmail,
    * de mail blijft gewoon staan; label _AI_ haalt hem alsnog binnen). Een bron die niet te lezen is telt als verband (oude gedrag).
    * Schakelaar config.json intake_poort["<postvak>"] = uit | schaduw | aan (per ronde gelezen; terugrol = uit, zonder uitrol).
-   * besluit.poort: 'v1'|'v2'|'v3' (verband), 'fout' (bron onleesbaar), 'schaduw:<stroom>:<reden>' of 'tegen:<stroom>:<reden>'.
+   * besluit.poort: 'v1'|'v2'|'v3'|'v4' (verband), 'fout' (bron onleesbaar), 'schaduw:<stroom>:<reden>' of 'tegen:<stroom>:<reden>'.
+   * V4 (wv4847, 16-12-2026; David: "waarom staat deze mail niet in Facturen", bestelfactuur DiscountOffice): de mail heeft een pdf/xml-bijlage
+   * én Jev schat factuur >= POORT_FACTUUR_GRENS of de afzender (exact adres) stuurde al een echte factuur die in Facturen staat
+   * (o.factuurAfzender, facturen.sqlite alleen lezen). Gemeten 28-11..16-12: 6 van 73 tegengehouden mails, waarvan 4 echte facturen.
    */
   function poortStand(pv) {
     const c = config(), t = isObj(c.intake_poort) ? c.intake_poort[pv] : null;
     return t === 'aan' || t === 'schaduw' ? t : 'uit';
   }
-  function poortToets(p, m, stroom, reden, draadBekend) {
+  function poortToets(p, m, stroom, reden, draadBekend, ruw) {
     const stand = poortStand(p.id);
     if (stand === 'uit') return null;
     if (!poortGeldt(stroom, reden)) return null;
     if (draadBekend) return { poort: 'v1' };
     const adres = String(m.van_adres || '').trim().toLowerCase();
+    const bijlage = (m.bijlagen || []).some(isPdfOfXml);
+    if (bijlage && isObj(ruw) && Number(ruw.factuur) >= POORT_FACTUUR_GRENS) return { poort: 'v4' };   // wv4847
     let fout = false;
     try {
       const a = o.intakeAfzender ? o.intakeAfzender(p.id, adres) : null;
@@ -1010,14 +1018,20 @@ function maak(o) {
       if (c && c.has(adres)) return { poort: 'v3' };
       if (!c) fout = true;
     } catch (e) { fout = true; fout_('mailman-poort-contacten', e); }
+    if (bijlage) {   // wv4847: bekende Facturen-afzender met een pdf/xml-bijlage
+      try {
+        const f = o.factuurAfzender ? o.factuurAfzender(adres) : false;
+        if (f === true) return { poort: 'v4' };
+      } catch (e) { fout_('mailman-poort-factuurafzender', e); }
+    }
     if (fout) return { poort: 'fout' };
     const was = stroom + ':' + String(reden || '').slice(0, 40);
     return stand === 'aan' ? { stroom: 'info', reden: 'geen_verband', poort: 'tegen:' + was } : { poort: 'schaduw:' + was };
   }
   function fout_(w, e) { try { fout(w, e); } catch (x) { /* logboek kapot: poort gaat door */ } }
   function poortTelling(pv, dag) {
-    const r = db.prepare("SELECT COALESCE(sum(poort LIKE 'tegen:%'), 0) tegen, COALESCE(sum(poort LIKE 'schaduw:%'), 0) schaduw, COALESCE(sum(poort IN ('v1', 'v2', 'v3')), 0) verband, COALESCE(sum(poort = 'fout'), 0) fout FROM besluit WHERE postvak = ? AND besloten >= ?").get(pv, dag);
-    return { stand: poortStand(pv), tegen_7d: r.tegen, schaduw_7d: r.schaduw, verband_7d: r.verband, fout_7d: r.fout };
+    const r = db.prepare("SELECT COALESCE(sum(poort LIKE 'tegen:%'), 0) tegen, COALESCE(sum(poort LIKE 'schaduw:%'), 0) schaduw, COALESCE(sum(poort IN ('v1', 'v2', 'v3', 'v4')), 0) verband, COALESCE(sum(poort = 'v4'), 0) v4, COALESCE(sum(poort = 'fout'), 0) fout FROM besluit WHERE postvak = ? AND besloten >= ?").get(pv, dag);
+    return { stand: poortStand(pv), tegen_7d: r.tegen, schaduw_7d: r.schaduw, verband_7d: r.verband, factuur_7d: r.v4, fout_7d: r.fout };
   }
   function wijzig(wat, sleutel, oud, nieuw, door) {
     db.prepare('INSERT INTO wijziging (tijd, wat, sleutel, oud, nieuw, door) VALUES (?, ?, ?, ?, ?, ?)').run(iso(), wat, String(sleutel), oud == null ? null : JSON.stringify(oud), nieuw == null ? null : JSON.stringify(nieuw), door || null);
@@ -1324,7 +1338,7 @@ function maak(o) {
         if (b.stap === 'jev') {
           const u = besluitJev(vr, j.ruw, m, { in: p.drempel_in, uit: p.drempel_uit }); stroom = u.stroom; score = u.score; reden = u.reden;
           // wv4326 Intake-poort: draad bekend = Jev was niet aan de beurt geweest (besluitRegels), dus hier altijd false
-          const pr = poortToets(p, m, stroom, reden, false);
+          const pr = poortToets(p, m, stroom, reden, false, j.ruw);
           if (pr) { poort = pr.poort; if (pr.stroom) { stroom = pr.stroom; reden = pr.reden; } }
         }
         else { score = besluitJev(vr, j.ruw, m, { in: p.drempel_in, uit: p.drempel_uit }).score; }

@@ -127,3 +127,53 @@ test('aan: twijfel zonder Jev (marker/zorgmail) zonder verband → info; met ver
   assert.equal(rij(mm, z.id).stroom, 'info'); assert.equal(rij(mm, z.id).poort, 'tegen:twijfel:zorgmail');
   assert.equal(rij(mm, zb.id).stroom, 'twijfel'); assert.equal(rij(mm, zb.id).poort, 'v2');
 });
+
+// wv4847: bestelfactuur van een bekende leverancier viel in twijfel (Jev factuur 0,81 < hard_in 0,85) en ging zonder verband naar OVERIG
+const PDF = [{ naam: 'factuur-123.pdf', mime: 'application/pdf', grootte: 20000 }];
+const BESTEL = { factuur: 0.81, systeem: 0.95, mens: 0.02, actie: 0.79, waarde: 1.69 };
+test('aan V4: pdf + Jev factuur >= 0,7 is verband, ook van een onbekende afzender', () => {
+  const { mm } = kamer('aan');
+  const a = mail({ van: 'Winkel <verkoop@nieuw.invalid>', bijlagen: PDF });
+  draai(mm, [a], BESTEL);
+  const r = rij(mm, a.id);
+  assert.equal(r.stroom, 'twijfel'); assert.equal(r.poort, 'v4');
+  assert.ok(MM.K.POORT_FACTUUR_GRENS <= 0.79 && MM.K.POORT_FACTUUR_GRENS > 0.6);
+  const t = mm.info().postvakken.find(function (p) { return p.id === 'gmail:david'; }).intake_poort;
+  assert.equal(t.verband_7d, 1); assert.equal(t.factuur_7d, 1); assert.equal(t.tegen_7d, 0);
+});
+test('aan V4: zonder pdf/xml, of factuurkans onder de grens bij een onbekende afzender, blijft de poort dicht', () => {
+  const { mm } = kamer('aan');
+  const a = mail({ van: 'W <verkoop@nieuw.invalid>' }), b = mail({ van: 'W <verkoop@nieuw.invalid>', bijlagen: PDF });
+  draai(mm, [a], BESTEL); draai(mm, [b], Object.assign({}, BESTEL, { factuur: 0.5 }));
+  assert.equal(rij(mm, a.id).stroom, 'info'); assert.equal(rij(mm, a.id).poort, 'tegen:twijfel:score');
+  assert.equal(rij(mm, b.id).stroom, 'info'); assert.equal(rij(mm, b.id).poort, 'tegen:twijfel:score');
+});
+test('aan V4: bekende Facturen-afzender met pdf is verband (exact adres, hoofdletters maken niet uit), zonder pdf niet', () => {
+  const gevraagd = [];
+  const { mm } = kamer('aan', { factuurAfzender: function (a) { gevraagd.push(a); return a === 'klant@leverancier.invalid'; } });
+  const a = mail({ van: 'Lev <Klant@Leverancier.invalid>', bijlagen: [{ naam: 'f.xml', mime: 'text/xml', grootte: 900 }] });
+  const b = mail({ van: 'Lev <klant@leverancier.invalid>' });
+  const c = mail({ van: 'Lev <ander@leverancier.invalid>', bijlagen: PDF });
+  draai(mm, [a, b, c], TWIJFEL);
+  assert.equal(rij(mm, a.id).stroom, 'twijfel'); assert.equal(rij(mm, a.id).poort, 'v4');
+  assert.equal(rij(mm, b.id).stroom, 'info'); assert.equal(rij(mm, b.id).poort, 'tegen:twijfel:score');
+  assert.equal(rij(mm, c.id).stroom, 'info');
+  assert.ok(!gevraagd.includes('klant@leverancier.invalid') || gevraagd.filter(function (x) { return x === 'klant@leverancier.invalid'; }).length === 1, 'zonder bijlage niet gevraagd');
+});
+test('aan V4: kapotte of ontbrekende Facturen-bron = geen verband en geen fout (V2/V3 beslissen zoals vóór V4)', () => {
+  const { mm, fouten } = kamer('aan', { factuurAfzender: function () { throw new Error('kapot'); } });
+  const a = mail({ van: 'Lev <klant@leverancier.invalid>', bijlagen: PDF });
+  draai(mm, [a], TWIJFEL);
+  assert.equal(rij(mm, a.id).stroom, 'info'); assert.equal(rij(mm, a.id).poort, 'tegen:twijfel:score');
+  assert.ok(fouten.some(function (f) { return f.indexOf('mailman-poort-factuurafzender') === 0; }));
+  const { mm: mm2 } = kamer('aan', { factuurAfzender: function () { return null; } });
+  const b = mail({ van: 'Lev <klant@leverancier.invalid>', bijlagen: PDF });
+  draai(mm2, [b], TWIJFEL);
+  assert.equal(rij(mm2, b.id).poort, 'tegen:twijfel:score');
+});
+test('schaduw V4: verband telt, stroom blijft', () => {
+  const { mm } = kamer('schaduw');
+  const a = mail({ van: 'W <verkoop@nieuw.invalid>', bijlagen: PDF });
+  draai(mm, [a], BESTEL);
+  assert.equal(rij(mm, a.id).stroom, 'twijfel'); assert.equal(rij(mm, a.id).poort, 'v4');
+});

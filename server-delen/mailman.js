@@ -149,6 +149,17 @@ function mailmanFactuurVerwerkt(ids, opt) {
   for (const id of ids.slice(0, 200)) { if (!/^[0-9a-f]{12,24}$/.test(String(id))) continue; const r = q.get(String(id)); if (r) uit.set(String(id), Number(r.n) || 0); }
   return uit;
 }
+// wv4847 (Intake-poort, verband V4): stuurde dit exacte afzenderadres al eens een bericht dat in Facturen een echte factuur werd (niet alleen
+// Geen factuur)? Alle bronnen tellen (ook met de hand doorgestuurd: afzender blijft de leverancier). Alleen lezen.
+// → true | false; null zonder facturen.sqlite (MailMan telt dat niet als verband: V2/V3 beslissen dan zoals vóór V4).
+function mailmanFactuurAfzender(adres) {
+  const a = String(adres || '').trim().toLowerCase();
+  if (!a || a.indexOf('@') < 1 || a.length > 200) return false;
+  const fdb = facturenOpen();
+  if (!fdb || !fdb.db) return null;
+  return !!fdb.db.prepare("SELECT 1 FROM bericht b WHERE (lower(trim(b.afzender)) = ? OR instr(lower(b.afzender), '<' || ? || '>') > 0)"
+    + " AND EXISTS (SELECT 1 FROM factuur f WHERE (f.bericht = b.id OR f.document IN (SELECT d.id FROM document d WHERE d.bericht = b.id)) AND f.status <> 'geen_factuur') LIMIT 1").get(a, a);
+}
 // wv2259: welke van deze Gmail-berichten heeft David in Facturen helemaal op Geen factuur gezet (minstens één keer zijn knop Geen factuur,
 // audit wat = 'geen_factuur', en geen factuur meer die iets anders is)? → Set. Alleen lezen; MailMan zet zo'n mail terug in de inbox.
 function mailmanFactuurGeen(ids) {
@@ -188,7 +199,7 @@ const mailman = (function () {
   try {
     return require(p).maak({ dir: MAILMAN_DIR, fout: logError, marker: require(path.join(__dirname, 'intake', 'patientpoort.js')),
       eigenAdressen: function () { const j = intakeRouterStand(); return j && Array.isArray(j.eigen_adressen) ? j.eigen_adressen : []; },
-      intakeDraden: mailmanIntakeDraden, intakeBerichten: mailmanIntakeBerichten, intakeAfzender: mailmanIntakeAfzender, contactAdressen: mailmanContactAdressen,   // wv4326
+      intakeDraden: mailmanIntakeDraden, intakeBerichten: mailmanIntakeBerichten, intakeAfzender: mailmanIntakeAfzender, contactAdressen: mailmanContactAdressen, factuurAfzender: mailmanFactuurAfzender,   // wv4326, wv4847
       primair: function () { return rolPrimair(); }, geheimOk: berichtGeheimOk, factuurVerwerkt: mailmanFactuurVerwerkt, factuurStap: mailmanFactuurStap, factuurGeen: mailmanFactuurGeen, factuurPriveOpen: mailmanFactuurPriveOpen,   // wv4769
       // wv3092: concepten van Socev in Gmail (mailvoorwerk.js) voor CONCEPT_KLAAR; pas bij een ronde aangeroepen (mailVoorwerk staat verderop)
       // wv4105: ook de concepten die Socev op een Gmail-label (Socev/Antwoord) in de draad zette; gmailOpdracht staat verderop (TDZ bij een vroege ronde: try)
