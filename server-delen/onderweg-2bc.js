@@ -147,6 +147,33 @@ async function telTeLezenPunt(res, sl) {
   if (!p) { telWeiger(res, 404, 'dit stuk staat niet meer bij Te lezen', 'telezen weg'); return null; }
   return p;
 }
+// wv4852 (David 16-12-2026 08:31, in de auto: "Kun jij die berichtjes ter info samenvatten en hier vertellen?"): POST /smal/te-lezen voor
+// Socev (skill voor-jou-beheer/te-lezen.py). Dezelfde open punten als Onderweg voorleest (telTeLezenPunten: zonder Moet iets en zonder wat
+// David al afvinkte), alleen lezen; afvinken blijft de app. Zonder sleutel: per punt titel en de voorleestekst (± 1.500 tekens, zoals
+// Onderweg); met sleutel (t:<job>): dat ene punt met de volle tekst (tot 6.000 tekens, de grens van Te lezen zelf).
+const TEL_TELEZEN_SMAL_MAX = 40;
+async function teLezenSmal(d) {
+  d = d || {};
+  if (typeof teLezenMod === 'undefined' || !teLezenMod) return { status: 404, j: { ok: false, fout: 'Te lezen zit niet in deze versie van de pod' } };
+  const sl = d.sleutel == null || d.sleutel === '' ? '' : String(d.sleutel);
+  if (sl && !TEL_SLEUTEL_TL_RE.test(sl)) return { status: 400, j: { ok: false, fout: 'sleutel is t:<16 tekens>' } };
+  let punten;
+  try { punten = await telTeLezenPunten(); } catch (e) { logError('smal-te-lezen', e); return { status: 503, j: { ok: false, fout: 'Te lezen is nu niet te lezen' } }; }
+  const kop = function (p) {
+    return { sleutel: p.sleutel, soort: p.soort, kanaal: p.kanaal, t: p.t, titel: telTeLezenTitel(p), van: p.van || null, merk: p.merk || null,
+      mislukt: p.ok === false, bestanden: Array.isArray(p.bestanden) ? p.bestanden.length : 0 };
+  };
+  if (sl) {
+    const p = punten.find(function (x) { return x.sleutel === sl; });
+    if (!p) return { status: 404, j: { ok: false, fout: 'dit stuk staat niet (meer) bij Te lezen' } };
+    return { status: 200, j: { ok: true, punt: Object.assign(kop(p), { tekst: String(p.bericht || ''), afgekapt: !!p.afgekapt }) } };
+  }
+  const lijst = punten.slice(0, TEL_TELEZEN_SMAL_MAX).map(function (p) {
+    const vol = String(p.bericht || '');
+    return Object.assign(kop(p), { tekst: telTeLezenTekst(p), ingekort: !!p.afgekapt || appSpreektekst(vol).length > TEL_TELEZEN_TEKENS });
+  });
+  return { status: 200, j: { ok: true, open: punten.length, punten: lijst, meer: Math.max(0, punten.length - lijst.length), bijgewerkt: new Date().toISOString() } };
+}
 async function telTeLezenStem(req, res, t, sl, deelT) {
   if (!(await telOwSloten(res, t, 'telezenstem', null, 0))) return;
   if (!/^[1-9]\d?$/.test(deelT)) return telWeiger(res, 400, 'ongeldig deel', 'telezenstem deel');
@@ -242,5 +269,5 @@ function telGespeeld(req, res, t, id) {
   res._tel.stil = false;
   telStuur(res, 200, { ok: true, al: al });
 }
-  return { TEL_SNEL_MS, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, telDeel, telGespeeld, telNaSnel, telSnelApparaat, telSnelKan, telSnelStart, telTeLezenGezien, telTeLezenLijst, telTeLezenStem };
+  return { TEL_SNEL_MS, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, telDeel, telGespeeld, telNaSnel, telSnelApparaat, telSnelKan, telSnelStart, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, teLezenSmal };
 };
