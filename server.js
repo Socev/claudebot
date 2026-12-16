@@ -4736,6 +4736,10 @@ function appPassiefAntwoord(req, res, p) {
   return appStuur(res, 409, Object.assign({ ok: false, fout: 'deze kant van Socev is nu passief (Socev draait op de andere kant); even geduld' }, info));
 }
 
+// ── app-lees: verhuisd naar server-delen/app-lees.js (wv4856: Socev leest app-schermen, POST /smal/app-lees; nieuw deel, laadt het niet dan is er geen intern leesverzoek). ──
+const appLeesDeel = laadDeel('app-lees', { handleApp, logError, require, podMap: __dirname });
+const { appInternLeesMag, appIsInternLees, appLeesSmal, appLezer, appLezerSessie } = appLeesDeel;
+
 function handleApp(req, res) {
   const p = reqPath(req);
   res._log = { app: 1 };
@@ -4759,13 +4763,19 @@ function handleApp(req, res) {
   });
   if (fs.existsSync(APP_UIT)) { req.resume(); return appWeiger(res, 503, 'de app staat uit (noodstop)', 'app-uit'); }
   if (!APP_ROUTE_RE.test(p) || (req.method !== 'GET' && req.method !== 'POST')) { req.resume(); return appWeiger(res, 404, 'onbekend', 'pad/methode'); }
-  const geheim = appPoortGeheim();
-  if (!geheim) { req.resume(); return appWeiger(res, 503, 'niet ingericht', 'geen poortgeheim'); }
-  if (!appGelijk(String(req.headers['x-app-poort'] || ''), geheim)) { req.resume(); return appWeiger(res, 401, 'niet toegestaan', 'poortgeheim'); }
+  // wv4856: een intern leesverzoek van de pod zelf (POST /smal/app-lees, app-lees.js; alleen daar te maken) slaat de poort voor de
+  // buitenwereld over (poortgeheim, Access, apparaat, sessie, apparaatsleutel, algemene grens), maar alleen voor GET op de leeslijst.
+  const internLees = typeof appIsInternLees === 'function' && appIsInternLees(req) === true;
+  if (internLees && !appInternLeesMag(req.method, p)) { res._app.reden = 'app-lees: niet op de lijst'; return appWeiger(res, 403, 'niet op de leeslijst', 'app-lees lijst'); }
+  if (!internLees) {
+    const geheim = appPoortGeheim();
+    if (!geheim) { req.resume(); return appWeiger(res, 503, 'niet ingericht', 'geen poortgeheim'); }
+    if (!appGelijk(String(req.headers['x-app-poort'] || ''), geheim)) { req.resume(); return appWeiger(res, 401, 'niet toegestaan', 'poortgeheim'); }
+  }
   const cfg = appConfig();
   // wv3873: centrale passief-poort (na poortgeheim en Access, vóór grenzen, body en elke route). Na een processtart wacht hij
   // hooguit ROL_START_WACHT_MS op de eerste lezing (appRolOk), zoals /run en /agent.
-  appAccessOk(req, cfg).then(function (afwijzing) {
+  (internLees ? Promise.resolve(null) : appAccessOk(req, cfg)).then(function (afwijzing) {
     if (afwijzing) return { afwijzing: afwijzing };
     return appRolOk().then(function (primair) { return { primair: primair }; });
   }).then(function (u) {
@@ -4777,7 +4787,7 @@ function handleApp(req, res) {
     // wv804: seintje-stand heeft een eigen teller per apparaat en telt evenmin mee
     // wv3084: volgen en verversen (APP_LICHTE_ROUTES) tellen in 'licht', de rest in 'alles'
     const grensSoort = appGrensSoort(req.method, p);
-    if (grensSoort && !appTeller(grensSoort, grensSoort === 'licht' ? APP_LICHT_PER_UUR : APP_VERZOEKEN_PER_UUR, 3600000)) { req.resume(); return appWeigerGrens(res, grensSoort); }
+    if (!internLees && grensSoort && !appTeller(grensSoort, grensSoort === 'licht' ? APP_LICHT_PER_UUR : APP_VERZOEKEN_PER_UUR, 3600000)) { req.resume(); return appWeigerGrens(res, grensSoort); }
     // Upload (wv99): ruwe bytes, geen JSON; de route leest de stroom zelf. Wordt hij eerder geweigerd (geen sessie e.d.), dan
     // de rest van de stroom weggooien zodat de verbinding netjes afloopt.
     const upload = req.method === 'POST' && p.indexOf('/app/upload/') === 0;
@@ -4823,12 +4833,14 @@ function handleApp(req, res) {
           return appStuur(res, 200, { ok: true }, { sessie: null });
         }
         // Vanaf hier: alleen met een pod-sessie (vingerafdruk) op een geldig apparaat. Alleen APP_GLIJD_ROUTES verlengen hem.
-        const a = appApparaat(req, reg);
-        const s = a ? appSessie(req, a, false) : null;
+        // wv4856: intern leesverzoek = het vaste leesapparaat socev-lezer met een sessie van één verzoek (geen vingerafdruk, niet vers)
+        const a = internLees ? appLezer : appApparaat(req, reg);
+        const s = internLees ? appLezerSessie() : (a ? appSessie(req, a, false) : null);
         if (!s) return appWeiger(res, 401, 'bevestig met je vingerafdruk', a ? 'geen sessie' : 'geen apparaat');
         res._app.apparaat = a.id;
+        if (internLees && !appInternLeesMag(req.method, p)) return appWeiger(res, 403, 'niet op de leeslijst', 'app-lees lijst');   // tweede slot vlak vóór de routes
         // wv316 (§ 4.4f): apparaatsleutel. Ruwe routes tekenen de inhoudshash uit X-App-Inhoud; de route vergelijkt die na afloop.
-        if (!slotKlaar) {
+        if (!slotKlaar && !internLees) {
           const inhoud = String(req.headers['x-app-inhoud'] || '');
           const bu = appBindingCheck(req, s, ruw ? (APP_BINDING_HASH_RE.test(inhoud) ? inhoud : '-') : lichaam);
           res._app.binding = appBindingTekst(bu); res._app.bindingTel = true; res._app.bindingExtra = bu;
@@ -4840,7 +4852,7 @@ function handleApp(req, res) {
         if (mlToonAan(a.id) && !ML_TOON_ROUTES.some(function (r) { return r.test(route); })) {
           res._app.reden = 'toonmodus'; return appStuur(res, 403, { ok: false, fout: 'MemoryLane laat nu alleen herinneringen zien', toon: true });
         }
-        appHerstelVorigeWeg(reg, a);   // wv135
+        if (!internLees) appHerstelVorigeWeg(reg, a);   // wv135
         // Fase 4 (wv134): op een apparaat met een vaste plek eerst het invoerslot (op de pod, uit het eigen register; § 4.10); sinds
         // wv1931 geen BSN-masker meer op Davids invoer. Daarna verder met slotKlaar = true (apparaat en sessie opnieuw gecontroleerd).
         if (appBeheerVanafVast(route, a, d))
@@ -4854,7 +4866,7 @@ function handleApp(req, res) {
         // Verlengen pas als de schrijvende route echt lukte; een ongeldig verzoek telt niet als activiteit (Fable-review wv56 #8).
         // wv159 (Fable K5): een concept dat de app na een mislukte poging opnieuw aanbiedt (herstel) is geen activiteit van David
         // wv488 (Fable 2e ronde #1): aanwezig op een vaste plek verlengt alleen met open invoerslot (zie appAanwezig)
-        if ((APP_GLIJD_ROUTES.has(route) && !(route === 'POST /app/concept' && d.herstel === true) && !(route === 'POST /app/aanwezig' && a.soort === 'vast')) || upload || route.indexOf('POST /app/ramble/') === 0) res.on('finish', function () { if (res.statusCode < 300) appGlijd(s, a); });   // wv1969: een lopende herinnering-opname houdt de sessie open
+        if (!internLees && ((APP_GLIJD_ROUTES.has(route) && !(route === 'POST /app/concept' && d.herstel === true) && !(route === 'POST /app/aanwezig' && a.soort === 'vast')) || upload || route.indexOf('POST /app/ramble/') === 0)) res.on('finish', function () { if (res.statusCode < 300) appGlijd(s, a); });   // wv1969: een lopende herinnering-opname houdt de sessie open
         if (route === 'GET /app/apparaten') return appApparatenLijst(req, res, reg, a);
         if (route === 'POST /app/apparaat/intrekken') return appIntrekken(req, res, reg, a, s, d);
         if (route === 'POST /app/apparaat/wijzig') return appApparaatWijzig(req, res, reg, a, s, d);
@@ -8412,6 +8424,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 //   POST /smal/teams           {opdracht: gesprekken | lees (gesprek, dagen ≤ 60, max ≤ 200) | zoek (zoek, dagen ≤ 180)} -> Teams alleen lezen (wv4857; teams-lezen.js)
 //   POST /smal/drive           {opdracht: zoek (zoek, tekst?) | lijst (map?, gedeeld?) | lees (id)} -> Davids privé-Drive alleen lezen (wv4857; drive-lezen.js)
 //   POST /smal/nu              {blok?: nu | rit | thuis | werk | weekend | alles} -> het blok Nu van de app als tekst, alleen open punten (wv4833; nu-pagina.js appNuSmal)
+//   POST /smal/app-lees        {scherm, deel?} | {scherm: 'lijst'} -> een app-scherm zoals David het ziet, alleen GET op de leeslijst (wv4856; app-lees.js)
 //   POST /smal/te-lezen        {sleutel?: t:<job>} -> de open punten van Te lezen (titel + voorleestekst), of één punt met de volle tekst (wv4852; onderweg-2bc.js teLezenSmal)
 //   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
 //   POST /smal/mk-noodknop     {vraag_id? | opdracht: 'stand'} -> stopt de lopende machinekamerbeurt (wv3083; zie mkNoodknop): Socev alleen met Davids verse Ja.
@@ -8423,7 +8436,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 // machinekamer-beurten landen) en kan geen andere les vervangen (vervangt_id schakelde ook grondlessen uit). Machine- of
 // beide-lessen: box-rij in 00_Systeem/Meldingen/machinekamer.md, de machinekamer legt ze vast.
 // DEKT NIET: dezelfde uid (zie MK_SESSIES).
-const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'homey/flow': 10, publiceer: 12, 'publiceer/intrekken': 12, 'pc-klus': 3, 'pc-klus/stand': 30, 'pc-klus/stop': 12, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-opruim': 30, 'wachter-correcties': 20, 'briefing-acties': 6, afgevinkt: 30, nu: 60, 'te-lezen': 60, rooster: 60, signal: 60, locatie: 120, energie: 120, teams: 60, drive: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
+const SMAL_GRENS = { les: 30, 'vault-zoek': 120, 'fin-sql': 300, telegram: 30, bank: 60, tibber: 20, homey: 20, aireport: 60, nmbrs: 60, ah: 60, 'bandjes/voorstel': 30, 'personeelsscherm/voorstel': 20, 'ghawa/lens': 20, 'ghawa/voorstel': 60, 'sms/voorstel': 20, 'homey/flow': 10, publiceer: 12, 'publiceer/intrekken': 12, 'pc-klus': 3, 'pc-klus/stand': 30, 'pc-klus/stop': 12, 'health-opgaven': 20, osint: 60, 'manager-ronde': 6, 'harvester/kaart': 8, 'harvester/uitkomst': 120, facturen: 60, pakjes: 30, state: 120, 'sync-fouten': 10, zorgdata: 200, 'mk-noodknop': 12, beleggen: 60, vastgoed: 60, holdinglener: 60, pma: 60, mailconcept: 60, eindjes: 6, 'eindjes/oordeel': 20, 'wachter-kaart': 30, 'wachter-opruim': 30, 'wachter-correcties': 20, 'briefing-acties': 6, afgevinkt: 30, nu: 60, 'te-lezen': 60, 'app-lees': 120, rooster: 60, signal: 60, locatie: 120, energie: 120, teams: 60, drive: 60 };   // per uur (harvester/kaart ook 8 per dag, in harvester.js); één regel: test/bank-archief.sh leest hem zo
 // wv1030: state, sync-fouten en zorgdata alleen met een beurtpas (SESSIE_ROUTES) of API_SECRET
 const SMAL_ALLEEN_PAS = new Set(['state', 'sync-fouten', 'zorgdata', 'eindjes', 'eindjes/oordeel', 'wachter-kaart', 'wachter-opruim', 'wachter-correcties', 'briefing-acties']);   // wv4153: idem   // wv4506: idem   // wv4124: wachter-kaart idem   // wv4007: eindjes alleen beurtpas of API_SECRET   // per uur (harvester/kaart ook 8 per dag, in harvester.js)
 const smalTellers = {};
@@ -8497,7 +8510,7 @@ async function smalCf(url, body, tok) {   // wv2738: tok = ander token (MemoryLa
   return { status: r.status, j: j };
 }
 // ── smal-state-smal-sync: verhuisd naar server-delen/smal-state-smal-sync.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const smalStateSmalSyncDeel = laadDeel('smal-state-smal-sync', { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten, get AIREPORT_POD() { return AIREPORT_POD; }, get HOMEY_POD() { return HOMEY_POD; }, get agentsReg() { return agentsReg; }, get ahSmal() { return ahSmal; }, get afgevinktSmal() { return afgevinktSmal; }, get appNuSmal() { return appNuSmal; }, get teLezenSmal() { return teLezenSmal; }, get bankSmal() { return bankSmal; }, get energieLezen() { return energieLezen; }, get finLeesCache() { return finLeesCache; }, set finLeesCache(v) { finLeesCache = v; }, get healthOpgaven() { return healthOpgaven; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get tibberSmal() { return tibberSmal; }, require, podMap: __dirname });
+const smalStateSmalSyncDeel = laadDeel('smal-state-smal-sync', { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten, get AIREPORT_POD() { return AIREPORT_POD; }, get HOMEY_POD() { return HOMEY_POD; }, get agentsReg() { return agentsReg; }, get ahSmal() { return ahSmal; }, get afgevinktSmal() { return afgevinktSmal; }, get appNuSmal() { return appNuSmal; }, get teLezenSmal() { return teLezenSmal; }, get appLeesSmal() { return appLeesSmal; }, get bankSmal() { return bankSmal; }, get energieLezen() { return energieLezen; }, get finLeesCache() { return finLeesCache; }, set finLeesCache(v) { finLeesCache = v; }, get healthOpgaven() { return healthOpgaven; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get tibberSmal() { return tibberSmal; }, require, podMap: __dirname });
 const { smalDollar, smalRoute, smalSbQuery } = smalStateSmalSyncDeel;
 // wv4818 (David 15-12-2026 "afgevinkt moet van de lijst af"): /smal/afgevinkt — wat David zelf in de app op Gedaan zette (Voor jou,
 // lijstje, ochtendbericht), voor nakijk.py vóór het ochtendbericht. Alleen lezen; uitleg in afgevinkt.js. Socev-sleutel mag (zoals rooster).
