@@ -1236,6 +1236,17 @@ function nagebeld(f, wie, wanneer) {
 
 // ───────────────────────────── het besliskader (§ 4.5) ─────────────────────────────
 
+// David 16-12-2026 (OVIS Code): "Stripe stuurt vaak in 1 mail zowel een Receipt als een Invoice … alleen de Invoice aanbieden." Stripe (ook
+// onder een eigen domein, zoals Netlify en Anthropic) hangt de factuur als Invoice-<nr>.pdf en het betaalbewijs als Receipt-<nr>.pdf aan
+// dezelfde mail. Gemeten 16-12 op de echte db: 7 mails met dat paar; David koos elk Receipt met de hand en stuurde twee keer het Receipt door
+// (een keer zonder de Invoice). Regel: zit er in één bericht naast een Receipt-bestand ook een Invoice-bestand, dan is het Receipt geen
+// factuur (zichtbaar onder Geen factuur, "toch factuur" kan). Een Receipt zonder Invoice in de mail blijft gewoon in Beoordelen.
+const ONTVANGST_NAAM = /^receipt[-_ ][\w.-]*\.pdf$/i;
+const FACTUUR_NAAM_STRIPE = /^invoice[-_ ][\w.-]*\.pdf$/i;
+function ontvangstbewijsNaastFactuur(naam, alleNamen) {
+  return ONTVANGST_NAAM.test(String(naam || '')) && alleNamen.some((n) => FACTUUR_NAAM_STRIPE.test(String(n || '')));
+}
+
 // invoer: { bericht: {message_id, afzender, onderwerp} | null, documenten: [{ sha256, naam, mime, tekst?, tekstlaag?, ubl_xml?,
 //           patientkenmerk_koerier?, model_kandidaat?, ocr_tekst?, ingebed_tekst? }] }
 // model_kandidaat staat per document (B4, PDF via Claude): een mail met twee facturen krijgt per factuur zijn eigen kandidaat.
@@ -1247,6 +1258,7 @@ function beslisBericht(invoer, ctx) {
   ctx = ctx || {};
   const bericht = invoer.bericht || null;
   const docs = [], docUit = [], signalen = [], facturen = [];
+  const alleNamen = (invoer.documenten || []).map((d) => d && d.naam);
   for (const d of invoer.documenten || []) {
     if (!/^[0-9a-f]{64}$/.test(String(d.sha256 || ''))) throw new KernFout('sha256', 'document zonder geldige sha256');
     const db = stapDubbelBestand(d.sha256, ctx);
@@ -1311,7 +1323,13 @@ function beslisBericht(invoer, ctx) {
     const se = stapEntiteit(v, scan ? '' : tekst, ctx, { leverancier: lev, model_kandidaat: mk, patientkenmerk: pk.kenmerk, steun_tekst: steunTekst, regel: rgLev ? rg : null });
     besluiten.push(...se.besluiten);
     let status = 'te_beoordelen';
-    if (di.dubbel) { status = 'dubbel'; redenen.unshift('Zelfde leverancier, nummer en bedrag als een bestaande factuur'); signalen.push({ soort: 'dubbele_factuur', factuur_document: hoofd.sha256, van: di.van }); }
+    const ontvangst = !!(g.pdf && !g.ubl && ontvangstbewijsNaastFactuur(g.pdf.naam, alleNamen));
+    if (ontvangst) {
+      status = 'geen_factuur';
+      const b = besluit('geen_factuur', 'is_factuur', 0, 'regel', 'ontvangstbewijs (Receipt) naast de Invoice in dezelfde mail; de Invoice is de factuur');
+      besluiten.push(b); redenen.unshift('Geen factuur: ' + b.toelichting);
+    }
+    if (di.dubbel && !ontvangst) { status = 'dubbel'; redenen.unshift('Zelfde leverancier, nummer en bedrag als een bestaande factuur'); signalen.push({ soort: 'dubbele_factuur', factuur_document: hoofd.sha256, van: di.van }); }
     if (status === 'te_beoordelen' && !scan && !g.ubl) {
       const gf = stapGeenFactuur(tekst, bericht, Object.assign({}, ctx, { leverancier: lev }));
       besluiten.push(...gf.besluiten);
@@ -1726,6 +1744,7 @@ function herinneringMail(m) {
 }
 
 module.exports = {
+  ontvangstbewijsNaastFactuur,
   KernFout,
   // basis
   schoon, normNaam, normNummer, decimaalNaarCenten, bedragNaarCenten, bedragenIn, leesDatum, isIsoDatum, plusDagen, dagenTussen,
