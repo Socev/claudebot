@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { appLogLees, appLogPad, appStaat, appStuur, fs, logError, schrijfLog, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_JOB_RE, APP_MELD_TABEL, APP_PORTIE_LEES, APP_PORTIE_TABEL, BP, appBewaardVan, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appKort, appMoetBericht, appN8nRijen, appN8nZend, appYmd, appYmdPlus, berichtLogTijd
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_JOB_RE, APP_MELD_TABEL, APP_PORTIE_LEES, APP_PORTIE_TABEL, BP, appBewaardVan, appBriefingDichtVersie, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appKort, appMoetBericht, appN8nRijen, appN8nZend, appYmd, appYmdPlus, berichtLogTijd
 // ── wv891: de ochtendbriefing op het Overzicht (mission control) ──
 // GET /app/briefing: het laatste briefingbericht van n8n in het hoofdkanaal (app-log hoofd.jsonl, bron briefing, niet de stille
 // 🔊-regel), als kop + hooguit vier regels platte tekst; de app toont hem alleen op zijn dag en tikt door naar het bericht (job_id).
@@ -87,8 +87,11 @@ async function appBriefingLaad() {
   let st = null;
   try { st = fs.statSync(appLogPad('hoofd')); } catch (e) { if (!(e && e.code === 'ENOENT')) logError('app-briefing', e); }
   if (!st) return null;
+  // wv4868: de afrondingstoets van Van gisteren leest actie_state (hooguit 3 s wachten); verandert die, dan het punt-model opnieuw
+  let dv = 0;
+  try { dv = typeof S.appBriefingDichtVersie === 'function' ? await S.appBriefingDichtVersie(3000) : 0; } catch (e) { logError('briefing-dicht', e); }
   const c = appStaat.briefing;
-  if (c && c.mtime === st.mtimeMs && c.size === st.size) return c.b;
+  if (c && c.mtime === st.mtimeMs && c.size === st.size && c.dv === dv) return c.b;
   let b = null;
   const l = await appLogLees('hoofd');
   // wv4161 (3C127): wordt David vóór 06:50 wakker, dan komt eerst een korte vroege versie en om 07:00 de aanvulling; samen zijn ze de
@@ -105,7 +108,7 @@ async function appBriefingLaad() {
   const stem = [];
   if (b) l.forEach(function (x) { if (x && x.soort === 'socev' && x.bron === 'briefing' && x.klasse === 'stil' && S.APP_JOB_RE.test(String(x.job_id || '')) && S.appYmd(Date.parse(x.t)) === b.dag) stem.unshift(x.job_id); });
   if (b) b.stem = stem;
-  appStaat.briefing = { mtime: st.mtimeMs, size: st.size, b: b };
+  appStaat.briefing = { mtime: st.mtimeMs, size: st.size, dv: dv, b: b };
   return b;
 }
 // wv4506: het ochtendbericht van één dag (vroege versie + aanvulling samen, zoals appBriefingLaad), of null als er die dag geen was

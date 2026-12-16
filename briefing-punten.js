@@ -216,6 +216,29 @@ function doorVan(m, dag) {
   });
   return doorSorteer(Array.from(open.values())).map(function (x) { return { tekst: x.tekst, sinds: x.sinds }; });
 }
+// wv4868 (David 16-12-2026: "Dat hebben we al gedaan. En jij hebt al 3x beloofd dat je eea zo aanpast dat je altijd controleert wat er al
+// gedaan is."): een doorgeschoven punt kwam drie ochtenden terug onder Van gisteren, terwijl David hetzelfde actiepunt (de Actie-Bewaker
+// zet elk ochtendberichtpunt als rij in actie_state) al in zijn actielijstje had afgevinkt. Afrondingstoets met vaste code: een
+// doorgeschoven punt valt weg als een actie_state-rij met status afgerond of genegeerd (Laten vallen) hetzelfde zegt (zelfde platte tekst,
+// of actieLijkt: dezelfde maat als in_lijst van wv4506) en op of na de dag van zijn eerste Later dicht ging (laatst_gecheckt, anders
+// updatedAt). Zo verbergt een oude, dichte gelijkende actie nooit een nieuw punt. rijen: [{ actie, status, laatst_gecheckt, updatedAt }].
+// Geen rijen (n8n niet te lezen) = alles blijft staan: liever één keer te veel dan stil weg.
+const DICHT_STATUS = new Set(['afgerond', 'genegeerd']);
+function zonderDicht(door, rijen) {
+  if (!Array.isArray(door) || !door.length || !Array.isArray(rijen) || !rijen.length) return door;
+  const dicht = [];
+  rijen.forEach(function (r) {
+    if (!r || !DICHT_STATUS.has(String(r.status || '')) || !r.actie) return;
+    const lg = /^\d{4}-\d{2}-\d{2}$/.test(String(r.laatst_gecheckt || '')) ? String(r.laatst_gecheckt) : String(r.updatedAt || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(lg)) return;
+    dicht.push({ p: plat(r.actie).toLowerCase(), w: actieWoorden(r.actie), dag: lg });
+  });
+  if (!dicht.length) return door;
+  return door.filter(function (d) {
+    const p = plat(d && d.tekst).toLowerCase(), w = actieWoorden(d && d.tekst), sinds = String((d && d.sinds) || '');
+    return !dicht.some(function (x) { return x.dag >= sinds && (x.p === p || actieLijkt(w, x.w)); });
+  });
+}
 // wv4158: zet de doorgeschoven punten als blok "Van gisteren" bovenaan het punt-model van vandaag: vóór de kop De drie van vandaag (of
 // Nieuw sinds vanochtend / Ook vandaag) als die er is, anders helemaal bovenaan. Het zijn gewone kernpunten van vandaag (id uit dag +
 // tekst), dus Gedaan / Later / Klopt niet / Open werken zoals bij elk punt. Staat dezelfde tekst al in het bericht, dan niet nog eens.
@@ -654,6 +677,6 @@ function klein(tekst, o) {
   };
 }
 
-module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
+module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
   AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };

@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, VAULT, appBriefingLaad, appLeesStreng, appSchrijfJson, appStaat, appStuur, appTeller, appWeiger, fs, logError, ovisAms, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_DAG_RE, APP_PORTIE_TABEL, appN8nZend, appYmd, appYmdPlus, ochtendBufferZet
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_DAG_RE, APP_PORTIE_TABEL, appN8nRijen, appN8nZend, appYmd, appYmdPlus, ochtendBufferZet
 // ── wv3685 (besluitenpagina nr 367 = 3C67, David Ja 21-11 12:41): één tik per punt van het ochtendbericht ──
 // GET /app/briefing geeft naast de tekst: blokken (tekst en punten in volgorde), punten (aantal) en standen ({id: gedaan|later|
 // klopt_niet}); geen bolletjes = null, de app toont dan de tekst zoals altijd. Het punt-model staat in briefing-punten.js.
@@ -27,8 +27,44 @@ function appBriefingPuntenVan(tekst, dag) {
   let p = null;
   try { p = BP.punten(tekst, dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-punten', e); return null; }
   // wv4158 (3C154): wat David gisteren onder de kernpunten doorschoof (Later) bovenaan, als blok Van gisteren (met vaste code)
-  try { if (p && typeof BP.metDoor === 'function') p = BP.metDoor(p, BP.doorVan(appBriefingPuntenLees(), dag), dag); } catch (e) { logError('briefing-punten', e); }
+  try {
+    if (p && typeof BP.metDoor === 'function') {
+      let door = BP.doorVan(appBriefingPuntenLees(), dag);
+      // wv4868: wat David elders al afvinkte (actie_state afgerond/genegeerd) komt niet terug onder Van gisteren
+      if (appBriefingDicht.rijen && typeof BP.zonderDicht === 'function') door = BP.zonderDicht(door, appBriefingDicht.rijen);
+      p = BP.metDoor(p, door, dag);
+    }
+  } catch (e) { logError('briefing-punten', e); }
   return p;
+}
+// wv4868: de dichte actiepunten (actie_state, status afgerond of genegeerd, laatste 14 dagen bijgewerkt) voor de afrondingstoets van Van
+// gisteren. appBriefingLaad vraagt vóór het opbouwen appBriefingDichtVersie(ms): ouder dan 5 min = eerst opnieuw lezen (hooguit ms wachten);
+// verandert de lijst, dan gaat versie omhoog en bouwt appBriefingLaad het punt-model opnieuw. Leesfout = de oude lijst blijft (begin: geen).
+const APP_ACTIE_TABEL = process.env.KK_ACTIE_TABEL || 'vNAY2dVRpSx1l3Ri';   // n8n Data Table actie_state (zoals koppel-klus)
+const APP_DICHT_VERS_MS = 5 * 60000, APP_DICHT_DAGEN = 14;
+const appBriefingDicht = { rijen: null, t: 0, versie: 0, sleutel: '', bezig: null };
+function appBriefingDichtVernieuw() {
+  if (appBriefingDicht.bezig) return appBriefingDicht.bezig;
+  const sinds = new Date(Date.now() - APP_DICHT_DAGEN * 86400000).toISOString();
+  const f = { type: 'and', filters: [{ columnName: 'updatedAt', condition: 'gte', value: sinds }] };
+  const deze = Promise.resolve().then(function () { return S.appN8nRijen(APP_ACTIE_TABEL, f, 500); }).then(function (rijen) {
+    const dicht = (Array.isArray(rijen) ? rijen : []).filter(function (r) { return r && (r.status === 'afgerond' || r.status === 'genegeerd') && r.actie; })
+      .map(function (r) { return { actie: String(r.actie).slice(0, 600), status: r.status, laatst_gecheckt: r.laatst_gecheckt || '', updatedAt: r.updatedAt || '' }; });
+    const sl = JSON.stringify(dicht);
+    if (sl !== appBriefingDicht.sleutel) { appBriefingDicht.sleutel = sl; appBriefingDicht.versie++; }
+    appBriefingDicht.rijen = dicht;
+    appBriefingDicht.t = Date.now();
+  }).catch(function (e) { appBriefingDicht.t = Date.now() - APP_DICHT_VERS_MS + 60000; logError('briefing-dicht', e); })   // fout: na 1 min opnieuw
+    .then(function () { appBriefingDicht.bezig = null; });
+  appBriefingDicht.bezig = deze;
+  return deze;
+}
+async function appBriefingDichtVersie(wachtMs) {
+  if (Date.now() - appBriefingDicht.t > APP_DICHT_VERS_MS) {
+    const p = appBriefingDichtVernieuw();
+    await Promise.race([p, new Promise(function (ok) { setTimeout(ok, Math.max(0, wachtMs || 0)).unref(); })]);
+  }
+  return appBriefingDicht.versie;
 }
 function appBriefingPuntenLees() {
   const m = appLeesStreng(APP_BRIEFING_PUNTEN, { versie: 1, edities: {} });
@@ -124,5 +160,5 @@ async function appBriefingPuntZet(dag, punt, stand) {
   appBriefingPuntKeten = deze.catch(function () {});
   return deze;
 }
-  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
+  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingDichtVersie, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
 };

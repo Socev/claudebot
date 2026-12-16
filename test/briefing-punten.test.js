@@ -344,7 +344,38 @@ test('wv4158: metDoor zet Van gisteren vóór De drie van vandaag; blijft doorsc
 test('wv4158: server.js telt Later op een kernpunt mee voor de rij van morgen', function () {
   const s = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(s, /x === 'later' && !!punt\.kern\)/);
-  assert.match(s, /p = BP\.metDoor\(p, BP\.doorVan\(appBriefingPuntenLees\(\), dag\), dag\)/);
+  assert.match(s, /let door = BP\.doorVan\(appBriefingPuntenLees\(\), dag\);/);
+  assert.match(s, /door = BP\.zonderDicht\(door, appBriefingDicht\.rijen\)/);
+  assert.match(s, /p = BP\.metDoor\(p, door, dag\)/);
+});
+test('wv4868: Van gisteren toetst eerst of het actiepunt al dicht is (afgerond/genegeerd, op of na de eerste Later)', function () {
+  const D1 = '2026-11-22', D2 = '2026-11-23', D3 = '2026-11-24';
+  const m = { versie: 1, edities: {} }, t0 = Date.parse('2026-11-22T17:00:00Z');
+  const p1 = P.punten(KERN, D1, {}).punten;
+  P.zetStand(m, P.editieSleutel('briefing', D1), p1[1], 'later', t0);   // Teken het nepcontract
+  P.zetStand(m, P.editieSleutel('briefing', D1), p1[3], 'later', t0 + 1);   // Stuur de nepfoto
+  const door = P.doorVan(m, D3);
+  assert.strictEqual(door.length, 2);
+  // geen rijen of n8n niet te lezen: alles blijft staan
+  assert.strictEqual(P.zonderDicht(door, null), door);
+  assert.strictEqual(P.zonderDicht(door, []), door);
+  // zelfde tekst, afgerond op D2 (na de eerste Later): weg
+  const r1 = [{ actie: 'Teken het nepcontract voor de fietsenstalling.', status: 'afgerond', laatst_gecheckt: D2, updatedAt: D2 + 'T09:18:20.286Z' }];
+  assert.deepStrictEqual(P.zonderDicht(door, r1).map(function (x) { return x.tekst; }), ['Stuur de nepfoto naar de vereniging.']);
+  // andere bewoording van dezelfde actie (Laten vallen) telt ook; open telt niet
+  const r2 = [{ actie: 'Stuur de nepfoto van de vereniging door.', status: 'genegeerd', laatst_gecheckt: D2 }];
+  assert.deepStrictEqual(P.zonderDicht(door, r2).map(function (x) { return x.tekst; }), ['Teken het nepcontract voor de fietsenstalling.']);
+  assert.strictEqual(P.zonderDicht(door, [{ actie: r1[0].actie, status: 'open', laatst_gecheckt: D2 }]).length, 2);
+  // dicht vóór de eerste Later (een oudere gelijkende actie): blijft staan
+  assert.strictEqual(P.zonderDicht(door, [{ actie: r1[0].actie, status: 'afgerond', laatst_gecheckt: '2026-11-20' }]).length, 2);
+  // zonder laatst_gecheckt telt updatedAt; zonder bruikbare datum niets
+  assert.strictEqual(P.zonderDicht(door, [{ actie: r1[0].actie, status: 'afgerond', laatst_gecheckt: '', updatedAt: D2 + 'T01:00:00Z' }]).length, 1);
+  assert.strictEqual(P.zonderDicht(door, [{ actie: r1[0].actie, status: 'afgerond' }]).length, 2);
+  // een ander actiepunt met één gedeeld woord haalt niets weg
+  assert.strictEqual(P.zonderDicht(door, [{ actie: 'Kies met de buren een bedrag voor het nepcontract.', status: 'afgerond', laatst_gecheckt: D2 }]).length, 2);
+  // metDoor met de gefilterde lijst: alleen wat open is komt onder Van gisteren
+  const mod = P.metDoor(P.punten('**Groenhouten**\n• Nepregel.', D3, {}), P.zonderDicht(door, r1), D3);
+  assert.deepStrictEqual(mod.punten.filter(function (p) { return p.rubriek === 'Van gisteren'; }).map(function (p) { return p.tekst; }), ['Stuur de nepfoto naar de vereniging.']);
 });
 
 // ── wv4514: twee takken (Vandaag / Later / Ter info / Socev zelf). Verzonnen tekst. ──
