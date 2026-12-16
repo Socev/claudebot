@@ -60,11 +60,14 @@ const van = (k, id) => regels(k).filter((x) => x.job_id === id);
 const run = (extra) => req('POST', '/run', Object.assign({ secret: 'proef', workspace: 'vault' }, extra));
 async function beurt(extra) { const r = await run(extra); const u = r.job_id ? await resultaat(r.job_id) : null; await slaap(300); return { r, u, id: r.job_id }; }
 const OMLIJST = '[MACHINEKAMER] Dit bericht komt via het debug-kanaal. Lees de box.\n\nDe vraag van David:';
-// De echte omlijsting uit n8n "Claude Debug via Telegram" > Prompt bouwen (nachtelijke back-up), zodat een gewijzigde omlijsting
+// De echte omlijsting uit n8n "Claude Debug via Telegram" > Prompt bouwen, zodat een gewijzigde omlijsting
 // hier rood wordt in plaats van als instructietekst in Davids bel te belanden (Fable wv277 #4).
+// Sinds 16-12-2026 (wv4699, systeemreview K5) is die stroom gearchiveerd en valt hij uit de nachtback-up: de knoop staat
+// als vaste kopie in test/fixtures/n8n/telegram-debug-prompt-bouwen.json (de back-up blijft de voorkeur zolang hij er is).
 let OMLIJST_ECHT = null;
 try {
-  const wf = JSON.parse(fs.readFileSync('/opt/data/n8n-backup-repo/workflows/nDj2qyAC5hJL5eUU.json', 'utf8'));
+  const BACKUP = '/opt/data/n8n-backup-repo/workflows/nDj2qyAC5hJL5eUU.json';
+  const wf = JSON.parse(fs.readFileSync(fs.existsSync(BACKUP) ? BACKUP : path.resolve('test/fixtures/n8n/telegram-debug-prompt-bouwen.json'), 'utf8'));
   const pb = wf.nodes.find((n) => n.name === 'Prompt bouwen');
   const m = /const omlijst = ("(?:[^"\\]|\\.)*");/.exec(pb.parameters.jsCode);
   OMLIJST_ECHT = JSON.parse(m[1]);
@@ -102,7 +105,7 @@ try {
     l = van('machinekamer', b.id);
     toets('C machinekamer zonder omlijsting: tekst ongewijzigd', l.length === 1 && l[0].tekst === 'SLEUTEL:c2 zonder omlijsting', JSON.stringify(l));
 
-    toets('C echte omlijsting uit de n8n-back-up gevonden, zelfde vorm (omlijst + "\\n" + tekst)', typeof OMLIJST_ECHT === 'string' && OMLIJST_ECHT !== 'VORM-ANDERS' && /^\[MACHINEKAMER\]/.test(OMLIJST_ECHT), String(OMLIJST_ECHT).slice(0, 80));
+    toets('C echte omlijsting uit de n8n-back-up (of vaste kopie) gevonden, zelfde vorm (omlijst + "\\n" + tekst)', typeof OMLIJST_ECHT === 'string' && OMLIJST_ECHT !== 'VORM-ANDERS' && /^\[MACHINEKAMER\]/.test(OMLIJST_ECHT), String(OMLIJST_ECHT).slice(0, 80));
     if (typeof OMLIJST_ECHT === 'string') {
       b = await beurt({ chat_id: 'telegram-debug', bron: 'telegram', prompt: OMLIJST_ECHT + '\n' + 'SLEUTEL:c3 echte omlijsting' });
       l = van('machinekamer', b.id);
