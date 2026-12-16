@@ -32,7 +32,8 @@ function grens(x, eind) {
   let j, m, d;
   const r = DAG_RE.exec(s);
   if (r) { j = +r[1]; m = +r[2]; d = r[3] ? +r[3] : null; } else if (/^\d{4}$/.test(s)) { j = +s; m = null; d = null; } else return null;
-  if (j < 1900 || j > 2100 || (m !== null && (m < 1 || m > 12)) || (d !== null && (d < 1 || d > 31))) return null;
+  if (j < 1900 || j > 2100 || (m !== null && (m < 1 || m > 12))) return null;
+  if (d !== null && (d < 1 || d > new Date(Date.UTC(j, m, 0)).getUTCDate())) return null;   // Codex ZOU 2: geen 31 februari
   let t;
   if (!eind) t = Date.UTC(j, m === null ? 0 : m - 1, d === null ? 1 : d);
   else if (d !== null) t = Date.UTC(j, m - 1, d + 1) - 1;
@@ -147,8 +148,9 @@ function maak(o) {
     try { fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o640); }
     catch (e) { return { ok: false, fout: e.code === 'EEXIST' ? 'bestand bestaat al (vraag opnieuw)' : 'kon niet schrijven in de jobmap', link: link(id) }; }
     // 0640 los gezet (umask): met de standaard-ACL van een socev-jobmap wordt het ACL-masker r--, dus socev leest, schrijft niet
-    try { fs.fchmodSync(fd, 0o640); let w = 0; while (w < b.data.length) w += fs.writeSync(fd, b.data, w, b.data.length - w); }
-    finally { fs.closeSync(fd); }
+    let goed = false;
+    try { fs.fchmodSync(fd, 0o640); let w = 0; while (w < b.data.length) w += fs.writeSync(fd, b.data, w, b.data.length - w); goed = true; }
+    finally { fs.closeSync(fd); if (!goed) { try { fs.unlinkSync(p); } catch (e) { /* weg */ } } }   // Codex ZOU 1: geen half bestand achterlaten
     return { ok: true, pad: p, bytes: b.data.length, mime: b.mime, maat: maat, link: link(id) };
   }
 

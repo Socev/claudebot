@@ -151,6 +151,9 @@ test('zoek: persoon en plaats (stad, dan land); onbekende persoon = uitleg', asy
   assert.deepStrictEqual(m, [{ size: 25, withExif: true, order: 'desc', city: 'Nergens' }, { size: 25, withExif: true, order: 'desc', country: 'Nergens' }]);
   assert.strictEqual((await l.actie({ opdracht: 'zoek' })).ok, false);
   assert.strictEqual((await l.actie({ opdracht: 'zoek', zoek: 'x', van: 'gisteren' })).ok, false);
+  assert.strictEqual((await l.actie({ opdracht: 'zoek', zoek: 'x', van: '2024-02-31' })).ok, false);   // Codex ZOU 2
+  assert.strictEqual(lezen.grens('2024-02-29', true), '2024-02-29T23:59:59.999Z');
+  assert.strictEqual(lezen.grens('2023-02-29', false), null);
 });
 
 test('bekijk: voorbeeld in de jobmap (niet out/), nooit het origineel; hergebruik; geen symlink volgen', async function () {
