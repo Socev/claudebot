@@ -669,11 +669,27 @@ function watAlsKan(L, partijen) {
   const div = L.soort === 'rekening-courant' && LOPEND.has(L.status) && g && g.positie === 'holding' && n && PRIVE_POS.has(n.positie);
   return { aflossing: a === true ? true : String(a), dividend: div ? true : 'alleen bij de rekening-courant van de Holding met jou' };
 }
-// Dividend (bron: Belastingdienst, gelezen 30-11-2026). Dividendbelasting is een voorheffing op box 2; vóór 2027 opnieuw nalezen.
-const DIV = { jaar: 2026, dbel_pct: 15, box2_grens_c: 6884300, box2_laag_pct: 24.5, box2_hoog_pct: 31,
-  bron_db: 'https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/winst/dividendbelasting/als_u_dividend_uitkeert/dividendbelasting-aangifte-betalen',
-  bron_ab: 'https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin2026/aanmerkelijk_belang',
-  bron_bw: 'https://wetten.overheid.nl/jci1.3:c:BWBR0003045&boek=2&titeldeel=5&afdeling=3&artikel=216' };
+// Dividend per belastingjaar. Dividendbelasting is een voorheffing op box 2.
+// 2026: Belastingdienst, gelezen 30-11-2026. 2027 (wv4862, gelezen 16-12-2026): wettekst zoals de Eerste Kamer hem 15-12-2026 aannam:
+// novelle box 3 (37 053) art. II A: box 2 23,5 % / 29 % vanaf 1-1-2027 (art. VI: 24,5 % / 31 % vanaf 2031); Belastingplan 2027 (37 022)
+// art. XLVIIIB: de schijfgrens van art. 2.12 wordt 2027-2031 niet geïndexeerd, dus € 68.843. Dividendbelasting 15 %: Belastingplan 2027
+// raakt de Wet op de dividendbelasting niet, Overige fiscale maatregelen 2027 (37 023) voegt alleen art. 10b (teruggaaf) in; art. 5 blijft.
+// 2028-2030 staan ook al in de wet, maar komen er pas bij als iemand ze naleest (één jaar tegelijk, zoals in OVIS Financiën).
+const DIV_BRON_DB = 'https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/winst/dividendbelasting/als_u_dividend_uitkeert/dividendbelasting-aangifte-betalen';
+const DIV_JAAR = {
+  2026: { dbel_pct: 15, box2_grens_c: 6884300, box2_laag_pct: 24.5, box2_hoog_pct: 31, bron_db: DIV_BRON_DB,
+    bron_ab: 'https://www.belastingdienst.nl/wps/wcm/connect/fisin/fisin2026/aanmerkelijk_belang' },
+  2027: { dbel_pct: 15, box2_grens_c: 6884300, box2_laag_pct: 23.5, box2_hoog_pct: 29, bron_db: DIV_BRON_DB,
+    bron_ab: 'https://www.eerstekamer.nl/behandeling/20261112/gewijzigd_voorstel_van_wet' },
+};
+const DIV_BW = 'https://wetten.overheid.nl/jci1.3:c:BWBR0003045&boek=2&titeldeel=5&afdeling=3&artikel=216';
+// De tarieven voor jaar j: dat jaar zelf (zeker), anders het dichtstbijzijnde nagelezen jaar ervoor (of het eerste) en niet zeker
+function divVoor(j) {
+  const jaren = Object.keys(DIV_JAAR).map(Number).sort((a, b) => a - b), y = Number(j);
+  const k = DIV_JAAR[y] ? y : (jaren.filter((x) => x < y).pop() || jaren[0]);
+  return Object.assign({ jaar: k, zeker: k === y, bron_bw: DIV_BW }, DIV_JAAR[k]);
+}
+const DIV = divVoor(2026);   // terugwaartse naam (export); rekenen gaat via divVoor(jaar)
 // Een annuïteit met dezelfde termijn: hoeveel termijnen en hoeveel rente nog (rente per periode, op de cent afgerond per termijn)
 function zelfdeTermijn(saldo, termijn, pct, periode) {
   const i = pct / 100 * (periode || 1) / 12;
@@ -3134,6 +3150,7 @@ function maak(o) {
       if (kanD !== true) throw new Fout(400, kanD);
       const stand = leningSaldo(R, op).bedrag_c;
       if (stand == null) throw new Fout(400, 'de stand van de rekening-courant is niet bekend; dan valt er niets uit te rekenen');
+      const DIV = divVoor(op.slice(0, 4));   // wv4862: de tarieven van het jaar van uitkeren
       const dbel = rond(bedrag_c * DIV.dbel_pct / 100), netto = bedrag_c - dbel;
       const verrekend = Math.min(netto, Math.max(stand, 0)), uit = netto - verrekend, na = stand - verrekend;
       const box2 = rond(Math.min(bedrag_c, DIV.box2_grens_c) * DIV.box2_laag_pct / 100 + Math.max(0, bedrag_c - DIV.box2_grens_c) * DIV.box2_hoog_pct / 100);
@@ -3143,7 +3160,7 @@ function maak(o) {
       const w1 = verrekend > 0 ? wereldMet([kand]) : w0;
       const ge = normOp(N, 'vast:excessief', op.slice(0, 7)), e0 = excessief(w0, op), e1 = excessief(w1, op);
       // review Codex MOET 1: de tarieven zijn van ${DIV.jaar}; een ander jaar = niet zeker (nog niet nagelezen)
-      const ditJaar = op.slice(0, 4) === String(DIV.jaar), jaarNz = ditJaar ? '' : ` (tarieven van ${DIV.jaar}; voor ${op.slice(0, 4)} nog niet nagelezen)`;
+      const ditJaar = DIV.zeker, jaarNz = ditJaar ? '' : ` (tarieven van ${DIV.jaar}; voor ${op.slice(0, 4)} nog niet nagelezen)`;
       (ditJaar ? z : nz)(`De Holding keert ${geldTekst(bedrag_c)} dividend uit op ${nlDag(op)}. Ze houdt ${DIV.dbel_pct}% dividendbelasting in (${geldTekst(dbel)}) en draagt die binnen een maand af; er blijft ${geldTekst(netto)} voor jou${jaarNz}.`, DIV.bron_db);
       z(verrekend > 0 ? `Verrekend met ${R.naam}: de stand gaat van ${geldTekst(stand)} naar ${geldTekst(na)}${uit > 0 ? `; de rest, ${geldTekst(uit)}, krijg je uitbetaald` : ''}. Er gaat geen geld over de bank voor het verrekende deel.`
         : `${R.naam} staat niet in jouw nadeel (${geldTekst(stand)}): er valt niets te verrekenen; je krijgt ${geldTekst(netto)} uitbetaald.`);
@@ -3280,4 +3297,4 @@ module.exports = { maak, schemaDeel, schemaSaldo, annuiteit, leningSaldo, eerstv
   controleer, centen, maandPlus, dagenTussen, fnv, Fout, POSITIES, KRING, SCHEMA_VERSIE,
   ecbLees, ecbVerzoeken, ECB_REEKS, NORM_DEF, normenVan, normOp, bandSoort, bandVoor, oordeelVan, renteVan, renteSeinen, renteKaart, renteVoorInvoer,
   koppel, stipVan, postenVan, roodKaart, werkdagPlus, ibanNorm, maskeer, bankPools,
-  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN, delenVan, LOPEND, bijKan, bijVoorstel, watAlsKan, zelfdeTermijn, DIV };
+  pasToe, schemaKeten, actiesVan, betekenisVan, routesOninbaar, GEB_SOORTEN, delenVan, LOPEND, bijKan, bijVoorstel, watAlsKan, zelfdeTermijn, DIV, DIV_JAAR, divVoor };

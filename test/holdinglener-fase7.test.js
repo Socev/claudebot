@@ -185,11 +185,42 @@ test('wat-als dividend: 15% dividendbelasting, verrekend met de rekening-courant
   const box = r.body.regels.find((x) => /Box 2/.test(x.tekst));
   assert.strictEqual(box.zeker, false, 'review MOET 2: het box 2-bedrag hangt af van ander inkomen');
   assert.match(box.tekst, /enige box 2-inkomen/);
-  const r27 = post(h, 'wat-als', { soort: 'dividend', bedrag: '1000', op: '2027-01-15' }).body;
-  assert.strictEqual(r27.getallen.tarief_zeker, false, 'review MOET 1: ander belastingjaar');
-  assert.ok(r27.regels.filter((x) => /dividendbelasting in|Box 2/.test(x.tekst)).every((x) => !x.zeker && /nog niet nagelezen/.test(x.tekst)));
+  const r28 = post(h, 'wat-als', { soort: 'dividend', bedrag: '1000', op: '2028-01-15' }).body;
+  assert.strictEqual(r28.getallen.tarief_zeker, false, 'review MOET 1: een niet nagelezen belastingjaar');
+  assert.strictEqual(r28.getallen.tarief_jaar, 2027, 'het laatst nagelezen jaar ervoor');
+  assert.ok(r28.regels.filter((x) => /dividendbelasting in|Box 2/.test(x.tekst)).every((x) => !x.zeker && /tarieven van 2027; voor 2028 nog niet nagelezen/.test(x.tekst)));
+  assert.strictEqual(r.body.getallen.tarief_jaar, 2026);
+  assert.strictEqual(r.body.getallen.tarief_zeker, true);
   assert.strictEqual(h.leningDetail('rc').wat_als.dividend, true);
   assert.notStrictEqual(h.leningDetail('taxi').wat_als.dividend, true);
+});
+
+test('wv4862: dividend in 2027 rekent met 23,5/29 % (grens € 68.843, 15 % dividendbelasting), zeker; excessief lenen € 420.000 pas na Davids Ja', () => {
+  const { h } = maak();
+  const r = post(h, 'wat-als', { soort: 'dividend', bedrag: '100.000', op: '2027-03-01' });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const g = r.body.getallen;
+  assert.strictEqual(g.tarief_jaar, 2027);
+  assert.strictEqual(g.tarief_zeker, true);
+  assert.strictEqual(g.dividendbelasting_c, 1500000, '15%');
+  assert.strictEqual(g.box2_c, Math.round(6884300 * 0.235 + (10000000 - 6884300) * 0.29), '23,5% tot € 68.843, daarboven 29%');
+  const box = r.body.regels.find((x) => /Box 2/.test(x.tekst));
+  assert.match(box.tekst, /^Box 2 \(2027\): 23,5% tot € 68\.843, daarboven 29%/);
+  assert.match(box.bron, /eerstekamer\.nl/);
+  assert.ok(r.body.regels.find((x) => /dividendbelasting in/.test(x.tekst)).zeker, 'de dividendbelasting is voor 2027 nagelezen');
+  const r26 = post(h, 'wat-als', { soort: 'dividend', bedrag: '100.000', op: '2026-12-15' }).body.getallen;
+  assert.strictEqual(r26.box2_c, Math.round(6884300 * 0.245 + (10000000 - 6884300) * 0.31), '2026: nog 24,5/31%');
+  assert.strictEqual(HL.divVoor(2031).zeker, false, '2031 (weer 24,5/31%) is nog niet ingevoerd');
+  // excessief lenen: de grens staat in de databank; een nieuw jaar komt er als voorstel bij en geldt pas na Davids Ja
+  const exc = (op) => post(h, 'wat-als', { soort: 'dividend', bedrag: '1000', op }).body.regels.find((x) => /excessief lenen/.test(x.tekst)).tekst;
+  assert.match(exc('2027-03-01'), /grens excessief lenen op 31-12: € 500\.000\)/, 'zonder Ja blijft het oude bedrag');
+  const v = h.normVoorstel({ soort: 'vast:excessief', maand: '2027-01', waarde: '420.000', bron: 'https://www.eerstekamer.nl/behandeling/20261112/gewijzigd_voorstel_van_wet',
+    citaat: 'In de artikelen 4.14a, tweede lid, 4.14b, eerste en tweede lid, en 4.14c, eerste lid, wordt “€ 500.000” vervangen door “€ 420.000”.' });
+  assert.strictEqual(v.ok, true, JSON.stringify(v));
+  assert.strictEqual(post(h, 'norm', { actie: 'ja', id: v.id }).body.ok, true);
+  assert.match(exc('2027-03-01'), /grens excessief lenen op 31-12: € 420\.000\)/);
+  assert.match(exc('2026-12-15'), /grens excessief lenen op 31-12: € 500\.000\)/, '2026 blijft € 500.000');
+  assert.strictEqual(post(h, 'wat-als', { soort: 'dividend', bedrag: '1000', op: '2027-03-01' }).body.getallen.excessief_voor_c >= 0, true);
 });
 
 test('Socev in het gesprek: wat-als via gesprek', () => {
