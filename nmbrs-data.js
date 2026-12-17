@@ -1536,7 +1536,7 @@ function kindVault(invoer, dir) {
   const nu = Date.parse(dag + 'T00:00:00Z');
   return Object.assign({ ok: true }, vaultBereken(geladen, koppelingLees(dir), nu));
 }
-// ── wv3208/wv3232: betaallijst voor de app (Facturen › Betalen › POT-salarissen) ──────────────────────────────────────────
+// ── wv3208/wv3232: betaallijst voor de app (Facturen › Uploads & POT › POT-salarissen, sinds wv4889) ──────────────────────────────────────────
 // 'betaallijst' → de lijsten van de laatste 60 dagen (met regels voor "wat er in het bestand komt": naam, netto, laatste 4 van het IBAN).
 // 'betaalbestand' {run, formaat: csv|xml, datum, vandaag, msg_hex, cre_dt_tm, bewust, pot: {iban, naam}} → CSV (extensie POT-invoer) of
 //   pain.001.001.09 (tekst). Zonder formaat: xml (de app van vóór wv3232).
