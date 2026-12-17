@@ -200,7 +200,7 @@ test('poort: immich-lezen.js schrijft niets naar Immich en niets in out/; route 
   assert.ok(!/maakAlbum|hernoemAlbum|uploaden|stapelen|inAlbum|origineel\(|videoNaarBestand/.test(src), 'geen schrijvende of origineel-functie');
   assert.ok(!/'out'/.test(src), 'nooit in out/');
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.ok(/drive: 60, immich: 120 \}/.test(server), 'SMAL_GRENS immich');
+  assert.ok(/^const SMAL_GRENS = \{[^\n]*\bimmich: 120[ ,}]/m.test(server), 'SMAL_GRENS immich');   // wv4896: niet meer de laatste in de rij
   assert.ok(/ immich-lezen\.js[ "]/.test(fs.readFileSync(path.join(__dirname, '..', 'uitrol.sh'), 'utf8')), 'RELEASE_OPTIONEEL');
   assert.ok(/actie === 'immich'/.test(fs.readFileSync(path.join(__dirname, '..', 'server-delen', 'smal-state-smal-sync.js'), 'utf8')), 'route');
 });
