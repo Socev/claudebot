@@ -20,10 +20,12 @@ const pgRoosterCache = new Map();   // sleutel praktijk|van → { t, r }
 appStaat.tellers.plattegrond = [];
 appStaat.tellers.plattegrond_bewaar = [];
 function pgDag(ms) { return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); }
+// kalenderdag + n (review ZOU 2: geen 24-uursstappen, die rond de klokwissel een dag overslaan of dubbel geven)
+function pgDagPlus(ymd, n) { const [j, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(j, m - 1, d + n)).toISOString().slice(0, 10); }
 async function pgRooster(doc, nuMs) {
   const praktijk = doc && doc.locatie && typeof doc.locatie.praktijk === 'string' ? doc.locatie.praktijk : '';
   if (!/^(tolgaarde|groenhouten)$/.test(praktijk)) return { dagen: [], fout: null, feed: null, geen: true };
-  const van = pgDag(nuMs), tot = pgDag(nuMs + 6 * 86400000), sleutel = praktijk + '|' + van;
+  const van = pgDag(nuMs), tot = pgDagPlus(van, 6), sleutel = praktijk + '|' + van;
   const c = pgRoosterCache.get(sleutel);
   let r = c && nuMs - c.t < 300000 ? c.r : null;
   if (!r) {
@@ -39,8 +41,9 @@ async function pgRooster(doc, nuMs) {
   const gekoppeld = PG.roosterKoppel(doc, r.dagen);
   // elke dag van de week, ook zonder artsen (weekend), zodat de app een vaste rij dagen kan tonen
   const dagen = [];
+  const eerste = pgDag(nuMs);
   for (let i = 0; i < 7; i++) {
-    const dag = pgDag(nuMs + i * 86400000);
+    const dag = pgDagPlus(eerste, i);
     dagen.push(gekoppeld.find((d) => d.datum === dag) || { datum: dag, artsen: [] });
   }
   return { dagen, fout: null, feed: r.feed };
