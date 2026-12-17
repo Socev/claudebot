@@ -608,6 +608,9 @@ function ibanKeuze(rekeningen, nu) {
   // review wv4889 MOET 1: één standard zonder geldige datum (of twee met dezelfde) = niet raden
   const stdEenduidig = std.length > 0 && std.every(function (x) { return x.t > 0; }) && (std.length === 1 || std[0].t > std[1].t);
   const uniek = [...new Set(met.map(function (x) { return x.iban; }))];
+  // review wv4889 ronde 3: een standard-regel zonder bruikbaar IBAN (leeg/te kort) kan de nieuwste zijn; zonder bankAccount1 dan niet raden
+  const stdLeeg = (Array.isArray(rekeningen) ? rekeningen : []).some(function (x) { return x && String(x.bankAccountType || '').toLowerCase() === 'standard' && !(typeof x.IBAN === 'string' && x.IBAN.replace(/\s+/g, '').length >= 15); });
+  if (!een.length && stdLeeg) return { iban: null, recent: false };
   // review wv4889 MOET 1: een nieuwere standard met een ander IBAN dan de bankAccount1 = tegenstrijdig, niet raden
   if (een.length && std.some(function (x) { return x.iban !== een[0].iban && !(x.t > 0 && x.t <= een[0].t); })) return { iban: null, recent: false };
   const kies1 = een.length ? een[0] : stdEenduidig ? std[0] : uniek.length === 1 ? met[0] : null;

@@ -238,6 +238,8 @@ test('wv3232 ibanKeuze: bankAccount1 nieuwste wint; recent gewijzigd; geen type 
   // review MOET 1: oude bankAccount1 + nieuwere standard met ander IBAN = tegenstrijdig → niets; oudere standard naast bankAccount1 → bankAccount1
   assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'bankAccount1', createdAt: '2025-01-01T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }], nu), { iban: null, recent: false });
   assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'bankAccount1', createdAt: '2026-01-01T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2025-11-10T00:00:00Z' }], nu).iban, I1);
+  // review ronde 3: nieuwste standard zonder bruikbaar IBAN naast oudere geldige → niets
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2025-05-13T00:00:00Z' }, { IBAN: '', bankAccountType: 'standard', createdAt: '2026-12-11T00:00:00Z' }], nu), { iban: null, recent: false });
   // review MOET 2: meer dan 50 regels historie = niet raden
   assert.deepEqual(T.ibanKeuze(Array.from({ length: 51 }, (_, i) => ({ IBAN: I1, bankAccountType: 'standard', createdAt: new Date(Date.UTC(2020, 0, 1 + i)).toISOString() })), nu), { iban: null, recent: false });
 });
