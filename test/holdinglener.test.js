@@ -283,7 +283,7 @@ test('server.js en uitrol: HoldingLener is gekoppeld', () => {
   const u = fs.readFileSync(path.join(__dirname, '..', 'uitrol.sh'), 'utf8');
   assert.ok(/\nRELEASE_OPTIONEEL="[^"]* holdinglener\.js[ "]/.test(u));
   const v = fs.readFileSync(path.join(__dirname, '..', 'app-vast.js'), 'utf8');
-  assert.ok(/'holdinglener'\]/.test(v));
+  assert.ok(/'holdinglener'[,\]]/.test(v));   // wv4886: niet meer per se de laatste App
   const m = fs.readFileSync(path.join(__dirname, '..', 'holdinglener.js'), 'utf8');
   const req = Array.from(m.matchAll(/require\('([^']+)'\)/g)).map((x) => x[1]).filter((x) => !x.startsWith('./')).sort();   // ./holdinglener.js staat alleen in het kopcommentaar
   assert.deepStrictEqual(Array.from(new Set(req)), ['fs', 'node:sqlite', 'path'], 'alleen fs, path, node:sqlite (geen netwerk)');

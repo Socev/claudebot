@@ -8657,7 +8657,7 @@ const AIREPORT_POD = aireportMod && typeof aireportMod.pod === 'function' ? aire
 // ── energie: verhuisd naar server-delen/energie.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const energieDeel = laadDeel('energie', { HOMEY_DIR, HOMEY_POD, TIBBER_DIR, appStaat, appStuur, appTeller, appWeiger, fs, logError, path, rolPrimair, tibberUurDraai, tibberUurScript, get homeyMod() { return homeyMod; }, get tibberUurBezig() { return tibberUurBezig; }, require, podMap: __dirname });
 const { appEnergie } = energieDeel;
-// ── plattegrond: wv4886 OVIS Plattegrond (nieuw deel, server-delen/plattegrond.js) ──
+// ── plattegrond: verhuisd naar server-delen/plattegrond.js (wv4886: nieuw deel, OVIS Plattegrond; patroon zoals een geknipt deel). ──
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond } = plattegrondDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of

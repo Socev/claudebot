@@ -77,7 +77,7 @@ test('kruisproef: registerregel met de hand gewijzigd → rood; --schrijf herste
 
 test('kruisproef: APP_IDS of vj-groep met de hand weg/anders → rood; --schrijf herstelt', function () {
   const d = kopie();
-  wijzig(d, 'app-vast.js', function (s) { return s.replace(", 'holdinglener']", ']'); });
+  wijzig(d, 'app-vast.js', function (s) { return s.replace(/, '[a-z-]+'\];/, '];'); });   // wv4886: de laatste App met kaartje eraf (--schrijf zet hem achteraan terug)
   wijzig(d, 'vj-groep.js', function (s) { return s.replace("holdinglener: 'geld'", "holdinglener: 'todo'"); });
   const r = draai(d, '--toets');
   assert.strictEqual(r.code, 1);
@@ -89,11 +89,11 @@ test('kruisproef: APP_IDS of vj-groep met de hand weg/anders → rood; --schrijf
 
 test('kruisproef: nieuwe App zonder kaartje → rood; met kaartje → alle vier plekken, idempotent, en de modules laden', function () {
   const d = kopie();
-  wijzig(d, 'app-vast.js', function (s) { return s.replace(", 'holdinglener']", ", 'holdinglener', 'proefapp']"); });
+  wijzig(d, 'app-vast.js', function (s) { return s.replace(", 'holdinglener'", ", 'holdinglener', 'proefapp'"); });
   const r = draai(d, '--toets');
   assert.strictEqual(r.code, 1);
   assert.match(r.uit, /App proefapp heeft geen kaartje/);
-  wijzig(d, 'app-vast.js', function (s) { return s.replace(", 'proefapp']", ']'); });
+  wijzig(d, 'app-vast.js', function (s) { return s.replace(", 'proefapp'", ''); });
   fs.writeFileSync(path.join(d, 'proefapp.js'), '// leeg\n');
   fs.writeFileSync(path.join(d, 'apps', 'proefapp.json'), JSON.stringify({
     id: 'proefapp', naam: 'Proefapp',
