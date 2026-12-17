@@ -226,6 +226,13 @@ test('wv3232 ibanKeuze: bankAccount1 nieuwste wint; recent gewijzigd; geen type 
   assert.deepEqual(T.ibanKeuze([{ IBAN: I3, bankAccountType: 'anders', createdAt: '2020-01-01T00:00:00Z' }], nu), { iban: I3, recent: false });
   assert.deepEqual(T.ibanKeuze([{ IBAN: I2, bankAccountType: 'bankAccount2' }, { IBAN: I3, bankAccountType: 'bankAccount3' }], nu), { iban: null, recent: false });
   assert.deepEqual(T.ibanKeuze(null, nu), { iban: null, recent: false });
+  // wv4889 (gemeten 17-12): type 'standard', oud + nieuw IBAN in de historie → nieuwste wint, recent; oud nieuw genoeg → niet recent
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }, { IBAN: I1, bankAccountType: 'standard', createdAt: '2025-05-13T00:00:00Z' }], nu), { iban: I2, recent: true });
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2025-05-13T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2025-06-01T00:00:00Z' }], nu), { iban: I2, recent: false });
+  // zelfde tijdstip of zonder datum: niet raden; bankAccount1 gaat vóór standard
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }], nu), { iban: null, recent: false });
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard' }, { IBAN: I2, bankAccountType: 'standard' }], nu), { iban: null, recent: false });
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'bankAccount1', createdAt: '2025-01-01T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }], nu).iban, I1);
 });
 test('wv3232 CSV: kop en regels in het formaat van de Nmbrs-lijst + Betaaldatum, BOM, CRLF, NL-bedragen; datum/bewust/hard; geen formule of ; in een veld', () => {
   const { sam } = ctl(RO3());

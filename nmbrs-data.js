@@ -598,11 +598,17 @@ function ibanKeuze(rekeningen, nu) {
   // bankAccount1 is de rekening waar Per Bank naartoe gaat; nieuwste createdAt wint. Geen bankAccount1 maar precies één IBAN: die.
   const met = (Array.isArray(rekeningen) ? rekeningen : []).slice(0, 50).filter(function (x) { return x && typeof x.IBAN === 'string' && x.IBAN.replace(/\s+/g, '').length >= 15; })
     .map(function (x) { return { iban: x.IBAN.replace(/\s+/g, '').toUpperCase().slice(0, 34), type: String(x.bankAccountType || ''), t: Date.parse(x.createdAt) || 0 }; });
-  const een = met.filter(function (x) { return x.type === 'bankAccount1'; }).sort(function (a, c) { return c.t - a.t; });
+  // wv4889 (17-12-2026, gemeten): de Nmbrs-API geeft het type nu als 'standard' (niet bankAccount1); een nieuw IBAN komt als extra regel in de
+  // historie naast het oude. Geen bankAccount1: dan wint de nieuwste 'standard' (zo betaalt Nmbrs' eigen betaallijst ook), met het zachte punt
+  // 'kort geleden gewijzigd'. bankAccount2/3 (tweede rekeningen) blijven nooit vanzelf gekozen.
+  const nieuwste = function (a, c) { return c.t - a.t; };
+  const een = met.filter(function (x) { return x.type === 'bankAccount1'; }).sort(nieuwste);
+  const std = met.filter(function (x) { return x.type.toLowerCase() === 'standard' && x.t > 0; }).sort(nieuwste);
+  const stdEenduidig = std.length > 0 && (std.length === 1 || std[0].t > std[1].t);   // twee met dezelfde tijd: niet raden
   const uniek = [...new Set(met.map(function (x) { return x.iban; }))];
-  const kies1 = een.length ? een[0] : uniek.length === 1 ? met[0] : null;
+  const kies1 = een.length ? een[0] : stdEenduidig ? std[0] : uniek.length === 1 ? met[0] : null;
   if (!kies1) return { iban: null, recent: false };
-  const ouder = (een.length ? een : met).filter(function (x) { return x.iban !== kies1.iban; });
+  const ouder = (een.length ? een : stdEenduidig ? std : met).filter(function (x) { return x.iban !== kies1.iban; });
   return { iban: kies1.iban, recent: ouder.length > 0 && kies1.t > nu - BETAAL_DAGEN * 86400000 };
 }
 async function betaalRonde(L, d, cid, jaar, invoer, uit) {
