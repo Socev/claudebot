@@ -302,23 +302,31 @@ const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Proef</tit
   cp.execFileSync('python3', ['-I', '-c', [
     'import zipfile',
     'R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"',
-    's = zipfile.ZipFile("fact.docx"); d = zipfile.ZipFile("fact-voet.docx", "w", zipfile.ZIP_DEFLATED)',
-    'for i in s.infolist():',
+    'def maak(doel, titel):',
+    '  s = zipfile.ZipFile("fact.docx"); d = zipfile.ZipFile(doel, "w", zipfile.ZIP_DEFLATED)',
+    '  for i in s.infolist():',
     '    x = s.read(i)',
     '    if i.filename == "word/document.xml":',
-    '        x = x.replace(b"<w:sectPr />", b\'<w:sectPr xmlns:r="\' + R.encode() + b\'"><w:headerReference w:type="default" r:id="rIdKop"/><w:footerReference w:type="default" r:id="rIdVoet"/><w:footerReference w:type="first" r:id="rIdVoet2"/><w:footerReference w:type="even" r:id="rIdGroot"/></w:sectPr>\')',
+    '        x = x.replace(b"<w:sectPr />", b\'<w:sectPr xmlns:r="\' + R.encode() + b\'"><w:headerReference w:type="default" r:id="rIdKop"/><w:footerReference w:type="default" r:id="rIdVoet"/><w:footerReference w:type="first" r:id="rIdVoet2"/><w:footerReference w:type="even" r:id="rIdEven"/>\' + titel + b"</w:sectPr>")',
     '        assert b"rIdVoet" in x',
     '    if i.filename == "word/_rels/document.xml.rels":',
     '        x = x.replace(b"</Relationships>", (\'<Relationship Id="rIdKop" Type="\' + R + \'header" Target="header1.xml"/><Relationship Id="rIdVoet" Type="\' + R + \'footer" Target="footer1.xml"/>\' +',
-    '            \'<Relationship Id="rIdVoet2" Type="\' + R + \'footer" Target="/word/footer2.xml"/><Relationship Id="rIdGroot" Type="\' + R + \'footer" Target="footer3.xml"/><Relationship Id="rIdOud" Type="\' + R + \'footer" Target="footer9.xml"/></Relationships>\').encode())',
+    '            \'<Relationship Id="rIdVoet2" Type="\' + R + \'footer" Target="/word/footer2.xml"/><Relationship Id="rIdEven" Type="\' + R + \'footer" Target="footer4.xml"/><Relationship Id="rIdGroot" Type="\' + R + \'footer" Target="footer3.xml"/><Relationship Id="rIdOud" Type="\' + R + \'footer" Target="footer9.xml"/></Relationships>\').encode())',
     '    d.writestr(i.filename, x)',
-    'd.writestr("word/footer1.xml", open("voet.xml", "rb").read()); d.writestr("word/footer2.xml", open("voet.xml", "rb").read()); d.writestr("word/header1.xml", open("kop.xml", "rb").read())',
-    'd.writestr("word/footer3.xml", b"<w:ftr><w:p><w:r><w:t>" + b"B" * (3 * 1024 * 1024) + b"</w:t></w:r></w:p></w:ftr>")',
-    'd.writestr("word/footer9.xml", b"<w:ftr><w:p><w:r><w:t>IBAN OUD NL00OUDE0000000000</w:t></w:r></w:p></w:ftr>")',
-    'd.close()',
+    '  d.writestr("word/footer1.xml", open("voet.xml", "rb").read()); d.writestr("word/header1.xml", open("kop.xml", "rb").read())',
+    '  d.writestr("word/footer2.xml", b"<w:ftr><w:p><w:r><w:t>Voet eerste pagina proef</w:t></w:r></w:p></w:ftr>")',
+    '  d.writestr("word/footer4.xml", b"<w:ftr><w:p><w:r><w:t>Voet even pagina proef</w:t></w:r></w:p></w:ftr>")',
+    '  d.writestr("word/footer3.xml", b"<w:ftr><w:p><w:r><w:t>" + b"B" * (3 * 1024 * 1024) + b"</w:t></w:r></w:p></w:ftr>")',
+    '  d.writestr("word/footer9.xml", b"<w:ftr><w:p><w:r><w:t>IBAN OUD NL00OUDE0000000000</w:t></w:r></w:p></w:ftr>")',
+    '  d.close()',
+    'maak("fact-voet.docx", b"")',
+    'maak("fact-voet-tp.docx", b"<w:titlePg/>")',
   ].join('\n')], { cwd: W });
   const kv = O.kopVoetTekst(fs.readFileSync(path.join(W, 'fact-voet.docx')), 'docx');
-  toets('kop/voet: alleen gebruikte delen (footer9 zonder verwijzing niet; Codex MOET 2), voet één keer (footer1 = footer2), te groot deel (3 MB) overgeslagen, tab = spatie, entiteiten terug', JSON.stringify(kv) === JSON.stringify({ kop: ['Briefhoofd proef regel'],
+  const kvTp = O.kopVoetTekst(fs.readFileSync(path.join(W, 'fact-voet-tp.docx')), 'docx');
+  toets('kop/voet: eerste-paginavoet alleen met w:titlePg, even-paginavoet niet zonder evenAndOddHeaders', kvTp.voet.indexOf('Voet eerste pagina proef') >= 0 && kvTp.voet.indexOf('Voet even pagina proef') < 0, kvTp);
+  toets('kop/voet: odt bewust zonder kop/voet (Codex ronde 2)', JSON.stringify(O.kopVoetTekst(fs.readFileSync(path.join(W, 'fact.odt')), 'odt')) === '{"kop":[],"voet":[]}');
+  toets('kop/voet: alleen gebruikte delen (footer9 zonder verwijzing niet; eerste/even uit), voet één keer, tab = spatie, entiteiten terug', JSON.stringify(kv) === JSON.stringify({ kop: ['Briefhoofd proef regel'],
     voet: ['Proefwaarnemer KvK nummer 99990000/', 'IBAN rekening NL00PROE0000000000', '<img src=x onerror=alert(1)> & klaar'] }), kv);
   r = await M.omzet({ naam: 'Factuur voet.docx', soort: 'docx', tekst: b64('fact-voet.docx'), formaat: 'pdf' });
   pt = pdfTekst('fact-voet.pdf', r);

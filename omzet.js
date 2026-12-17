@@ -139,9 +139,10 @@ function alineas(xml, soort) {
   return uit;
 }
 // → { kop: [regels], voet: [regels] } (leeg bij twijfel). Alleen delen die het document echt gebruikt (Codex wv4879 MOET 2: een achtergebleven,
-// ongebruikt voetbestand mag geen oud IBAN aan de factuur toevoegen): docx = w:headerReference/w:footerReference in word/document.xml via
-// word/_rels/document.xml.rels; odt = de stamsjablonen (master pages) die content.xml/styles.xml noemen, plus "Standard"; display="false" telt
-// niet. Dubbele teksten (eerste pagina / even / standaard) één keer.
+// ongebruikt voetbestand mag geen oud IBAN aan de factuur toevoegen): docx = w:headerReference/w:footerReference per w:sectPr in
+// word/document.xml via word/_rels/document.xml.rels; type "first" alleen met w:titlePg in die sectie, type "even" alleen met
+// w:evenAndOddHeaders in word/settings.xml (Codex ronde 2). Dubbele teksten één keer. Een .odt krijgt bewust géén kop/voet: welke master page
+// een .odt gebruikt hangt aan de hele stijlboom (Codex ronde 2); de hoofdtekst komt wel door en de kern ziet een ontbrekend IBAN zelf.
 function kopVoetTekst(buf, soort) {
   const kv = { kop: [], voet: [] };
   try {
@@ -149,7 +150,7 @@ function kopVoetTekst(buf, soort) {
     let tekens = 0;
     const voeg = (lijst, regels) => { for (const r of regels) { if (tekens + r.length > KV_MAX_TEKENS) return; if (lijst.indexOf(r) < 0) { lijst.push(r); tekens += r.length; } } };
     if (soort === 'docx') {
-      const hoofd = zipDelen(buf, (n) => n === 'word/document.xml' ? KV_MAX_HOOFD : n === 'word/_rels/document.xml.rels' ? KV_MAX_DEEL : 0);
+      const hoofd = zipDelen(buf, (n) => n === 'word/document.xml' ? KV_MAX_HOOFD : n === 'word/_rels/document.xml.rels' || n === 'word/settings.xml' ? KV_MAX_DEEL : 0);
       if (!hoofd.has('word/document.xml') || !hoofd.has('word/_rels/document.xml.rels')) return kv;
       const doel = new Map();
       hoofd.get('word/_rels/document.xml.rels').toString('utf8').replace(/<Relationship\b[^>]*>/g, (t) => {
@@ -157,26 +158,25 @@ function kopVoetTekst(buf, soort) {
         if (id && d && modus !== 'External') doel.set(id, ('word/' + d.replace(/^\/word\//, '').replace(/^\.\//, '')).replace(/^word\/\//, 'word/'));
         return t;
       });
+      // een aan/uit-element van WordprocessingML: aanwezig en w:val niet 0/false/off
+      const aan = (xml, el) => { const m = new RegExp('<w:' + el + '\\b[^>]*>').exec(xml); return !!m && !/\sw:val\s*=\s*["'](0|false|off)["']/.test(m[0]); };
+      const evenAan = hoofd.has('word/settings.xml') && aan(hoofd.get('word/settings.xml').toString('utf8'), 'evenAndOddHeaders');
       const gebruikt = [];   // [{ naam, wat }] in documentvolgorde
-      hoofd.get('word/document.xml').toString('utf8').replace(/<w:(header|footer)Reference\b[^>]*>/g, (t, wat) => {
-        const n = doel.get(attr(t, 'r:id'));
-        if (n && /^word\/(header|footer)\d*\.xml$/.test(n) && !gebruikt.some((g) => g.naam === n)) gebruikt.push({ naam: n, wat: wat });
-        return t;
+      hoofd.get('word/document.xml').toString('utf8').replace(/<w:sectPr\b[^>]*?(?:\/>|>([\s\S]*?)<\/w:sectPr>)/g, (sect, binnen) => {
+        binnen = binnen || '';
+        const eerste = aan(binnen, 'titlePg');
+        binnen.replace(/<w:(header|footer)Reference\b[^>]*>/g, (t, wat) => {
+          const type = attr(t, 'w:type') || 'default';
+          if ((type === 'first' && !eerste) || (type === 'even' && !evenAan)) return t;
+          const n = doel.get(attr(t, 'r:id'));
+          if (n && /^word\/(header|footer)\d*\.xml$/.test(n) && !gebruikt.some((g) => g.naam === n)) gebruikt.push({ naam: n, wat: wat });
+          return t;
+        });
+        return sect;
       });
       if (!gebruikt.length) return kv;
       const delen = zipDelen(buf, (n) => gebruikt.some((g) => g.naam === n) ? KV_MAX_DEEL : 0);
       for (const g of gebruikt) if (delen.has(g.naam)) voeg(g.wat === 'header' ? kv.kop : kv.voet, alineas(delen.get(g.naam).toString('utf8'), 'docx'));
-    } else if (soort === 'odt') {
-      const d = zipDelen(buf, (n) => n === 'styles.xml' ? KV_MAX_DEEL : n === 'content.xml' ? KV_MAX_HOOFD : 0);
-      if (!d.has('styles.xml')) return kv;
-      const stijlen = d.get('styles.xml').toString('utf8');
-      const namen = new Set(['Standard']);
-      (stijlen + (d.has('content.xml') ? d.get('content.xml').toString('utf8') : '')).replace(/\sstyle:master-page-name\s*=\s*"([^"]+)"/g, (m, n) => { namen.add(n); return m; });
-      stijlen.replace(/<style:master-page\b([^>]*)>([\s\S]*?)<\/style:master-page>/g, (m, kopTag, binnen) => {
-        if (!namen.has(attr(kopTag, 'style:name'))) return m;
-        binnen.replace(/<style:(header|footer)(-first|-left)?\b([^>]*)>([\s\S]*?)<\/style:\1\2>/g, (q, wat, v, a, inh) => { if (attr(a, 'style:display') !== 'false') voeg(wat === 'header' ? kv.kop : kv.voet, alineas(inh, 'odt')); return q; });
-        return m;
-      });
     }
   } catch (e) { return { kop: [], voet: [] }; }
   return kv;
