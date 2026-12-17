@@ -90,12 +90,31 @@ async function appBestanden(req, res) {
   // zei de kaartlink naar zo'n werkbestand ten onrechte "opgeruimd" (gemeten 20-11: 356 klussen binnen 30 dagen, lijst ± 140 kB, 31 ms)
   const zicht = appBestandenZichtbaar(items).filter(function (m) { return m.bestanden && m.bestanden.length; });   // wv2663
   try { await appBestandShasVul(zicht); } catch (e) { logError('app-bestanden-sha', e); }   // wv4892 (idee 2): sha per bestand
-  const lijst = zicht.map(function (m) {
+  const labelVan = function (m) {
     const w = perJob[m.job_id];
+    return m.soort === 'agent' ? ((w && w.samenvatting) ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(m.label)) : m.soort === 'socev' ? 'bericht · ' + String(m.label || '').slice(0, 40)
+      : m.soort === 'studio' ? 'Studio · ' + String(m.label || '').slice(0, 80)
+      : (m.soort === 'beurt' && m.label) ? Array.from(String(m.label)).slice(0, APP_BEURT_LABEL_MAX).join('') : null;   // wv707; wv3061: beurt = begin van Davids vraag
+  };
+  // wv4895 (versiebeheer): wat makers vervingen of introkken (meta.versies, ook uit een klus zonder bestanden), en welke berichtbestanden naar
+  // het bestand van een agent wijzen (de regel "Er is een nieuwere versie" onder een bestandsknop in het gesprek). Oudere app: negeert ze.
+  const relaties = [], verwijzingen = {};
+  items.forEach(function (m) {
+    if (m.versie_fout) relaties.push({ soort: 'fout', op: m.op, job_id: m.job_id, kanaal: m.kanaal || null, label: labelVan(m), door_n: null, doel: null, naam: '',
+      reden: String(m.versie_fout).slice(0, 200) });   // Codex MOET 1: een onleesbare opgave is zichtbaar, niet stil
+    (Array.isArray(m.versies) ? m.versies : []).forEach(function (v) {
+      if (!v || (v.soort !== 'vervangt' && v.soort !== 'intrekken')) return;
+      const d = v.doel && APP_JOB_RE.test(String(v.doel.job_id)) && Number.isInteger(v.doel.n) ? { job_id: v.doel.job_id, n: v.doel.n } : null;
+      relaties.push({ soort: v.soort, op: m.op, job_id: m.job_id, kanaal: m.kanaal || null, label: labelVan(m), door_n: Number.isInteger(v.door_n) ? v.door_n : null,
+        doel: d, naam: String(v.naam || '').slice(0, 160), reden: v.reden ? String(v.reden).slice(0, 200) : null });
+    });
+    (Array.isArray(m.bestanden) ? m.bestanden : []).forEach(function (b) {
+      if (b && b.van && APP_JOB_RE.test(String(b.van.job_id)) && Number.isInteger(b.van.n) && Number.isInteger(b.n)) verwijzingen[m.job_id + '/' + b.n] = b.van.job_id + '/' + b.van.n;
+    });
+  });
+  const lijst = zicht.map(function (m) {
     return { job_id: m.job_id, soort: m.soort, kanaal: m.kanaal, app: m.app, op: m.op,
-      label: m.soort === 'agent' ? ((w && w.samenvatting) ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(m.label)) : m.soort === 'socev' ? 'bericht · ' + String(m.label || '').slice(0, 40)
-        : m.soort === 'studio' ? 'Studio · ' + String(m.label || '').slice(0, 80)
-        : (m.soort === 'beurt' && m.label) ? Array.from(String(m.label)).slice(0, APP_BEURT_LABEL_MAX).join('') : null,   // wv707; wv3061: beurt = begin van Davids vraag
+      label: labelVan(m),
       bron: appBestandBron(m),   // wv3061: Van wie (socev | machinekamer | studio)
       bestanden: m.bestanden.map(function (b) {
         const sha = appBestandSha(m, b);   // wv4892: inhoudshash (16 hex); ontbreekt als het bestand niet leesbaar is
@@ -104,7 +123,7 @@ async function appBestanden(req, res) {
       overgeslagen: m.overgeslagen || 0, vol: m.vol === true, na_herstart: m.na_herstart === true,
       rapport: m.soort === 'agent' && !!m.rapport };   // wv3730 (2C81c): knop "Lees het rapport" bij een agentklus
   });
-  appStuur(res, 200, { ok: true, items: lijst, bewaar_dagen: Math.round(APP_BESTANDEN_MS / 86400000) });
+  appStuur(res, 200, { ok: true, items: lijst, bewaar_dagen: Math.round(APP_BESTANDEN_MS / 86400000), relaties: relaties, verwijzingen: verwijzingen });
 }
 const APP_MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

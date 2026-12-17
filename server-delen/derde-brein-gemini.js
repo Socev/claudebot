@@ -368,6 +368,7 @@ function collectFiles(dir) {
     const cur = stack.pop();
     let names; try { names = fs.readdirSync(cur); } catch (e) { continue; }
     for (let i = 0; i < names.length; i++) {
+      if (cur === dir && names[i] === '.werkbestanden.json') continue;   // wv4895: versie-opgave voor Werkbestanden (appBewaar), geen bijlage
       const fp = path.join(cur, names[i]);
       let lst; try { lst = fs.lstatSync(fp); } catch (e) { continue; }
       if (lst.isDirectory()) { stack.push(fp); continue; }

@@ -53,6 +53,7 @@ function appBewaarKandidaten(outdir) {
     try { namen = fs.readdirSync(cur); } catch (e) { continue; }
     namen.sort();
     for (const n of namen) {
+      if (cur === outdir && n === APP_VERSIE_BESTAND) continue;   // wv4895: de versie-opgave van de maker is geen werkbestand
       const fp = path.join(cur, n);
       let st;
       try { st = fs.lstatSync(fp); } catch (e) { continue; }
@@ -91,6 +92,92 @@ function appBeurtLabel(t) {
   }
   return null;
 }
+// wv4895 (David 17-12 "Versioning": de laatste zien, met geschiedenis en wat er gewijzigd is): de maker zegt in zijn uitvoermap welk eerder
+// werkbestand hij vervangt of intrekt, ook bij een andere naam of uit een ander gesprek (naamgelijkheid alleen is te zwak; 17-12 was juist
+// het nieuwere bestand het foute). Bestand .werkbestanden.json in de bovenste map van out/:
+//   {"vervangt":[{"naam":"<oude naam>","door":"<nieuwe naam>"}],"intrekken":[{"naam":"<naam>","reden":"<kort>"}]}
+// Een regel mag ook een kale naam zijn; optioneel "job" (16 hex) kiest precies één klus. De pod lost elke regel bij het bewaren op tegen de
+// zichtbare werkbestanden (het jongste eerdere bestand met die naam, hoofdletterongevoelig; zonder extensie alleen als dat eenduidig is) en
+// zet het resultaat als versies in meta.json. Niet gevonden = de regel blijft met doel null (de app zegt dat eerlijk) + logregel. Fail-open:
+// kapot of te groot = geen koppeling, de bewaring gaat door, met versie_fout in meta.json (Codex MOET 1: niet stil; de app zet een rode regel
+// bij die klus). De app rekent er de versieketen mee uit (src/werkbestanden.ts stukkenVan).
+const APP_VERSIE_BESTAND = '.werkbestanden.json';   // ook in collectFiles (derde-brein-gemini.js): niet als bijlage in het gesprek
+const APP_VERSIE_MAX_BYTES = 16 * 1024, APP_VERSIE_MAX = 20;
+const appVersieTekst = function (x, max) { return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; };
+// Uit: { regels: [...], fout: null | '<wat er mis was>' }. Geen bestand = geen regels, geen fout.
+function appVersieLees(outdir) {
+  const p = path.join(outdir, APP_VERSIE_BESTAND);
+  const mis = function (f) { logError('app-versie', new Error(APP_VERSIE_BESTAND + ': ' + f)); return { regels: [], fout: f }; };
+  let tekst;
+  try {
+    const st = fs.lstatSync(p);
+    if (!st.isFile()) return mis('geen gewoon bestand');
+    if (st.size > APP_VERSIE_MAX_BYTES) return mis('te groot (' + st.size + ' bytes)');
+    const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try { tekst = fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
+  } catch (e) { if (e && e.code === 'ENOENT') return { regels: [], fout: null }; return mis('onleesbaar'); }
+  let j;
+  try { j = JSON.parse(String(tekst).replace(/^\uFEFF/, '')); } catch (e) { return mis('geen geldige JSON'); }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return mis('geen object met vervangt of intrekken');
+  const uit = [];
+  [['vervangt', 'vervangt'], ['intrekken', 'intrekken'], ['ingetrokken', 'intrekken']].forEach(function (sk) {
+    let l = j[sk[0]];
+    if (l == null) return;
+    if (!Array.isArray(l)) l = [l];
+    l.forEach(function (r) {
+      if (uit.length >= APP_VERSIE_MAX) return;
+      const o = typeof r === 'string' ? { naam: r } : (r && typeof r === 'object' ? r : null);
+      const naam = o ? path.basename(appVersieTekst(o.naam, 160)) : '';
+      if (!naam) return;
+      uit.push({ soort: sk[1], naam: naam, door: o.door ? path.basename(appVersieTekst(o.door, 160)) : null,
+        job: typeof o.job === 'string' && APP_JOB_RE.test(o.job) ? o.job : null, reden: appVersieTekst(o.reden, 200) || null });
+    });
+  });
+  if (!uit.length) return mis('geen bruikbare regel (vervangt of intrekken met een naam)');
+  return { regels: uit, fout: null };
+}
+// Het jongste eerdere zichtbare bestand met die naam (exact, hoofdletterongevoelig; zonder extensie: de stam, alleen als die in de jongste
+// klus maar één bestand aanwijst). Nooit een bestand van deze klus zelf, nooit een verwijzing, nooit iets van na deze klus.
+function appVersieDoel(r, jobId, opMs, items) {
+  const naam = r.naam.toLowerCase(), stamZoek = !/\.[a-z0-9]{1,8}$/i.test(r.naam);
+  let exact = null, stam = [];
+  for (const m of items) {
+    if (!m || m.job_id === jobId || (r.job && m.job_id !== r.job) || !Array.isArray(m.bestanden)) continue;
+    const t = Date.parse(m.op);
+    if (!(t <= opMs)) continue;
+    for (const b of m.bestanden) {
+      if (!b || b.van || !Number.isInteger(b.n)) continue;
+      const bn = String(b.naam || '').toLowerCase();
+      if (bn === naam) { if (!exact || t > exact.t) exact = { t: t, job_id: m.job_id, n: b.n, naam: b.naam }; }
+      else if (stamZoek && bn.replace(/\.[^.]+$/, '') === naam) stam.push({ t: t, job_id: m.job_id, n: b.n, naam: b.naam });
+    }
+  }
+  if (exact) return exact;
+  if (!stam.length) return null;
+  const jongst = Math.max.apply(null, stam.map(function (x) { return x.t; }));
+  const top = stam.filter(function (x) { return x.t === jongst; });
+  return top.length === 1 ? top[0] : null;
+}
+// door = welk bestand van deze klus de vervanger is: de opgegeven naam, anders het enige bestand, anders het enige met dezelfde extensie
+function appVersieDoor(r, lijst, doelNaam) {
+  if (r.soort !== 'vervangt' || !lijst.length) return null;
+  if (r.door) { const d = lijst.find(function (b) { return b.naam.toLowerCase() === r.door.toLowerCase(); }); if (d) return d.n; }
+  if (lijst.length === 1) return lijst[0].n;
+  const ext = (/\.[^.]+$/.exec(String(doelNaam || r.naam)) || [''])[0].toLowerCase();
+  const zelfde = ext ? lijst.filter(function (b) { return b.naam.toLowerCase().endsWith(ext); }) : [];
+  return zelfde.length === 1 ? zelfde[0].n : null;
+}
+function appVersieOplos(regels, jobId, opMs, lijst) {
+  if (!regels.length) return [];
+  let items = [];
+  try { items = appBestandenZichtbaar(appBestandenIndex()); } catch (e) { logError('app-versie', e); }
+  return regels.map(function (r) {
+    const d = appVersieDoel(r, jobId, opMs, items);
+    const v = { soort: r.soort, naam: r.naam, doel: d ? { job_id: d.job_id, n: d.n, naam: d.naam } : null, door_n: appVersieDoor(r, lijst, d && d.naam), reden: r.reden };
+    if (!d) { try { schrijfLog(JSON.stringify({ t: new Date().toISOString(), soort: 'app-versie-onbekend', job_id: jobId, versie: r.soort, naam: r.naam, job: r.job })); } catch (e) { /* log is bijzaak */ } }
+    return v;
+  });
+}
 // Aangeroepen in de finally van processJob/processAgent, vóór io/<job> wordt gewist. Synchroon (rename is direct).
 function appBewaar(jobId, outdir, meta) {
   try {
@@ -104,7 +191,9 @@ function appBewaar(jobId, outdir, meta) {
     let kand = echteMap ? appBewaarKandidaten(outdir) : [];
     let overgeslagen = 0, vol = false;
     if (kand.length && appStaat.bestandenTotaal > APP_BESTANDEN_TOTAAL_BYTES) { overgeslagen = kand.length; kand = []; vol = true; }
-    if (!kand.length && !rapport) return null;
+    const opgave = echteMap ? appVersieLees(outdir) : { regels: [], fout: null };   // wv4895: ook een klus die alleen iets intrekt wordt bewaard
+    const versieRegels = opgave.regels;
+    if (!kand.length && !rapport && !versieRegels.length && !opgave.fout) return null;
     // wv364: een gesneuvelde agent krijgt zijn eigen eindtijd (map, sortering én de 30 dagen tellen vanaf dan, niet vanaf nu)
     const op = (meta.op > 0 && meta.op <= Date.now()) ? new Date(meta.op) : new Date();
     const dir = path.join(APP_BESTANDEN_DIR, op.toISOString().slice(0, 10), jobId);
@@ -126,6 +215,8 @@ function appBewaar(jobId, outdir, meta) {
       label: meta.label ? String(meta.label).slice(0, 160) : null, ok: meta.ok === undefined ? null : !!meta.ok, op: op.toISOString(),
       bestanden: lijst, overgeslagen: overgeslagen, vol: vol, rapport: !!rapport };
     if (meta.na_herstart) m.na_herstart = true;
+    if (versieRegels.length) { try { m.versies = appVersieOplos(versieRegels, jobId, op.getTime(), lijst); } catch (e) { logError('app-versie', e); m.versie_fout = 'niet op te lossen'; } }   // wv4895
+    if (opgave.fout) m.versie_fout = opgave.fout;
     if (m.soort === 'studio' && meta.studio && typeof meta.studio === 'object') m.studio = { flow: String(meta.studio.flow || '').slice(0, 60),
       motor: String(meta.studio.motor || '').slice(0, 20), kosten: Number(meta.studio.kosten) || 0, duur_s: Number(meta.studio.duur_s) || 0 };
     const tmp = path.join(dir, 'meta.json.nieuw');
