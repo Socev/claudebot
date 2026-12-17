@@ -976,19 +976,19 @@ test('Intake → koerier: Word-factuur (.docx) wordt via io.naarPdf een PDF en k
   assert.equal(u.ok, true, JSON.stringify(u.fouten));
   assert.equal(u.intake.ok, true, JSON.stringify(u.intake));
   assert.deepEqual(gevraagd, ['docx:Factuur proef 16-12.docx', 'docx:kapot.docx', 'docx:bijlage.docx'], 'alleen .docx, geen oud .doc');
-  assert.equal(u.intake.aantallen.omgezet, 1); assert.equal(u.intake.aantallen.niet_bruikbaar, 2);
+  assert.equal(u.intake.aantallen.omgezet, 1); assert.equal(u.intake.aantallen.niet_bruikbaar, 3);
   const per = Object.fromEntries(n.uitkomsten.map((x) => [x.id, x.r]));
   assert.deepEqual(per.stk_20261216_0000d001, { ok: true, uitkomst: 'facturen:1' });
   assert.deepEqual(per.stk_20261216_0000d002, { ok: false, code: 'geen_document' });
-  assert.deepEqual(per.stk_20261216_0000d003, { ok: true, uitkomst: 'facturen:1' }, 'een niet om te zetten Word-bijlage naast een pdf houdt de pdf niet tegen');
+  assert.deepEqual(per.stk_20261216_0000d003, { ok: false, code: 'geen_document' }, 'Codex MOET 1: een niet om te zetten Word-bijlage valt nooit stil weg naast een pdf');
   assert.deepEqual(per.stk_20261216_0000d004, { ok: false, code: 'geen_document' });
-  assert.deepEqual(u.waarschuwingen.filter((w) => w.wat === 'intake_stuk').map((w) => w.soort), ['geen_document', 'geen_document']);
+  assert.deepEqual(u.waarschuwingen.filter((w) => w.wat === 'intake_stuk').map((w) => w.soort), ['geen_document', 'geen_document', 'geen_document']);
   const f = t.fdb.db.prepare("SELECT * FROM factuur WHERE nummer = 'WORD-4879'").get();
   assert.ok(f, 'de Word-factuur staat in Facturen');
   const doc = t.fdb.db.prepare('SELECT d.* FROM document d JOIN factuur f ON f.document = d.id WHERE f.id = ?').get(f.id);
   assert.equal(doc.naam, 'Factuur proef 16-12.pdf'); assert.equal(doc.mime, 'application/pdf'); assert.equal(doc.soort, 'pdf');
   assert.equal(D.stukLees(t.fdb, doc.sha256).subarray(0, 5).toString('latin1'), '%PDF-', 'opgeslagen stuk is de PDF');
-  assert.equal(t.n("SELECT count(*) AS n FROM factuur WHERE nummer = 'NAAST-4879'"), 1);
+  assert.equal(t.n("SELECT count(*) AS n FROM factuur WHERE nummer = 'NAAST-4879'"), 0);
   // telling: de ronde is een waarschuwing, geen fout
   assert.equal(KO.tellerStand(t.fdb, NU).vandaag.fout, 0); assert.equal(KO.tellerStand(t.fdb, NU).vandaag.waarschuwing, 1);
   // zonder io.naarPdf (oude server.js) → geen_document, ook een waarschuwing

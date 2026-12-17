@@ -94,30 +94,33 @@ const urlVeilig = (u) => u.replace(/[()<>"'`\\\[\]\u0000-\u001f\u007f]/g, (c) =>
 // Word-factuur van 16-12: alles in footer1.xml). Daarom lezen we de kop- en voetdelen zelf uit de zip (alleen tekst, geen beelden, geen
 // links) en zetten ze als platte, ge-escapete alinea's boven en onder de tekst. Grenzen: hooguit 2000 zip-ingangen, 12 kop/voetdelen,
 // 2 MB per deel uitgepakt, 20.000 tekens in totaal; iets vreemds (ZIP64, versleuteld, kapot) = geen kop/voet, de rest gaat door.
-const KV_MAX_DEEL = 2 * 1024 * 1024, KV_MAX_TEKENS = 20000;
+const KV_MAX_DEEL = 2 * 1024 * 1024, KV_MAX_HOOFD = 32 * 1024 * 1024, KV_MAX_TEKENS = 20000;
+// → Map naam → uitgepakte bytes, alleen voor de namen waar wil(naam) een grens (bytes) voor geeft; vreemd of te groot = overslaan.
 function zipDelen(buf, wil) {
-  const uit = [];
+  const uit = new Map();
   let e = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { e = i; break; }
   if (e < 0) return uit;
   const aantal = buf.readUInt16LE(e + 10), cdStart = buf.readUInt32LE(e + 16);
   if (aantal === 0xffff || cdStart === 0xffffffff || aantal > 2000) return uit;
   let p = cdStart;
-  for (let k = 0; k < aantal && uit.length < 12; k++) {
+  for (let k = 0; k < aantal && uit.size < 40; k++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) return uit;
     const vlag = buf.readUInt16LE(p + 8), methode = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
     const nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lh = buf.readUInt32LE(p + 42);
     const naam = buf.subarray(p + 46, p + 46 + nl).toString('utf8');
     p += 46 + nl + xl + cl;
-    if (!wil(naam) || (vlag & 1) || usize > KV_MAX_DEEL) continue;
+    const grens = wil(naam);
+    if (!grens || (vlag & 1) || usize > grens || uit.has(naam)) continue;
     if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) continue;
     const start = lh + 30 + buf.readUInt16LE(lh + 26) + buf.readUInt16LE(lh + 28);
     if (start + csize > buf.length) continue;
     const ruw = buf.subarray(start, start + csize);
-    try { uit.push({ naam: naam, data: methode === 0 ? Buffer.from(ruw) : methode === 8 ? zlib.inflateRawSync(ruw, { maxOutputLength: KV_MAX_DEEL }) : null }); } catch (x) { /* kapot deel: overslaan */ }
+    try { const d = methode === 0 ? Buffer.from(ruw) : methode === 8 ? zlib.inflateRawSync(ruw, { maxOutputLength: grens }) : null; if (d) uit.set(naam, d); } catch (x) { /* kapot of te groot: overslaan */ }
   }
-  return uit.filter((d) => d.data);
+  return uit;
 }
+const attr = (tag, naam) => { const m = new RegExp('\\s' + naam.replace(/:/g, '\\:') + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')').exec(tag); return m ? (m[2] !== undefined ? m[2] : m[3]) : null; };
 const xmlOntsnap = (t) => String(t).replace(/&#x([0-9a-f]+);/gi, (m, h) => { const n = parseInt(h, 16); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; })
   .replace(/&#(\d+);/g, (m, d) => { const n = Number(d); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; })
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -135,7 +138,10 @@ function alineas(xml, soort) {
   }
   return uit;
 }
-// → { kop: [regels], voet: [regels] } (leeg bij twijfel). Dubbele delen (eerste pagina / even / standaard) één keer.
+// → { kop: [regels], voet: [regels] } (leeg bij twijfel). Alleen delen die het document echt gebruikt (Codex wv4879 MOET 2: een achtergebleven,
+// ongebruikt voetbestand mag geen oud IBAN aan de factuur toevoegen): docx = w:headerReference/w:footerReference in word/document.xml via
+// word/_rels/document.xml.rels; odt = de stamsjablonen (master pages) die content.xml/styles.xml noemen, plus "Standard"; display="false" telt
+// niet. Dubbele teksten (eerste pagina / even / standaard) één keer.
 function kopVoetTekst(buf, soort) {
   const kv = { kop: [], voet: [] };
   try {
@@ -143,13 +149,34 @@ function kopVoetTekst(buf, soort) {
     let tekens = 0;
     const voeg = (lijst, regels) => { for (const r of regels) { if (tekens + r.length > KV_MAX_TEKENS) return; if (lijst.indexOf(r) < 0) { lijst.push(r); tekens += r.length; } } };
     if (soort === 'docx') {
-      const delen = zipDelen(buf, (n) => /^word\/(header|footer)\d*\.xml$/.test(n)).sort((a, b) => a.naam.localeCompare(b.naam, 'en', { numeric: true }));
-      for (const d of delen) voeg(/header/.test(d.naam) ? kv.kop : kv.voet, alineas(d.data.toString('utf8'), 'docx'));
+      const hoofd = zipDelen(buf, (n) => n === 'word/document.xml' ? KV_MAX_HOOFD : n === 'word/_rels/document.xml.rels' ? KV_MAX_DEEL : 0);
+      if (!hoofd.has('word/document.xml') || !hoofd.has('word/_rels/document.xml.rels')) return kv;
+      const doel = new Map();
+      hoofd.get('word/_rels/document.xml.rels').toString('utf8').replace(/<Relationship\b[^>]*>/g, (t) => {
+        const id = attr(t, 'Id'), d = attr(t, 'Target'), modus = attr(t, 'TargetMode');
+        if (id && d && modus !== 'External') doel.set(id, ('word/' + d.replace(/^\/word\//, '').replace(/^\.\//, '')).replace(/^word\/\//, 'word/'));
+        return t;
+      });
+      const gebruikt = [];   // [{ naam, wat }] in documentvolgorde
+      hoofd.get('word/document.xml').toString('utf8').replace(/<w:(header|footer)Reference\b[^>]*>/g, (t, wat) => {
+        const n = doel.get(attr(t, 'r:id'));
+        if (n && /^word\/(header|footer)\d*\.xml$/.test(n) && !gebruikt.some((g) => g.naam === n)) gebruikt.push({ naam: n, wat: wat });
+        return t;
+      });
+      if (!gebruikt.length) return kv;
+      const delen = zipDelen(buf, (n) => gebruikt.some((g) => g.naam === n) ? KV_MAX_DEEL : 0);
+      for (const g of gebruikt) if (delen.has(g.naam)) voeg(g.wat === 'header' ? kv.kop : kv.voet, alineas(delen.get(g.naam).toString('utf8'), 'docx'));
     } else if (soort === 'odt') {
-      for (const d of zipDelen(buf, (n) => n === 'styles.xml')) {
-        const x = d.data.toString('utf8');
-        x.replace(/<style:(header|footer)(?:-first|-left)?\b[^>]*>([\s\S]*?)<\/style:\1(?:-first|-left)?>/g, (m, w, binnen) => { voeg(w === 'header' ? kv.kop : kv.voet, alineas(binnen, 'odt')); return m; });
-      }
+      const d = zipDelen(buf, (n) => n === 'styles.xml' ? KV_MAX_DEEL : n === 'content.xml' ? KV_MAX_HOOFD : 0);
+      if (!d.has('styles.xml')) return kv;
+      const stijlen = d.get('styles.xml').toString('utf8');
+      const namen = new Set(['Standard']);
+      (stijlen + (d.has('content.xml') ? d.get('content.xml').toString('utf8') : '')).replace(/\sstyle:master-page-name\s*=\s*"([^"]+)"/g, (m, n) => { namen.add(n); return m; });
+      stijlen.replace(/<style:master-page\b([^>]*)>([\s\S]*?)<\/style:master-page>/g, (m, kopTag, binnen) => {
+        if (!namen.has(attr(kopTag, 'style:name'))) return m;
+        binnen.replace(/<style:(header|footer)(-first|-left)?\b([^>]*)>([\s\S]*?)<\/style:\1\2>/g, (q, wat, v, a, inh) => { if (attr(a, 'style:display') !== 'false') voeg(wat === 'header' ? kv.kop : kv.voet, alineas(inh, 'odt')); return q; });
+        return m;
+      });
     }
   } catch (e) { return { kop: [], voet: [] }; }
   return kv;

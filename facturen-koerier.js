@@ -20,7 +20,8 @@
  * antwoord, uit of het rondebudget op: de kern leest zoals voorheen alleen de tekstregels.
  * WORD → PDF (wv4879): een Intake-bijlage die een Word- (.docx) of OpenDocument-tekst (.odt) is, zet io.naarPdf (server.js → omzet.js: pandoc
  * --sandbox, Chromium zonder JS en netwerk, eigen kindproces; niets naar buiten) eerst om naar een PDF; die gaat daarna als gewone PDF door
- * dezelfde controle. Het origineel blijft in Intake (blob) en in de mail. Lukt het omzetten niet, dan telt de bijlage als niet gelezen.
+ * dezelfde controle. Het origineel blijft in Intake (blob) en in de mail. Lukt het omzetten niet, dan telt de bijlage als niet gelezen (het hele
+ * stuk gaat terug naar de router, zoals elke onleesbare bijlage: nooit stil een bijlage overslaan).
  *
  * NIET ONDERHANDELBAAR. Niets gaat naar buiten zonder dat een mens Bevestigen klikte (alleen opdrachten uit de wachtrij, na verstuur_na).
  * Vóór elke verzending de consistentiecontrole (bytes opnieuw → sha256, bijlagen en vingerafdruk opnieuw uit de verse rijen, niet prive,
@@ -1061,7 +1062,6 @@ async function leesIntakeStuk(fdb, io, pdf, s, eigen, o, tel) {
   const mid = kort(s.bron_id || s.stuk_id, 200);
   if (fdb.db.prepare('SELECT 1 FROM bericht WHERE bron = ? AND message_id = ?').get(bron.id, mid)) { tel.al_ingelezen++; return 'al_ingelezen'; }
   const documenten = [];
-  let kantoorMis = 0;   // wv4879: Word-/ODT-bijlagen die niet om te zetten waren
   for (const b of s.documenten) {
     let bytes = Buffer.isBuffer(b.bytes) ? b.bytes : Buffer.from(b.bytes || '');
     if (!bytes.length || bytes.length > GRENS.bijlageBytes) continue;
@@ -1071,7 +1071,7 @@ async function leesIntakeStuk(fdb, io, pdf, s, eigen, o, tel) {
     const ks = !isPdf && !isXml ? kantoorSoort(bytes, b.naam, b.mime) : null;
     if (ks) {
       const pdfBytes = await kantoorNaarPdf(io, bytes, ks, b.naam);
-      if (!pdfBytes) { kantoorMis++; continue; }
+      if (!pdfBytes) continue;   // telt hieronder als niet gelezen (Codex MOET 1: nooit stil weg naast een andere bijlage)
       bytes = pdfBytes; isPdf = true; tel.omgezet++;
       naam = String(b.naam || 'document').replace(/\.(docx|odt)$/i, '') + '.pdf';
     }
@@ -1084,9 +1084,7 @@ async function leesIntakeStuk(fdb, io, pdf, s, eigen, o, tel) {
   }
   // review wv1919 MOET 1: een te grote of onleesbare bijlage is geen geslaagde levering (anders verdween de factuur stil uit Intake): fout
   // richting de router, die het na vijf pogingen aan David teruggeeft
-  // wv4879: een Word-bijlage naast een gelezen pdf/UBL die niet om te zetten was, houdt het stuk niet tegen (vóór wv4879 bood de router hem niet
-  // eens aan); zonder enig document blijft het geen_document
-  if (s.te_groot > 0 || documenten.length + kantoorMis < s.documenten.length || !documenten.length) throw Object.assign(new Error('bijlage te groot of geen pdf/UBL'), { code: s.te_groot > 0 ? 'te_groot' : 'geen_document' });
+  if (s.te_groot > 0 || documenten.length < s.documenten.length || !documenten.length) throw Object.assign(new Error('bijlage te groot of geen pdf/UBL'), { code: s.te_groot > 0 ? 'te_groot' : 'geen_document' });
   tel.documenten += documenten.length;
   let afzender = kort(s.van, 320);
   if (documenten.length && s.mailtekst && isDoorgestuurd({ van: s.van, onderwerp: s.onderwerp }, eigen)) { const a = oorspronkelijkeAfzender(s.mailtekst); if (a) afzender = a; }

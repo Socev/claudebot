@@ -301,19 +301,29 @@ const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Proef</tit
   fs.writeFileSync(path.join(W, 'kop.xml'), '<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Briefhoofd proef</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>regel</w:t></w:r></w:p></w:hdr>');
   cp.execFileSync('python3', ['-I', '-c', [
     'import zipfile',
+    'R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"',
     's = zipfile.ZipFile("fact.docx"); d = zipfile.ZipFile("fact-voet.docx", "w", zipfile.ZIP_DEFLATED)',
-    'for i in s.infolist(): d.writestr(i.filename, s.read(i))',
+    'for i in s.infolist():',
+    '    x = s.read(i)',
+    '    if i.filename == "word/document.xml":',
+    '        x = x.replace(b"<w:sectPr />", b\'<w:sectPr xmlns:r="\' + R.encode() + b\'"><w:headerReference w:type="default" r:id="rIdKop"/><w:footerReference w:type="default" r:id="rIdVoet"/><w:footerReference w:type="first" r:id="rIdVoet2"/><w:footerReference w:type="even" r:id="rIdGroot"/></w:sectPr>\')',
+    '        assert b"rIdVoet" in x',
+    '    if i.filename == "word/_rels/document.xml.rels":',
+    '        x = x.replace(b"</Relationships>", (\'<Relationship Id="rIdKop" Type="\' + R + \'header" Target="header1.xml"/><Relationship Id="rIdVoet" Type="\' + R + \'footer" Target="footer1.xml"/>\' +',
+    '            \'<Relationship Id="rIdVoet2" Type="\' + R + \'footer" Target="/word/footer2.xml"/><Relationship Id="rIdGroot" Type="\' + R + \'footer" Target="footer3.xml"/><Relationship Id="rIdOud" Type="\' + R + \'footer" Target="footer9.xml"/></Relationships>\').encode())',
+    '    d.writestr(i.filename, x)',
     'd.writestr("word/footer1.xml", open("voet.xml", "rb").read()); d.writestr("word/footer2.xml", open("voet.xml", "rb").read()); d.writestr("word/header1.xml", open("kop.xml", "rb").read())',
     'd.writestr("word/footer3.xml", b"<w:ftr><w:p><w:r><w:t>" + b"B" * (3 * 1024 * 1024) + b"</w:t></w:r></w:p></w:ftr>")',
+    'd.writestr("word/footer9.xml", b"<w:ftr><w:p><w:r><w:t>IBAN OUD NL00OUDE0000000000</w:t></w:r></w:p></w:ftr>")',
     'd.close()',
   ].join('\n')], { cwd: W });
   const kv = O.kopVoetTekst(fs.readFileSync(path.join(W, 'fact-voet.docx')), 'docx');
-  toets('kop/voet: voet één keer (footer1 = footer2), te groot deel (3 MB) overgeslagen, tab = spatie, entiteiten terug', JSON.stringify(kv) === JSON.stringify({ kop: ['Briefhoofd proef regel'],
+  toets('kop/voet: alleen gebruikte delen (footer9 zonder verwijzing niet; Codex MOET 2), voet één keer (footer1 = footer2), te groot deel (3 MB) overgeslagen, tab = spatie, entiteiten terug', JSON.stringify(kv) === JSON.stringify({ kop: ['Briefhoofd proef regel'],
     voet: ['Proefwaarnemer KvK nummer 99990000/', 'IBAN rekening NL00PROE0000000000', '<img src=x onerror=alert(1)> & klaar'] }), kv);
   r = await M.omzet({ naam: 'Factuur voet.docx', soort: 'docx', tekst: b64('fact-voet.docx'), formaat: 'pdf' });
   pt = pdfTekst('fact-voet.pdf', r);
   toets('docx → pdf met voettekst: KvK en IBAN in de pdf, html-poging als tekst, kop bovenaan', r.status === 200 && /IBAN rekening NL00PROE0000000000/.test(pt) && /KvK nummer 99990000/.test(pt) &&
-    /<img src=x onerror=alert\(1\)> & klaar/.test(pt) && pt.indexOf('Briefhoofd proef') < pt.indexOf('PROEF-4879') && pt.indexOf('PROEF-4879') < pt.indexOf('NL00PROE') && r.audit.pogingen === 0, { s: r.status, t: pt.slice(0, 600) });
+    /<img src=x onerror=alert\(1\)> & klaar/.test(pt) && !/OUDE0000/.test(pt) && pt.indexOf('Briefhoofd proef') < pt.indexOf('PROEF-4879') && pt.indexOf('PROEF-4879') < pt.indexOf('NL00PROE') && r.audit.pogingen === 0, { s: r.status, t: pt.slice(0, 600) });
   toets('kop/voet: geen zip of rommel → leeg, geen fout', JSON.stringify(O.kopVoetTekst(Buffer.from('geen zip'), 'docx')) === '{"kop":[],"voet":[]}' && JSON.stringify(O.kopVoetTekst(fs.readFileSync(path.join(W, 'bom.docx')), 'docx')) === '{"kop":[],"voet":[]}');
   r = await M.omzet({ naam: 'kwaad.docx', soort: 'docx', tekst: b64('kwaad.docx'), formaat: 'pdf' });
   const kp = bewaar('kwaad.pdf', r), kb = r.status === 200 ? fs.readFileSync(kp).toString('latin1') : '';
