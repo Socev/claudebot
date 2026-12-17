@@ -935,7 +935,11 @@ test('Intake → koerier: bijlage weg uit Intake → terugmelden als fout (de ro
   const n = nepIntake([intakeStuk('stk_20261022_0000dddd', Z.pdf(['x']), { ontbreekt: 1 }), intakeStuk('stk_20261022_0000eeee', Z.pdf(['y']), { te_groot: 1, bron_id: '49a2b3c4d5e6f7a8' }),
     intakeStuk('stk_20261022_0000ffff', Buffer.from('geen pdf'), { bron_id: '59a2b3c4d5e6f7a8' })]);
   const u = await KO.ronde(t.fdb, n.io(g), { nu: NU, klok: () => NU });
-  assert.equal(u.intake.ok, false);
+  // wv4879: een stuk zonder bruikbaar document is een waarschuwing, geen fout van de ronde (geen 500 op POST /facturen-ronde)
+  assert.equal(u.intake.ok, true, JSON.stringify(u.intake));
+  assert.equal(u.intake.aantallen.niet_bruikbaar, 3); assert.equal(u.intake.aantallen.fout, 0);
+  assert.deepEqual(u.waarschuwingen.filter((w) => w.wat === 'intake_stuk').map((w) => w.soort), ['ontbreekt', 'te_groot', 'geen_document']);
+  assert.ok(!u.fouten.some((f) => f.wat === 'intake'), JSON.stringify(u.fouten));
   // review MOET 1: te groot of geen pdf/UBL is nooit een geslaagde levering
   assert.deepEqual(n.uitkomsten.map((x) => x.r), [{ ok: false, code: 'ontbreekt' }, { ok: false, code: 'te_groot' }, { ok: false, code: 'geen_document' }]);
   n.stukken = [n.stukken[0]];
@@ -947,6 +951,56 @@ test('Intake → koerier: bijlage weg uit Intake → terugmelden als fout (de ro
   // zonder io.intake (oude server.js) doet de koerier niets extra
   const u3 = await t.ronde(g, NU + 120 * MIN);
   assert.equal(u3.intake, undefined);
+});
+
+// wv4879 (droomronde 17-12: een factuur als Word-bestand kwam nooit in Facturen; vijf pogingen, elke ronde 500). Alle data verzonnen.
+const WORD_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const nepDocx = (merk) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('verzonnen-docx ' + merk)]);
+test('Intake → koerier: Word-factuur (.docx) wordt via io.naarPdf een PDF en komt in Facturen; mislukt omzetten → waarschuwing, geen 500', async () => {
+  const t = opzet(), g = nepGmail();
+  const pdfVan = { 'WORD-1': Z.pdf(['Proefwaarnemer', 'Factuur', 'Factuurnummer: WORD-4879', 'Factuurdatum: 15-12-2026', 'Totaal incl. btw: EUR 812,34', 'Huisartsenpraktijk Tolgaarde B.V.']),
+    'WORD-PDF': Z.pdf(['Leverancier A B.V.', 'Factuur', 'Factuurnummer: NAAST-4879', 'Factuurdatum: 15-12-2026', 'Totaal incl. btw: EUR 20,00', 'Huisartsenpraktijk Tolgaarde B.V.']) };
+  const gevraagd = [];
+  const n = nepIntake([
+    intakeStuk('stk_20261216_0000d001', null, { bron_id: '69a2b3c4d5e6f7a8', na_keuze: true, documenten: [{ naam: 'Factuur proef 16-12.docx', mime: WORD_MIME, sha256: null, bytes: nepDocx('WORD-1') }] }),
+    intakeStuk('stk_20261216_0000d002', null, { bron_id: '79a2b3c4d5e6f7a8', documenten: [{ naam: 'kapot.docx', mime: WORD_MIME, sha256: null, bytes: nepDocx('KAPOT') }] }),
+    intakeStuk('stk_20261216_0000d003', null, { bron_id: '89a2b3c4d5e6f7a8', documenten: [{ naam: 'factuur.pdf', mime: 'application/pdf', sha256: null, bytes: pdfVan['WORD-PDF'] },
+      { naam: 'bijlage.docx', mime: WORD_MIME, sha256: null, bytes: nepDocx('KAPOT2') }] }),
+    intakeStuk('stk_20261216_0000d004', null, { bron_id: '99a2b3c4d5e6f7a8', documenten: [{ naam: 'oud.doc', mime: 'application/msword', sha256: null, bytes: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) }] })]);
+  const io = Object.assign(n.io(g), { naarPdf: async (bytes, soort, naam) => {
+    gevraagd.push(soort + ':' + naam);
+    const k = Object.keys(pdfVan).find((x) => bytes.toString('latin1').indexOf(x) >= 0);
+    return k ? { ok: true, bytes: pdfVan[k] } : { ok: false, fout: 'omzetten mislukt', status: 500 };
+  } });
+  const u = await KO.ronde(t.fdb, io, { nu: NU, klok: () => NU });
+  assert.equal(u.ok, true, JSON.stringify(u.fouten));
+  assert.equal(u.intake.ok, true, JSON.stringify(u.intake));
+  assert.deepEqual(gevraagd, ['docx:Factuur proef 16-12.docx', 'docx:kapot.docx', 'docx:bijlage.docx'], 'alleen .docx, geen oud .doc');
+  assert.equal(u.intake.aantallen.omgezet, 1); assert.equal(u.intake.aantallen.niet_bruikbaar, 2);
+  const per = Object.fromEntries(n.uitkomsten.map((x) => [x.id, x.r]));
+  assert.deepEqual(per.stk_20261216_0000d001, { ok: true, uitkomst: 'facturen:1' });
+  assert.deepEqual(per.stk_20261216_0000d002, { ok: false, code: 'geen_document' });
+  assert.deepEqual(per.stk_20261216_0000d003, { ok: true, uitkomst: 'facturen:1' }, 'een niet om te zetten Word-bijlage naast een pdf houdt de pdf niet tegen');
+  assert.deepEqual(per.stk_20261216_0000d004, { ok: false, code: 'geen_document' });
+  assert.deepEqual(u.waarschuwingen.filter((w) => w.wat === 'intake_stuk').map((w) => w.soort), ['geen_document', 'geen_document']);
+  const f = t.fdb.db.prepare("SELECT * FROM factuur WHERE nummer = 'WORD-4879'").get();
+  assert.ok(f, 'de Word-factuur staat in Facturen');
+  const doc = t.fdb.db.prepare('SELECT d.* FROM document d JOIN factuur f ON f.document = d.id WHERE f.id = ?').get(f.id);
+  assert.equal(doc.naam, 'Factuur proef 16-12.pdf'); assert.equal(doc.mime, 'application/pdf'); assert.equal(doc.soort, 'pdf');
+  assert.equal(D.stukLees(t.fdb, doc.sha256).subarray(0, 5).toString('latin1'), '%PDF-', 'opgeslagen stuk is de PDF');
+  assert.equal(t.n("SELECT count(*) AS n FROM factuur WHERE nummer = 'NAAST-4879'"), 1);
+  // telling: de ronde is een waarschuwing, geen fout
+  assert.equal(KO.tellerStand(t.fdb, NU).vandaag.fout, 0); assert.equal(KO.tellerStand(t.fdb, NU).vandaag.waarschuwing, 1);
+  // zonder io.naarPdf (oude server.js) → geen_document, ook een waarschuwing
+  const t2 = opzet(), n2 = nepIntake([intakeStuk('stk_20261216_0000d005', null, { documenten: [{ naam: 'f.docx', mime: WORD_MIME, sha256: null, bytes: nepDocx('WORD-1') }] })]);
+  const u2 = await KO.ronde(t2.fdb, n2.io(g), { nu: NU, klok: () => NU });
+  assert.equal(u2.ok, true); assert.deepEqual(n2.uitkomsten.map((x) => x.r), [{ ok: false, code: 'geen_document' }]);
+  // kantoorSoort: zip-kop én naam/mime; geen zip → null
+  assert.equal(KO.kantoorSoort(nepDocx('x'), 'a.DOCX', ''), 'docx'); assert.equal(KO.kantoorSoort(nepDocx('x'), 'a', 'application/vnd.oasis.opendocument.text'), 'odt');
+  assert.equal(KO.kantoorSoort(Buffer.from('geen zip'), 'a.docx', WORD_MIME), null); assert.equal(KO.kantoorSoort(nepDocx('x'), 'a.zip', 'application/zip'), null);
+  // een omzetter die geen PDF teruggeeft telt niet
+  assert.equal(await KO.kantoorNaarPdf({ naarPdf: async () => ({ ok: true, bytes: Buffer.from('<html>') }) }, nepDocx('x'), 'docx', 'a.docx'), null);
+  assert.equal(await KO.kantoorNaarPdf({ naarPdf: async () => { throw new Error('weg'); } }, nepDocx('x'), 'docx', 'a.docx'), null);
 });
 
 // wv2617 (David 7-11-2026: rode melding 'intake:gmail:david' terwijl alles liep): elke gelukte lijst = een ronde per Intake-bron

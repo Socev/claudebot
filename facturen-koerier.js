@@ -18,6 +18,9 @@
  * LIVE PDF-lezer (wv1921): staat Facturen live in pdf-lezer.json, dan leest Claude elke PDF VÓÓR de transactie (io.pdfLive; sinds
  * wv3762 zonder patiëntrem, ook bij een kenmerk of na "gewoon verwerken"; een Intake-stuk alleen met Jev onder de drempel); per document gaan model_kandidaat en de lokale tekst (ook OCR) als controle mee de kern in, en vallen daarna weg. Geen
  * antwoord, uit of het rondebudget op: de kern leest zoals voorheen alleen de tekstregels.
+ * WORD → PDF (wv4879): een Intake-bijlage die een Word- (.docx) of OpenDocument-tekst (.odt) is, zet io.naarPdf (server.js → omzet.js: pandoc
+ * --sandbox, Chromium zonder JS en netwerk, eigen kindproces; niets naar buiten) eerst om naar een PDF; die gaat daarna als gewone PDF door
+ * dezelfde controle. Het origineel blijft in Intake (blob) en in de mail. Lukt het omzetten niet, dan telt de bijlage als niet gelezen.
  *
  * NIET ONDERHANDELBAAR. Niets gaat naar buiten zonder dat een mens Bevestigen klikte (alleen opdrachten uit de wachtrij, na verstuur_na).
  * Vóór elke verzending de consistentiecontrole (bytes opnieuw → sha256, bijlagen en vingerafdruk opnieuw uit de verse rijen, niet prive,
@@ -501,7 +504,8 @@ async function ronde(fdb, io, o) {
 
   // 5b. OVIS Intake (wv1919): stukken die de router naar de facturenlens stuurde; los van het lees-luik (bytes komen uit de Intake-blob)
   if (io.intake && typeof io.intake.lijst === 'function' && typeof io.intake.uitkomst === 'function') {
-    if (klok() - start <= GRENS.rondeMs * 2) { try { uit.intake = await leesIntake(fdb, io, pdf, { klok, wie, start }); if (!uit.intake.ok) uit.ok = false; } catch (e) { fout('intake', e); } }
+    if (klok() - start <= GRENS.rondeMs * 2) { try { uit.intake = await leesIntake(fdb, io, pdf, { klok, wie, start }); if (!uit.intake.ok) uit.ok = false;
+      for (const w of uit.intake.waarschuwingen || []) uit.waarschuwingen.push(w); } catch (e) { fout('intake', e); } }   // wv4879: stuk zonder document
     else uit.intake = { overgeslagen: 'tijd' };
   }
 
@@ -978,6 +982,25 @@ async function leesMetDeHand(fdb, bron, io, pdf, o) {
  * en niet na Davids "gewoon verwerken", gelijk aan de kennislens. Eén bronrij per Intake-bron (naam 'intake:<bron>'), message_id = de id in
  * die bron (Gmail-id), zodat MailMan (factuur verwerkt, factuurstap) dit bericht vindt zoals een bericht uit het verzamelpostvak.
  */
+// wv4879: welke kantoorsoort is deze bijlage? Zip-kop (PK\x03\x04) én naam of mime van een Word-/OpenDocument-tekst; anders null (ook .doc).
+function kantoorSoort(bytes, naam, mime) {
+  if (!bytes || bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) return null;
+  const n = String(naam || '').toLowerCase(), m = String(mime || '').toLowerCase();
+  if (/\.docx$/.test(n) || m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+  if (/\.odt$/.test(n) || m === 'application/vnd.oasis.opendocument.text') return 'odt';
+  return null;
+}
+// → de PDF-bytes of null. Nooit een fout naar buiten: een mislukte omzetting is een niet gelezen bijlage.
+async function kantoorNaarPdf(io, bytes, soort, naam) {
+  if (!io || typeof io.naarPdf !== 'function') return null;
+  let r = null;
+  try { r = await io.naarPdf(bytes, soort, naam); } catch (e) { r = null; }
+  const b = r && r.ok && r.bytes ? (Buffer.isBuffer(r.bytes) ? r.bytes : Buffer.from(r.bytes)) : null;
+  return b && b.length && b.length <= GRENS.bijlageBytes && b.subarray(0, 5).toString('latin1') === '%PDF-' ? b : null;
+}
+// wv4879: deze codes gaan over één stuk (wat erin zit), niet over de koerier of de pod: een waarschuwing, de ronde blijft ok (geen 500). De
+// router krijgt de fout terug en geeft het stuk na vijf pogingen aan David.
+const INTAKE_STUK_CODES = ['geen_document', 'te_groot', 'ontbreekt', 'stuk'];
 function intakeNaam(bron) { return 'intake:' + String(bron || 'onbekend').replace(/[^a-z0-9:-]/gi, '').slice(0, 60); }
 function intakeBron(fdb, bron) {
   const naam = intakeNaam(bron);
@@ -985,10 +1008,10 @@ function intakeBron(fdb, bron) {
   if (!b) { b = { id: D.nieuwId(), soort: 'intake', naam, actief: 1 }; D.voegToe(fdb, 'bron', b); }
   return b;
 }
-const intakeTel = () => ({ stukken: 0, ingelezen: 0, al_ingelezen: 0, facturen: 0, documenten: 0, fout: 0, claude: 0, knoop_id: 0 });
+const intakeTel = () => ({ stukken: 0, ingelezen: 0, al_ingelezen: 0, facturen: 0, documenten: 0, fout: 0, claude: 0, knoop_id: 0, omgezet: 0, niet_bruikbaar: 0 });
 async function leesIntake(fdb, io, pdf, o) {
   const tel = intakeTel();
-  const fouten = [];
+  const fouten = [], waarschuwingen = [];
   const per = new Map();   // wv2617: intakeNaam → { bron, tel, fouten } (de hartslag per Intake-bron)
   let stukken;
   try { stukken = await io.intake.lijst(GRENS.intake); } catch (e) { intakeHartslag(fdb, o, false, per); return { ok: false, fout: 'lijst', aantallen: tel }; }
@@ -1004,13 +1027,15 @@ async function leesIntake(fdb, io, pdf, o) {
       const r = await leesIntakeStuk(fdb, io, pdf, s, eigen, o, p.tel);
       await io.intake.uitkomst(s.stuk_id, s.versie, { ok: true, uitkomst: r });
     } catch (e) {
-      p.tel.fout++; p.fouten.push({ wat: 'stuk', id: kort(s && s.stuk_id, 40), melding: foutSoort(e) });
+      // wv4879: een stuk zonder bruikbaar document (bv. een Word-bijlage die niet om te zetten was) is een waarschuwing, geen fout van de ronde
+      if (e && INTAKE_STUK_CODES.indexOf(e.code) >= 0) { p.tel.niet_bruikbaar++; waarschuwingen.push({ wat: 'intake_stuk', soort: kort(e.code, 40) }); }
+      else { p.tel.fout++; p.fouten.push({ wat: 'stuk', id: kort(s && s.stuk_id, 40), melding: foutSoort(e) }); }
       try { await io.intake.uitkomst(s.stuk_id, s.versie, { ok: false, code: foutSoort(e) }); } catch (e2) { /* volgende ronde opnieuw (blijft aangeboden) */ }
     }
   }
   for (const p of per.values()) { for (const k of Object.keys(tel)) tel[k] += p.tel[k]; fouten.push(...p.fouten); }
   intakeHartslag(fdb, o, true, per);
-  return { ok: tel.fout === 0, aantallen: tel };
+  return { ok: tel.fout === 0, aantallen: tel, waarschuwingen };
 }
 /*
  * wv2617 (David 7-11-2026, Engineer-knop: rode melding 'intake:gmail:david' terwijl alles liep). Vroeger alleen een ronde als er stukken waren
@@ -1036,13 +1061,22 @@ async function leesIntakeStuk(fdb, io, pdf, s, eigen, o, tel) {
   const mid = kort(s.bron_id || s.stuk_id, 200);
   if (fdb.db.prepare('SELECT 1 FROM bericht WHERE bron = ? AND message_id = ?').get(bron.id, mid)) { tel.al_ingelezen++; return 'al_ingelezen'; }
   const documenten = [];
+  let kantoorMis = 0;   // wv4879: Word-/ODT-bijlagen die niet om te zetten waren
   for (const b of s.documenten) {
-    const bytes = Buffer.isBuffer(b.bytes) ? b.bytes : Buffer.from(b.bytes || '');
+    let bytes = Buffer.isBuffer(b.bytes) ? b.bytes : Buffer.from(b.bytes || '');
     if (!bytes.length || bytes.length > GRENS.bijlageBytes) continue;
-    const isPdf = bytes.subarray(0, 5).toString('latin1') === '%PDF-';
+    let isPdf = bytes.subarray(0, 5).toString('latin1') === '%PDF-';
     const isXml = !isPdf && /^\s*(?:﻿)?</.test(bytes.subarray(0, 200).toString('utf8'));
+    let naam = b.naam;
+    const ks = !isPdf && !isXml ? kantoorSoort(bytes, b.naam, b.mime) : null;
+    if (ks) {
+      const pdfBytes = await kantoorNaarPdf(io, bytes, ks, b.naam);
+      if (!pdfBytes) { kantoorMis++; continue; }
+      bytes = pdfBytes; isPdf = true; tel.omgezet++;
+      naam = String(b.naam || 'document').replace(/\.(docx|odt)$/i, '') + '.pdf';
+    }
     if (!isPdf && !isXml) continue;
-    const doc = { naam: kort(b.naam, 255), mime: isPdf ? 'application/pdf' : 'application/xml', bytes: bytes.length, _bytes: bytes };
+    const doc = { naam: kort(naam, 255), mime: isPdf ? 'application/pdf' : 'application/xml', bytes: bytes.length, _bytes: bytes };
     if (isPdf) { const t = await pdf(bytes); doc.tekst = t.ok ? t.tekst : ''; doc.tekstlaag = !!(t.ok && t.tekstlaag); }
     else doc.ubl_xml = bytes.toString('utf8');
     doc.patientkenmerk_koerier = !!(doc.tekst && K.stapPatientkenmerk([doc.tekst]).kenmerk);
@@ -1050,7 +1084,9 @@ async function leesIntakeStuk(fdb, io, pdf, s, eigen, o, tel) {
   }
   // review wv1919 MOET 1: een te grote of onleesbare bijlage is geen geslaagde levering (anders verdween de factuur stil uit Intake): fout
   // richting de router, die het na vijf pogingen aan David teruggeeft
-  if (s.te_groot > 0 || documenten.length < s.documenten.length || !documenten.length) throw Object.assign(new Error('bijlage te groot of geen pdf/UBL'), { code: s.te_groot > 0 ? 'te_groot' : 'geen_document' });
+  // wv4879: een Word-bijlage naast een gelezen pdf/UBL die niet om te zetten was, houdt het stuk niet tegen (vóór wv4879 bood de router hem niet
+  // eens aan); zonder enig document blijft het geen_document
+  if (s.te_groot > 0 || documenten.length + kantoorMis < s.documenten.length || !documenten.length) throw Object.assign(new Error('bijlage te groot of geen pdf/UBL'), { code: s.te_groot > 0 ? 'te_groot' : 'geen_document' });
   tel.documenten += documenten.length;
   let afzender = kort(s.van, 320);
   if (documenten.length && s.mailtekst && isDoorgestuurd({ van: s.van, onderwerp: s.onderwerp }, eigen)) { const a = oorspronkelijkeAfzender(s.mailtekst); if (a) afzender = a; }
@@ -1116,4 +1152,4 @@ async function knoopVul(fdb, io, factuurIds, domein, o) {
   return n;
 }
 
-module.exports = { ronde, telRonde, tellerStand, alleenZoekfout, leesIntake, leesMetDeHand, isMetDeHand, handEntiteit, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };
+module.exports = { kantoorSoort, kantoorNaarPdf, INTAKE_STUK_CODES, ronde, telRonde, tellerStand, alleenZoekfout, leesIntake, leesMetDeHand, isMetDeHand, handEntiteit, ocrZonderModel, eigenVerzondenAanAnderen, knoopVul, controleer, pdfNaarTekst, oorspronkelijkeAfzender, isDoorgestuurd, tokenVan, mailVoor, zoekToken, naamMetExtensie, uniekeNamen, exactPaginas, LuikFout, GRENS, EXACT, PDFTOTEXT, TOKEN_RE };

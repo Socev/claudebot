@@ -276,10 +276,54 @@ const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Proef</tit
   toets('geen base64 → 400', r.status === 400, r.j);
   r = await M.omzet({ naam: 'x.docx', soort: 'docx', tekst: Buffer.alloc(O.MAX_DOCX + 1, 0x50).toString('base64'), formaat: 'md' });
   toets('docx boven 3,5 MB → 413', r.status === 413 && /3,5 MB/.test(r.j.fout), r.j);
-  r = await M.omzet({ naam: 'x.docx', soort: 'docx', tekst: b64('basis.docx'), formaat: 'pdf' });
+  r = await M.omzet({ naam: 'x.docx', soort: 'docx', tekst: b64('basis.docx'), formaat: 'xlsx' });
   const r2 = await M.omzet({ naam: 'x.md', soort: 'md', tekst: '# x', formaat: 'md' });
   const r3 = await M.omzet({ naam: 'x.docx', soort: 'docx', tekst: b64('basis.docx'), formaat: 'md', huisstijl: 'tolgaarde' });
-  toets('docx alleen naar md, md alleen uit docx, md zonder huisstijl → 400', r.status === 400 && r2.status === 400 && r3.status === 400, [r.j, r2.j, r3.j]);
+  const r4 = await M.omzet({ naam: 'x.odt', soort: 'odt', tekst: b64('basis.docx'), formaat: 'md' });
+  toets('docx alleen naar md of pdf, odt alleen naar pdf, md alleen uit docx, md zonder huisstijl → 400', r.status === 400 && r2.status === 400 && r3.status === 400 && r4.status === 400, [r.j, r2.j, r3.j, r4.j]);
+
+  // ── wv4879: Word/OpenDocument → PDF (de Facturen-koerier zet een factuur als .docx om; alle data verzonnen) ──
+  fs.writeFileSync(path.join(W, 'fact.md'), '# FACTUUR\n\nProefwaarnemer B.V., Proefstraat 1, 9999 ZZ Nergenshuizen\n\nFactuurnummer: PROEF-4879\n\n| Omschrijving | Bedrag |\n|---|---|\n| Waarneming proefdag | € 800,00 |\n\n**Totaal te betalen: € 812,34**\n');
+  sh('pandoc -f gfm -t docx -o fact.docx fact.md && pandoc -f gfm -t odt -o fact.odt fact.md');
+  const pdfTekst = (naam, r) => { const q = bewaar(naam, r); return r.status === 200 ? sh('pdftotext -layout ' + JSON.stringify(q) + ' -') : ''; };
+  r = await M.omzet({ naam: 'Factuur proef 16-12.docx', soort: 'docx', tekst: b64('fact.docx'), formaat: 'pdf' });
+  let pt = pdfTekst('fact-docx.pdf', r);
+  toets('docx → pdf: 200, naam .pdf, type pdf, %PDF-', r.status === 200 && r.j.naam === 'Factuur proef 16-12.pdf' && r.j.type === 'application/pdf' && Buffer.from(r.j.inhoud, 'base64').subarray(0, 5).toString() === '%PDF-', { s: r.status, j: r.j && r.j.naam, f: r.j.fout });
+  toets('docx → pdf: nummer, tabelregel en totaal leesbaar (pdftotext)', /PROEF-4879/.test(pt) && /Waarneming proefdag\s+€ 800,00/.test(pt) && /Totaal te betalen: € 812,34/.test(pt), pt.slice(0, 400));
+  toets('docx → pdf: geen verzoek naar buiten', r.audit.pogingen === 0, r.audit);
+  r = await M.omzet({ naam: 'Factuur proef.odt', soort: 'odt', tekst: b64('fact.odt'), formaat: 'pdf' });
+  pt = pdfTekst('fact-odt.pdf', r);
+  toets('odt → pdf: 200 en dezelfde tekst', r.status === 200 && r.j.naam === 'Factuur proef.pdf' && /PROEF-4879/.test(pt) && /812,34/.test(pt), { s: r.status, f: r.j.fout, t: pt.slice(0, 200) });
+  // kop- en voettekst: pandoc slaat ze over; op een factuur staan daar naam, KvK en IBAN (gemeten 17-12). Verzonnen voet met een html-poging.
+  fs.writeFileSync(path.join(W, 'voet.xml'), '<?xml version="1.0" encoding="UTF-8"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:p><w:r><w:t>Proefwaarnemer KvK nummer 99990000/</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">IBAN rekening </w:t></w:r><w:r><w:t>NL00PROE0000000000</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:t>&lt;img src=x onerror=alert(1)&gt; &amp; klaar</w:t></w:r></w:p></w:ftr>');
+  fs.writeFileSync(path.join(W, 'kop.xml'), '<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Briefhoofd proef</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>regel</w:t></w:r></w:p></w:hdr>');
+  cp.execFileSync('python3', ['-I', '-c', [
+    'import zipfile',
+    's = zipfile.ZipFile("fact.docx"); d = zipfile.ZipFile("fact-voet.docx", "w", zipfile.ZIP_DEFLATED)',
+    'for i in s.infolist(): d.writestr(i.filename, s.read(i))',
+    'd.writestr("word/footer1.xml", open("voet.xml", "rb").read()); d.writestr("word/footer2.xml", open("voet.xml", "rb").read()); d.writestr("word/header1.xml", open("kop.xml", "rb").read())',
+    'd.writestr("word/footer3.xml", b"<w:ftr><w:p><w:r><w:t>" + b"B" * (3 * 1024 * 1024) + b"</w:t></w:r></w:p></w:ftr>")',
+    'd.close()',
+  ].join('\n')], { cwd: W });
+  const kv = O.kopVoetTekst(fs.readFileSync(path.join(W, 'fact-voet.docx')), 'docx');
+  toets('kop/voet: voet één keer (footer1 = footer2), te groot deel (3 MB) overgeslagen, tab = spatie, entiteiten terug', JSON.stringify(kv) === JSON.stringify({ kop: ['Briefhoofd proef regel'],
+    voet: ['Proefwaarnemer KvK nummer 99990000/', 'IBAN rekening NL00PROE0000000000', '<img src=x onerror=alert(1)> & klaar'] }), kv);
+  r = await M.omzet({ naam: 'Factuur voet.docx', soort: 'docx', tekst: b64('fact-voet.docx'), formaat: 'pdf' });
+  pt = pdfTekst('fact-voet.pdf', r);
+  toets('docx → pdf met voettekst: KvK en IBAN in de pdf, html-poging als tekst, kop bovenaan', r.status === 200 && /IBAN rekening NL00PROE0000000000/.test(pt) && /KvK nummer 99990000/.test(pt) &&
+    /<img src=x onerror=alert\(1\)> & klaar/.test(pt) && pt.indexOf('Briefhoofd proef') < pt.indexOf('PROEF-4879') && pt.indexOf('PROEF-4879') < pt.indexOf('NL00PROE') && r.audit.pogingen === 0, { s: r.status, t: pt.slice(0, 600) });
+  toets('kop/voet: geen zip of rommel → leeg, geen fout', JSON.stringify(O.kopVoetTekst(Buffer.from('geen zip'), 'docx')) === '{"kop":[],"voet":[]}' && JSON.stringify(O.kopVoetTekst(fs.readFileSync(path.join(W, 'bom.docx')), 'docx')) === '{"kop":[],"voet":[]}');
+  r = await M.omzet({ naam: 'kwaad.docx', soort: 'docx', tekst: b64('kwaad.docx'), formaat: 'pdf' });
+  const kp = bewaar('kwaad.pdf', r), kb = r.status === 200 ? fs.readFileSync(kp).toString('latin1') : '';
+  toets('kwaadaardige docx → pdf: tekst ja, geen javascript:/file:-link, geen extern beeld, geen verzoek naar buiten', r.status === 200 && /klik script/.test(sh('pdftotext ' + JSON.stringify(kp) + ' -')) &&
+    (kb.match(/\/URI\s*\(([^)]*)\)/g) || []).every((u) => /^\/URI\s*\(https?:\/\//.test(u)) && !/\/URI\s*\((javascript|file):|file:\/\/|extern\.png|veld\.png/i.test(kb) && r.audit.pogingen === 0 && sh('pdfimages -list ' + JSON.stringify(kp)).split('\n').filter((x) => /^\s*\d/.test(x)).length === 0, { s: r.status, a: r.audit });
+  r = await M.omzet({ naam: 'bom.docx', soort: 'docx', tekst: b64('bom.docx'), formaat: 'pdf' });
+  toets('zip-bom → pdf: nette 413 of 504, geen 200', (r.status === 413 || r.status === 504) && r.j.ok === false, { s: r.status, j: r.j });
+  r = await M.omzet({ naam: 'x.odt', soort: 'odt', tekst: Buffer.from('geen zip').toString('base64'), formaat: 'pdf' });
+  toets('odt zonder zip-kop → 400 geen OpenDocument-bestand', r.status === 400 && /geen OpenDocument/.test(r.j.fout), r.j);
+  toets('na docx/odt → pdf: geen tijdelijke map achter', fs.readdirSync(TMP).length === 0, fs.readdirSync(TMP));
   const omzetBron = fs.readFileSync('omzet.js', 'utf8');
   const mdF = omzetBron.slice(omzetBron.indexOf('async function markdown('), omzetBron.indexOf('async function xlsx('));
   toets('docx → md: beide pandoc-stappen in de sandbox (geen zonderSandbox), witte lijst toegepast', !/,\s*true\)/.test(mdF) && /alleenToegestaan\(json\)/.test(mdF) && /schoon\(/.test(mdF));

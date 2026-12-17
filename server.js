@@ -5680,6 +5680,14 @@ function facturenIo() {
       for (const n of fs.readdirSync(map).filter(function (x) { return /^p.*\.png$/.test(x); }).sort()) { const t = await intakeProces('tesseract', [path.join(map, n), 'stdout', '-l', 'nld+eng', '--psm', '3'], { ms: 45000 }); if (t) delen.push(t); }
       return delen.length ? { ok: true, tekst: delen.join('\n') } : { ok: false };
     }); },
+    // wv4879: een Word-/OpenDocument-bijlage (Intake) → PDF via omzet.js (eigen kindproces: pandoc --sandbox, Chromium zonder JS en netwerk;
+    // niets naar buiten). Omzetter er niet of bezig/mislukt: { ok: false } (de koerier telt de bijlage dan als niet gelezen).
+    naarPdf: async function (bytes, soort, naam) {
+      const om = typeof omzetter !== 'undefined' ? omzetter : null;
+      if (!om) return { ok: false, fout: 'geen omzetter' };
+      const r = await om.omzet({ formaat: 'pdf', soort: soort, tekst: Buffer.from(bytes).toString('base64'), naam: String(naam || 'document') });
+      return r && r.status === 200 && r.j && r.j.ok ? { ok: true, bytes: Buffer.from(r.j.inhoud, 'base64') } : { ok: false, fout: r && r.j ? r.j.fout : 'omzet', status: r && r.status };
+    },
     intake: { lijst: async function (max) { const ir = facturenIntakeRouter(); return ir && typeof ir.facturenAangeboden === 'function' ? ir.facturenAangeboden(max) : []; },
       uitkomst: async function (id, versie, r) { const ir = facturenIntakeRouter(); if (!ir || typeof ir.facturenUitkomst !== 'function') throw new Error('intake-router niet geladen'); return ir.facturenUitkomst(id, versie, r); } },
     knoopVoor: async function (x) { const ir = facturenIntakeRouter(); return ir && typeof ir.knoopVoor === 'function' ? ir.knoopVoor(x) : null; } };

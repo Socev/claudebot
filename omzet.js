@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const zlib = require('zlib');
 
 const MAX_TEKST = 2 * 1024 * 1024;          // bytes UTF-8; daarboven 413
 const MAX_UIT = 25 * 1024 * 1024;           // het bestand gaat base64 in een JSON-antwoord
@@ -40,7 +41,11 @@ const MAX_RSS = 2560 * 1024 * 1024;         // hele procesboom (kind + pandoc + 
 const KIND_HEAP_MB = 1536;
 const MAX_PDF_RIJEN = 5000;
 const MAX_DOCX = 3.5 * 1024 * 1024;         // wv1893: .docx in bytes (base64 + JSON blijft onder de 5 MB van het doorgeefluik en server.js)
-const SOORTEN = ['md', 'html', 'csv', 'tekst', 'docx'];
+const SOORTEN = ['md', 'html', 'csv', 'tekst', 'docx', 'odt'];
+// wv4879: welke soorten naar welk formaat mogen. Een Word-bestand (docx) naar markdown (wv1893) of PDF; een OpenDocument-tekst (odt) alleen naar
+// PDF. Beide komen binnen als base64 en zijn onbetrouwbare invoer (een factuur uit de mail): pandoc --sandbox leest ze, schoon() haalt beelden,
+// ruwe HTML en niet-http(s)-links eruit, Chromium print zonder JS en zonder netwerk. De Facturen-koerier gebruikt dit voor een factuur als .docx.
+const KANTOOR = { docx: ['md', 'pdf'], odt: ['pdf'] };
 const FORMATEN = {
   pdf: { ext: 'pdf', type: 'application/pdf' },
   docx: { ext: 'docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
@@ -83,6 +88,74 @@ function tekstHtml(t) {
 // wv1893 (Opus-review MOET 1): een URL als https://x/)[klik](javascript:…) komt door de http(s)-toets, en de gfm-schrijver zet de haakjes niet
 // om: in de markdown staat dan een tweede link naar javascript:. Daarom tekens die markdown of HTML kunnen breken percent-coderen.
 const urlVeilig = (u) => u.replace(/[()<>"'`\\\[\]\u0000-\u001f\u007f]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+
+// ── wv4879: kop- en voettekst van een .docx/.odt ──────────────────────────────────────────────────────────────────────────────
+// pandoc leest alleen de hoofdtekst; op een factuur staan naam, KvK, IBAN en betaaltermijn vaak in de voettekst (gemeten 17-12 op de
+// Word-factuur van 16-12: alles in footer1.xml). Daarom lezen we de kop- en voetdelen zelf uit de zip (alleen tekst, geen beelden, geen
+// links) en zetten ze als platte, ge-escapete alinea's boven en onder de tekst. Grenzen: hooguit 2000 zip-ingangen, 12 kop/voetdelen,
+// 2 MB per deel uitgepakt, 20.000 tekens in totaal; iets vreemds (ZIP64, versleuteld, kapot) = geen kop/voet, de rest gaat door.
+const KV_MAX_DEEL = 2 * 1024 * 1024, KV_MAX_TEKENS = 20000;
+function zipDelen(buf, wil) {
+  const uit = [];
+  let e = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { e = i; break; }
+  if (e < 0) return uit;
+  const aantal = buf.readUInt16LE(e + 10), cdStart = buf.readUInt32LE(e + 16);
+  if (aantal === 0xffff || cdStart === 0xffffffff || aantal > 2000) return uit;
+  let p = cdStart;
+  for (let k = 0; k < aantal && uit.length < 12; k++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) return uit;
+    const vlag = buf.readUInt16LE(p + 8), methode = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
+    const nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lh = buf.readUInt32LE(p + 42);
+    const naam = buf.subarray(p + 46, p + 46 + nl).toString('utf8');
+    p += 46 + nl + xl + cl;
+    if (!wil(naam) || (vlag & 1) || usize > KV_MAX_DEEL) continue;
+    if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) continue;
+    const start = lh + 30 + buf.readUInt16LE(lh + 26) + buf.readUInt16LE(lh + 28);
+    if (start + csize > buf.length) continue;
+    const ruw = buf.subarray(start, start + csize);
+    try { uit.push({ naam: naam, data: methode === 0 ? Buffer.from(ruw) : methode === 8 ? zlib.inflateRawSync(ruw, { maxOutputLength: KV_MAX_DEEL }) : null }); } catch (x) { /* kapot deel: overslaan */ }
+  }
+  return uit.filter((d) => d.data);
+}
+const xmlOntsnap = (t) => String(t).replace(/&#x([0-9a-f]+);/gi, (m, h) => { const n = parseInt(h, 16); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; })
+  .replace(/&#(\d+);/g, (m, d) => { const n = Number(d); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; })
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+// Alinea's uit WordprocessingML (w:p met w:t, w:tab, w:br) of ODF (text:p/text:h met text:s, text:tab, text:line-break) → platte regels.
+function alineas(xml, soort) {
+  const p = soort === 'odt' ? /<text:(?:p|h)\b[^>]*?(?:\/>|>([\s\S]*?)<\/text:(?:p|h)>)/g : /<w:p\b[^>]*?(?:\/>|>([\s\S]*?)<\/w:p>)/g;
+  const uit = [];
+  let m;
+  while ((m = p.exec(xml))) {
+    let x = m[1] || '';
+    if (soort === 'odt') x = x.replace(/<text:(?:tab|s)\b[^>]*\/>/g, ' ').replace(/<text:line-break\b[^>]*\/>/g, '\n').replace(/<[^>]+>/g, '');
+    else { const t = []; x.replace(/<w:(?:tab|br|cr)\b[^>]*\/>|<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g, (q, tekst) => { t.push(tekst !== undefined ? tekst : /<w:tab/.test(q) ? ' ' : '\n'); return q; }); x = t.join(''); }
+    x = xmlOntsnap(x).replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').trim();
+    if (x) uit.push(x);
+  }
+  return uit;
+}
+// → { kop: [regels], voet: [regels] } (leeg bij twijfel). Dubbele delen (eerste pagina / even / standaard) één keer.
+function kopVoetTekst(buf, soort) {
+  const kv = { kop: [], voet: [] };
+  try {
+    if (!Buffer.isBuffer(buf) || buf.length < 22) return kv;
+    let tekens = 0;
+    const voeg = (lijst, regels) => { for (const r of regels) { if (tekens + r.length > KV_MAX_TEKENS) return; if (lijst.indexOf(r) < 0) { lijst.push(r); tekens += r.length; } } };
+    if (soort === 'docx') {
+      const delen = zipDelen(buf, (n) => /^word\/(header|footer)\d*\.xml$/.test(n)).sort((a, b) => a.naam.localeCompare(b.naam, 'en', { numeric: true }));
+      for (const d of delen) voeg(/header/.test(d.naam) ? kv.kop : kv.voet, alineas(d.data.toString('utf8'), 'docx'));
+    } else if (soort === 'odt') {
+      for (const d of zipDelen(buf, (n) => n === 'styles.xml')) {
+        const x = d.data.toString('utf8');
+        x.replace(/<style:(header|footer)(?:-first|-left)?\b[^>]*>([\s\S]*?)<\/style:\1(?:-first|-left)?>/g, (m, w, binnen) => { voeg(w === 'header' ? kv.kop : kv.voet, alineas(binnen, 'odt')); return m; });
+      }
+    }
+  } catch (e) { return { kop: [], voet: [] }; }
+  return kv;
+}
+const kopVoetHtml = (regels, plek) => !regels.length ? '' : '<div class="kopvoet-' + plek + '" style="font-size:9pt;color:#333;' + (plek === 'voet' ? 'border-top:1px solid #bbb;margin-top:14pt;padding-top:6pt' : 'border-bottom:1px solid #bbb;margin-bottom:12pt;padding-bottom:6pt') + '">' +
+  regels.map((r) => '<p>' + esc(r).replace(/\n/g, '<br>') + '</p>').join('') + '</div>';
 
 // ── pandoc-AST ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Beelden → hun alt-tekst (niets ophalen, ook geen lokaal bestand), links alleen http(s), ruwe HTML weg (behalve <br> → regelafbreking).
@@ -285,6 +358,7 @@ function maak(opt) {
     if (d.soort === 'md') ruw = await pandoc(['-f', 'gfm', '-t', 'json'], voorMd(d.tekst, DELEN.voorbewerk), dir, tot);
     else if (d.soort === 'csv') ruw = await pandoc(['-f', 'csv', '-t', 'json'], String(d.tekst).replace(/^﻿/, ''), dir, tot);
     else if (d.soort === 'html') ruw = await pandoc(['-f', 'html', '-t', 'json'], d.tekst, dir, tot);
+    else if (KANTOOR[d.soort]) ruw = await pandoc(['-f', d.soort, '-t', 'json'], Buffer.from(d.tekst, 'base64'), dir, tot);   // wv4879
     else ruw = await pandoc(['-f', 'html', '-t', 'json'], tekstHtml(d.tekst), dir, tot);
     const ast = schoon(JSON.parse(ruw.toString('utf8')));
     ast.meta = {};
@@ -306,6 +380,16 @@ function maak(opt) {
   async function htmlVoorPdf(d, st, dir, tot) {
     if (d.soort === 'md') return metStijl(DELEN.render(d.tekst, d.basis).html, st);
     if (d.soort === 'tekst') return metStijl(pagina(d.basis, tekstHtml(d.tekst)), st);
+    // wv4879: Word/OpenDocument → AST (sandbox, geschoond) → html5 (sandbox) in de pagina van Delen. Het aantal tabelregels telt pas na het
+    // lezen (vooraf is het een zip); boven MAX_PDF_RIJEN dezelfde weigering als bij de andere soorten (review MOET 2: Chromium-geheugen).
+    if (KANTOOR[d.soort]) {
+      const ast = await astVan(d, dir, tot);
+      const rijen = tabellen(ast).reduce(function (n, t) { return n + (t.rijen ? t.rijen.length : 0); }, 0);
+      if (rijen > MAX_PDF_RIJEN) throw Object.assign(new Error('te veel tabelregels'), { groot: true });
+      const frag = (await pandoc(['-f', 'json', '-t', 'html5'], JSON.stringify(ast), dir, tot)).toString('utf8');
+      const kv = kopVoetTekst(Buffer.from(d.tekst, 'base64'), d.soort);   // pandoc slaat kop- en voettekst over (naam, KvK, IBAN staan daar vaak)
+      return metStijl(pagina(d.basis, kopVoetHtml(kv.kop, 'kop') + frag + kopVoetHtml(kv.voet, 'voet')), st);
+    }
     if (d.soort === 'csv') {
       const ast = await astVan(d, dir, tot);
       const frag = (await pandoc(['-f', 'json', '-t', 'html5'], JSON.stringify(ast), dir, tot)).toString('utf8').replace(/<table>/g, '<table class="csv">');
@@ -419,15 +503,16 @@ function maak(opt) {
     const soort = String(d.soort || 'md');
     if (SOORTEN.indexOf(soort) < 0) return { status: 400, fout: 'onbekende soort tekst' };
     if (typeof d.tekst !== 'string') return { status: 400, fout: 'tekst ontbreekt' };
-    if ((soort === 'docx') !== (formaat === 'md')) return { status: 400, fout: soort === 'docx' ? 'een Word-bestand kan alleen naar markdown' : 'markdown alleen uit een Word-bestand' };
+    if (KANTOOR[soort] ? KANTOOR[soort].indexOf(formaat) < 0 : formaat === 'md') return { status: 400, fout: soort === 'docx' ? 'een Word-bestand kan alleen naar markdown of PDF' : soort === 'odt' ? 'een OpenDocument-bestand kan alleen naar PDF' : 'markdown alleen uit een Word-bestand' };
     let bytes;
-    if (soort === 'docx') {   // wv1893: tekst = de .docx in base64
-      if (d.tekst.length > Math.ceil(MAX_DOCX / 3) * 4 + 4) return { status: 413, fout: 'het Word-bestand is te groot om naar markdown om te zetten (hooguit 3,5 MB zonder afbeeldingen)' };
-      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(d.tekst)) return { status: 400, fout: 'het Word-bestand komt niet goed door (geen base64)' };
+    if (KANTOOR[soort]) {   // wv1893: tekst = de .docx in base64; wv4879: ook .odt, ook naar PDF
+      const wat = soort === 'odt' ? 'het OpenDocument-bestand' : 'het Word-bestand', naar = FORMAAT_NAAM[formaat];
+      if (d.tekst.length > Math.ceil(MAX_DOCX / 3) * 4 + 4) return { status: 413, fout: wat + ' is te groot om naar ' + naar + ' om te zetten (hooguit 3,5 MB zonder afbeeldingen)' };
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(d.tekst)) return { status: 400, fout: wat + ' komt niet goed door (geen base64)' };
       const buf = Buffer.from(d.tekst, 'base64');
       bytes = buf.length;
-      if (bytes > MAX_DOCX) return { status: 413, fout: 'het Word-bestand is te groot om naar markdown om te zetten (hooguit 3,5 MB zonder afbeeldingen)' };
-      if (bytes < 4 || buf.readUInt32LE(0) !== 0x04034b50) return { status: 400, fout: 'dit is geen Word-bestand (.docx)' };
+      if (bytes > MAX_DOCX) return { status: 413, fout: wat + ' is te groot om naar ' + naar + ' om te zetten (hooguit 3,5 MB zonder afbeeldingen)' };
+      if (bytes < 4 || buf.readUInt32LE(0) !== 0x04034b50) return { status: 400, fout: soort === 'odt' ? 'dit is geen OpenDocument-bestand (.odt)' : 'dit is geen Word-bestand (.docx)' };
     } else {
       bytes = Buffer.byteLength(d.tekst, 'utf8');
       if (bytes > MAX_TEKST) return { status: 413, fout: 'de tekst is te groot om om te zetten (' + (bytes / 1048576).toFixed(1) + ' MB; hooguit 2 MB)' };
@@ -435,7 +520,7 @@ function maak(opt) {
     const hs = d.huisstijl == null || d.huisstijl === '' || d.huisstijl === 'neutraal' ? '' : String(d.huisstijl);
     if (hs && !Object.prototype.hasOwnProperty.call(STIJLEN, hs)) return { status: 400, fout: 'onbekende huisstijl' };
     if (hs && (formaat === 'xlsx' || formaat === 'md')) return { status: 400, fout: FORMAAT_NAAM[formaat] + ' heeft geen huisstijl' };
-    let basis = String(d.naam || '').split(/[\\/]/).pop().replace(/\.(md|markdown|txt|csv|html?|json|docx)$/i, '')
+    let basis = String(d.naam || '').split(/[\\/]/).pop().replace(/\.(md|markdown|txt|csv|html?|json|docx|odt)$/i, '')
       .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
     if (!basis || /^\.+$/.test(basis)) basis = 'document';
     const x = { formaat: formaat, soort: soort, tekst: d.tekst, bytes: bytes, huisstijl: hs, basis: basis };
@@ -457,7 +542,7 @@ function maak(opt) {
       return { buf: x };
     } catch (e) {
       if ((e && e.tijd) || Date.now() >= tot) return { status: 504, fout: 'het omzetten duurde te lang (meer dan ' + Math.round(tijdMs / 1000) + ' s); probeer een kortere tekst' };   // ook een time-out van Playwright zelf
-      if (e && e.groot) return { status: 413, fout: (d.soort === 'docx' ? 'het Word-bestand' : 'de tekst') + ' is te groot om om te zetten naar ' + FORMAAT_NAAM[d.formaat] };
+      if (e && e.groot) return { status: 413, fout: (d.soort === 'docx' ? 'het Word-bestand' : d.soort === 'odt' ? 'het OpenDocument-bestand' : 'de tekst') + ' is te groot om om te zetten naar ' + FORMAAT_NAAM[d.formaat] };
       return { status: 500, fout: 'omzetten mislukt', e: String(e && e.message || e).split('\n')[0].slice(0, 200) };
     }
   }
@@ -585,7 +670,7 @@ function maak(opt) {
   return { omzet: omzet, intern: intern, health: health, stijlen: stijlen, invoer: invoer, _staat: staat, _boom: boom };
 }
 
-module.exports = { maak: maak, schoon: schoon, urlVeilig: urlVeilig, tabellen: tabellen, voorMd: voorMd, tekstHtml: tekstHtml, platteTekst: platteTekst,
+module.exports = { kopVoetTekst: kopVoetTekst, maak: maak, schoon: schoon, urlVeilig: urlVeilig, tabellen: tabellen, voorMd: voorMd, tekstHtml: tekstHtml, platteTekst: platteTekst,
   MAX_TEKST: MAX_TEKST, MAX_PDF_RIJEN: MAX_PDF_RIJEN, MAX_DOCX: MAX_DOCX, CSP: CSP, kopTemplate: kopTemplate, voetTemplate: voetTemplate };
 
 // ── kindproces: node omzet.js --werker <invoer.json> <uit.json> (alleen door viaKind gestart) ──

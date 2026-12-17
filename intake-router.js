@@ -958,11 +958,16 @@ function eigenVerzonden(meta, eigenAdr) {
   return !ontv.some(function (x) { return eigenAdr.has(x) || eigenAdr.has(zonderPlus(x)); });
 }
 // De onderdelen die de Facturen-app kan lezen (wv1919): pdf of UBL/XML als bijlage; bij een scan het origineel (de pdf van de scanner).
-function factuurDelen(s, delen) {
+// wv4879: metKantoor = ook een Word- of OpenDocument-tekst (.docx/.odt, op mime of naam); de koerier zet die lokaal om naar PDF (omzet.js).
+// Een oud .doc niet (geen lokale lezer op de pod). Let op: /xml/ op het mime liet een .docx (…openxmlformats…) al door (gemeten 17-12: zo kwam
+// het Word-stuk van 16-12 bij de koerier en faalde daar met geen_document); metKantoor voegt .odt en een .docx zonder Word-mime toe.
+const KANTOOR_MIME = /^application\/(vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.oasis\.opendocument\.text)$/;
+function isKantoorDeel(d) { return KANTOOR_MIME.test(String(d.mime || '').toLowerCase()) || /\.(docx|odt)$/i.test(String(d.naam || '')); }
+function factuurDelen(s, delen, metKantoor) {
   return (delen || []).filter(function (d) {
     if (!(d.rol === 'bijlage' || (s.profiel === 'scansnap@1' && d.rol === 'origineel'))) return false;
     const m = String(d.mime || '').toLowerCase();
-    return m === 'application/pdf' || /xml/.test(m) || /\.(pdf|xml)$/i.test(String(d.naam || ''));
+    return m === 'application/pdf' || /xml/.test(m) || /\.(pdf|xml)$/i.test(String(d.naam || '')) || (metKantoor === true && d.rol === 'bijlage' && isKantoorDeel(d));
   });
 }
 // Jev-uitslag → oordeel. Boven de drempel of een aanspreking van de AI: geen model, geen regel, twijfel (Fable wv1408 #2).
@@ -1695,7 +1700,7 @@ function maak(o) {
           // Davids regels gaan vóór de standaard (wv1408); de marker ging hierboven al voor
           const mk = kenmerkenStuk(s, meta, delen, { soort: so.soort, afzender: af.knoop || null, afzender_kracht: af.kracht, entiteit: en.knoop || null,
             dkim: dkim ? (dkim.uitgelijnd ? 'uitgelijnd' : (dkim.pass ? 'pass' : (dkim.gelezen ? 'geen_pass' : 'geen_uitslag'))) : null }, r);
-          const heeftDoc = factuurDelen(s, delen).length > 0;   // wv1919: de facturenlens vraagt een pdf of UBL-bijlage
+          const heeftDoc = factuurDelen(s, delen, true).length > 0;   // wv1919: de facturenlens vraagt een pdf of UBL-bijlage (wv4879: of Word/ODT)
           const jevStop = live && (jv.boven || !jv.gemeten);   // boven de drempel of geen uitslag na 24 u: geen regel, geen model, twijfel
           const rg = jevStop ? null : regelZoek(regelsActief(), mk);
           let bs, schaduwLenzen = [];
@@ -2214,7 +2219,7 @@ function maak(o) {
       const delen = db.prepare('SELECT * FROM onderdeel WHERE stuk_id = ? ORDER BY deel').all(s.stuk_id);
       const docs = [];
       let ontbreekt = 0, teGroot = 0;
-      for (const d of factuurDelen(s, delen)) {
+      for (const d of factuurDelen(s, delen, true)) {   // wv4879: ook .docx/.odt (de koerier zet ze om)
         if (d.grootte > FACTUUR_BYTES) { teGroot++; continue; }
         try { docs.push({ naam: d.naam, mime: d.mime, sha256: d.sha256, bytes: fs.readFileSync(blobPad(d.sha256)) }); }
         catch (e) { if (e && e.code === 'ENOENT') ontbreekt++; else throw e; }
@@ -2601,7 +2606,7 @@ function maak(o) {
     if (lens === 'kennis' && (!ent || !KENNIS_MAP[ent])) return { status: 400, j: { ok: false, fout: 'kies een entiteit met een Second Brain-map' } };
     // wv1919: de Facturen-app leest alleen een pdf- of UBL-bijlage
     const sk = db.prepare('SELECT * FROM stuk WHERE stuk_id = ? AND versie = ?').get(id, ls.versie);
-    if (lens === 'facturen' && (!sk || !factuurDelen(sk, db.prepare('SELECT * FROM onderdeel WHERE stuk_id = ?').all(id)).length)) return { status: 400, j: { ok: false, fout: 'dit stuk heeft geen pdf- of UBL-bijlage; de Facturen-app kan er niets mee' } };
+    if (lens === 'facturen' && (!sk || !factuurDelen(sk, db.prepare('SELECT * FROM onderdeel WHERE stuk_id = ?').all(id), true).length)) return { status: 400, j: { ok: false, fout: 'dit stuk heeft geen pdf-, Word- (.docx) of UBL-bijlage; de Facturen-app kan er niets mee' } };
     if (ent && !KNOOP_RE.test(ent)) return { status: 400, j: { ok: false, fout: 'entiteit onbekend' } };
     // wv2618 (stap 5): een stuk dat al in de Facturen-app staat, verplaatst Intake niet stil (de Facturen-app houdt het)
     if (lens !== 'facturen' && db.prepare("SELECT 1 FROM uitvoering WHERE stuk_id = ? AND versie = ? AND lens = 'facturen'").get(id, ls.versie))

@@ -255,7 +255,38 @@ test('3d: Facturen-app kiezen voor een stuk zonder pdf → 400; lenzen nog niet 
   await F.r.ronde();
   F.db.prepare("UPDATE live_stuk SET staat = 'twijfel' WHERE stuk_id = ?").run(t);
   const k = await F.r.appKeuze({ stuk_id: t, keuze: 'bestemming', lens: 'facturen' }, 'app:proef');
-  assert.equal(k.status, 400); assert.match(k.j.fout, /geen pdf- of UBL-bijlage/);
+  assert.equal(k.status, 400); assert.match(k.j.fout, /geen pdf-, Word- \(\.docx\) of UBL-bijlage/);
+  F.r.sluit();
+});
+
+// wv4879 (droomronde 17-12: factuur als .docx kwam nooit in Facturen): een Word-/ODT-bijlage telt voor de facturenlens; de koerier zet hem om.
+// Een oud .doc niet (geen lokale lezer): dan blijft Kiezen een nette 400. Verzonnen data.
+test('3d: Facturen-app kiezen voor een stuk met een .docx-bijlage → aangeboden, de koerier krijgt het Word-bestand; .doc → 400', async () => {
+  const F = omgeving();
+  const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const docx = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('verzonnen word-factuur')]);
+  const M = Object.assign({}, META, { van: 'waarnemer@onbekend.example', onderwerp: 'Waarneming proefdag' });
+  const t = F.zet({ meta: M, delen: [{ rol: 'origineel', mime: 'message/rfc822', bytes: mail(M.van, M.onderwerp, 'Bijgaand de factuur. Verzonnen.') },
+    { deel: 'b1', rol: 'bijlage', naam: 'Factuur proef.docx', mime: WORD, bytes: docx }] });
+  const oud = F.zet({ meta: Object.assign({}, M, { onderwerp: 'Oud formaat' }), delen: [{ rol: 'origineel', mime: 'message/rfc822', bytes: mail(M.van, 'Oud formaat', 'Bijgaand. Verzonnen.') },
+    { deel: 'b1', rol: 'bijlage', naam: 'factuur.doc', mime: 'application/msword', bytes: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) }] });
+  await F.r.ronde();
+  // zoals 16-12: de patiëntmarker kan een .docx niet lezen (vastgehouden); David kiest "gewoon verwerken" en daarna Facturen-app
+  for (const x of [t, oud]) { assert.equal(F.staat(x), 'vastgehouden'); const v = await F.r.appKeuze({ stuk_id: x, keuze: 'verwerken' }, 'app:proef'); assert.equal(v.status, 200, JSON.stringify(v.j)); }
+  for (const x of [t, oud]) F.db.prepare("UPDATE live_stuk SET staat = 'twijfel' WHERE stuk_id = ?").run(x);
+  const k = await F.r.appKeuze({ stuk_id: t, keuze: 'bestemming', lens: 'facturen', entiteit: 'GH' }, 'app:proef');
+  assert.equal(k.status, 200, JSON.stringify(k.j));
+  const a = await F.r.facturenAangeboden(10);
+  assert.deepEqual(a.map((x) => x.stuk_id), [t]);
+  assert.deepEqual(a[0].documenten.map((d) => [d.naam, d.mime, d.bytes.length]), [['Factuur proef.docx', WORD, docx.length]]);
+  const k2 = await F.r.appKeuze({ stuk_id: oud, keuze: 'bestemming', lens: 'facturen', entiteit: 'GH' }, 'app:proef');
+  assert.equal(k2.status, 400); assert.match(k2.j.fout, /geen pdf-, Word- \(\.docx\) of UBL-bijlage/);
+  // zonder metKantoor: zoals vóór wv4879 (een .docx met Word-mime kwam al door via /xml/; .odt en .docx zonder mime niet); met: ook die
+  const I = require('../intake-router.js');
+  const delen = [{ rol: 'bijlage', naam: 'a.docx', mime: WORD }, { rol: 'bijlage', naam: 'b.pdf', mime: 'application/pdf' }, { rol: 'bijlage', naam: 'c.odt', mime: '' },
+    { rol: 'bijlage', naam: 'd.docx', mime: 'application/octet-stream' }, { rol: 'bijlage', naam: 'e.doc', mime: 'application/msword' }, { rol: 'hoofdtekst', naam: 'x.docx', mime: WORD }];
+  assert.deepEqual(I.K.factuurDelen({ profiel: 'mail@1' }, delen).map((d) => d.naam), ['a.docx', 'b.pdf']);
+  assert.deepEqual(I.K.factuurDelen({ profiel: 'mail@1' }, delen, true).map((d) => d.naam), ['a.docx', 'b.pdf', 'c.odt', 'd.docx']);
   F.r.sluit();
 });
 
