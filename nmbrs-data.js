@@ -603,8 +603,9 @@ function ibanKeuze(rekeningen, nu) {
   // 'kort geleden gewijzigd'. bankAccount2/3 (tweede rekeningen) blijven nooit vanzelf gekozen.
   const nieuwste = function (a, c) { return c.t - a.t; };
   const een = met.filter(function (x) { return x.type === 'bankAccount1'; }).sort(nieuwste);
-  const std = met.filter(function (x) { return x.type.toLowerCase() === 'standard' && x.t > 0; }).sort(nieuwste);
-  const stdEenduidig = std.length > 0 && (std.length === 1 || std[0].t > std[1].t);   // twee met dezelfde tijd: niet raden
+  const std = met.filter(function (x) { return x.type.toLowerCase() === 'standard'; }).sort(nieuwste);
+  // review wv4889 MOET 1: één standard zonder geldige datum (of twee met dezelfde) = niet raden
+  const stdEenduidig = std.length > 0 && std.every(function (x) { return x.t > 0; }) && (std.length === 1 || std[0].t > std[1].t);
   const uniek = [...new Set(met.map(function (x) { return x.iban; }))];
   const kies1 = een.length ? een[0] : stdEenduidig ? std[0] : uniek.length === 1 ? met[0] : null;
   if (!kies1) return { iban: null, recent: false };

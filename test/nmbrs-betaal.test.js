@@ -232,6 +232,9 @@ test('wv3232 ibanKeuze: bankAccount1 nieuwste wint; recent gewijzigd; geen type 
   // zelfde tijdstip of zonder datum: niet raden; bankAccount1 gaat vóór standard
   assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }], nu), { iban: null, recent: false });
   assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard' }, { IBAN: I2, bankAccountType: 'standard' }], nu), { iban: null, recent: false });
+  // review MOET 1: oud gedateerd + nieuw ongedateerd (of ongeldige datum) → niet het oude kiezen, maar niets
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2025-05-13T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard' }], nu), { iban: null, recent: false });
+  assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'standard', createdAt: '2025-05-13T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: 'gisteren' }], nu), { iban: null, recent: false });
   assert.deepEqual(T.ibanKeuze([{ IBAN: I1, bankAccountType: 'bankAccount1', createdAt: '2025-01-01T00:00:00Z' }, { IBAN: I2, bankAccountType: 'standard', createdAt: '2026-11-10T00:00:00Z' }], nu).iban, I1);
 });
 test('wv3232 CSV: kop en regels in het formaat van de Nmbrs-lijst + Betaaldatum, BOM, CRLF, NL-bedragen; datum/bewust/hard; geen formule of ; in een veld', () => {
