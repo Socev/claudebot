@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { CODE_APPS, CODE_IDS, IO, appLeesJson, appSbRpc, appStaat, appStandaard, fs, logError, path, saveAgents, schrijfLog } = S;
+  const { CODE_APPS, CODE_IDS, IO, appLeesJson, appSbRpc, appStaat, appStandaard, crypto, fs, logError, path, saveAgents, schrijfLog } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, teLezenMod
 // ── fase 5a: tabs Agents en Bestanden (wv98, 8-10-2026; bouwplan § 4.7 en § 4.9) ──
 // Bestanden: wat Socev in out/ zet bij een beurt in het hoofdkanaal of de machinekamer (Telegram of app) of bij een
@@ -245,6 +245,37 @@ function appZelfdeBijAgent(agentJob, inhoud) {
   }
   return null;
 }
+// wv4892 (review Werkbestanden 17-12-2026, idee 2): inhoudshash per bewaard bestand voor de lijst, zodat de app een identieke kopie
+// "zelfde als 06:01" noemt in plaats van een versienummer. sha256 van de bytes (de app krijgt de eerste 16 hextekens). Niet bij het bewaren:
+// appBewaar loopt synchroon in de finally van een beurt of agent (tot 100 MB per klus). De lijst rekent wat ontbreekt één keer uit,
+// asynchroon en na elkaar, en houdt het in het geheugen op pad + grootte (b/<n> wordt nooit overschreven; een opgeruimde klus valt bij de
+// volgende lijst uit de cache). Zo krijgen ook klussen van vóór wv4892 een sha. Onleesbaar = geen sha (de app valt dan terug op de naam).
+const appShaCache = new Map();
+let appShaBezig = null;
+async function appBestandShasVul(items) {
+  while (appShaBezig) { try { await appShaBezig; } catch (e) { /* volgende ronde */ } }
+  const ronde = (async function () {
+    const nu = new Map();
+    for (const m of items || []) for (const b of (m && Array.isArray(m.bestanden) ? m.bestanden : [])) {
+      if (!b || b.van || !(b.grootte <= APP_BESTAND_MAX)) continue;
+      const p = appBestandPad(m, b);
+      if (!p) continue;
+      const sleutel = p + '|' + b.grootte;
+      let h = appShaCache.get(sleutel) || null;
+      if (!h) { try { h = crypto.createHash('sha256').update(await appLeesEcht(p)).digest('hex'); } catch (e) { h = null; } }
+      if (h) nu.set(sleutel, h);
+    }
+    appShaCache.clear();
+    nu.forEach(function (v, k) { appShaCache.set(k, v); });
+  })();
+  appShaBezig = ronde;
+  try { await ronde; } finally { if (appShaBezig === ronde) appShaBezig = null; }
+}
+function appBestandSha(m, b) {
+  const p = b && !b.van ? appBestandPad(m, b) : null;
+  const h = p ? appShaCache.get(p + '|' + b.grootte) : null;
+  return h ? h.slice(0, 16) : null;
+}
 // Wat Werkbestanden (en de teller Nieuw) toont: geen verwijzingen, en bij een bericht van vóór wv2663 (eigen kopie) niet het bestand dat
 // ook bij een agent staat met dezelfde naam en grootte, van hooguit 10 min na tot 12 u vóór het bericht (een rapport uit de stille uren komt
 // pas om 07:00 in de app; gemeten 7-11). De bewaring zelf blijft (de berichtkaart leest zijn eigen kopie).
@@ -306,5 +337,5 @@ async function appWerkvoorraad() {
   return d;
 }
 const APP_AGENTS_RECENT_MS = 48 * 3600 * 1000, APP_AGENTS_RECENT_MIN = 30, APP_AGENTS_RECENT_MAX = 300;   // wv3607
-  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaardVan, appGesneuveldRonde, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
+  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaardVan, appGesneuveldRonde, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
 };

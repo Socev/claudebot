@@ -29,13 +29,14 @@ const W = fs.mkdtempSync(path.join(os.tmpdir(), 'wv3061-'));
 const DIR = path.join(W, 'app-bestanden');
 const code = [
   "const APP_BESTANDEN_DIR = " + JSON.stringify(DIR) + ";",
+  "const appShaCache = new Map(); let appShaBezig = null;",   // wv4892: sha per bestand in de lijst
   ...['APP_BESTANDEN_MS', 'APP_BESTANDEN_JOB_MAX', 'APP_BESTANDEN_JOB_BYTES', 'APP_BESTANDEN_TOTAAL_BYTES', 'APP_BESTAND_MAX', 'APP_RAPPORT_MAX',
     'APP_JOB_RE', 'APP_DAG_RE', 'APP_DUBBEL_MS', 'APP_DUBBEL_VOOR_MS', 'APP_BEURT_LABEL_MAX'].map(cst),
   ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaar', 'appBestandenIndex', 'appBestandenZichtbaar', 'appBestandenOpruim',
-    'appBestanden', 'appBestandBron', 'appBeurtLabel'].map(fn),
+    'appBestanden', 'appBestandShasVul', 'appBestandSha', 'appBestandPad', 'appLeesEcht', 'appBewaardVan', 'appBestandBron', 'appBeurtLabel'].map(fn),
   "function appLeesJson(f, standaard) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return standaard; } }",
 ].join('\n');
-const ctx = { fs, path, crypto, Buffer, Date, JSON, Math, Number, String, Set, Object, Array, Promise, console,
+const ctx = { fs, path, crypto, Buffer, Date, JSON, Math, Number, String, Set, Map, Object, Array, Promise, console,
   appStaat: { tellers: {} }, FOUTEN: [],
   logError: function (w, e) { ctx.FOUTEN.push(w + ': ' + (e && e.message)); },
   appStuur: function (res, st, obj) { res.st = st; res.obj = obj; },

@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
+  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_VORM_RE, BESLUITEN_DIR, appMoetIets, appMoetLog, appVjAfgeleid, appVjPunten, bandjes, chatSessions, mkBlokVoor, nu
 // ── wv3227/wv3243: OVIS Code fase 1 en 2 (bouwplan vault 01_Ontwikkeling/OVIS Code - bouwplan (16-11-2026).md) ──
 // wv3883: de functies (werkbestanden, plek van 2 tegelijk, GET /app/code/apps, draden, vaultkopie, uurstappen, Nieuw cijfer) staan in
@@ -88,14 +88,19 @@ async function appBestanden(req, res) {
   try { const wv = await appWerkvoorraad(); ((wv && wv.items) || []).forEach(function (w) { if (w.job_id) perJob[w.job_id] = w; }); } catch (e) { perJob = {}; }
   // wv3547 (actieplan 2B15): de hele bewaartermijn, geen grens van 200 klussen meer; anders vielen klussen van vóór ± 3-11 uit de lijst en
   // zei de kaartlink naar zo'n werkbestand ten onrechte "opgeruimd" (gemeten 20-11: 356 klussen binnen 30 dagen, lijst ± 140 kB, 31 ms)
-  const lijst = appBestandenZichtbaar(items).filter(function (m) { return m.bestanden && m.bestanden.length; }).map(function (m) {   // wv2663
+  const zicht = appBestandenZichtbaar(items).filter(function (m) { return m.bestanden && m.bestanden.length; });   // wv2663
+  try { await appBestandShasVul(zicht); } catch (e) { logError('app-bestanden-sha', e); }   // wv4892 (idee 2): sha per bestand
+  const lijst = zicht.map(function (m) {
     const w = perJob[m.job_id];
     return { job_id: m.job_id, soort: m.soort, kanaal: m.kanaal, app: m.app, op: m.op,
       label: m.soort === 'agent' ? ((w && w.samenvatting) ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(m.label)) : m.soort === 'socev' ? 'bericht · ' + String(m.label || '').slice(0, 40)
         : m.soort === 'studio' ? 'Studio · ' + String(m.label || '').slice(0, 80)
         : (m.soort === 'beurt' && m.label) ? Array.from(String(m.label)).slice(0, APP_BEURT_LABEL_MAX).join('') : null,   // wv707; wv3061: beurt = begin van Davids vraag
       bron: appBestandBron(m),   // wv3061: Van wie (socev | machinekamer | studio)
-      bestanden: m.bestanden.map(function (b) { return { n: b.n, naam: appVeiligeNaam(b.naam, new Set()), grootte: b.grootte }; }),
+      bestanden: m.bestanden.map(function (b) {
+        const sha = appBestandSha(m, b);   // wv4892: inhoudshash (16 hex); ontbreekt als het bestand niet leesbaar is
+        return sha ? { n: b.n, naam: appVeiligeNaam(b.naam, new Set()), grootte: b.grootte, sha: sha } : { n: b.n, naam: appVeiligeNaam(b.naam, new Set()), grootte: b.grootte };
+      }),
       overgeslagen: m.overgeslagen || 0, vol: m.vol === true, na_herstart: m.na_herstart === true,
       rapport: m.soort === 'agent' && !!m.rapport };   // wv3730 (2C81c): knop "Lees het rapport" bij een agentklus
   });
