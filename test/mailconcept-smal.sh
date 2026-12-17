@@ -14,7 +14,15 @@ const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
 ['server.js', 'mail-ontvangers.js', 'voorwerk-poort.js', 'concept-leer.js', 'vault-veilig.js'].forEach((f) => fs.copyFileSync(f, path.join(d, f)));
 fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4744 (C1g-3): kerndelen verplicht
-const poort = vrijePoort(), sbPoort = vrijePoort();
+const poort = vrijePoort(), sbPoort = vrijePoort(), n8nPoort = vrijePoort();
+// wv4882: nep-n8n. NepWorkflow123 bestaat niet (= niet bereikt, zoals voorheen); NepWorkflow456 heeft een webhook die de aanroep bewaart.
+const n8nAanroepen = [];
+const n8n = http.createServer((req, res) => { res.setHeader('content-type', 'application/json');
+  if (req.url === '/api/v1/workflows/NepWorkflow456') return res.end(JSON.stringify({ nodes: [{ type: 'n8n-nodes-base.webhook', name: 'Webhook', parameters: { path: 'mc-dm-proef' } }] }));
+  if (req.url === '/webhook/mc-dm-proef' && req.method === 'POST') { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => {
+    const b = JSON.parse(s); n8nAanroepen.push(b);
+    res.end(JSON.stringify({ ok: true, concept_id: 'r-1234567890', thread_id: b.thread_id || '19b2c3d4e5f6a7b8', bijlagen: (b.bijlagen || []).length })); }); return; }
+  res.statusCode = 404; res.end('{}'); }).listen(n8nPoort, '127.0.0.1');
 // nep-Supabase: alleen de rolstand (actieve kant = olares), anders blijft de pod passief en weigert /smal
 const sb = http.createServer((req, res) => { res.setHeader('content-type', 'application/json');
   if (req.url.indexOf('/rest/v1/rpc/uitwijk_stand_lees') === 0) return res.end(JSON.stringify([{ actieve_kant: 'olares', sinds: null }]));
@@ -25,7 +33,7 @@ const env = Object.assign({}, process.env, {
   RUNTIME_FILE: path.join(d, 'runtime.json'), CODEX_HOME: path.join(d, 'codex'), SLEUTELPORTAAL_SLEUTEL: path.join(d, 'geen.key'),
   UITROL_MARKER: path.join(d, 'uitrol-wacht'), CONCEPT_LEER_DIR: path.join(d, 'concept-leer'), CONCEPT_LEER_REGISTER: path.join(d, 'geen-register.json'), ROL_BESTAND: path.join(d, 'rol'), AGY_MCP_TMP: path.join(d, 'agy-mcp.json'), TUNNEL_UIT_POD: '1',
   SUPABASE_URL: 'http://127.0.0.1:' + sbPoort, SUPABASE_SERVICE_ROLE: 'proef', SOCEV_KANT: 'olares',
-  OFFSITE_INTERVAL_MIN: '0', AUTO_UIT_POD: '1', LESSEN_INJECTIE: '0', API_SECRET: 'proef', MAX_AGENTS: '1', PORT: String(poort)
+  N8N_API_URL: 'http://127.0.0.1:' + n8nPoort, N8N_API_KEY: 'proef', OFFSITE_INTERVAL_MIN: '0', AUTO_UIT_POD: '1', LESSEN_INJECTIE: '0', API_SECRET: 'proef', MAX_AGENTS: '1', PORT: String(poort)
 });
 delete env.CLAUDE_CODE_OAUTH_TOKEN; delete env.SCHEIDS_URL; delete env.SOCEV_AGENT_RUN; delete env.N8N_WEBHOOK_AGENDA_API;
 const uit = fs.openSync(path.join(d, 'stdout.log'), 'a');
@@ -92,9 +100,35 @@ function post(pad, body) {
     toets('doktersmaten: geldige aanroep, n8n onbereikbaar = niets gemaakt, eerlijk gezegd', r.st === 200 && r.j.gemaakt === false && r.j.reden === 'niet_bereikt' && /in de chat/.test(r.j.regel), JSON.stringify(r.j));
     const reg2 = (function () { try { return fs.readFileSync(path.join(d, 'vault', '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), 'utf8'); } catch (e) { return ''; } })();
     toets('doktersmaten: geen registerregel zonder concept', reg2.indexOf('doktersmaten') < 0);
+    // wv4882: bijlagen en nieuwe mail alleen met ruim op de registerrij
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { draad: '', nieuw: true }));
+    toets('doktersmaten: nieuw zonder ruim = uit, niets gemaakt', r.st === 200 && r.j.gemaakt === false && r.j.reden === 'nieuw_uit' && /in de chat/.test(r.j.regel), JSON.stringify(r.j));
+    fs.writeFileSync(path.join(d, 'geen-register.json'), JSON.stringify({ rijen: [{ id: 'mailconcept-doktersmaten', status: 'aan', ruim: ['bijlagen', 'nieuw'] }] }));
+    fs.writeFileSync(path.join(d, 'concept-leer', 'doktersmaten.json'), JSON.stringify({ workflow: 'NepWorkflow456' }));
+    const pdf = Buffer.from('%PDF-1.4 verzonnen proefbestand').toString('base64');
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { nieuw: true }));
+    toets('doktersmaten: draad én nieuw = 400', r.st === 400, r.st);
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'a.pdf', inhoud_base64: 'geen base64!' }] }));
+    toets('doktersmaten: kapotte base64 = 400', r.st === 400 && /base64/.test(r.j.fout), JSON.stringify(r.j));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: Array.from({ length: 11 }, (x, i) => ({ naam: i + '.pdf', inhoud_base64: pdf })) }));
+    toets('doktersmaten: 11 bijlagen = 400', r.st === 400, r.st);
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'groot.pdf', inhoud_base64: Buffer.alloc(12 * 1024 * 1024, 1).toString('base64') }] }));
+    toets('doktersmaten: groter dan 11 MB = 400', r.st === 400 && /11 MB/.test(r.j.fout), JSON.stringify(r.j).slice(0, 200));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { draad: '', nieuw: true, onderwerp: 'Proef nieuw', bijlagen: [{ naam: 'Contract proef.pdf', mime: 'application/pdf', inhoud_base64: pdf }] }));
+    const a1 = n8nAanroepen[n8nAanroepen.length - 1] || {};
+    toets('doktersmaten: nieuw met bijlage gemaakt', r.st === 200 && r.j.gemaakt === true && r.j.bijlagen === 1 && r.j.thread_id === '19b2c3d4e5f6a7b8' && /nieuwe mail/.test(r.j.regel) && /1 bijlage/.test(r.j.regel), JSON.stringify(r.j));
+    toets('doktersmaten: n8n kreeg nieuw, lege draad, bijlage en het pod-geheim', a1.nieuw === true && a1.thread_id === '' && a1.secret === 'proef' && a1.bijlagen && a1.bijlagen[0].naam === 'Contract proef.pdf' && a1.bijlagen[0].inhoud_base64 === pdf, JSON.stringify(Object.keys(a1)));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'b.pdf', inhoud_base64: pdf }] }));
+    const a2 = n8nAanroepen[n8nAanroepen.length - 1] || {};
+    toets('doktersmaten: antwoord in draad met bijlage gemaakt', r.st === 200 && r.j.gemaakt === true && r.j.thread_id === 'aa11bb22cc33dd44' && a2.nieuw === undefined, JSON.stringify(r.j));
+    const reg3 = (function () { try { return fs.readFileSync(path.join(d, 'vault', '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), 'utf8'); } catch (e) { return ''; } })();
+    toets('doktersmaten: registerregel met bijlagennaam en nieuw', /"nieuw":true/.test(reg3) && /Contract proef\.pdf/.test(reg3) && reg3.indexOf(pdf) < 0, reg3.slice(0, 300));
+    fs.writeFileSync(path.join(d, 'geen-register.json'), JSON.stringify({ rijen: [{ id: 'mailconcept-doktersmaten', status: 'aan', ruim: ['nieuw'] }] }));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'b.pdf', inhoud_base64: pdf }] }));
+    toets('doktersmaten: ruim zonder bijlagen = bijlagen 400', r.st === 400 && /bijlagen/.test(r.j.fout), r.st);
     r = await post('/smal/mailconcept', { secret: 'proef', opdracht: 'stuur' });
     toets('onbekende opdracht = 400 (geen concept maken)', r.st === 400, r.st);
-  } finally { try { process.kill(-p.pid, 'SIGKILL'); } catch (e) {} sb.close(); }
+  } finally { try { process.kill(-p.pid, 'SIGKILL'); } catch (e) {} sb.close(); n8n.close(); }
   process.exit(fout ? 1 : 0);
 })();
 JS

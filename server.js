@@ -6122,12 +6122,38 @@ const { mailconceptSmal } = mailconceptChatrouteDeel;
 const MC_DM_RIJ = 'mailconcept-doktersmaten';
 const mcDmRij = { keten: Promise.resolve(), wacht: 0 };
 const MC_DM_VAN = /^(?:"?[^"<>\r\n]{0,60}"?\s*<doktersmaten@(?:hapleusden|hpgroenhouten)\.nl>|doktersmaten@(?:hapleusden|hpgroenhouten)\.nl)$/i;
+// wv4882 (David 17-12-2026 07:29: "mail voor Groenhouten versturen vanaf Groenhouten … Regel dat bij Groenhouten ook bijlagen kunnen"):
+// het veld ruim van dezelfde registerrij zet de twee uitbreidingen aan: 'bijlagen' (tot 10 bestanden, 11 MiB samen) en 'nieuw' (een nieuwe
+// mail als concept, zonder draad). Zonder dat veld blijft alles zoals in wv4108: alleen tekst, alleen in een bestaande draad.
+const MC_DM_MAX_BYTES = 11 * 1024 * 1024;   // n8n-webhook neemt hooguit 16 MiB JSON aan (gemeten wv834); base64 maakt het een derde groter
 function mcDmStand() {
-  let aan = false, wf = '';
-  try { const r = JSON.parse(fs.readFileSync(CONCEPT_LEER_REGISTER, 'utf8')); aan = !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === MC_DM_RIJ && x.status === 'aan'; })); }
-  catch (e) { aan = false; }   // onleesbaar = uit
+  let aan = false, ruim = [], wf = '';
+  try {
+    const r = JSON.parse(fs.readFileSync(CONCEPT_LEER_REGISTER, 'utf8'));
+    const rij = r && Array.isArray(r.rijen) ? r.rijen.find(function (x) { return x && x.id === MC_DM_RIJ && x.status === 'aan'; }) : null;
+    aan = !!rij;
+    ruim = rij && Array.isArray(rij.ruim) ? rij.ruim.filter(function (x) { return x === 'bijlagen' || x === 'nieuw'; }) : [];
+  }
+  catch (e) { aan = false; ruim = []; }   // onleesbaar = uit
   try { wf = String(JSON.parse(fs.readFileSync(path.join(CONCEPT_LEER_DIR, 'doktersmaten.json'), 'utf8')).workflow || ''); } catch (e) { wf = ''; }
-  return { aan: aan, wf: /^[A-Za-z0-9]{8,40}$/.test(wf) ? wf : '' };
+  return { aan: aan, ruim: ruim, wf: /^[A-Za-z0-9]{8,40}$/.test(wf) ? wf : '' };
+}
+// wv4882: bijlagen zoals Socev ze meegeeft (concepthulp.py leest de bestanden zelf, als socev; de pod leest nooit een pad). Alleen naam, mime
+// en base64 gaan door; de echte toets (extensie, kopbytes, namen) doet n8n met dezelfde code als de privé-route. Fout = tekst, anders lijst.
+function mcDmBijlagen(lijst) {
+  if (!Array.isArray(lijst) || lijst.length > 10) return { fout: 'bijlagen: een lijst van hooguit 10 bestanden' };
+  let bytes = 0; const uit = [];
+  for (let i = 0; i < lijst.length; i++) {
+    const b = lijst[i] || {};
+    const naam = typeof b.naam === 'string' ? b.naam.trim() : '';
+    const b64 = typeof b.inhoud_base64 === 'string' ? b.inhoud_base64.replace(/\s+/g, '') : '';
+    if (!naam || naam.length > 200 || /[\r\n]/.test(naam)) return { fout: 'bijlage ' + (i + 1) + ': naam ontbreekt of is te lang' };
+    if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return { fout: 'bijlage ' + (i + 1) + ': inhoud_base64 ontbreekt of is geen base64' };
+    bytes += b64.length / 4 * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+    if (bytes > MC_DM_MAX_BYTES) return { fout: 'bijlagen samen groter dan 11 MB: maak het concept zonder de grootste en zeg David welk bestand hij er zelf aan hangt' };
+    uit.push({ naam: naam, mime: typeof b.mime === 'string' ? b.mime.slice(0, 120) : '', inhoud_base64: b64 });
+  }
+  return { lijst: uit, bytes: bytes };
 }
 async function mailconceptDoktersmaten(d, draad) {
   const st = mcDmStand();
@@ -6137,15 +6163,22 @@ async function mailconceptDoktersmaten(d, draad) {
   const aan = regel1(d.aan, 1000), cc = d.cc == null || d.cc === '' ? '' : regel1(d.cc, 1000), onderwerp = regel1(d.onderwerp, 300);
   const van = d.van == null || d.van === '' ? '' : String(d.van).trim();
   const tekst = typeof d.concept === 'string' ? d.concept : '';
-  if (!draad) return { status: 400, j: { ok: false, fout: 'draad ontbreekt: alleen een antwoord in een bestaande doktersmaten-draad (threadId uit mail_zoeken met account doktersmaten)' } };
+  const nieuw = d.nieuw === true;
+  if (draad && nieuw) return { status: 400, j: { ok: false, fout: 'kies: een draad (antwoord) of nieuw, niet allebei' } };
+  if (!draad && !nieuw) return { status: 400, j: { ok: false, fout: 'draad ontbreekt: een antwoord in een bestaande doktersmaten-draad (threadId uit mail_zoeken met account doktersmaten), of nieuw: true voor een nieuwe mail' } };
+  if (nieuw && st.ruim.indexOf('nieuw') < 0) return { status: 200, j: { ok: true, gemaakt: false, reden: 'nieuw_uit', regel: 'Een nieuwe mail als concept in doktersmaten staat (nog) uit.' + plak } };
   if (!aan || aan.indexOf('@') < 0 || cc === null || !onderwerp) return { status: 400, j: { ok: false, fout: 'aan, onderwerp (en cc) als één regel; aan met een adres' } };
   if (van && !MC_DM_VAN.test(van)) return { status: 400, j: { ok: false, fout: 'van mag alleen een doktersmaten-adres zijn (hapleusden.nl of hpgroenhouten.nl), of leeg' } };
   if (tekst.trim().length < 5 || tekst.length > 20000) return { status: 400, j: { ok: false, fout: 'concept ontbreekt of is langer dan 20.000 tekens' } };
-  if (Array.isArray(d.bijlagen) && d.bijlagen.length) return { status: 400, j: { ok: false, fout: 'bijlagen kunnen (nog) niet in doktersmaten: maak het concept zonder en zeg David welk bestand hij er zelf aan hangt' } };
+  const metBijlagen = d.bijlagen != null && !(Array.isArray(d.bijlagen) && d.bijlagen.length === 0);
+  if (metBijlagen && st.ruim.indexOf('bijlagen') < 0) return { status: 400, j: { ok: false, fout: 'bijlagen kunnen (nog) niet in doktersmaten: maak het concept zonder en zeg David welk bestand hij er zelf aan hangt' } };
+  const bijl = metBijlagen ? mcDmBijlagen(d.bijlagen) : { lijst: [], bytes: 0 };
+  if (bijl.fout) return { status: 400, j: { ok: false, fout: bijl.fout } };
   if (!appTeller('mailconcept-doktersmaten', 10, 3600000)) return { status: 429, j: { ok: false, fout: 'hooguit 10 doktersmaten-concepten per uur' } };
   const geheim = process.env.API_SECRET;
   if (!geheim) return { status: 200, j: { ok: true, gemaakt: false, reden: 'niet_ingericht', regel: 'De pod mist zijn geheim voor deze route.' + plak } };
-  const body = JSON.stringify({ secret: geheim, opdracht: 'concept', thread_id: draad, aan: aan, cc: cc, van: van, onderwerp: onderwerp, bericht: tekst });
+  const body = JSON.stringify(Object.assign({ secret: geheim, opdracht: 'concept', thread_id: draad, aan: aan, cc: cc, van: van, onderwerp: onderwerp, bericht: tekst },
+    nieuw ? { nieuw: true } : {}, bijl.lijst.length ? { bijlagen: bijl.lijst } : {}));
   // review Codex wv4108 MOET 1: één aanroep tegelijk (de pod is de enige aanroeper), zodat twee verzoeken niet allebei een vrije draad zien;
   // n8n leest de draad binnen die beurt opnieuw. Wachtrij hooguit 3, anders 429.
   if (mcDmRij.wacht >= 3) return { status: 429, j: { ok: false, fout: 'er lopen al doktersmaten-concepten; probeer het zo opnieuw' } };
@@ -6166,19 +6199,28 @@ async function mailconceptDoktersmaten(d, draad) {
   } catch (e) { logError('mailconcept-doktersmaten', e); r = null; }
   finally { mcDmRij.wacht--; klaar(); }
   const j = r && r.j && typeof r.j === 'object' ? r.j : {};
-  if (r && r.status === 200 && j.ok === true && /^r-?[0-9]{5,25}$/.test(String(j.concept_id || '')) && String(j.thread_id || '') === draad) {
-    const regel = { aangemaakt: new Date().toISOString(), concept_id: String(j.concept_id), thread_id: draad, postvak: 'doktersmaten', aan: aan.slice(0, 500), onderwerp: onderwerp,
+  const draadUit = String(j.thread_id || '');
+  if (r && r.status === 200 && j.ok === true && /^r-?[0-9]{5,25}$/.test(String(j.concept_id || '')) && (nieuw ? /^[0-9a-f]{12,24}$/.test(draadUit) : draadUit === draad)) {
+    const regel = { aangemaakt: new Date().toISOString(), concept_id: String(j.concept_id), thread_id: draadUit, postvak: 'doktersmaten', aan: aan.slice(0, 500), onderwerp: onderwerp,
       hash: crypto.createHash('sha256').update(tekst).digest('hex'), tekens: tekst.length };
+    if (nieuw) regel.nieuw = true;
+    if (bijl.lijst.length) regel.bijlagen = bijl.lijst.map(function (b) { return b.naam.slice(0, 120); });
     let reg = true;
     try { potVzRegister(regel); } catch (e) { logError('mailconcept-doktersmaten-register', e); reg = false; }
-    schrijfLog(nu() + ' mailconcept-doktersmaten gemaakt');
-    return { status: 200, j: { ok: true, gemaakt: true, concept_id: regel.concept_id, thread_id: draad, register: reg,
-      regel: 'Het concept staat in de draad in het doktersmaten-postvak (collega\'s zien het ook); David opent het daar en verstuurt zelf.' } };
+    schrijfLog(nu() + ' mailconcept-doktersmaten gemaakt' + (nieuw ? ' (nieuw)' : '') + (bijl.lijst.length ? ' met ' + bijl.lijst.length + ' bijlage(n)' : ''));
+    const aantal = Number.isInteger(j.bijlagen) ? j.bijlagen : 0;
+    const mis = bijl.lijst.length && aantal !== bijl.lijst.length ? ' LET OP: ' + aantal + ' van de ' + bijl.lijst.length + ' bijlagen hangen eraan; zeg David welke hij zelf toevoegt.' : '';
+    return { status: 200, j: { ok: true, gemaakt: true, concept_id: regel.concept_id, thread_id: draadUit, bijlagen: aantal, register: reg,
+      regel: (nieuw ? 'Het concept staat als nieuwe mail bij de concepten in het doktersmaten-postvak' : 'Het concept staat in de draad in het doktersmaten-postvak') +
+        (aantal ? ', met ' + aantal + (aantal === 1 ? ' bijlage' : ' bijlagen') : '') + ' (collega\'s zien het ook); David opent het daar en verstuurt zelf.' + mis } };
   }
   // review Codex wv4108 MOET 2: zonder duidelijk antwoord (time-out, 5xx, 200 zonder geldig id) weten we niet of Gmail het concept al opsloeg:
   // dan 'onbekend', geen nieuwe poging, en David kijkt zelf in de draad. 409/400/401 en 'niet bereikt' zijn zeker: niets gemaakt.
-  const reden = r && r.status === 409 ? 'bestaand_concept' : r && r.status === 400 ? 'draad_onbekend' : (!r && !onzeker) || (r && (r.status === 401 || r.status === 404)) ? 'niet_bereikt' : 'onbekend';
+  const fout400 = r && r.status === 400 && typeof j.fout === 'string' ? j.fout.slice(0, 200) : '';
+  const reden = r && r.status === 409 ? 'bestaand_concept' : r && r.status === 400 ? (/draad niet gevonden/.test(fout400) || !fout400 ? 'draad_onbekend' : 'geweigerd')
+    : (!r && !onzeker) || (r && (r.status === 401 || r.status === 404)) ? 'niet_bereikt' : 'onbekend';
   const zin = { bestaand_concept: 'Er staat al een concept in die doktersmaten-draad (Gmail toont er één); geen tweede gemaakt.', draad_onbekend: 'Die draad staat niet in het doktersmaten-postvak; geen concept gemaakt.',
+    geweigerd: 'De doktersmaten-route weigerde het concept (' + fout400 + '); geen concept gemaakt.',
     niet_bereikt: 'De doktersmaten-route was niet te bereiken; geen concept gemaakt.',
     onbekend: 'Onbekend of het concept er staat (geen duidelijk antwoord van de route): probeer het niet opnieuw en zeg David dat hij in doktersmaten in de draad kijkt.' };
   if (reden === 'onbekend' || reden === 'niet_bereikt') logError('mailconcept-doktersmaten', new Error(reden + ' ' + (r ? r.status : '-')));
