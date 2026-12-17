@@ -1,0 +1,206 @@
+'use strict';
+// wv4886 (David 17-12-2026 12:09, doorgeefvraag 77df27cd "Ja, en bouw door"): OVIS Plattegrond — kern.
+// WAAROM. David maakte met Gemini een plattegrond-app voor Tolgaarde en wil die in de eigen app: kamers bewerkbaar, met een koppeling naar
+// de agendaplanning (artsenrooster) en de pc-voorraad. HOE. Eén json per locatie in PLATTEGROND_DIR (<locatie>.json). De tekening (viewBox,
+// omtrek, muren, vorm per kamer) komt uit het zaaibestand (mk-scripts/plattegrond/zaai.py) en is in fase 1 NIET via de app te wijzigen; de
+// app wijzigt alleen gegevens: per kamer naam/code/oppervlakte/soort/kleur/mensen/initialen/notitie/labelplek, de kamertypes, en de pc-lijst.
+// Elke opslag = nieuwe rev; de vorige versie gaat naar geschiedenis/<locatie>/<rev>.json (laatste MAX_VERSIES). Puur: geen serverafhankelijkheden.
+// Bouwplan: vault 01_Ontwikkeling/OVIS Plattegrond - bouwplan (17-12-2026).md.
+const fs = require('fs'), path = require('path');
+
+const ID = /^[a-z0-9-]{1,60}$/;
+const LOC = /^[a-z][a-z-]{1,29}$/;
+const KLEUR = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/;
+const INIT = /^[A-Za-z][A-Za-z.]{0,7}$/;
+const MAX_KAMERS = 200, MAX_PCS = 400, MAX_SOORTEN = 30, MAX_VERSIES = 60;
+
+function tekst(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+function lang(v, max) { return String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max); }
+function getal(v, min, max, anders) {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!isFinite(n)) return anders;
+  return Math.round(Math.min(max, Math.max(min, n)) * 10) / 10;
+}
+function bestand(map, loc) { return path.join(map, loc + '.json'); }
+function geschMap(map, loc) { return path.join(map, 'geschiedenis', loc); }
+
+function lees(map, loc) {
+  if (!LOC.test(String(loc || ''))) return null;
+  try { const d = JSON.parse(fs.readFileSync(bestand(map, loc), 'utf8')); return d && typeof d === 'object' ? d : null; }
+  catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
+
+function locaties(map) {
+  let namen = [];
+  try { namen = fs.readdirSync(map).filter((n) => /\.json$/.test(n)).map((n) => n.slice(0, -5)).filter((n) => LOC.test(n)); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return namen.sort().map((id) => {
+    let naam = id;
+    try { const d = lees(map, id); if (d && d.locatie && d.locatie.naam) naam = tekst(d.locatie.naam, 60); } catch (e) { /* kapot bestand: id als naam */ }
+    return { id, naam };
+  });
+}
+
+// Initialen uit een roostertitel ("MU 9-17 uur" → "MU", "SvH" → "SvH"); een volledige naam ("Hanneke ter Riet") geeft null.
+function roosterInit(titel) {
+  const m = /^([A-Za-z][A-Za-z.]{0,7})(?=$|[\s,;:(-])/.exec(String(titel || '').trim());
+  if (!m) return null;
+  const w = m[1];
+  // een gewoon woord (hoofdletter + alleen kleine letters, ≥ 4 tekens) is een naam, geen initialen
+  if (/^[A-Z][a-z]{3,}$/.test(w)) return null;
+  return w;
+}
+
+// Rooster koppelen aan kamers: per dag per arts de kamers waarvan de initialen gelijk zijn (hoofdletterongevoelig).
+function roosterKoppel(doc, dagen) {
+  const perInit = new Map();
+  (doc && Array.isArray(doc.kamers) ? doc.kamers : []).forEach((k) => {
+    (Array.isArray(k.initialen) ? k.initialen : []).forEach((i) => {
+      const s = String(i).toLowerCase();
+      if (!perInit.has(s)) perInit.set(s, []);
+      perInit.get(s).push(k.id);
+    });
+  });
+  return (Array.isArray(dagen) ? dagen : []).map((d) => ({
+    datum: String(d.datum || '').slice(0, 10),
+    artsen: (Array.isArray(d.artsen) ? d.artsen : []).map((t) => {
+      const titel = tekst(t, 80), init = roosterInit(titel);
+      return { titel, init, kamers: init ? (perInit.get(init.toLowerCase()) || []).slice() : [] };
+    }),
+  }));
+}
+
+// Wat de app mag wijzigen, samengevoegd met de bewaarde versie. Geeft { ok, doc, wat } of { ok:false, fout }.
+function samenvoeg(oud, nieuw) {
+  if (!oud || typeof oud !== 'object' || !Array.isArray(oud.kamers)) return { ok: false, fout: 'geen bewaarde plattegrond' };
+  if (!nieuw || typeof nieuw !== 'object') return { ok: false, fout: 'geen gegevens' };
+  const vb = Array.isArray(oud.viewBox) && oud.viewBox.length === 4 ? oud.viewBox.map(Number) : [0, 0, 1000, 1000];
+  const xMin = vb[0], yMin = vb[1], xMax = vb[0] + vb[2], yMax = vb[1] + vb[3];
+  const doc = JSON.parse(JSON.stringify(oud));
+
+  // kamertypes
+  let soorten = doc.soorten || [];
+  if (nieuw.soorten !== undefined) {
+    if (!Array.isArray(nieuw.soorten) || nieuw.soorten.length > MAX_SOORTEN) return { ok: false, fout: 'kamertypes: hooguit ' + MAX_SOORTEN };
+    const gezien = new Set();
+    soorten = [];
+    for (const s of nieuw.soorten) {
+      const id = String(s && s.id || '');
+      if (!ID.test(id) || gezien.has(id)) return { ok: false, fout: 'kamertype met ongeldige of dubbele code' };
+      gezien.add(id);
+      const kleur = String(s.kleur || '');
+      if (!KLEUR.test(kleur)) return { ok: false, fout: 'kamertype "' + tekst(s.naam, 40) + '": kleur moet #rrggbb zijn' };
+      soorten.push({ id, naam: tekst(s.naam, 60) || id, kleur });
+    }
+  }
+  const soortIds = new Set(soorten.map((s) => s.id));
+  doc.soorten = soorten;
+
+  // kamers: alleen bestaande; vorm blijft
+  let kWijz = 0;
+  const nk = new Map();
+  if (nieuw.kamers !== undefined) {
+    if (!Array.isArray(nieuw.kamers) || nieuw.kamers.length > MAX_KAMERS) return { ok: false, fout: 'kamers: hooguit ' + MAX_KAMERS };
+    nieuw.kamers.forEach((k) => { if (k && ID.test(String(k.id || ''))) nk.set(String(k.id), k); });
+  }
+  doc.kamers = doc.kamers.map((k) => {
+    const n = nk.get(k.id);
+    const uit = Object.assign({}, k);
+    if (n) {
+      uit.naam = tekst(n.naam, 80);
+      uit.sub = tekst(n.sub, 40);
+      uit.opp = tekst(n.opp, 20);
+      uit.soort = soortIds.has(String(n.soort || '')) ? String(n.soort) : '';
+      uit.kleur = KLEUR.test(String(n.kleur || '')) ? String(n.kleur) : '';
+      uit.mensen = tekst(n.mensen, 120);
+      uit.initialen = Array.from(new Set((Array.isArray(n.initialen) ? n.initialen : []).map((i) => tekst(i, 8)).filter((i) => INIT.test(i)))).slice(0, 8);
+      uit.notitie = lang(n.notitie, 1000);
+      const l = n.label && typeof n.label === 'object' ? n.label : {};
+      const ol = k.label || {};
+      uit.label = { x: getal(l.x, xMin, xMax, ol.x || 0), y: getal(l.y, yMin, yMax, ol.y || 0), verberg: l.verberg === true };
+    } else if (!soortIds.has(String(uit.soort || ''))) uit.soort = '';
+    if (JSON.stringify(uit) !== JSON.stringify(k)) kWijz++;
+    return uit;
+  });
+  const kamerIds = new Set(doc.kamers.map((k) => k.id));
+
+  // pc's: de lijst uit de app vervangt de bewaarde
+  let pWijz = 0;
+  if (nieuw.pcs !== undefined) {
+    if (!Array.isArray(nieuw.pcs) || nieuw.pcs.length > MAX_PCS) return { ok: false, fout: "pc's: hooguit " + MAX_PCS };
+    const gezien = new Set();
+    const oudP = new Map((oud.pcs || []).map((p) => [p.id, JSON.stringify(p)]));
+    const pcs = [];
+    for (const p of nieuw.pcs) {
+      const id = String(p && p.id || '');
+      if (!ID.test(id) || gezien.has(id)) return { ok: false, fout: 'pc met ongeldige of dubbele code' };
+      gezien.add(id);
+      const uit = {
+        id, code: tekst(p.code, 20), werkplek: tekst(p.werkplek, 80),
+        kamer: kamerIds.has(String(p.kamer || '')) ? String(p.kamer) : '',
+        systeem: tekst(p.systeem, 120), status: tekst(p.status, 40), notitie: lang(p.notitie, 500),
+        opKaart: p.opKaart === true, x: getal(p.x, xMin, xMax, (xMin + xMax) / 2), y: getal(p.y, yMin, yMax, (yMin + yMax) / 2),
+      };
+      if (oudP.get(id) !== JSON.stringify(uit)) pWijz++;
+      pcs.push(uit);
+    }
+    (oud.pcs || []).forEach((p) => { if (!gezien.has(p.id)) pWijz++; });
+    doc.pcs = pcs;
+  }
+  const delen = [];
+  if (kWijz) delen.push(kWijz + (kWijz === 1 ? ' kamer' : ' kamers'));
+  if (pWijz) delen.push(pWijz + (pWijz === 1 ? ' pc' : " pc's"));
+  if (JSON.stringify(doc.soorten) !== JSON.stringify(oud.soorten || [])) delen.push('kamertypes');
+  return { ok: true, doc, wat: delen.join(', ') };
+}
+
+function schrijfAtoom(f, obj) {
+  const tmp = f + '.tmp-' + process.pid + '-' + Date.now();
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 1), { mode: 0o600 });
+  fs.renameSync(tmp, f);
+}
+
+// Nieuwe versie wegschrijven; de huidige gaat naar de geschiedenis. rev moet gelijk zijn aan de bewaarde (anders 409).
+function bewaar(map, loc, nieuw, rev, nuIso, wat) {
+  const oud = lees(map, loc);
+  if (!oud) return { ok: false, status: 404, fout: 'onbekende locatie' };
+  if (Number(rev) !== Number(oud.rev)) return { ok: false, status: 409, fout: 'De plattegrond is intussen ergens anders gewijzigd; laad opnieuw.', doc: oud };
+  const doc = Object.assign({}, nieuw, { rev: (Number(oud.rev) || 0) + 1, bijgewerkt: nuIso, wat: wat || '' });
+  const gm = geschMap(map, loc);
+  fs.mkdirSync(gm, { recursive: true, mode: 0o700 });
+  schrijfAtoom(path.join(gm, String(oud.rev) + '.json'), oud);
+  schrijfAtoom(bestand(map, loc), doc);
+  snoei(map, loc);
+  return { ok: true, doc };
+}
+
+function snoei(map, loc) {
+  const gm = geschMap(map, loc);
+  let revs = [];
+  try { revs = fs.readdirSync(gm).map((n) => /^(\d+)\.json$/.exec(n)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => b - a); } catch (e) { return; }
+  revs.slice(MAX_VERSIES).forEach((r) => { try { fs.unlinkSync(path.join(gm, r + '.json')); } catch (e) { /* weg is weg */ } });
+}
+
+function versies(map, loc) {
+  const huidig = lees(map, loc);
+  if (!huidig) return null;
+  const uit = [{ rev: huidig.rev, bijgewerkt: huidig.bijgewerkt || null, wat: huidig.wat || '', huidig: true }];
+  const gm = geschMap(map, loc);
+  let revs = [];
+  try { revs = fs.readdirSync(gm).map((n) => /^(\d+)\.json$/.exec(n)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => b - a); } catch (e) { /* nog geen geschiedenis */ }
+  revs.forEach((r) => {
+    try { const d = JSON.parse(fs.readFileSync(path.join(gm, r + '.json'), 'utf8')); uit.push({ rev: r, bijgewerkt: d.bijgewerkt || null, wat: d.wat || '' }); }
+    catch (e) { /* kapotte versie overslaan */ }
+  });
+  return uit;
+}
+
+// Een oude versie terugzetten = als nieuwe rev opslaan (de huidige gaat zelf de geschiedenis in, dus ook dit is terug te draaien).
+function terug(map, loc, naarRev, rev, nuIso) {
+  const f = path.join(geschMap(map, loc), String(Number(naarRev)) + '.json');
+  if (!/^\d+$/.test(String(naarRev)) || !fs.existsSync(f)) return { ok: false, status: 404, fout: 'die versie bestaat niet (meer)' };
+  const d = JSON.parse(fs.readFileSync(f, 'utf8'));
+  return bewaar(map, loc, d, rev, nuIso, 'terug naar versie ' + Number(naarRev));
+}
+
+module.exports = { lees, locaties, samenvoeg, bewaar, versies, terug, roosterKoppel, roosterInit, LOC, MAX_VERSIES };

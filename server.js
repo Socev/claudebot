@@ -4954,6 +4954,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/shopper' || route.indexOf('GET /app/shopper/') === 0 || route.indexOf('POST /app/shopper/') === 0) return typeof appShopper === 'function' ? appShopper(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'shopper');   // wv2264: OVIS Shopper (lezen, Niet meer nodig; wv2275 Gekocht / Toch niet gekocht)
         if (route === 'GET /app/besluiten' || route === 'POST /app/besluiten/antwoord') return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3588: Besluitenpagina (reviews 19–21-11)
         if (/^GET \/app\/besluiten\/app\/[a-z0-9-]{2,30}$/.test(route)) return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3714: rapportboek van één app (OVIS Code)
+        if (route === 'GET /app/plattegrond' || /^GET \/app\/plattegrond\/[a-z-]{2,30}$/.test(route) || /^POST \/app\/plattegrond\/(bewaar|versies|terug)$/.test(route)) return typeof appPlattegrond === 'function' ? appPlattegrond(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'plattegrond');   // wv4886: OVIS Plattegrond
         if (route === 'GET /app/energie' || route === 'POST /app/energie/nu') return typeof appEnergie === 'function' ? appEnergie(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'energie');   // wv3586: OVIS Energie (Homey + Tibber, alleen lezen)
         if (route === 'GET /app/pakjes' || route === 'POST /app/pakjes/ververs' || route.indexOf('POST /app/pakjes/') === 0) return typeof appPakjes === 'function' ? appPakjes(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pakjes');   // wv2593: OVIS Pakjes (lijst, nu verversen, naar Eerder)
         if (route === 'GET /app/osint' || route === 'POST /app/osint/zoek' || route === 'POST /app/osint/bestand' || route === 'GET /app/osint/instelling' || route === 'POST /app/osint/instelling' || route === 'GET /app/osint/grafiek' || /^GET \/app\/osint\/bewaard\/\d{1,9}$/.test(route)) return typeof appOsint === 'function' ? appOsint(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'osint');   // wv2698: + bestand, instelling, grafiek   // wv2694: OVIS OSINT (logboek, zoeken)
@@ -8656,6 +8657,9 @@ const AIREPORT_POD = aireportMod && typeof aireportMod.pod === 'function' ? aire
 // ── energie: verhuisd naar server-delen/energie.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const energieDeel = laadDeel('energie', { HOMEY_DIR, HOMEY_POD, TIBBER_DIR, appStaat, appStuur, appTeller, appWeiger, fs, logError, path, rolPrimair, tibberUurDraai, tibberUurScript, get homeyMod() { return homeyMod; }, get tibberUurBezig() { return tibberUurBezig; }, require, podMap: __dirname });
 const { appEnergie } = energieDeel;
+// ── plattegrond: wv4886 OVIS Plattegrond (nieuw deel, server-delen/plattegrond.js) ──
+const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
+const { appPlattegrond } = plattegrondDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),
 // Tibber read-only. Zonder homey.js werken uren en prijzen nog.

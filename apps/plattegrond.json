@@ -1,0 +1,47 @@
+{
+  "id": "plattegrond",
+  "naam": "Plattegrond",
+  "opmerking": "wv4886 (David 17-12-2026): OVIS Plattegrond. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
+  "code_apps": {
+    "groep": "app",
+    "wat": "Plattegrond van de praktijk (eerst Tolgaarde): kamers bewerken, pc's als laag, en wie er volgens het artsenrooster in welke kamer zit",
+    "waar": "app › Apps (tab plattegrond); data pod `/opt/data/plattegrond` (één json per locatie + geschiedenis)",
+    "adressen": [],
+    "inlog": false,
+    "repos": [
+      "socev-app",
+      "claudebot"
+    ],
+    "pages": [],
+    "workers": [],
+    "code": "`plattegrond.js`, `server-delen/plattegrond.js`",
+    "voorvoegsels": [
+      "plattegrond",
+      "ovis-plattegrond"
+    ],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "plattegrond"
+  },
+  "app_ids": true,
+  "release": [
+    "plattegrond.js"
+  ],
+  "uitleg_release": {
+    "plattegrond.js": "wv4886: kern van Apps › Plattegrond (opslag, versies, roosterkoppeling); ontbreekt hij, dan geeft /app/plattegrond 404 (de rest van de pod werkt)."
+  },
+  "vj_groep": "onderhoud",
+  "app": {
+    "tegel": "plattegrond",
+    "plek": "apps",
+    "kort": "Plattegrond",
+    "uitleg": "De plattegrond van de praktijk: tik een kamer om naam, wie er zit, soort en kleur te wijzigen; de pc's als laag; en wie er volgens het artsenrooster vandaag in welke kamer zit.",
+    "icoon": [
+      "M4 4h16v16H4z",
+      "M4 11h7v9",
+      "M11 4v4",
+      "M15 11h5",
+      "M15 11v4"
+    ]
+  }
+}
