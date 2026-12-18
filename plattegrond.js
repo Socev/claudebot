@@ -141,6 +141,10 @@ function samenvoeg(oud, nieuw) {
         systeem: tekst(p.systeem, 120), status: tekst(p.status, 40), notitie: lang(p.notitie, 500),
         opKaart: p.opKaart === true, x: getal(p.x, xMin, xMax, (xMin + xMax) / 2), y: getal(p.y, yMin, yMax, (yMin + yMax) / 2),
       };
+      // wv4904: inventaris-ID en Davids keuze van de nummering. Alleen bewaard als de app ze meestuurt, zodat een pc zonder die velden
+      // byte-gelijk blijft (anders telde de eerste Bewaar na de uitrol elke pc als gewijzigd). "" = David haalde het ID bewust weg.
+      if (typeof p.inventaris_id === 'string') uit.inventaris_id = tekst(p.inventaris_id, 20);
+      if (p.nummering === 'plattegrond' || p.nummering === 'inventaris') uit.nummering = p.nummering;
       if (oudP.get(id) !== JSON.stringify(uit)) pWijz++;
       pcs.push(uit);
     }
@@ -203,6 +207,44 @@ function terug(map, loc, naarRev, rev, nuIso) {
   return bewaar(map, loc, d, rev, nuIso, 'terug naar versie ' + Number(naarRev));
 }
 
+// ── wv4904 (Broedstoof idee 49, fase 2 punt 2): pc's gekoppeld aan de pc-inventaris van 7-11-2026.
+// WAAROM. De pc-codes op de plattegrond (TG-01 … TG-12, per werkplek) wijken af van de inventaris-ID's (per bestelling). David kiest per pc
+// welke nummering geldt; niet zelf rechtzetten. HOE. Het koppelbestand <map>/inventaris/<locatie>.json (mk-scripts/plattegrond/inventaris.py,
+// gemeten uit de inventaris: werkplek + model) is een VOORSTEL naast Davids plattegrond; het verandert zijn bewaarde stand niet. Wat David in de
+// app bewaart (pc.inventaris_id, pc.nummering) gaat voor. pcInventaris geeft per pc: het geldende inventaris-ID, waar het vandaan komt, de
+// inventarisregel, of plattegrondcode en inventaris-ID botsen (zolang David niet koos), en wat de inventaris onder déze code verstaat als dat
+// een andere pc is ("TG-01 is in de inventaris de pc voor Backoffice links").
+function inventarisLees(map, loc) {
+  if (!LOC.test(String(loc || ''))) return null;
+  let d;
+  try { d = JSON.parse(fs.readFileSync(path.join(map, 'inventaris', loc + '.json'), 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  if (!d || typeof d !== 'object' || !Array.isArray(d.items)) return null;
+  const items = d.items.filter((x) => x && typeof x.id === 'string').slice(0, MAX_PCS).map((x) => ({ id: tekst(x.id, 20), model: tekst(x.model, 80),
+    processor: tekst(x.processor, 40), ram: tekst(x.ram, 30), ssd: tekst(x.ssd, 30), windows: tekst(x.windows, 30), status: tekst(x.status, 120), bestemming: tekst(x.bestemming, 80) }));
+  const koppeling = {};
+  const ids = new Set(items.map((x) => x.id));
+  Object.entries(d.koppeling && typeof d.koppeling === 'object' ? d.koppeling : {}).forEach(([pc, id]) => { if (ID.test(pc) && ids.has(id)) koppeling[pc] = id; });
+  return { bron: tekst(d.bron, 120), gemeten: tekst(d.gemeten, 40), items, koppeling };
+}
+function leeg(v) { const n = norm(v); return !n; }   // "–", "-", "" tellen als geen code
+function pcInventaris(doc, inv, p) {
+  const items = inv && Array.isArray(inv.items) ? inv.items : [];
+  const perId = new Map(items.map((x) => [norm(x.id), x]));
+  const eigen = typeof p.inventaris_id === 'string';
+  const id = eigen ? p.inventaris_id : (inv && inv.koppeling && inv.koppeling[p.id]) || '';
+  const item = id ? perId.get(norm(id)) || null : null;
+  const nummering = p.nummering === 'plattegrond' || p.nummering === 'inventaris' ? p.nummering : '';
+  const botsing = !!id && !leeg(p.code) && norm(p.code) !== norm(id) && !nummering;
+  // wat verstaat de inventaris onder deze plattegrondcode, als dat een andere pc is
+  let anders = null;
+  if (!leeg(p.code) && norm(p.code) !== norm(id)) {
+    const x = perId.get(norm(p.code));
+    if (x) anders = { id: x.id, model: x.model, bestemming: x.bestemming };
+  }
+  return { inventaris_id: id, bron: id ? (eigen ? 'bewaard' : 'inventaris') : '', item, botsing, nummering, anders };
+}
+
 // ── wv4887 (Broedstoof idee 49, meetpunt 2): Socev leest de plattegrond mee via POST /smal/plattegrond (server-delen/plattegrond.js).
 // Alleen lezen. Hieronder de pure delen: kamers en pc's kort maken en terugvinden op wat David zegt ("SK-4", "sk4", "Suzan", "TG-5").
 // Zoeken = eerst exact op genormaliseerde code/id/naam/initialen, pas als dat niets geeft op een stuk tekst. De tekening (vormen, muren)
@@ -213,9 +255,17 @@ function kamerRef(doc, id) {
   return k ? { id: k.id, naam: k.naam || '', code: k.sub || '' } : null;
 }
 function soortNaam(doc, id) { const s = (doc && Array.isArray(doc.soorten) ? doc.soorten : []).find((x) => x.id === id); return s ? s.naam : ''; }
-function pcKort(doc, p) {
-  return { id: p.id, code: p.code || '', werkplek: p.werkplek || '', kamer: kamerRef(doc, p.kamer), systeem: p.systeem || '', status: p.status || '',
+function pcKort(doc, p, inv) {
+  const uit = { id: p.id, code: p.code || '', werkplek: p.werkplek || '', kamer: kamerRef(doc, p.kamer), systeem: p.systeem || '', status: p.status || '',
     notitie: p.notitie || '', op_kaart: p.opKaart === true };
+  // wv4904: inventaris-ID en, bij een botsing, beide nummers; Socev kiest niet, David kiest in de app
+  const i = pcInventaris(doc, inv, p);
+  uit.inventaris_id = i.inventaris_id || null;
+  if (i.item) uit.inventaris = { model: [i.item.model, i.item.processor, i.item.ram].filter(Boolean).join(', '), status: i.item.status, bestemming: i.item.bestemming };
+  if (i.botsing) uit.botsing = 'plattegrond zegt ' + p.code + ', inventaris zegt ' + i.inventaris_id + '; David kiest in de app welke geldt';
+  if (i.nummering) uit.geldt = i.nummering === 'inventaris' ? 'inventarisnummer (David koos)' : 'plattegrondnummer (David koos)';
+  if (i.anders) uit.let_op = 'in de inventaris is ' + i.anders.id + ' een andere pc (' + [i.anders.model, i.anders.bestemming && 'voor ' + i.anders.bestemming].filter(Boolean).join(', ') + ')';
+  return uit;
 }
 function kamerKort(doc, k) {
   return { id: k.id, naam: k.naam || '', code: k.sub || '', soort: soortNaam(doc, k.soort), opp: k.opp || '', mensen: k.mensen || '',
@@ -233,8 +283,10 @@ function vind(lijst, zoek, exact, los) {
 function kamerVind(doc, zoek) {
   return vind(doc.kamers || [], zoek, (k) => [k.id, k.sub, k.naam].concat(k.initialen || []), (k) => [k.naam, k.sub, k.mensen, k.notitie]);
 }
-function pcVind(doc, zoek) {
-  return vind(doc.pcs || [], zoek, (p) => [p.id, p.code], (p) => [p.code, p.werkplek, p.systeem, p.notitie]);
+// wv4904: exact zoeken kijkt ook naar het inventaris-ID; "TG-05" kan dus twee pc's geven (plattegrond en inventaris). Het antwoord zegt per pc
+// beide nummers, zodat Socev niet hoeft te kiezen.
+function pcVind(doc, zoek, inv) {
+  return vind(doc.pcs || [], zoek, (p) => [p.id, p.code, pcInventaris(doc, inv, p).inventaris_id], (p) => [p.code, p.werkplek, p.systeem, p.notitie]);
 }
 
-module.exports = { kamerKort, kamerVind, kamerRef, pcKort, pcVind, norm, lees, locaties, samenvoeg, bewaar, versies, terug, roosterKoppel, roosterInit, LOC, MAX_VERSIES };
+module.exports = { kamerKort, kamerVind, kamerRef, pcKort, pcVind, pcInventaris, inventarisLees, norm, lees, locaties, samenvoeg, bewaar, versies, terug, roosterKoppel, roosterInit, LOC, MAX_VERSIES };

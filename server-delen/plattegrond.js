@@ -61,8 +61,11 @@ async function appPlattegrond(req, res, a, route, d) {
       const doc = loc ? PG.lees(PLATTEGROND_DIR, loc) : null;
       if (m && m[1] && !doc) return appWeiger(res, 404, 'onbekende locatie', 'plattegrond locatie');
       const rooster = doc ? await pgRooster(doc, nuMs) : { dagen: [], fout: null, feed: null };
+      // wv4904: de pc-inventaris (voorstel per pc + inventarisregels); de app rekent zelf de botsingen uit, ook vóór Bewaar
+      let inventaris = null;
+      try { inventaris = doc ? PG.inventarisLees(PLATTEGROND_DIR, loc) : null; } catch (e) { logError('plattegrond-inventaris', e); }
       res._app.stil = true;
-      return appStuur(res, 200, { ok: true, locaties: locs, doc, rooster, vandaag: pgDag(nuMs) });
+      return appStuur(res, 200, { ok: true, locaties: locs, doc, rooster, inventaris, vandaag: pgDag(nuMs) });
     }
     const loc = String(d && d.locatie || '');
     if (!PG.LOC.test(loc)) return appWeiger(res, 400, 'locatie ontbreekt', 'plattegrond locatie');
@@ -102,7 +105,7 @@ async function appPlattegrond(req, res, a, route, d) {
 //   locaties | kamers {zoek?} | kamer {kamer} | pc {pc} | pcs {status?} | rooster {dag?: vandaag|morgen|jjjj-mm-dd, week?: true, kamer?}
 // Elk antwoord noemt de link naar Apps › Plattegrond; wijzigen doet David daar.
 const PG_LINK = 'https://app.socev.dev/?app=plattegrond';
-const PG_NOOT_PC = 'De pc-codes zijn de nummers op de plattegrond; die wijken af van de inventarislijst van 7-11-2026 (nog niet rechtgezet).';
+const PG_NOOT_PC = 'code = het nummer op de plattegrond; inventaris_id = het ID uit de pc-inventaris van 7-11-2026. Die wijken vaak af: staat er botsing, dan heeft David nog niet gekozen welke geldt (dat doet hij in de app); kies niet zelf en noem beide nummers.';
 const PG_NOOT_ROOSTER = 'Een arts hoort bij een kamer via de initialen die op de plattegrond bij die kamer staan. Staan ze er niet, dan is de kamer onbekend: niet raden.';
 async function plattegrondSmal(d, nuMs) {
   if (!PG) return { status: 404, j: { ok: false, fout: 'plattegrond.js zit niet in deze release' } };
@@ -114,6 +117,8 @@ async function plattegrondSmal(d, nuMs) {
   if (!PG.LOC.test(loc)) return { status: 400, j: { ok: false, fout: 'locatie ongeldig' } };
   const doc = PG.lees(PLATTEGROND_DIR, loc);
   if (!doc) return { status: 404, j: { ok: false, fout: 'onbekende locatie', locaties: locs } };
+  let inv = null;
+  try { inv = PG.inventarisLees(PLATTEGROND_DIR, loc); } catch (e) { logError('plattegrond-inventaris', e); }
   const kop = { ok: true, opdracht, locatie: { id: loc, naam: (doc.locatie && doc.locatie.naam) || loc }, rev: doc.rev, bijgewerkt: doc.bijgewerkt || null, link: PG_LINK };
   const zoek = (v) => String(v == null ? '' : v).slice(0, 80);
   if (opdracht === 'kamers') {
@@ -129,7 +134,7 @@ async function plattegrondSmal(d, nuMs) {
   if (opdracht === 'pc') {
     const z = zoek(d.pc || d.zoek);
     if (!z) return { status: 400, j: { ok: false, fout: 'pc ontbreekt (code zoals TG-05, of een stuk van de werkplek)' } };
-    return { status: 200, j: Object.assign(kop, { zoek: z, pcs: PG.pcVind(doc, z).map((p) => PG.pcKort(doc, p)), noot: PG_NOOT_PC }) };
+    return { status: 200, j: Object.assign(kop, { zoek: z, pcs: PG.pcVind(doc, z, inv).map((p) => PG.pcKort(doc, p, inv)), noot: PG_NOOT_PC }) };
   }
   if (opdracht === 'pcs') {
     const st = zoek(d.status).toLowerCase().trim();
@@ -137,7 +142,7 @@ async function plattegrondSmal(d, nuMs) {
     const per = {};
     alle.forEach((p) => { const s = p.status || '(geen)'; per[s] = (per[s] || 0) + 1; });
     const lijst = st ? alle.filter((p) => String(p.status || '').toLowerCase() === st) : alle;
-    return { status: 200, j: Object.assign(kop, { status: st || undefined, telling: per, pcs: lijst.map((p) => PG.pcKort(doc, p)), noot: PG_NOOT_PC }) };
+    return { status: 200, j: Object.assign(kop, { status: st || undefined, telling: per, pcs: lijst.map((p) => PG.pcKort(doc, p, inv)), noot: PG_NOOT_PC }) };
   }
   // rooster
   const vandaag = pgDag(nuMs);

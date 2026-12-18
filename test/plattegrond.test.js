@@ -333,3 +333,92 @@ test('smal: koppeling in server.js', () => {
   assert.doesNotMatch(src, /SMAL_ALLEEN_PAS = new Set\([^)]*'plattegrond'/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), /get plattegrondSmal\(\) \{ return plattegrondSmal; \}/);
 });
+
+// ── wv4904: pc's gekoppeld aan de pc-inventaris (koppelbestand naast de plattegrond; David kiest de nummering). VERZONNEN gegevens. ──
+function invMap() {
+  const m = smalMap();
+  fs.mkdirSync(path.join(m, 'inventaris'));
+  fs.writeFileSync(path.join(m, 'inventaris', 'proef.json'), JSON.stringify({ schema: 1, bron: 'proefinventaris', gemeten: '2026-01-01', items: [
+    { id: 'P-01', model: 'Proefmodel A', processor: 'x1', ram: '8 GB', status: 'op voorraad', bestemming: 'Gang' },
+    { id: 'P-07', model: 'Proefmodel B', processor: 'x2', ram: '16 GB', status: 'op voorraad', bestemming: 'Kamer Een' }],
+    koppeling: { 'pc-1': 'P-07', 'pc-2': 'P-01', 'pc-weg': 'P-01', 'pc-3': 'Q-99' } }));
+  return m;
+}
+test('inventarisLees: alleen geldige koppelingen; zonder bestand null; locatie niet in de lijst', () => {
+  const m = invMap();
+  const inv = PG.inventarisLees(m, 'proef');
+  assert.deepStrictEqual(inv.koppeling, { 'pc-1': 'P-07', 'pc-2': 'P-01', 'pc-weg': 'P-01' }, 'onbekend inventaris-ID valt weg');
+  assert.strictEqual(inv.items.length, 2);
+  assert.strictEqual(PG.inventarisLees(met(tmp()), 'proef'), null);
+  assert.strictEqual(PG.inventarisLees(m, '../proef'), null);
+  assert.deepStrictEqual(PG.locaties(m).map((l) => l.id), ['proef'], 'map inventaris is geen locatie');
+});
+test('pcInventaris: voorstel, botsing, Davids keuze en "andere pc onder deze code"', () => {
+  const m = invMap();
+  const doc = PG.lees(m, 'proef'), inv = PG.inventarisLees(m, 'proef');
+  let i = PG.pcInventaris(doc, inv, doc.pcs[0]);   // plattegrond P-01, inventaris P-07
+  assert.strictEqual(i.inventaris_id, 'P-07');
+  assert.strictEqual(i.bron, 'inventaris');
+  assert.strictEqual(i.botsing, true);
+  assert.deepStrictEqual(i.anders, { id: 'P-01', model: 'Proefmodel A', bestemming: 'Gang' });
+  i = PG.pcInventaris(doc, inv, Object.assign({}, doc.pcs[0], { nummering: 'plattegrond' }));
+  assert.strictEqual(i.botsing, false, 'na Davids keuze geen botsing meer');
+  i = PG.pcInventaris(doc, inv, Object.assign({}, doc.pcs[0], { code: 'P-7', nummering: 'inventaris', inventaris_id: 'P-07' }));
+  assert.strictEqual(i.botsing, false);
+  assert.strictEqual(i.anders, null);
+  assert.strictEqual(i.bron, 'bewaard');
+  i = PG.pcInventaris(doc, inv, Object.assign({}, doc.pcs[0], { inventaris_id: '' }));
+  assert.strictEqual(i.inventaris_id, '', 'bewust leeg gaat voor het voorstel');
+  assert.strictEqual(i.botsing, false);
+  i = PG.pcInventaris(doc, inv, Object.assign({}, doc.pcs[0], { code: '–' }));
+  assert.strictEqual(i.botsing, false, 'geen plattegrondcode = geen botsing');
+  i = PG.pcInventaris(doc, null, doc.pcs[0]);
+  assert.deepStrictEqual([i.inventaris_id, i.botsing, i.anders], ['', false, null], 'zonder inventaris niets');
+});
+test('samenvoeg: inventaris_id en nummering bewaard; pc zonder die velden blijft gelijk', () => {
+  const oud = zaad();
+  let r = PG.samenvoeg(oud, { pcs: oud.pcs });
+  assert.strictEqual(r.wat, '', 'zelfde pc zonder nieuwe velden = geen wijziging');
+  assert.ok(!('inventaris_id' in r.doc.pcs[0]) && !('nummering' in r.doc.pcs[0]));
+  r = PG.samenvoeg(oud, { pcs: [Object.assign({}, oud.pcs[0], { code: 'P-07', inventaris_id: ' P-07\n', nummering: 'inventaris' })] });
+  assert.strictEqual(r.doc.pcs[0].inventaris_id, 'P-07');
+  assert.strictEqual(r.doc.pcs[0].nummering, 'inventaris');
+  assert.strictEqual(r.doc.pcs[0].code, 'P-07');
+  assert.strictEqual(r.wat, '1 pc');
+  r = PG.samenvoeg(oud, { pcs: [Object.assign({}, oud.pcs[0], { inventaris_id: 'x'.repeat(50), nummering: 'iets' })] });
+  assert.strictEqual(r.doc.pcs[0].inventaris_id.length, 20);
+  assert.ok(!('nummering' in r.doc.pcs[0]), 'onbekende keuze valt weg');
+  r = PG.samenvoeg(oud, { pcs: [Object.assign({}, oud.pcs[0], { inventaris_id: 7 })] });
+  assert.ok(!('inventaris_id' in r.doc.pcs[0]), 'geen tekst = niet bewaard');
+});
+test('routes + smal: inventaris mee, keuze via Bewaar, koppelbestand en plattegrond ongemoeid bij lezen', async () => {
+  const m = invMap();
+  const invVoor = fs.readFileSync(path.join(m, 'inventaris', 'proef.json'));
+  const alles = deel(m, nepRooster([]), true);
+  let res = nepRes();
+  await alles.appPlattegrond({}, res, {}, 'GET /app/plattegrond/proef', undefined);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(res.body.inventaris.koppeling, { 'pc-1': 'P-07', 'pc-2': 'P-01', 'pc-weg': 'P-01' });
+  assert.ok(!('inventaris_id' in res.body.doc.pcs[0]), 'het voorstel komt niet in het doc');
+  const voor = fs.readFileSync(path.join(m, 'proef.json'));
+  let r = await alles.plattegrondSmal({ locatie: 'proef', opdracht: 'pc', pc: 'P-01' }, Date.now());
+  assert.deepStrictEqual(r.j.pcs.map((p) => [p.id, p.code, p.inventaris_id]), [['pc-1', 'P-01', 'P-07'], ['pc-2', 'P-02', 'P-01']], 'beide pc\'s: plattegrondcode en inventaris-ID');
+  assert.match(r.j.pcs[0].botsing, /plattegrond zegt P-01, inventaris zegt P-07/);
+  assert.match(r.j.pcs[0].let_op, /P-01 een andere pc/);
+  assert.strictEqual(r.j.pcs[0].inventaris.model, 'Proefmodel B, x2, 16 GB');
+  assert.match(r.j.noot, /kies niet zelf/);
+  r = await alles.plattegrondSmal({ locatie: 'proef', opdracht: 'pcs' }, Date.now());
+  assert.deepStrictEqual(r.j.pcs.map((p) => p.inventaris_id), ['P-07', 'P-01']);
+  assert.ok(fs.readFileSync(path.join(m, 'proef.json')).equals(voor), 'lezen laat de plattegrond ongemoeid');
+  // Davids tik "P-07 geldt" = gewone Bewaar met versie
+  const doc = PG.lees(m, 'proef');
+  res = nepRes();
+  await alles.appPlattegrond({}, res, {}, 'POST /app/plattegrond/bewaar', { locatie: 'proef', rev: doc.rev,
+    pcs: [Object.assign({}, doc.pcs[0], { code: 'P-07', inventaris_id: 'P-07', nummering: 'inventaris' }), doc.pcs[1]] });
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.body.doc.rev, doc.rev + 1);
+  assert.strictEqual(res.body.doc.wat, '1 pc');
+  r = await alles.plattegrondSmal({ locatie: 'proef', opdracht: 'pc', pc: 'P-07' }, Date.now());
+  assert.deepStrictEqual(r.j.pcs.map((p) => [p.code, p.inventaris_id, p.botsing || null, p.geldt]), [['P-07', 'P-07', null, 'inventarisnummer (David koos)']]);
+  assert.ok(fs.readFileSync(path.join(m, 'inventaris', 'proef.json')).equals(invVoor), 'koppelbestand nooit door de app gewijzigd');
+});
