@@ -3687,6 +3687,16 @@ function maak(o) {
     }
     return uit;
   }
+  // wv4900 (Socev in Gmail, extensie): welke van deze draden hebben een concept van Socev dat er nog staat (concept_klaar, weg leeg)? Alleen
+  // privé-Gmail; alleen id's. → Set van thread_id's
+  function conceptOpen(draden) {
+    const uit = new Set();
+    const p = postvak('gmail:david');
+    if (!p || !Array.isArray(draden)) return uit;
+    const q = db.prepare('SELECT 1 FROM concept_klaar WHERE postvak = ? AND thread_id = ? AND weg IS NULL LIMIT 1');
+    for (const t of draden.slice(0, 200)) { const th = String(t || ''); if (ID_RE.test(th) && !uit.has(th) && q.get(p.id, th)) uit.add(th); }
+    return uit;
+  }
   // wv3090 (OVIS Mail fase 1b): de label-ID's van de vaste lijst in Davids privé-Gmail (labelset2), voor de Mail-App. null = geen geldige set.
   function mailLabelIds() {
     const p = postvak('gmail:david'), s = p ? l2(p) : null;
@@ -3874,7 +3884,7 @@ function maak(o) {
     }
     return uit;
   }
-  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
+  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, conceptOpen, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
 }
 
 function isPad(p) { return p === '/mailman' || String(p).indexOf('/mailman/') === 0; }

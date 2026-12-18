@@ -1581,7 +1581,8 @@ function handleRequest(req, res) {
       mailman: typeof mailmanInfo === 'function' ? mailmanInfo() : { aan: false },
       mail_app: { aan: typeof mailApp !== 'undefined' && !!mailApp, auto_voorwerk: typeof mailVoorwerkAuto === 'function' ? mailVoorwerkAuto() : null },   // wv3077: OVIS Mail fase 1
       mail_sluit: typeof mailSluitInfo === 'function' ? mailSluitInfo() : { aan: false },   // wv3091: OVIS Mail fase 2 (sluitcontrole; alleen tellingen)
-      gmail_opdracht: typeof gmailOpdrachtInfo === 'function' ? gmailOpdrachtInfo() : { aan: false },   // wv4105: Socev-labels in Gmail (tellingen, geen inhoud)
+      gmail_opdracht: typeof gmailOpdrachtInfo === 'function' ? gmailOpdrachtInfo() : { aan: false },
+      gmail_extensie: typeof gmailExtInfo === 'function' ? gmailExtInfo() : { aan: false },   // wv4900: Socev in Gmail (aantal gekoppeld, laatst gezien)   // wv4105: Socev-labels in Gmail (tellingen, geen inhoud)
       concept_leer: typeof conceptLeerInfo === 'function' ? conceptLeerInfo() : { module: false },   // wv4107: leren van aangepaste concepten + vervangen (alleen aantallen)
       mail_voorwerk: typeof mailVoorwerkInfo === 'function' ? mailVoorwerkInfo() : { aan: false },   // wv2455: voorwerk bij vragen in Mail (tellingen, geen inhoud)   // wv1856: OVIS MailMan (stand per postvak, laatste ronde, wachtend op Jev, tellingen; geen namen)
       openai: typeof openaiInfo === 'function' ? openaiInfo() : { aan: false },   // wv2055: OpenAI-hulp (maandtotaal, grens, tegoed, per status, sleutel aanwezig?; nooit de sleutel, geen tekst)
@@ -4832,6 +4833,8 @@ function handleApp(req, res) {
           if (su && !(bu && bu.u !== 'ok' && appBindingModus().modus === 'afdwingen')) { delete appStaat.sessies[appSha(c)]; appSessiesBewaar(); }
           return appStuur(res, 200, { ok: true }, { sessie: null });
         }
+        // wv4900: Socev in Gmail — de privé-extensie is een eigen apparaat met een eigen sleutel (geen app-sessie); server-delen/gmail-extensie.js
+        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
         // Vanaf hier: alleen met een pod-sessie (vingerafdruk) op een geldig apparaat. Alleen APP_GLIJD_ROUTES verlengen hem.
         // wv4856: intern leesverzoek = het vaste leesapparaat socev-lezer met een sessie van één verzoek (geen vingerafdruk, niet vers)
         const a = internLees ? appLezer : appApparaat(req, reg);
@@ -4954,6 +4957,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/shopper' || route.indexOf('GET /app/shopper/') === 0 || route.indexOf('POST /app/shopper/') === 0) return typeof appShopper === 'function' ? appShopper(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'shopper');   // wv2264: OVIS Shopper (lezen, Niet meer nodig; wv2275 Gekocht / Toch niet gekocht)
         if (route === 'GET /app/besluiten' || route === 'POST /app/besluiten/antwoord') return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3588: Besluitenpagina (reviews 19–21-11)
         if (/^GET \/app\/besluiten\/app\/[a-z0-9-]{2,30}$/.test(route)) return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3714: rapportboek van één app (OVIS Code)
+        if (route === 'GET /app/gmail/extensies' || /^POST \/app\/gmail\/(koppel|afwijs|ontkoppel)$/.test(route)) return typeof appGmailBeheer === 'function' ? appGmailBeheer(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'gmail-beheer');   // wv4900: Socev in Gmail koppelen (verse vingerafdruk) en ontkoppelen
         if (route === 'GET /app/plattegrond' || /^GET \/app\/plattegrond\/[a-z-]{2,30}$/.test(route) || /^POST \/app\/plattegrond\/(bewaar|versies|terug)$/.test(route)) return typeof appPlattegrond === 'function' ? appPlattegrond(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'plattegrond');   // wv4886: OVIS Plattegrond
         if (route === 'GET /app/energie' || route === 'POST /app/energie/nu') return typeof appEnergie === 'function' ? appEnergie(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'energie');   // wv3586: OVIS Energie (Homey + Tibber, alleen lezen)
         if (route === 'GET /app/pakjes' || route === 'POST /app/pakjes/ververs' || route.indexOf('POST /app/pakjes/') === 0) return typeof appPakjes === 'function' ? appPakjes(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'pakjes');   // wv2593: OVIS Pakjes (lijst, nu verversen, naar Eerder)
@@ -8661,6 +8665,9 @@ const { appEnergie } = energieDeel;
 // ── plattegrond: verhuisd naar server-delen/plattegrond.js (wv4886: nieuw deel, OVIS Plattegrond; patroon zoals een geknipt deel). ──
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
+// ── gmail-extensie: wv4900 Socev in Gmail (nieuw deel, server-delen/gmail-extensie.js; kern gmail-extensie.js) ──
+const gmailExtensieDeel = laadDeel('gmail-extensie', { appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWeiger, fs, gmailOpdracht, jobs, logError, mailman, path, require, podMap: __dirname });
+const { appGmailBeheer, appGmailExt, gmailExtInfo } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),
 // Tibber read-only. Zonder homey.js werken uren en prijzen nog.

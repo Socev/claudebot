@@ -1,0 +1,242 @@
+'use strict';
+/*
+ * gmail-extensie.js — Socev in Gmail zelf: de pod-kant van de privé-extensie "Socev in Gmail" (wv4900; ontwerp + Codex-review GO-MET-WIJZIGINGEN:
+ * vault "01_Ontwikkeling/Socev in Gmail - extensie - ontwerp (18-12-2026).md" § 4.4, § 5; David 19-12 00:33 "Ja, en bouw door tot ik het kan proberen").
+ *
+ * WAAROM. David werkt in Gmail zelf, niet in de Mail-app (6× geopend sinds 23-11, nooit een gesprek) en de Socev-labels (0× gebruikt). Nu komt
+ * Socev naar Gmail: een eigen extensie op laptop en werk-pc toont naast een geopende mail een Socev-paneel (wat MailMan ervan vond, concept klaar),
+ * vijf knoppen (Antwoord in mijn stem · Zoek uit · Todo · Naar Facturen · Naar Brain), Vraag Socev, en het merkje "concept klaar" in de lijst.
+ *
+ * VEILIG. De extensie is een eigen APPARAAT: hij maakt zelf een niet-exporteerbare P-256-sleutel en tekent elk verzoek zoals de app
+ * (X-App-Binding v1, zelfde basis: methode, pad, tijd, nonce, sha256 van de body; appBindingCheck). Koppelen: de extensie vraagt een code aan
+ * (getekend met de sleutel die hij aanmeldt), David bevestigt die code in de Socev-app met een verse vingerafdruk (appVersOk). Ontkoppelen in de
+ * app = de sleutel telt niet meer. Verzoeken komen alleen binnen via app.socev.dev (Cloudflare Access met Davids inlog) en het poortgeheim van de
+ * Function. De extensie stuurt alleen id's, het mailadres van de open mailbox, de knop en (bij Vraag Socev) Davids vraag; nooit mailinhoud. De pod
+ * leest de draad zelf (de agent via het lees-luik). Er is geen route die verstuurt, archiveert, labelt of verwijdert: Naar Facturen/Brain gaan via
+ * MailMans bestaande keuze-tak (mailNaar), de rest via de bestaande opdrachtregistratie van gmail-opdracht.js (één opdracht per draad en knop).
+ * Alleen Davids privé-Gmail (het postvak dat het lees-luik en MailMan kennen); een andere mailbox krijgt een nette melding.
+ * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
+ *
+ * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const ID_RE = /^[0-9a-f]{12,24}$/;
+const EXT_RE = /^[a-f0-9]{16}$/;
+const CODE_TEKENS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', CODE_LEN = 6;
+const AANVRAAG_MS = 10 * 60000, CODE_POGINGEN = 5, MAX_EXT = 4, MERKJES_MAX = 100, LAATST_SCHRIJF_MS = 10 * 60000;
+const KNOPPEN = { antwoord: 'antwoord', zoekuit: 'zoek_uit', todo: 'todo', vraag: 'vraag', facturen: 'facturen', brain: 'brain' };
+
+// Wat MailMan van een draad vond (mailman.mailLaag), in één regel voor het paneel. Geen inhoud: alleen laag, reden en detail.
+const REDEN_TEKST = {
+  'jij actie_mogelijk': 'voor jou: hier kun je iets mee',
+  'jij vraagt_actie': 'voor jou: vraagt iets van je',
+  'jij socev_weet_het_niet': 'voor jou: Socev weet het niet zeker',
+  'jij persoonlijk': 'voor jou: persoonlijk',
+  'jij slotje': 'voor jou (mogelijk medisch)',
+  'socev facturen': 'gaat naar Facturen',
+  'socev second_brain': 'staat in de Brain',
+  'weg nieuwsbrief': 'kan weg: nieuwsbrief',
+  'weg geen_actie': 'kan weg: geen actie nodig',
+  'weg systeemmelding': 'kan weg: systeemmelding',
+  'weg regel': 'kan weg: vaste regel',
+  'weg vaste_regel': 'kan weg: vaste regel',
+  'weg jouw_keuze': 'kan weg: jouw keuze'
+};
+const LAAG_TEKST = { jij: 'voor jou', socev: 'doet Socev', weg: 'kan weg' };
+function socevRegel(l) {
+  if (!l || typeof l !== 'object') return null;
+  let t = REDEN_TEKST[String(l.laag) + ' ' + String(l.reden)] || LAAG_TEKST[l.laag] || 'gezien';
+  if (l.laag === 'socev' && l.reden === 'facturen' && l.detail === 'is_betaald') t = 'staat in Facturen: betaald';
+  if (l.app_wacht) t = l.app_wacht === 'facturen' ? 'onderweg naar Facturen' : 'onderweg naar de Brain';
+  if (l.afgehandeld && l.laag === 'jij') t += ' · afgehandeld';
+  if (l.bezig) t += ' · MailMan is er nog mee bezig';
+  return { tekst: t, laag: l.laag || null, reden: l.reden || null, slot: !!l.slot, inbox: l.inbox == null ? null : !!l.inbox };
+}
+function codeMaak(rnd) {
+  const b = rnd(CODE_LEN);
+  let c = '';
+  for (let i = 0; i < CODE_LEN; i++) c += CODE_TEKENS[b[i] % CODE_TEKENS.length];
+  return c;
+}
+function codeSchoon(c) { return String(c == null ? '' : c).toUpperCase().replace(/[\s-]+/g, '').slice(0, 20); }
+function schoonAccount(a) { const s = String(a == null ? '' : a).trim().toLowerCase(); return /^[^@\s]{1,64}@[^@\s]{1,190}$/.test(s) ? s : ''; }
+function kort(s, n) { s = String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+
+/*
+ * o = { dir, prive (adres van Davids privé-Gmail), nu(), rnd(n) → bytes, io: {
+ *   sleutel(jwk) → {x, y}|null, check(req, sessieAchtig, lichaam) → {u, r}, gelijk(a, b), beschrijf(req) → 'Chrome op Windows',
+ *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar({draad, naar}) → {status, j},
+ *   knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
+ */
+function maak(o) {
+  o = o || {};
+  const io = o.io || {};
+  const nu = typeof o.nu === 'function' ? o.nu : Date.now;
+  const rnd = typeof o.rnd === 'function' ? o.rnd : function (n) { return crypto.randomBytes(n); };
+  const fout = typeof io.fout === 'function' ? io.fout : function () {};
+  const prive = schoonAccount(o.prive) || 'd.schaap@gmail.com';
+  const bestand = path.join(o.dir, 'extensies.json');
+  let reg = null;
+  const sessies = new Map();   // id → { binding: {x, y} } (appBindingCheck bewaart er zijn KeyObject op, niet opsombaar)
+
+  function lees() {
+    if (reg) return reg;
+    let j = null;
+    try { j = JSON.parse(fs.readFileSync(bestand, 'utf8')); } catch (e) { if (!e || e.code !== 'ENOENT') throw new Error('extensies.json onleesbaar'); }
+    reg = isObj(j) && j.versie === 1 && Array.isArray(j.extensies) ? j : { versie: 1, extensies: [], aanvraag: null };
+    if (!('aanvraag' in reg)) reg.aanvraag = null;
+    return reg;
+  }
+  function bewaar() {
+    fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+    const tmp = bestand + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(reg, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, bestand);
+  }
+  function aanvraag() {
+    const r = lees(), a = r.aanvraag;
+    if (a && !(Date.parse(a.tot) > nu())) { r.aanvraag = null; bewaar(); return null; }
+    return a;
+  }
+  function sessie(id, k) {
+    let s = sessies.get(id);
+    if (!s || s.binding.x !== k.x || s.binding.y !== k.y) { s = { binding: { x: k.x, y: k.y } }; sessies.set(id, s); }
+    return s;
+  }
+  function extUit(e) { return { id: e.id, naam: e.naam, systeem: e.systeem, sinds: e.sinds, laatst: e.laatst || null }; }
+  function weiger(status, tekst, reden, extra) { return { status, j: Object.assign({ ok: false, fout: tekst }, extra || {}), reden }; }
+  function bindingWeiger(b) { return weiger(401, 'de extensie tekende het verzoek niet goed; herlaad Gmail', 'gmail-ext binding ' + (b.u === 'fout' ? b.r : b.u), { binding: b.u === 'fout' ? b.r : 'ontbreekt' }); }
+
+  // ── Extensie-kant (geen app-sessie; de eigen sleutel is het bewijs) ──
+  async function ext(req, soort, d, lichaam) {
+    d = isObj(d) ? d : {};
+    if (soort === 'koppel') return koppelAanvraag(req, d, lichaam);
+    const id = String(d.ext || '');
+    if (!EXT_RE.test(id)) return weiger(400, 'onbekende extensie', 'gmail-ext id');
+    const r = lees();
+    const e = r.extensies.find(function (x) { return x.id === id; });
+    const a = e ? null : aanvraag();
+    const open = a && io.gelijk(a.id, id) ? a : null;
+    if (!e && !open) return weiger(403, 'deze extensie is niet (meer) gekoppeld; koppel opnieuw', 'gmail-ext niet gekoppeld', { koppel: true });
+    const b = io.check(req, sessie(id, e || open), lichaam);
+    if (b.u !== 'ok') return bindingWeiger(b);
+    if (soort === 'stand') {
+      if (e) return { status: 200, j: { ok: true, gekoppeld: true, naam: e.naam, prive: prive }, stil: true, apparaat: id };
+      return { status: 200, j: { ok: true, gekoppeld: false, wacht: true, code: open.code, tot: open.tot }, stil: true, apparaat: id };
+    }
+    if (!e) return weiger(403, 'bevestig eerst de code in de Socev-app', 'gmail-ext wacht op koppelen', { koppel: true, code: open.code });
+    if (!e.laatst || nu() - Date.parse(e.laatst) > LAATST_SCHRIJF_MS) { e.laatst = new Date(nu()).toISOString(); try { bewaar(); } catch (x) { fout('gmail-ext', x); } }
+    const account = schoonAccount(d.account);
+    if (account !== prive) return { status: 200, j: { ok: true, bekend: false, melding: account ? 'Deze mailbox kent Socev (nog) niet; het Socev-paneel werkt in ' + prive + '.' : 'Socev kan niet zien welke mailbox dit is; herlaad Gmail.' }, stil: soort !== 'doe', apparaat: id, reden: 'gmail-ext ' + soort + ' andere mailbox' };
+    if (soort === 'merkjes') return merkjes(d, id);
+    const draad = String(d.draad || '');
+    if (!ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
+    if (soort === 'draad') return { status: 200, j: draadStand(draad), apparaat: id, reden: 'gmail-ext draad' };
+    if (soort === 'doe') return doe(d, draad, id);
+    return weiger(404, 'onbekend', 'gmail-ext soort');
+  }
+  function koppelAanvraag(req, d, lichaam) {
+    const k = io.sleutel(d.sleutel);
+    if (!k) return weiger(400, 'ongeldige sleutel', 'gmail-ext koppel sleutel');
+    const r = lees();
+    const al = r.extensies.find(function (x) { return x.x === k.x && x.y === k.y; });
+    const a = aanvraag();
+    const id = al ? al.id : a && a.x === k.x && a.y === k.y ? a.id : crypto.randomBytes(8).toString('hex');
+    const b = io.check(req, sessie(id, k), lichaam);   // bewijs dat de aanvrager de geheime helft heeft
+    if (b.u !== 'ok') return bindingWeiger(b);
+    if (al) return { status: 200, j: { ok: true, ext: al.id, gekoppeld: true }, reden: 'gmail-ext koppel al' };
+    if (a && a.id === id) return { status: 200, j: { ok: true, ext: id, gekoppeld: false, code: a.code, tot: a.tot }, reden: 'gmail-ext koppel loopt' };
+    if (r.extensies.length >= MAX_EXT) return weiger(409, 'er zijn al ' + MAX_EXT + ' Gmail-extensies gekoppeld; ontkoppel er een in de Socev-app (Instellingen › Apparaten)', 'gmail-ext vol');
+    const n = { id, x: k.x, y: k.y, code: codeMaak(rnd), naam: kort(d.naam, 60) || 'Gmail-extensie', systeem: kort(io.beschrijf(req), 60),
+      sinds: new Date(nu()).toISOString(), tot: new Date(nu() + AANVRAAG_MS).toISOString(), pogingen: 0 };
+    r.aanvraag = n;   // één open aanvraag tegelijk; een nieuwe vervangt de vorige (alleen David komt door Access)
+    bewaar();
+    return { status: 200, j: { ok: true, ext: id, gekoppeld: false, code: n.code, tot: n.tot }, reden: 'gmail-ext koppel nieuw (' + n.systeem + ')', apparaat: id };
+  }
+  function draadStand(draad) {
+    let l = null, c = false, st = [];
+    try { l = io.laag(draad); } catch (e) { fout('gmail-ext', e); }
+    try { c = io.conceptOpen([draad]).has(draad); } catch (e) { fout('gmail-ext', e); }
+    try { st = io.stand(draad) || []; } catch (e) { fout('gmail-ext', e); }
+    if (st.some(function (x) { return x.soort === 'antwoord' && x.status === 'concept'; })) c = true;
+    return { ok: true, bekend: true, draad, socev: socevRegel(l), concept: c, opdrachten: st };
+  }
+  async function doe(d, draad, id) {
+    const knop = KNOPPEN[String(d.knop || '')];
+    if (!knop) return weiger(400, 'onbekende knop', 'gmail-ext knop');
+    let r;
+    if (knop === 'facturen' || knop === 'brain') {
+      try { r = io.naar({ draad, naar: knop }); } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext naar fout'); }
+    } else {
+      let gid = null, c = false;
+      try { gid = io.laatste(draad); } catch (e) { gid = null; }
+      const bericht = ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null;
+      try { c = io.conceptOpen([draad]).has(draad); } catch (e) { c = false; }
+      try { r = await io.knop({ soort: knop, draad, gmail_id: gid || bericht || draad, bericht: gid || null, vraag: d.vraag, concept_al: c }); }
+      catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext knop fout'); }
+    }
+    const j = Object.assign({}, r.j, { draad: draadStand(draad) });
+    return { status: r.status, j, apparaat: id, reden: 'gmail-ext doe ' + String(d.knop) + (r.j && r.j.al ? ' al' : '') + (r.status >= 300 ? ' ' + r.status : '') };
+  }
+  function merkjes(d, id) {
+    const l = Array.isArray(d.draden) ? d.draden.slice(0, MERKJES_MAX).map(String).filter(function (x) { return ID_RE.test(x); }) : [];
+    let s = new Set();
+    try { s = io.conceptOpen(l); } catch (e) { fout('gmail-ext', e); }
+    const m = {};
+    for (const t of s) m[t] = ['concept'];
+    return { status: 200, j: { ok: true, bekend: true, merkjes: m }, stil: true, apparaat: id };
+  }
+
+  // ── App-kant (Davids app-sessie): koppelen bevestigen met verse vingerafdruk, lijst, afwijzen, ontkoppelen ──
+  function beheer(soort, d, versOk) {
+    d = isObj(d) ? d : {};
+    const r = lees();
+    if (soort === 'lijst') {
+      const a = aanvraag();
+      return { status: 200, j: { ok: true, aanvraag: a ? { code: a.code, naam: a.naam, systeem: a.systeem, tot: a.tot } : null, extensies: r.extensies.map(extUit), prive }, stil: true };
+    }
+    if (soort === 'koppel') {
+      const a = aanvraag();
+      if (!a) return weiger(409, 'er wacht geen Gmail-extensie op koppelen (de code geldt 10 minuten); vraag in de extensie een nieuwe code', 'gmail-koppel geen aanvraag');
+      if (!versOk) return weiger(403, 'bevestig met je vingerafdruk', 'gmail-koppel niet vers', { vers_nodig: true });
+      const c = codeSchoon(d.code);
+      if (c.length !== CODE_LEN || !io.gelijk(c, a.code)) {
+        a.pogingen = (a.pogingen || 0) + 1;
+        if (a.pogingen >= CODE_POGINGEN) r.aanvraag = null;
+        bewaar();
+        return weiger(400, a.pogingen >= CODE_POGINGEN ? 'te vaak een verkeerde code; vraag in de extensie een nieuwe' : 'de code klopt niet met wat de extensie toont', 'gmail-koppel code fout');
+      }
+      if (r.extensies.length >= MAX_EXT) return weiger(409, 'er zijn al ' + MAX_EXT + ' Gmail-extensies gekoppeld; ontkoppel er eerst een', 'gmail-koppel vol');
+      const e = { id: a.id, x: a.x, y: a.y, naam: a.naam, systeem: a.systeem, sinds: new Date(nu()).toISOString(), laatst: null };
+      r.extensies.push(e);
+      r.aanvraag = null;
+      bewaar();
+      return { status: 200, j: { ok: true, extensie: extUit(e) }, reden: 'gmail-koppel gekoppeld ' + e.id.slice(0, 6) + ' (' + e.systeem + ')' };
+    }
+    if (soort === 'afwijs') {
+      if (r.aanvraag) { r.aanvraag = null; bewaar(); }
+      return { status: 200, j: { ok: true }, reden: 'gmail-koppel afgewezen' };
+    }
+    if (soort === 'ontkoppel') {
+      const id = String(d.id || '');
+      const i = r.extensies.findIndex(function (x) { return x.id === id; });
+      if (i < 0) return weiger(404, 'deze extensie is al ontkoppeld', 'gmail-ontkoppel onbekend');
+      r.extensies.splice(i, 1);
+      sessies.delete(id);
+      bewaar();
+      return { status: 200, j: { ok: true }, reden: 'gmail-ontkoppel ' + id.slice(0, 6) };
+    }
+    return weiger(404, 'onbekend', 'gmail-beheer soort');
+  }
+  function info() {
+    try { const r = lees(); return { gekoppeld: r.extensies.length, aanvraag: !!aanvraag(), laatst: r.extensies.map(function (e) { return e.laatst; }).filter(Boolean).sort().pop() || null }; }
+    catch (e) { return { fout: true }; }
+  }
+  return { ext, beheer, info, _lees: lees };
+}
+
+module.exports = { maak, socevRegel, codeMaak, codeSchoon, schoonAccount, KNOPPEN, CODE_LEN, MAX_EXT, AANVRAAG_MS };
