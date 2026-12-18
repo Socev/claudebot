@@ -203,4 +203,38 @@ function terug(map, loc, naarRev, rev, nuIso) {
   return bewaar(map, loc, d, rev, nuIso, 'terug naar versie ' + Number(naarRev));
 }
 
-module.exports = { lees, locaties, samenvoeg, bewaar, versies, terug, roosterKoppel, roosterInit, LOC, MAX_VERSIES };
+// ── wv4887 (Broedstoof idee 49, meetpunt 2): Socev leest de plattegrond mee via POST /smal/plattegrond (server-delen/plattegrond.js).
+// Alleen lezen. Hieronder de pure delen: kamers en pc's kort maken en terugvinden op wat David zegt ("SK-4", "sk4", "Suzan", "TG-5").
+// Zoeken = eerst exact op genormaliseerde code/id/naam/initialen, pas als dat niets geeft op een stuk tekst. De tekening (vormen, muren)
+// gaat niet mee: Socev heeft er niets aan en het antwoord blijft klein.
+function norm(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d+/g, (g) => String(Number(g))); }
+function kamerRef(doc, id) {
+  const k = (doc && Array.isArray(doc.kamers) ? doc.kamers : []).find((x) => x.id === id);
+  return k ? { id: k.id, naam: k.naam || '', code: k.sub || '' } : null;
+}
+function soortNaam(doc, id) { const s = (doc && Array.isArray(doc.soorten) ? doc.soorten : []).find((x) => x.id === id); return s ? s.naam : ''; }
+function pcKort(doc, p) {
+  return { id: p.id, code: p.code || '', werkplek: p.werkplek || '', kamer: kamerRef(doc, p.kamer), systeem: p.systeem || '', status: p.status || '',
+    notitie: p.notitie || '', op_kaart: p.opKaart === true };
+}
+function kamerKort(doc, k) {
+  return { id: k.id, naam: k.naam || '', code: k.sub || '', soort: soortNaam(doc, k.soort), opp: k.opp || '', mensen: k.mensen || '',
+    initialen: Array.isArray(k.initialen) ? k.initialen.slice() : [], notitie: k.notitie || '',
+    pcs: (doc.pcs || []).filter((p) => p.kamer === k.id).map((p) => ({ code: p.code || '', werkplek: p.werkplek || '', status: p.status || '' })) };
+}
+function vind(lijst, zoek, exact, los) {
+  const z = norm(zoek);
+  if (!z) return [];
+  const e = lijst.filter((x) => exact(x).some((v) => norm(v) === z));
+  if (e.length) return e;
+  const t = String(zoek).toLowerCase().trim();
+  return lijst.filter((x) => los(x).some((v) => String(v || '').toLowerCase().indexOf(t) >= 0));
+}
+function kamerVind(doc, zoek) {
+  return vind(doc.kamers || [], zoek, (k) => [k.id, k.sub, k.naam].concat(k.initialen || []), (k) => [k.naam, k.sub, k.mensen, k.notitie]);
+}
+function pcVind(doc, zoek) {
+  return vind(doc.pcs || [], zoek, (p) => [p.id, p.code], (p) => [p.code, p.werkplek, p.systeem, p.notitie]);
+}
+
+module.exports = { kamerKort, kamerVind, kamerRef, pcKort, pcVind, norm, lees, locaties, samenvoeg, bewaar, versies, terug, roosterKoppel, roosterInit, LOC, MAX_VERSIES };

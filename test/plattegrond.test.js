@@ -130,15 +130,17 @@ test('roosterInit en roosterKoppel', () => {
 });
 
 // De routes (server-delen/plattegrond.js) met een nagebootste server: sessie en poort zitten in handleApp, hier alleen de afhandeling.
-function deel(map, rpc) {
+const DEEL = process.env.PLATTEGROND_DEEL || path.join(__dirname, '..', 'server-delen', 'plattegrond.js');   // wv4887: kruisproef op een andere versie
+function deel(map, rpc, alles) {
   process.env.PLATTEGROND_DIR = map;
-  delete require.cache[require.resolve('../server-delen/plattegrond.js')];
+  delete require.cache[require.resolve(DEEL)];
   const tellers = {};
   const S = { podMap: path.join(__dirname, '..'), require: (p) => require(path.join(__dirname, '..', p)),
     appSbRpc: rpc, appStaat: { tellers }, appTeller: () => true, logError: () => {},
     appStuur: (res, status, obj) => { res.status = status; res.body = obj; return obj; },
     appWeiger: (res, status, fout) => { res.status = status; res.body = { ok: false, fout }; return res.body; } };
-  return require('../server-delen/plattegrond.js')(S).appPlattegrond;
+  const uit = require(DEEL)(S);
+  return alles ? uit : uit.appPlattegrond;
 }
 const nepRes = () => ({ _app: {} });
 test('routes: lezen met rooster, bewaren, 409, versies, terug', async () => {
@@ -195,4 +197,139 @@ test('routes: rooster kapot geeft toch de plattegrond', async () => {
   assert.strictEqual(res.status, 200);
   assert.ok(res.body.doc);
   assert.match(res.body.rooster.fout, /niet te lezen/);
+});
+
+// ── wv4887: Socev leest mee (POST /smal/plattegrond). Alleen VERZONNEN gegevens. ──
+test('kamerVind en pcVind: genormaliseerd exact, anders een stuk tekst', () => {
+  const doc = zaad();
+  assert.deepStrictEqual(PG.kamerVind(doc, 'sk1').map((k) => k.id), ['k1']);
+  assert.deepStrictEqual(PG.kamerVind(doc, 'SK-01').map((k) => k.id), ['k1']);
+  assert.deepStrictEqual(PG.kamerVind(doc, 'ab').map((k) => k.id), ['k1'], 'op initialen');
+  assert.deepStrictEqual(PG.kamerVind(doc, 'gan').map((k) => k.id), ['k2'], 'stuk van de naam');
+  assert.deepStrictEqual(PG.kamerVind(doc, '---'), []);
+  assert.deepStrictEqual(PG.pcVind(doc, 'p1').map((p) => p.id), ['pc-1']);
+  assert.deepStrictEqual(PG.pcVind(doc, 'P-0001').map((p) => p.id), ['pc-1']);
+  assert.deepStrictEqual(PG.pcVind(doc, 'kamer een').map((p) => p.id), ['pc-1'], 'op werkplek');
+  assert.deepStrictEqual(PG.pcVind(doc, 'Q-9'), []);
+  const k = PG.kamerKort(doc, doc.kamers[0]);
+  assert.strictEqual(k.code, 'SK-1');
+  assert.strictEqual(k.soort, 'Spreekkamer');
+  assert.deepStrictEqual(k.pcs, [{ code: 'P-01', werkplek: 'Kamer Een', status: 'Blijft' }]);
+  assert.ok(!('vorm' in k) && !('label' in k));
+  assert.deepStrictEqual(PG.pcKort(doc, doc.pcs[0]).kamer, { id: 'k1', naam: 'Kamer Een', code: 'SK-1' });
+});
+
+function smalMap() {
+  const m = met(tmp());
+  const d = zaad();
+  d.pcs.push({ id: 'pc-2', code: 'P-02', werkplek: 'Gang', kamer: 'k2', systeem: 'proef', status: 'Vervangen', notitie: '', opKaart: false, x: 1, y: 1 });
+  fs.writeFileSync(path.join(m, 'proef.json'), JSON.stringify(d));
+  return m;
+}
+function nepRooster(log) {
+  return async (fn, body) => { log.push(body); const dag = body.p_van; const volgende = new Date(Date.parse(dag + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+    return { dagen: [{ datum: dag, praktijk: 'tolgaarde', artsen: ['AB 8-12', 'ZZ'] }, { datum: volgende, praktijk: 'tolgaarde', artsen: ['ZZ'] }], feeds: [] }; };
+}
+test('smal: kamers, kamer, pc, pcs, locaties', async () => {
+  const m = smalMap();
+  const voor = fs.readFileSync(path.join(m, 'proef.json'));
+  const { plattegrondSmal } = deel(m, nepRooster([]), true);
+  assert.strictEqual(typeof plattegrondSmal, 'function');
+  let r = await plattegrondSmal({ locatie: 'proef' }, Date.now());
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.j.opdracht, 'kamers');
+  assert.strictEqual(r.j.kamers.length, 2);
+  assert.match(r.j.link, /\?app=plattegrond$/);
+  assert.ok(!JSON.stringify(r.j).includes('omtrek') && !JSON.stringify(r.j).includes('"vorm"'), 'geen tekening in het antwoord');
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'kamer', kamer: 'sk 1' }, Date.now());
+  assert.deepStrictEqual(r.j.kamers.map((k) => k.id), ['k1']);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'kamer' }, Date.now());
+  assert.strictEqual(r.status, 400);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'pc', pc: 'p-2' }, Date.now());
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(r.j.pcs.map((p) => [p.code, p.kamer && p.kamer.naam]), [['P-02', 'Gang']]);
+  assert.match(r.j.noot, /inventaris/);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'pcs', status: 'vervangen' }, Date.now());
+  assert.deepStrictEqual(r.j.pcs.map((p) => p.code), ['P-02']);
+  assert.deepStrictEqual(r.j.telling, { Blijft: 1, Vervangen: 1 });
+  r = await plattegrondSmal({ opdracht: 'locaties' }, Date.now());
+  assert.deepStrictEqual(r.j.locaties, [{ id: 'proef', naam: 'Proefpraktijk' }]);
+  r = await plattegrondSmal({ locatie: 'nergens' }, Date.now());
+  assert.strictEqual(r.status, 404);
+  r = await plattegrondSmal({ locatie: '../proef' }, Date.now());
+  assert.strictEqual(r.status, 400);
+  assert.ok(fs.readFileSync(path.join(m, 'proef.json')).equals(voor), 'lezen laat het bestand ongemoeid');
+});
+test('smal: schrijfpoging en onbekende opdracht = 400, niets gewijzigd', async () => {
+  const m = smalMap();
+  const voor = fs.readFileSync(path.join(m, 'proef.json'));
+  const { plattegrondSmal } = deel(m, nepRooster([]), true);
+  for (const opdracht of ['bewaar', 'terug', 'versies', 'zet', '']) {
+    const r = await plattegrondSmal({ locatie: 'proef', opdracht, rev: 1, kamers: [{ id: 'k1', naam: 'Gewijzigd' }], naar: 1 }, Date.now());
+    if (opdracht === '') { assert.strictEqual(r.status, 200, 'leeg = kamers'); continue; }
+    assert.strictEqual(r.status, 400, opdracht);
+    assert.match(r.j.fout, /onbekende opdracht/);
+  }
+  assert.ok(fs.readFileSync(path.join(m, 'proef.json')).equals(voor));
+  assert.ok(!fs.existsSync(path.join(m, 'geschiedenis')));
+});
+test('smal: rooster per dag, week en kamer', async () => {
+  const m = smalMap();
+  const log = [];
+  const { plattegrondSmal } = deel(m, nepRooster(log), true);
+  const nu = Date.parse('2026-03-10T10:00:00Z');   // dinsdag
+  let r = await plattegrondSmal({ locatie: 'proef', opdracht: 'rooster' }, nu);
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(log[0], { p_van: '2026-03-10', p_tot: '2026-03-10' });
+  assert.strictEqual(r.j.dagen.length, 1);
+  assert.strictEqual(r.j.dagen[0].weekdag, 'dinsdag');
+  assert.deepStrictEqual(r.j.dagen[0].artsen, [{ titel: 'AB 8-12', initialen: 'AB', kamers: [{ id: 'k1', naam: 'Kamer Een', code: 'SK-1' }] }, { titel: 'ZZ', initialen: 'ZZ', kamers: [] }]);
+  assert.match(r.j.noot, /niet raden/);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'rooster', dag: 'morgen', week: true }, nu);
+  assert.deepStrictEqual(log[1], { p_van: '2026-03-11', p_tot: '2026-03-17' });
+  assert.strictEqual(r.j.dagen.length, 7);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'rooster', dag: '2026-03-12', kamer: 'SK-1' }, nu);
+  assert.deepStrictEqual(r.j.dagen[0].artsen.map((a) => a.titel), ['AB 8-12']);
+  assert.deepStrictEqual(r.j.kamers.map((k) => k.id), ['k1']);
+  r = await plattegrondSmal({ locatie: 'proef', opdracht: 'rooster', dag: '2026-03-12', kamer: 'bestaat niet' }, nu);
+  assert.strictEqual(r.status, 404);
+  for (const dag of ['2026-02-30', 'dinsdag', '2027-01-01', '2026-01-01']) {
+    r = await plattegrondSmal({ locatie: 'proef', opdracht: 'rooster', dag }, nu);
+    assert.strictEqual(r.status, 400, dag);
+  }
+  const kapot = deel(m, async () => { throw new Error('databank weg'); }, true).plattegrondSmal;
+  r = await kapot({ locatie: 'proef', opdracht: 'rooster' }, nu);
+  assert.strictEqual(r.status, 200);
+  assert.match(r.j.fout, /niet te lezen/);
+});
+test('smal: via smalRoute met Socev-sleutel; zonder sleutel 401; schrijfpoging 400', async () => {
+  const m = smalMap();
+  const voor = fs.readFileSync(path.join(m, 'proef.json'));
+  const { plattegrondSmal } = deel(m, nepRooster([]), true);
+  const logs = [];
+  const S = new Proxy({
+    podMap: path.join(__dirname, '..'), require, path, crypto: require('crypto'),
+    SMAL_GRENS: { plattegrond: 60 }, SMAL_ALLEEN_PAS: new Set(), smalTellers: {},
+    readBody: (req, cb) => cb(req.body), reqPath: (req) => req.url,
+    smalSleutelOk: (s) => s === 'socev-nep', socevAgentSleutelOk: (s) => s === 'socev-nep', beurtpasRoutes: () => null,
+    schrijfLog: (r) => logs.push(r), velden: (o) => JSON.stringify(o), logError: () => {}, nu: () => 'NU', plattegrondSmal,
+  }, { get: (o, k) => (k in o ? o[k] : undefined), has: () => true });
+  const d = require(path.join(__dirname, '..', 'server-delen', 'smal-state-smal-sync.js'))(S);
+  const vraag = (body) => new Promise((ok) => { const res = { writeHead(st) { this.st = st; }, end(b) { ok({ st: this.st, j: JSON.parse(b) }); } };
+    d.smalRoute({ url: '/smal/plattegrond', body }, res); });
+  let r = await vraag({ secret: 'socev-nep', locatie: 'proef', opdracht: 'pc', pc: 'P-01' });
+  assert.strictEqual(r.st, 200);
+  assert.strictEqual(r.j.pcs[0].code, 'P-01');
+  assert.ok(logs.length === 1 && /plattegrond-lezen/.test(logs[0]) && !/P-01|Kamer Een/.test(logs[0]), 'leeslog zonder inhoud');
+  r = await vraag({ secret: 'socev-nep', locatie: 'proef', opdracht: 'bewaar', rev: 1, kamers: [{ id: 'k1', naam: 'X' }] });
+  assert.strictEqual(r.st, 400);
+  r = await vraag({ secret: 'fout', locatie: 'proef' });
+  assert.strictEqual(r.st, 401);
+  assert.ok(fs.readFileSync(path.join(m, 'proef.json')).equals(voor));
+});
+test('smal: koppeling in server.js', () => {
+  const src = require(path.join(__dirname, 'server-bron.js')).plat();
+  assert.match(src, /^const SMAL_GRENS = \{[^\n]*\bplattegrond: 60[ ,}]/m);
+  assert.doesNotMatch(src, /SMAL_ALLEEN_PAS = new Set\([^)]*'plattegrond'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), /get plattegrondSmal\(\) \{ return plattegrondSmal; \}/);
 });
