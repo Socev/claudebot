@@ -64,7 +64,12 @@ function verzoekToets(methode, url, rpc) {
   if (u.pathname === TOKEN_PAD) { if (rpc) throw new HomeyFout('pad', 'geen JSON-RPC op het tokenendpoint'); return u.href; }
   if (u.pathname !== MCP_PAD) throw new HomeyFout('pad', 'Homey-pad niet toegestaan');
   if (!rpc || typeof rpc !== 'object' || Array.isArray(rpc) || rpc.jsonrpc !== '2.0' || !METHODEN.has(rpc.method)) throw new HomeyFout('pad', 'MCP-methode niet toegestaan');
-  if (rpc.method === 'tools/call') { if (flowModus && rpc.params && FLOW_SCHRIJFLIJST.indexOf(rpc.params.name) >= 0) flowToets(rpc.params); else leesToets(rpc.params); }   // wv4826: flowtools alleen in een flow-opdracht van het kind
+  if (rpc.method === 'tools/call') {
+    const n = rpc.params && rpc.params.name;
+    if (flowModus && FLOW_SCHRIJFLIJST.indexOf(n) >= 0) flowToets(rpc.params);   // wv4826: flowtools alleen in een flow-opdracht van het kind
+    else if (lampModus && LAMP_TOOLS.indexOf(n) >= 0) lampToets(rpc.params);   // wv4912: lamptools alleen in een lamp-opdracht van het kind
+    else leesToets(rpc.params);
+  }
   return u.href;
 }
 // tools/call alleen met een naam uit LEESLIJST en precies deze argumentvorm (wv3462).
@@ -244,7 +249,7 @@ async function ronde(deps, soort, extra) {
     noodWis(dir);
     uit.geroteerd = !!(nieuw && nieuw !== refresh);
     uit.verloopt_s = v.j.verloopt_s || null;
-    const flowOpdracht = FLOW_OPDRACHTEN.indexOf(soort) >= 0;
+    const flowOpdracht = FLOW_OPDRACHTEN.indexOf(soort) >= 0 || LAMP_OPDRACHTEN.indexOf(soort) >= 0;   // wv4912: lamp-lees/lamp-zet ook met invoer
     const r = await deps.kind(flowOpdracht ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, flowOpdracht && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
     const j = r.j || { ok: false, reden: 'kind', fout: 'meten gaf geen JSON (exit ' + r.code + ')' };   // wv3482: ook een gestopt kind heeft een reden
     return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, verloopt_s: uit.verloopt_s });
@@ -983,10 +988,11 @@ function flowTxWis(dir, naam) { try { fs.unlinkSync(flowTxPad(dir, naam)); } cat
 function flowNamenLees(dir) { try { const j = JSON.parse(fs.readFileSync(path.join(flowMap(dir), 'namen.json'), 'utf8')); return gewoon(j) && gewoon(j.apparaten) ? j : { apparaten: {} }; } catch (e) { return { apparaten: {} }; } }
 function flowApparaatNamen(dir) { const n = flowNamenLees(dir).apparaten, o = {}; FLOW_APPARATEN.forEach(function (a) { if (n[a] && typeof n[a].naam === 'string') o[a] = n[a].naam; }); return o; }
 // Registerrij homey-socev-flows (toestemmingenregister; alleen die bron telt). Elke fout = uit.
-function flowRegisterAan(pad) {
-  try { const r = JSON.parse(fs.readFileSync(pad, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === 'homey-socev-flows' && x.status === 'aan'; })); }
+function registerRijAan(pad, id) {
+  try { const r = JSON.parse(fs.readFileSync(pad, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === id && x.status === 'aan'; })); }
   catch (e) { return false; }
 }
+function flowRegisterAan(pad) { return registerRijAan(pad, 'homey-socev-flows'); }
 
 // ── poort in het kind: flowtools alleen in een flow-opdracht ─────────────────────────────────────────────────────────────────
 function flowToets(p) {
@@ -1006,6 +1012,216 @@ function flowToets(p) {
   const f = flowKaartToets(a.advancedFlow, naam);
   if (f.length) nee('kaarttoets: ' + f.slice(0, 3).join('; '));
   return true;
+}
+
+// ── wv4912: lampen direct aan, uit en dimmen (Socev op Davids eigen vraag in een gesprek) ───────────────────────────────────────
+// WAAROM. David 19-12-2026 08:15, na Socevs uitleg dat het alleen lampen kan uitzetten: "Waarom alleen uitzetten? Tuurlijk wil ik dat jij
+// ook aan kan zetten hoor!" Ontwerp: 01_Ontwikkeling/Homey - lampen direct aan, uit en dimmen (bouwplan 19-12-2026).md; registerrij
+// homey-lampen-direct (aan pas na Davids Ja met vingerafdruk; uit of afwezig = de route geeft 403 {uit}, ook opnieuw onder het slot).
+// GRENS. Alleen LAMP_APPARATEN (de 29 lampen van FLOW_APPARATEN + Lamp Buiten; nooit Slaapmodus, slot, laadpaal of iets anders), alleen
+// de capabilities onoff (waar/onwaar) en dim (0..1), hooguit LAMP_MAX lampen per opdracht. Het kind (lamp-lees | lamp-zet) mag alleen
+// get_device en (lamp-zet) set_devices_capabilities_values; lampToets keurt elke aanroep in verzoekToets, ook als de route al toetste.
+// GEMETEN 19-12-2026 (get_device op alle 30, mk-scripts/wv4912/meet.js): structuredContent.device {id, name, type, zoneId, state {onoff,
+// dim}, capabilities {onoff, dim: {setable, ...}}, available}; 9 lampen hebben geen dim. Set-schema (tools/list): {state: {<id>: {<cap>:
+// waarde}}} → {result: {<id>: {<cap>: {value} | {error}}}}; Athom: "check each result before retrying, some writes may already have
+// succeeded". Daarom: één schrijfactie, daarna elke lamp teruglezen; nooit automatisch opnieuw schrijven.
+// ZONES. Zone = naam of id uit FLOW_ZONES; de lampen uit FLOW_APPARATEN waarvan de ruimte (namen.json, "Begane grond > Woonkamer") die
+// zone bevat, dus ook subzones. De buitenlamp hangt in Homey in zone Gang maar telt bij geen zone mee: alleen als hij genoemd wordt.
+const LAMP_APPARATEN = Object.freeze(FLOW_APPARATEN.concat([FLOW_LAMP_BUITEN]));
+const LAMP_BUITEN = Object.freeze({ naam: 'Lamp Buiten', ruimte: 'Buiten (in Homey zone Gang)', ook: ['buitenlamp', 'lamp buiten', 'buiten'] });
+const LAMP_MAX = 10;
+const LAMP_TOOLS = Object.freeze(['get_device', 'set_devices_capabilities_values']);
+const LAMP_OPDRACHTEN = Object.freeze(['lamp-lees', 'lamp-zet']);
+const LAMP_REGISTER_ID = 'homey-lampen-direct';
+const LAMP_TERUG_MS = process.env.HOMEY_PAUZE_MS != null && Number(process.env.HOMEY_PAUZE_MS) === 0 ? 0 : 1500;   // toets: niet wachten
+let lampModus = null;   // alleen in het kind gezet (kindLamp): zonder modus geen lamptool
+function lampRegisterAan(pad) { return registerRijAan(pad, LAMP_REGISTER_ID); }
+
+// {<id>: {onoff?, dim?}} → [] (goed) of foutregels. Draait in de route (via lampOpdracht), in het kind vooraf en in verzoekToets.
+function lampStaatToets(st) {
+  if (!gewoon(st)) return ['state ontbreekt'];
+  const ids = Object.keys(st), fout = [];
+  if (!ids.length || ids.length > LAMP_MAX) fout.push('1 tot en met ' + LAMP_MAX + ' lampen');
+  ids.forEach(function (id) {
+    if (LAMP_APPARATEN.indexOf(id) < 0) { fout.push('apparaat niet op de lamplijst'); return; }
+    const w = st[id];
+    if (!gewoon(w) || !Object.keys(w).length) { fout.push('lege of ongeldige waarde'); return; }
+    Object.keys(w).forEach(function (k) {
+      if (k === 'onoff') { if (typeof w[k] !== 'boolean') fout.push('onoff is true of false'); }
+      else if (k === 'dim') { if (typeof w[k] !== 'number' || !Number.isFinite(w[k]) || w[k] < 0 || w[k] > 1) fout.push('dim 0 tot en met 1'); }
+      else fout.push('alleen onoff en dim');
+    });
+  });
+  return fout;
+}
+function lampToets(p) {
+  const nee = function (w) { throw new HomeyFout('pad', 'MCP-lamptool niet toegestaan' + (w ? ' (' + w + ')' : '')); };
+  if (!lampModus) nee('geen lamp-opdracht');
+  if (!gewoon(p) || Object.keys(p).sort().join(',') !== 'arguments,name' || LAMP_TOOLS.indexOf(p.name) < 0 || !gewoon(p.arguments)) nee();
+  const a = p.arguments, k = Object.keys(a).sort().join(',');
+  if (p.name === 'get_device') {
+    if (k !== 'deviceId' || typeof a.deviceId !== 'string' || LAMP_APPARATEN.indexOf(a.deviceId) < 0) nee('get_device alleen op een lamp van de lijst');
+    return true;
+  }
+  if (lampModus !== 'zet') nee('schrijven alleen in lamp-zet');
+  if (k !== 'state') nee('argumentvorm');
+  const f = lampStaatToets(a.state);
+  if (f.length) nee(f.slice(0, 3).join('; '));
+  return true;
+}
+// Namen en ruimten (namen.json uit wv4826 + de buitenlamp) → {<id>: {naam, ruimte}}
+function lampNamen(dir) {
+  const n = flowNamenLees(dir).apparaten, o = {};
+  FLOW_APPARATEN.forEach(function (a) { if (gewoon(n[a])) o[a] = { naam: typeof n[a].naam === 'string' ? n[a].naam : null, ruimte: typeof n[a].ruimte === 'string' ? n[a].ruimte : null }; });
+  o[FLOW_LAMP_BUITEN] = { naam: LAMP_BUITEN.naam, ruimte: LAMP_BUITEN.ruimte };
+  return o;
+}
+function lampZone(wat) {
+  if (typeof wat !== 'string' || !wat.trim() || wat.length > 80) return null;
+  const w = wat.trim();
+  if (Object.hasOwn(FLOW_ZONES, w)) return FLOW_ZONES[w];
+  return Object.values(FLOW_ZONES).find(function (z) { return z.toLowerCase() === w.toLowerCase(); }) || null;
+}
+function lampInZone(ruimte, zone) { return typeof ruimte === 'string' && ruimte.split('>').map(function (x) { return x.trim().toLowerCase(); }).indexOf(zone.toLowerCase()) >= 0; }
+function lampZoek(wat, namen) {
+  if (typeof wat !== 'string' || !wat.trim() || wat.length > 80) return null;
+  const w = wat.trim().toLowerCase();
+  if (LAMP_BUITEN.ook.indexOf(w) >= 0) return FLOW_LAMP_BUITEN;
+  const nm = {}; LAMP_APPARATEN.forEach(function (id) { if (namen[id] && namen[id].naam) nm[id] = namen[id].naam; });
+  return flowZoek(wat, LAMP_APPARATEN, nm);
+}
+// Route-invoer → { ids, state } of een foutzin (400). soort lees: lampen mag ontbreken (= alle); zet: elke regel aan en/of dim (0..100).
+function lampOpdracht(soort, lampen, namen) {
+  if (soort !== 'lees' && soort !== 'zet') return 'opdracht: lees of zet';
+  namen = namen || {};
+  if (soort === 'lees' && lampen === undefined) return { ids: LAMP_APPARATEN.slice(), state: null };
+  if (!Array.isArray(lampen) || !lampen.length || lampen.length > LAMP_MAX) return 'lampen: een lijst met 1 tot en met ' + LAMP_MAX + ' regels ({apparaat} of {zone}' + (soort === 'zet' ? ', met aan en/of dim' : '') + ')';
+  const mag = soort === 'zet' ? ['apparaat', 'zone', 'aan', 'dim'] : ['apparaat', 'zone'];
+  const state = {}, volg = [];
+  for (let i = 0; i < lampen.length; i++) {
+    const r = lampen[i], nr = 'regel ' + (i + 1) + ': ';
+    if (!gewoon(r)) return nr + 'verwacht een object';
+    if (Object.keys(r).some(function (k) { return mag.indexOf(k) < 0; })) return nr + 'alleen de velden ' + mag.join(', ');
+    if ((r.apparaat !== undefined) === (r.zone !== undefined)) return nr + 'precies één van apparaat of zone';
+    let ids;
+    if (r.apparaat !== undefined) {
+      const a = lampZoek(r.apparaat, namen);
+      if (a === 'dubbel') return nr + 'meer lampen heten "' + tekst(String(r.apparaat), 40) + '"; gebruik het id uit lees';
+      if (!a) return nr + 'onbekende lamp "' + tekst(String(r.apparaat), 40) + '": alleen lampen uit de lijst van lees (nooit slot, laadpaal of ander apparaat)';
+      ids = [a];
+    } else {
+      const z = lampZone(r.zone);
+      if (!z) return nr + 'onbekende zone; kies uit ' + Object.values(FLOW_ZONES).join(', ');
+      ids = FLOW_APPARATEN.filter(function (id) { return namen[id] && lampInZone(namen[id].ruimte, z); });
+      if (!ids.length) return nr + 'geen lampen bekend in ' + z;
+    }
+    let w = null;
+    if (soort === 'zet') {
+      if (r.aan === undefined && r.dim === undefined) return nr + 'geef aan (true/false) en/of dim (0 tot en met 100)';
+      if (r.aan !== undefined && typeof r.aan !== 'boolean') return nr + 'aan is true of false';
+      if (r.dim !== undefined && (typeof r.dim !== 'number' || !Number.isFinite(r.dim) || r.dim < 0 || r.dim > 100)) return nr + 'dim is een getal van 0 tot en met 100 (procent)';
+      if (r.aan === false && r.dim > 0) return nr + 'uit met een dimstand kan niet; kies aan met dim, of alleen uit';
+      w = {};
+      if (r.aan !== undefined) w.onoff = r.aan;
+      if (r.dim !== undefined) { w.dim = Math.round(r.dim) / 100; if (w.dim > 0 && r.aan === undefined) w.onoff = true; }
+    }
+    for (const id of ids) {
+      if (volg.indexOf(id) >= 0) {
+        if (w && stabiel(state[id]) !== stabiel(w)) return nr + '"' + ((namen[id] && namen[id].naam) || id) + '" staat al eerder in de opdracht met een andere stand';
+        continue;
+      }
+      volg.push(id);
+      if (w) state[id] = Object.assign({}, w);
+    }
+  }
+  if (soort === 'zet') {
+    if (volg.length > LAMP_MAX) return 'hooguit ' + LAMP_MAX + ' lampen per opdracht (dit zijn er ' + volg.length + '); splits per ruimte, bijvoorbeeld eerst Woonkamer en Eetkamer, dan Keuken, Gang, WC en Berging';
+    const f = lampStaatToets(state);
+    if (f.length) return f.join('; ');
+  }
+  return { ids: volg, state: soort === 'zet' ? state : null };
+}
+
+// ── kind: lamp-lees | lamp-zet ─────────────────────────────────────────────────────────────────────────────────────────────────
+function lampVorm(d, namen) {
+  const st = gewoon(d.state) ? d.state : {}, c = gewoon(d.capabilities) ? d.capabilities : {};
+  const dim = typeof st.dim === 'number' && Number.isFinite(st.dim) ? st.dim : null, n = namen[d.id] || {};
+  return { id: d.id, naam: tekst(d.name, 60) || n.naam || null, ruimte: n.ruimte || null, aan: typeof st.onoff === 'boolean' ? st.onoff : null,
+    dim: dim == null ? null : Math.round(dim * 100), kan_dimmen: !!(gewoon(c.dim) && c.dim.setable === true),
+    kan_schakelen: !!(gewoon(c.onoff) && c.onoff.setable === true), bereikbaar: d.available !== false, _dim: dim };
+}
+async function lampHaal(token, staat, id, namen) {
+  const r = await rpc(token, staat, 'tools/call', { name: 'get_device', arguments: { deviceId: id } }, staat.n++);
+  if (r && r.isError) throw new HomeyFout('mcp', 'get_device gaf een fout');
+  const d = r && gewoon(r.structuredContent) && gewoon(r.structuredContent.device) ? r.structuredContent.device : null;
+  if (!d || d.id !== id) throw new HomeyFout('mcp', 'get_device gaf een ander of geen apparaat');
+  return lampVorm(d, namen);
+}
+function lampKlopt(l, w) {
+  if (!l) return false;
+  if (w.onoff !== undefined && l.aan !== w.onoff) return false;
+  if (w.dim !== undefined && (l._dim == null || Math.abs(l._dim - w.dim) > 0.015)) return false;
+  return true;
+}
+function lampUit(l) { const o = {}; Object.keys(l).forEach(function (k) { if (k[0] !== '_') o[k] = l[k]; }); return o; }
+async function kindLamp(opdracht, invoer, dir) {
+  const token = invoer.access;
+  if (typeof token !== 'string' || !TOKEN_VORM.test(token)) throw new HomeyFout('token', 'geen access token');
+  flowModus = null; flowDir = null;
+  lampModus = opdracht === 'lamp-zet' ? 'zet' : 'lees';
+  const namen = lampNamen(dir);
+  let ids, state = null;
+  if (lampModus === 'zet') {
+    state = invoer.zet;
+    const f = lampStaatToets(state);
+    if (f.length) throw new HomeyFout('invoer', 'lampopdracht ongeldig: ' + f.slice(0, 3).join('; '));
+    ids = Object.keys(state);
+  } else {
+    ids = invoer.lampen === undefined ? LAMP_APPARATEN.slice() : invoer.lampen;
+    if (!Array.isArray(ids) || !ids.length || ids.length > LAMP_APPARATEN.length || !ids.every(function (a) { return LAMP_APPARATEN.indexOf(a) >= 0; }) || new Set(ids).size !== ids.length) throw new HomeyFout('invoer', 'lampen alleen uit de vaste lijst, elk één keer');
+  }
+  const staat = { sessie: null, protocol: PROTOCOL, n: 2 };
+  const init = await rpc(token, staat, 'initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Socev', version: '1.0' } }, 1);
+  if (typeof init.protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) staat.protocol = init.protocolVersion;
+  await rpc(token, staat, 'notifications/initialized', null, null);
+  if (lampModus === 'lees') {
+    const lampen = [];
+    for (const id of ids) {
+      try { lampen.push(lampUit(await lampHaal(token, staat, id, namen))); }
+      catch (e) { if (e && (e.reden === 'token' || e.reden === 'scope')) throw e; lampen.push({ id: id, naam: (namen[id] && namen[id].naam) || null, ruimte: (namen[id] && namen[id].ruimte) || null, fout: 'niet te lezen' }); }
+    }
+    return { ok: true, soort: opdracht, lampen: lampen };
+  }
+  // zet: eerst lezen (kan deze lamp dit?), dan één schrijfactie, dan teruglezen
+  const voor = {};
+  for (const id of ids) voor[id] = await lampHaal(token, staat, id, namen);
+  const kanNiet = ids.filter(function (id) { return (state[id].dim !== undefined && !voor[id].kan_dimmen) || (state[id].onoff !== undefined && !voor[id].kan_schakelen); });
+  if (kanNiet.length) return { ok: false, soort: opdracht, reden: 'kan_niet', fout: 'kan dit niet: ' + kanNiet.map(function (id) { return voor[id].naam || id; }).join(', '),
+    lampen: kanNiet.map(function (id) { return { id: id, naam: voor[id].naam, kan_dimmen: voor[id].kan_dimmen, kan_schakelen: voor[id].kan_schakelen }; }) };
+  let antwoord = null, res = null;
+  try { res = await rpc(token, staat, 'tools/call', { name: 'set_devices_capabilities_values', arguments: { state: state } }, staat.n++); antwoord = 'ja'; }
+  catch (e) {
+    if (e && (e.reden === 'mcp' || e.reden === 'token' || e.reden === 'scope' || (e.reden === 'http' && e.status >= 400 && e.status < 500))) antwoord = 'geweigerd';
+    else if (e && (e.reden === 'netwerk' || e.reden === 'http')) antwoord = 'geen';
+    else throw e;
+  }
+  const uitslag = res && gewoon(res.structuredContent) && gewoon(res.structuredContent.result) ? res.structuredContent.result : {};
+  if (LAMP_TERUG_MS) await slaap(LAMP_TERUG_MS);
+  const terug = {};
+  const lees = async function (id) { try { terug[id] = await lampHaal(token, staat, id, namen); } catch (e) { terug[id] = null; } };
+  for (const id of ids) await lees(id);
+  const laat = ids.filter(function (id) { return !lampKlopt(terug[id], state[id]); });
+  if (laat.length) { if (LAMP_TERUG_MS) await slaap(2 * LAMP_TERUG_MS); for (const id of laat) await lees(id); }   // alleen opnieuw LEZEN (Zigbee kan even duren)
+  const lampen = ids.map(function (id) {
+    const t = terug[id], u = gewoon(uitslag[id]) ? uitslag[id] : {};
+    const fout = Object.keys(u).filter(function (k) { return gewoon(u[k]) && typeof u[k].error === 'string'; }).map(function (k) { return k + ': ' + tekst(u[k].error, 80); });
+    const o = { id: id, naam: (t && t.naam) || voor[id].naam, ruimte: voor[id].ruimte, gevraagd: { aan: state[id].onoff, dim: state[id].dim === undefined ? undefined : Math.round(state[id].dim * 100) },
+      aan: t ? t.aan : null, dim: t ? t.dim : null, gelukt: lampKlopt(t, state[id]) };
+    if (!t) o.fout = 'niet terug te lezen';
+    else if (fout.length) o.fout = fout.join('; ');
+    return o;
+  });
+  return { ok: true, soort: opdracht, antwoord: antwoord, alle_gelukt: lampen.every(function (l) { return l.gelukt; }), lampen: lampen };
 }
 
 // ── kind: flow-lees | flow-herstel | flow-schrijf | flow-omzet (wv4826) ──────────────────────────────────────────────────────────
@@ -1128,7 +1344,8 @@ async function kind(opdracht, invoer, dir) {
   if (opdracht === 'lees') return kindLees(invoer, dir);
   if (opdracht === 'nu') return kindNu(invoer, dir);   // wv3586
   if (FLOW_OPDRACHTEN.indexOf(opdracht) >= 0) return kindFlow(opdracht, invoer, dir);   // wv4826
-  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stand, ' + FLOW_OPDRACHTEN.join(', '));
+  if (LAMP_OPDRACHTEN.indexOf(opdracht) >= 0) return kindLamp(opdracht, invoer, dir);   // wv4912
+  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stand, ' + FLOW_OPDRACHTEN.concat(LAMP_OPDRACHTEN).join(', '));
   const id = String(invoer.client_id || ''), geheim = String(invoer.client_secret || '');
   if (!id || !geheim) throw new HomeyFout('sleutel', 'client-id of -secret ontbreekt');
   let form;
@@ -1456,6 +1673,43 @@ function pod(S, mod) {
     }
     return { status: 400, j: { ok: false, fout: 'opdracht: lees of voorstel' } };
   }
+  // ── wv4912: lampen direct (Socev op Davids vraag in een gesprek; registerrij homey-lampen-direct) ────────────────────────────
+  // POST /smal/homey/lamp {secret, beurt, opdracht: lees|zet, lampen: [{apparaat|zone, aan?, dim? 0..100}]}. Beurt en sleutel toetst
+  // server-delen/smal-state-smal-sync.js (alleen een gesprek dat David zelf begon, of de machinekamer). Hier: registerrij (zet), invoer →
+  // lampOpdracht, ronde lamp-lees|lamp-zet onder ronde.lock (15 s wachten), registerrij opnieuw onder het slot, log lamp-log.jsonl (0600).
+  function homeyLampLog(r) {
+    try { const p = path.join(S.HOMEY_DIR, 'lamp-log.jsonl'); fs.appendFileSync(p, JSON.stringify(r) + '\n', { mode: 0o600 }); fs.chmodSync(p, 0o600); }
+    catch (e) { S.logError('homey-lamp-log', e); }
+  }
+  const HOMEY_LAMP_UIT = 'lampen direct schakelen staat nog uit (toestemmingenregister, rij homey-lampen-direct). Zeg David: dat staat nog uit tot je Ja op de kaart in Voor jou.';
+  async function homeyLampSmal(d, wie) {
+    if (!homeyMod || typeof homeyMod.lampOpdracht !== 'function') return { status: 404, j: { ok: false, fout: 'lampen direct zit niet in deze release' } };
+    if (!S.rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant' } };
+    const soort = String(d.opdracht || '');
+    if (soort !== 'lees' && soort !== 'zet') return { status: 400, j: { ok: false, fout: 'opdracht: lees of zet' } };
+    if (soort === 'zet' && !homeyMod.lampRegisterAan(HOMEY_REGISTER)) return { status: 403, j: { ok: false, uit: true, fout: HOMEY_LAMP_UIT } };
+    const o = homeyMod.lampOpdracht(soort, d.lampen, homeyMod.lampNamen(S.HOMEY_DIR));
+    if (typeof o === 'string') return { status: 400, j: { ok: false, fout: o } };
+    const voor = soort === 'zet' ? function () { return homeyMod.lampRegisterAan(HOMEY_REGISTER) ? null : { reden: 'toestemming_uit', fout: HOMEY_LAMP_UIT }; } : null;
+    let u;
+    try { u = homeySchoon(await homeyMod.ronde(homeyDeps(), 'lamp-' + soort, { invoer: soort === 'zet' ? { zet: o.state } : { lampen: o.ids }, wachtMs: 15000, voor: voor })); }
+    catch (x) { S.logError('homey-lamp', x); u = { ok: false, reden: 'fout', fout: String(x && x.message || x).slice(0, 120) }; }
+    const door = wie && wie.mk ? 'machinekamer' : 'socev';
+    S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: 'lamp-' + soort, ok: u.ok === true, reden: u.reden || undefined, lampen: o.ids.length, gelukt: u.alle_gelukt, door: door }));
+    if (soort === 'zet') homeyLampLog({ tijd: new Date().toISOString(), beurt: typeof d.beurt === 'string' ? d.beurt.slice(0, 64) : null, door: door, state: o.state,
+      uitkomst: u.ok === true ? (u.alle_gelukt ? 'gelukt' : 'deels') : (u.reden || 'fout'), antwoord: u.antwoord || undefined,
+      lampen: Array.isArray(u.lampen) ? u.lampen.map(function (l) { return { id: l.id, naam: l.naam, aan: l.aan, dim: l.dim, gelukt: l.gelukt }; }) : undefined });
+    if (u.reden === 'bezig') return { status: 409, j: { ok: false, fout: 'Homey is net bezig (uurmeting of een andere opdracht); er is niets veranderd. Probeer het over een halve minuut opnieuw.' } };
+    if (u.reden === 'toestemming_uit') return { status: 403, j: { ok: false, uit: true, fout: HOMEY_LAMP_UIT } };
+    if (u.reden === 'kan_niet') return { status: 400, j: { ok: false, fout: u.fout + ' (er is niets veranderd; deze lampen kunnen alleen aan of uit)', lampen: u.lampen } };
+    if (u.ok !== true) {
+      if (['grant', 'kluis'].indexOf(u.reden) >= 0) homeyBoxRij(u.reden, u.fout);
+      return { status: 502, j: { ok: false, reden: u.reden || 'fout', fout: 'Homey gaf geen antwoord (' + String(u.reden || 'fout').slice(0, 30) + '); ' + (soort === 'zet' ? 'niet automatisch opnieuw proberen: lees eerst de stand' : 'probeer het zo opnieuw') } };
+    }
+    if (soort === 'lees') return { status: 200, j: { ok: true, lampen: u.lampen, uitleg: 'Huidige stand. dim in procent; aan met dim 0 geeft geen licht. Schakelen: opdracht zet (hooguit ' + homeyMod.LAMP_MAX + ' lampen; buitenlamp alleen als je hem noemt).' } };
+    return { status: 200, j: { ok: true, alle_gelukt: u.alle_gelukt === true, antwoord: u.antwoord, lampen: u.lampen,
+      uitleg: 'Teruggelezen stand na het schakelen: meld die, niet de bedoeling. gelukt false = staat nog anders; niet automatisch opnieuw schakelen, vraag het David.' } };
+  }
   const HOMEY_FLOW_TEKST = {
     verouderd: '⚠️ Niets gewijzigd: deze flow is intussen al aangepast. Vraag Socev om een nieuw voorstel.',
     zelf_aangepast: '⚠️ Je hebt deze flow zelf in Homey aangepast; ik laat hem staan. Er is niets gewijzigd.',
@@ -1501,7 +1755,7 @@ function pod(S, mod) {
     return klaar('mislukt', '⚠️ Niets gewijzigd: Homey was niet bereikbaar (' + String(u.reden || 'fout').slice(0, 30) + '). Vraag Socev straks om een nieuw voorstel.');
   }
   function homeyStand() { return { bezig: homeyBezig, nu_bezig: homeyNuBezig, volgende: homeyVolgende, herpogingen: homeyHerpogingen, reeks: homeyMisReeks }; }   // alleen voor toetsen
-  return { homeyWachtNeem, homeyFlowSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
+  return { homeyWachtNeem, homeyFlowSmal, homeyLampSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
 }
 
 if (require.main === module) {
@@ -1517,4 +1771,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { FLOW_NAMEN, FLOW_TITEL, FLOW_ZONES, FLOW_APPARATEN, flowRender, flowNorm, flowModelUit, flowModelToets, flowModelVast, flowSha, flowKaartToets, flowToepas, flowBericht, flowVerschil, flowSamenvat, flowToets, flowCanoniekLees, flowCanoniekZet, flowVersieLees, flowTxLees, flowTxWis, flowRegLees, flowRegId, flowNamenLees, flowApparaatNamen, flowRegisterAan, uuid5, stabiel, kind, pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };
+module.exports = { LAMP_APPARATEN, LAMP_MAX, lampRegisterAan, lampStaatToets, lampToets, lampNamen, lampOpdracht, registerRijAan, FLOW_NAMEN, FLOW_TITEL, FLOW_ZONES, FLOW_APPARATEN, flowRender, flowNorm, flowModelUit, flowModelToets, flowModelVast, flowSha, flowKaartToets, flowToepas, flowBericht, flowVerschil, flowSamenvat, flowToets, flowCanoniekLees, flowCanoniekZet, flowVersieLees, flowTxLees, flowTxWis, flowRegLees, flowRegId, flowNamenLees, flowApparaatNamen, flowRegisterAan, uuid5, stabiel, kind, pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };

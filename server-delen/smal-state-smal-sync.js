@@ -191,6 +191,12 @@ async function smalActie(actie, d, wie) {
     if (String(d.opdracht || '') === 'voorstel' && !wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een lampflow-voorstel kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail of rapport' } };
     return S.HOMEY_POD.homeyFlowSmal(d, wie);
   }
+  if (actie === 'homey/lamp') {   // wv4912: Socev zet lampen direct aan/uit/dimt op Davids vraag in een gesprek; registerrij homey-lampen-direct (homey.js)
+    if (!S.HOMEY_POD || typeof S.HOMEY_POD.homeyLampSmal !== 'function') return { status: 404, j: { ok: false, fout: 'lampen direct zit niet in deze release' } };
+    if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen lampen schakelen' } };
+    if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'lampen lezen en schakelen kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail, bericht of webpagina' } };
+    return S.HOMEY_POD.homeyLampSmal(d, wie);
+  }
   if (actie === 'tibber') return S.tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
   if (actie === 'nmbrs') return S.nmbrsSmal(d, wie);   // wv2797: Nmbrs (salarisadministratie), alleen API_SECRET (zie nmbrsSmal)
   if (actie === 'ah') return typeof S.ahSmal === 'function' ? S.ahSmal(d, wie) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv2703: AH-kassabonnen (stand, ronde), alleen API_SECRET; wv4554: bonnen/bon/producten/maand ook met de Socev-sleutel (alleen lezen)
