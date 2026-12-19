@@ -119,7 +119,7 @@ test('verzoekToets: lamptools alleen in een lamp-opdracht; set alleen in lamp-ze
 // ── 3. nep-Athom ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 // nep.lampen[id] = {onoff, dim|null}; dim null = geen dim. gedrag bij set: 'normaal' | 'fout' (error bij de eerste lamp, niets toegepast)
 // | 'zwijgen' (toegepast, verbinding dicht) | 'traag' (pas na de eerste teruglezing toegepast) | 'weigeren' (JSON-RPC-fout).
-const nep = { lampen: {}, gedrag: 'normaal', sets: 0, verzoeken: 0, laatste: null, uitgesteld: null };
+const nep = { lampen: {}, gets: {}, gedrag: 'normaal', sets: 0, verzoeken: 0, laatste: null, uitgesteld: null };
 let server;
 function sse(j) { return 'event: message\ndata: ' + JSON.stringify(j) + '\n\n'; }
 function toepas(state) { Object.keys(state).forEach(function (id) { Object.assign(nep.lampen[id], state[id]); }); }
@@ -135,7 +135,8 @@ test.before(async function () {
       if (m.method === 'initialize') return ok({ protocolVersion: '2025-06-18', serverInfo: { name: 'nep' } });
       const p = m.params || {}, a = p.arguments || {};
       if (p.name === 'get_device') {
-        if (nep.uitgesteld) { toepas(nep.uitgesteld); nep.uitgesteld = null; }
+        nep.gets[a.deviceId] = (nep.gets[a.deviceId] || 0) + 1;
+        if (nep.uitgesteld) { if (nep.uitgesteld.wacht > 0) nep.uitgesteld.wacht--; else { toepas(nep.uitgesteld.state); nep.uitgesteld = null; } }   // traag: eerste teruglezing nog oud
         const l = nep.lampen[a.deviceId];
         if (!l) { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); return res.end(sse({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'onbekend' } })); }
         const caps = { onoff: { type: 'boolean', getable: true, setable: true } };
@@ -146,7 +147,7 @@ test.before(async function () {
         nep.sets++; nep.laatste = a;
         const g = nep.gedrag, result = {};
         if (g === 'weigeren') { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); return res.end(sse({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'nee' } })); }
-        if (g === 'traag') { nep.uitgesteld = JSON.parse(JSON.stringify(a.state)); }
+        if (g === 'traag') { nep.uitgesteld = { wacht: Object.keys(a.state).length, state: JSON.parse(JSON.stringify(a.state)) }; }
         else if (g === 'fout') {
           const ids = Object.keys(a.state);
           ids.forEach(function (id, i) { result[id] = {}; Object.keys(a.state[id]).forEach(function (k) { result[id][k] = i === 0 ? { error: 'device unavailable' } : { value: a.state[id][k] }; }); if (i) Object.assign(nep.lampen[id], a.state[id]); });
@@ -173,7 +174,7 @@ function opzet(o) {
   const reg = path.join(dir, 'toestemmingen.json');
   if (o.register !== 'afwezig') fs.writeFileSync(reg, JSON.stringify({ rijen: [{ id: 'homey-socev-flows', status: 'aan' }].concat(o.register === 'geen-rij' ? [] : [{ id: 'homey-lampen-direct', status: o.register || 'aan' }]) }));
   process.env.HOMEY_REGISTER = reg;
-  nep.lampen = {}; nep.gedrag = 'normaal'; nep.sets = 0; nep.verzoeken = 0; nep.laatste = null; nep.uitgesteld = null;
+  nep.lampen = {}; nep.gets = {}; nep.gedrag = 'normaal'; nep.sets = 0; nep.verzoeken = 0; nep.laatste = null; nep.uitgesteld = null;
   H.LAMP_APPARATEN.forEach(function (id) { nep.lampen[id] = { onoff: false, dim: [WAND, KERST, GANG, BUITEN].indexOf(id) >= 0 ? null : 0 }; });
   const log = [];
   const S = {
@@ -261,6 +262,7 @@ test('trage lamp: eerste teruglezing nog oud, tweede lezing goed; één schrijfa
   const u = await zet(o, [{ apparaat: KEUKEN, aan: true }]);
   assert.strictEqual(u.j.alle_gelukt, true, JSON.stringify(u.j));
   assert.strictEqual(nep.sets, 1);
+  assert.strictEqual(nep.gets[KEUKEN], 3, 'vooraf, eerste teruglezing (oud), tweede teruglezing (nieuw)');
 });
 test('lees: alle 30 lampen met aan, dim (procent), kan_dimmen; zonder schrijven', async function () {
   const o = opzet();
