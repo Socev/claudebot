@@ -37,7 +37,7 @@ async function verzoek(paar, pad, body, opties) {
   return { req, d: JSON.parse(tekst), lichaam: opties.anderLichaam ? 'x'.repeat(43) : hash };
 }
 
-function opzet() {
+function opzet(traag) {
   const dir = fs.mkdtempSync(path.join(tmp, 'o-'));
   const starts = [];
   let plek = true;
@@ -46,7 +46,7 @@ function opzet() {
   const opdracht = GO.maak({ dir, io: {
     aan: function () { return true; }, grondwet: function () { return GRONDWET; }, jev: function () { return null; },
     agentStand: function () { return 'loopt'; }, conceptNa: function () { return false; },
-    startAgent: async function (prompt, label) { starts.push({ prompt, label }); return plek ? { ok: true, job_id: crypto.randomBytes(8).toString('hex') } : { ok: false, status: 429 }; }
+    startAgent: async function (prompt, label) { starts.push({ prompt, label }); if (traag) await new Promise(function (r) { setTimeout(r, traag); }); return plek ? { ok: true, job_id: crypto.randomBytes(8).toString('hex') } : { ok: false, status: 429 }; }
   } });
   const ext = GE.maak({ dir, prive: PRIVE, io: {
     sleutel: sleutelDeel.appSleutelLees, check: sleutelDeel.appBindingCheck,
@@ -216,4 +216,42 @@ test('socevRegel en code', function () {
   assert.strictEqual(GE.codeSchoon(' ab-cd ef '), 'ABCDEF');
   assert.strictEqual(GE.schoonAccount('X@Y.nl'), 'x@y.nl');
   assert.strictEqual(GE.schoonAccount('geen adres'), '');
+});
+
+test('gelijktijdig (Codex MOET 2): twee knoppen op één draad tijdens een trage start = één agent', async function () {
+  const o = opzet(80), paar = await sleutelpaar(), id = await koppel(o, paar);
+  const r = await Promise.all([
+    roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'antwoord' }),
+    roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'todo' }),
+    roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'antwoord' })
+  ]);
+  assert.ok(r.every(function (x) { return x.status === 200; }));
+  assert.strictEqual(o.starts.length, 1, JSON.stringify(o.starts.map(function (x) { return x.label; })));
+});
+
+test('gelijktijdig (Codex ronde 2 ZOU 1): een tik terwijl de start van een knop nog wacht, start die rij niet nog eens', async function () {
+  // vaste dagtijd (10:00 Amsterdam), werkend nep-luik zonder treffers, startAgent die pas doorgaat als de toets hem vrijgeeft
+  const dir = fs.mkdtempSync(path.join(tmp, 't-'));
+  const starts = [];
+  let vrij = null;
+  const opdracht = GO.maak({ dir, nu: function () { return Date.parse('2026-12-21T09:00:00Z'); }, io: {
+    aan: function () { return true; }, grondwet: function () { return GRONDWET; }, jev: function () { return null; },
+    agentStand: function () { return 'loopt'; }, conceptNa: function () { return false; },
+    luik: async function () { return { mails: [], aantal: 0 }; },
+    startAgent: async function (prompt, label) { starts.push(label); if (starts.length === 1) await new Promise(function (r) { vrij = r; }); return { ok: true, job_id: crypto.randomBytes(8).toString('hex') }; }
+  } });
+  // een tweede, gewone wachtende rij op een andere draad: bewijs dat de tik echt tot de startlus kwam
+  opdracht._db().prepare("INSERT INTO opdracht (soort, thread_id, gmail_id, gezien, bron) VALUES ('todo', ?, ?, ?, 'knop')").run(DRAAD2, DRAAD2, '2026-12-21T08:59:00Z');
+  const k = opdracht.knop({ soort: 'zoek_uit', draad: DRAAD, gmail_id: BERICHT });
+  // wacht tot de knop zijn claim heeft gezet en in startAgent hangt
+  for (let i = 0; i < 100 && !vrij; i++) await new Promise(function (r) { setTimeout(r, 5); });
+  assert.ok(vrij, 'knop hangt in startAgent');
+  assert.strictEqual(opdracht._db().prepare("SELECT status FROM opdracht WHERE soort = 'zoek_uit'").get().status, 'loopt');
+  const t = await opdracht.tik();
+  assert.strictEqual(t.stand, 'gekeken', JSON.stringify(t));
+  assert.deepStrictEqual(starts, ['socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail'], 'tik startte alleen de andere rij');
+  vrij();
+  const u = await k;
+  assert.strictEqual(u.j.opdracht.status, 'loopt');
+  assert.strictEqual(starts.length, 2);
 });

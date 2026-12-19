@@ -233,12 +233,18 @@ function maak(o) {
     return db;
   }
   function iso(ms) { return new Date(ms == null ? nu() : ms).toISOString(); }
+  // wv4900 (Codex MOET 2): rij van 'wacht' naar 'loopt' (nog zonder job) vóór de start; true = deze aanroep heeft hem. Synchroon: Node draait
+  // dit zonder onderbreking, dus twee gelijktijdige starts (tik en knop, of twee knoppen) kunnen niet allebei winnen.
+  function claim(d, id, waarschuw) {
+    return Number(d.prepare("UPDATE opdracht SET status = 'loopt', job_id = NULL, gestart = ?, pogingen = pogingen + 1, waarschuw = ? WHERE id = ? AND status = 'wacht'")
+      .run(iso(), waarschuw ? 1 : 0, id).changes) === 1;
+  }
   // Afloop van lopende agents (ook buiten de uren: alleen lokaal lezen).
   function afloop() {
     const d = open();
     for (const r of d.prepare("SELECT * FROM opdracht WHERE status = 'loopt'").all()) {
       let st = null;
-      try { st = io.agentStand(r.job_id); } catch (e) { st = null; }
+      try { st = r.job_id ? io.agentStand(r.job_id) : (nu() - Date.parse(r.gestart) < 5 * 60000 ? 'loopt' : null); } catch (e) { st = null; }   // zonder job: de start loopt nog (claim)
       if (st === 'loopt') continue;
       if (st == null && nu() - Date.parse(r.gestart) < KWIJT_MS) continue;
       let c = false;
@@ -336,16 +342,18 @@ function maak(o) {
         if (r.soort === 'vraag' && !r.vraag) { d.prepare("UPDATE opdracht SET status = 'opgegeven', klaar = ?, reden = 'vraag kwijt' WHERE id = ?").run(iso(), r.id); continue; }
         const tekst = opdrachtTekst(r.soort, { draad: r.thread_id, gmail_id: r.gmail_id, van: m.van, onderwerp: m.onderwerp, rol: m.rol, vraag: r.vraag }, g, waarschuw, r.bron === 'knop');
         if (!tekst) { laatst.fout = iso(); laatst.zoek = 'geen grondwet'; break; }   // zonder grondwet-blok start er niets (blijft wacht, telt geen poging)
-        d.prepare('UPDATE opdracht SET pogingen = pogingen + 1, waarschuw = ? WHERE id = ?').run(waarschuw ? 1 : 0, r.id);
+        // wv4900 (Codex MOET 2): eerst claimen (synchroon, dus atomair: status loopt zonder job), dan pas de await; anders kan een knop uit
+        // het Socev-paneel dezelfde rij of een tweede agent op dezelfde draad starten terwijl deze start nog loopt
+        if (!claim(d, r.id, waarschuw)) continue;
         let a = null;
         try { a = await io.startAgent(tekst, SOORTEN[r.soort].agent); } catch (e) { a = null; fout('gmail-opdracht', e); }
         if (a && a.ok && /^[0-9a-f]{16}$/.test(String(a.job_id))) {
-          d.prepare("UPDATE opdracht SET status = 'loopt', job_id = ?, gestart = ? WHERE id = ?").run(String(a.job_id), iso(), r.id);
+          d.prepare("UPDATE opdracht SET job_id = ?, gestart = ? WHERE id = ?").run(String(a.job_id), iso(), r.id);
           gestart++; al++; if (r.soort === 'kring') kringAl++;
           log('gmail-opdracht start soort=' + r.soort + ' job=' + a.job_id + (waarschuw ? ' waarschuw=1' : ''));
         } else if (r.pogingen + 1 >= POGINGEN) {
-          d.prepare("UPDATE opdracht SET status = 'opgegeven', klaar = ?, reden = ? WHERE id = ?").run(iso(), 'start ' + String(a && a.status || 'fout'), r.id);
-        } else break;   // geen plek: de rest wacht op de volgende tik
+          d.prepare("UPDATE opdracht SET status = 'opgegeven', job_id = NULL, gestart = NULL, klaar = ?, reden = ? WHERE id = ?").run(iso(), 'start ' + String(a && a.status || 'fout'), r.id);
+        } else { d.prepare("UPDATE opdracht SET status = 'wacht', job_id = NULL, gestart = NULL WHERE id = ?").run(r.id); break; }   // geen plek: de rest wacht op de volgende tik
       }
       d.prepare('DELETE FROM opdracht WHERE gezien < ? AND status != ?').run(iso(nu() - BEWAAR_MS), 'loopt');
       if (luikFout) return { ok: false, stand: 'luik', fout: luikFout, nieuw, gestart };
@@ -388,13 +396,15 @@ function maak(o) {
       ? d.prepare("SELECT * FROM opdracht WHERE soort = 'vraag' AND gmail_id = ?").get(sleutel)
       : d.prepare('SELECT * FROM opdracht WHERE soort = ? AND thread_id = ? ORDER BY id DESC LIMIT 1').get(soort, draad);
     if (r && r.thread_id !== draad) return { status: 409, j: { ok: false, fout: 'botsing; stel de vraag iets anders' } };
-    if (r && (r.status === 'wacht' || r.status === 'loopt')) return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } };
+    if (r && r.status === 'loopt') return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } };
+    const alWacht = !!(r && r.status === 'wacht');   // wacht al (geen plek, of de andere knop liep): niet opnieuw aanmaken, wel nu proberen te starten
     if (r && (r.status === 'concept' || r.status === 'klaar') && (soort === 'vraag' || r.gmail_id === gid)) return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } };
-    if (soort === 'antwoord' && x.concept_al === true) return { status: 200, j: { ok: true, al: 'concept', opdracht: knopUit(r) } };
+    if (soort === 'antwoord' && x.concept_al === true && !alWacht) return { status: 200, j: { ok: true, al: 'concept', opdracht: knopUit(r) } };
     if (vandaag() >= KNOP_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + KNOP_DAG_MAX + ' Socev-opdrachten uit Gmail; morgen weer' } };
     if (soort === 'vraag' && vandaag('vraag') >= VRAAG_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + VRAAG_DAG_MAX + ' vragen gesteld; morgen weer' } };
     const zelfde = r && (soort === 'vraag' || r.gmail_id === gid);
-    if (zelfde) {
+    if (alWacht) { /* bestaande rij */ }
+    else if (zelfde) {
       // mislukt of opgegeven: opnieuw proberen op dezelfde rij (de unieke sleutel blijft)
       if (Number(r.keer) >= KEER_MAX) return { status: 409, j: { ok: false, fout: 'dit lukte al ' + KEER_MAX + ' keer niet; vraag het Socev in de app', opdracht: knopUit(r) } };
       d.prepare(`UPDATE opdracht SET status = 'wacht', pogingen = 0, job_id = NULL, gestart = NULL, klaar = NULL, reden = NULL, waarschuw = 0, keer = keer + 1,
@@ -405,8 +415,8 @@ function maak(o) {
         .run(soort, draad, sleutel, bericht, t, vraag).changes) || 0;
       if (!n) { const b = d.prepare('SELECT * FROM opdracht WHERE soort = ? AND gmail_id = ?').get(soort, sleutel); return { status: 200, j: { ok: true, al: true, opdracht: knopUit(b) } }; }
     }
-    r = d.prepare('SELECT * FROM opdracht WHERE soort = ? AND gmail_id = ?').get(soort, sleutel);
-    log('gmail-opdracht knop soort=' + soort);
+    r = alWacht ? d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id) : d.prepare('SELECT * FROM opdracht WHERE soort = ? AND gmail_id = ?').get(soort, sleutel);
+    log('gmail-opdracht knop soort=' + soort + (alWacht ? ' (wachtte al)' : ''));
     // meteen starten als het kan; anders pakt de tik hem op
     if (soort !== 'vraag' && d.prepare("SELECT 1 FROM opdracht WHERE thread_id = ? AND status = 'loopt' AND soort != 'vraag' LIMIT 1").get(draad))
       return { status: 200, j: { ok: true, wacht: 'Socev is nog bezig met een andere knop in dit gesprek; deze start daarna', opdracht: knopUit(r) } };
@@ -416,15 +426,20 @@ function maak(o) {
     const waarschuw = !!(j && (Number(j.injectie) >= 0.5 || Number(j.aan_ai) >= 0.5));
     const tekst = opdrachtTekst(soort, { draad, gmail_id: soort === 'vraag' ? gid : sleutel, vraag }, g, waarschuw, true);
     if (!tekst) return { status: 200, j: { ok: true, wacht: 'Socev kan nu niet starten; hij probeert het zo opnieuw', opdracht: knopUit(r) } };
-    d.prepare('UPDATE opdracht SET pogingen = pogingen + 1, waarschuw = ? WHERE id = ?').run(waarschuw ? 1 : 0, r.id);
+    // één agent per draad opnieuw vlak vóór de claim (synchroon met de claim: niemand kan ertussen)
+    if (soort !== 'vraag' && d.prepare("SELECT 1 FROM opdracht WHERE thread_id = ? AND status = 'loopt' AND soort != 'vraag' LIMIT 1").get(draad))
+      return { status: 200, j: { ok: true, wacht: 'Socev is nog bezig met een andere knop in dit gesprek; deze start daarna', opdracht: knopUit(r) } };
+    if (!claim(d, r.id, waarschuw)) { r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id); return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } }; }
     let a = null;
     try { a = await io.startAgent(tekst, SOORTEN[soort].agent); } catch (e) { a = null; fout('gmail-opdracht', e); }
     if (a && a.ok && /^[0-9a-f]{16}$/.test(String(a.job_id))) {
-      d.prepare("UPDATE opdracht SET status = 'loopt', job_id = ?, gestart = ? WHERE id = ?").run(String(a.job_id), iso(), r.id);
+      d.prepare("UPDATE opdracht SET job_id = ?, gestart = ? WHERE id = ?").run(String(a.job_id), iso(), r.id);
       log('gmail-opdracht start soort=' + soort + ' job=' + a.job_id + ' bron=knop' + (waarschuw ? ' waarschuw=1' : ''));
       r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id);
       return { status: 200, j: { ok: true, opdracht: knopUit(r) } };
     }
+    d.prepare("UPDATE opdracht SET status = 'wacht', job_id = NULL, gestart = NULL WHERE id = ? AND status = 'loopt' AND job_id IS NULL").run(r.id);
+    r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id);
     return { status: 200, j: { ok: true, wacht: 'Socev heeft nu geen plek; hij start zodra het kan', opdracht: knopUit(r) } };
   }
   // wv4900: de stand van de knoppen voor één draad (voor het paneel): per knopsoort de nieuwste rij, en de laatste 5 vragen. Met uitkomst

@@ -8665,7 +8665,7 @@ const { appEnergie } = energieDeel;
 // ── plattegrond: verhuisd naar server-delen/plattegrond.js (wv4886: nieuw deel, OVIS Plattegrond; patroon zoals een geknipt deel). ──
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
-// ── gmail-extensie: wv4900 Socev in Gmail (nieuw deel, server-delen/gmail-extensie.js; kern gmail-extensie.js) ──
+// ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
 const gmailExtensieDeel = laadDeel('gmail-extensie', { appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWeiger, fs, gmailOpdracht, jobs, logError, mailman, path, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtInfo } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
