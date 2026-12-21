@@ -3697,6 +3697,28 @@ function maak(o) {
     for (const t of draden.slice(0, 200)) { const th = String(t || ''); if (ID_RE.test(th) && !uit.has(th) && q.get(p.id, th)) uit.add(th); }
     return uit;
   }
+  /*
+   * wv4942 (Socev in Gmail 0.2, Doktersmaten-ronde): het logboek van één postvak voor gmail-ronde.js en het paneel; alleen lezen, geen tekst.
+   * d = { postvak, sinds: ISO (ontvangen) } of { postvak, draad } → [{ gmail_id, draad, ontvangen, afzender, naam, aan: [..], onderwerp, bijlagen:
+   * [mime..], labels: [..], uit (verzonden), concept, stroom, reden, injectie }], oudste eerst. Namen en onderwerp zijn er tot de opruim (14 dagen).
+   */
+  function postvakBerichten(d) {
+    d = isObj(d) ? d : {};
+    const p = postvak(String(d.postvak || ''));
+    if (!p) return [];
+    const kol = 'SELECT * FROM besluit WHERE postvak = ? AND ';
+    const rijen = d.draad != null
+      ? (ID_RE.test(String(d.draad)) ? db.prepare(kol + 'thread_id = ? ORDER BY ontvangen, id LIMIT 200').all(p.id, String(d.draad)) : [])
+      : db.prepare(kol + 'ontvangen >= ? ORDER BY ontvangen, id LIMIT 4000').all(p.id, String(d.sinds || iso()));
+    const lijst = function (x) { try { const l = JSON.parse(x || '[]'); return Array.isArray(l) ? l.map(String) : []; } catch (e) { return []; } };
+    return rijen.map(function (r) {
+      const lab = lijst(r.labels), j = ruwVan(r) || {};
+      const inj = Math.max(Number(j.injectie) || 0, Number(j.aan_ai) || 0);
+      return { gmail_id: r.gmail_id, draad: r.thread_id, ontvangen: r.ontvangen || null, afzender: r.afzender ? String(r.afzender).toLowerCase() : null, naam: r.van_naam || null,
+        aan: lijst(r.aan).map(function (a) { return a.toLowerCase(); }), onderwerp: r.onderwerp == null ? null : r.onderwerp, bijlagen: lijst(r.bijlagen), labels: lab, namen_weg: !!r.namen_weg,
+        uit: lab.includes('SENT'), concept: lab.includes('DRAFT'), stroom: r.stroom || null, reden: r.reden || null, injectie: inj };
+    });
+  }
   // wv3090 (OVIS Mail fase 1b): de label-ID's van de vaste lijst in Davids privé-Gmail (labelset2), voor de Mail-App. null = geen geldige set.
   function mailLabelIds() {
     const p = postvak('gmail:david'), s = p ? l2(p) : null;
@@ -3884,7 +3906,7 @@ function maak(o) {
     }
     return uit;
   }
-  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, conceptOpen, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
+  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, conceptOpen, postvakBerichten, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
 }
 
 function isPad(p) { return p === '/mailman' || String(p).indexOf('/mailman/') === 0; }

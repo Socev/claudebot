@@ -4834,7 +4834,7 @@ function handleApp(req, res) {
           return appStuur(res, 200, { ok: true }, { sessie: null });
         }
         // wv4900: Socev in Gmail — de privé-extensie is een eigen apparaat met een eigen sleutel (geen app-sessie); server-delen/gmail-extensie.js
-        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
+        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes|ronde|overslaan|stuur|terug)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
         // Vanaf hier: alleen met een pod-sessie (vingerafdruk) op een geldig apparaat. Alleen APP_GLIJD_ROUTES verlengen hem.
         // wv4856: intern leesverzoek = het vaste leesapparaat socev-lezer met een sessie van één verzoek (geen vingerafdruk, niet vers)
         const a = internLees ? appLezer : appApparaat(req, reg);
@@ -6293,7 +6293,7 @@ if (mailVoorwerk && SERVER_ECHT) {
 const lerenDavidsAanpassingenVervangenDeel = laadDeel('leren-davids-aanpassingen-vervangen', { SERVER_ECHT, VAULT, VV, appSbRpc, appStaat, appWebhookUrl, fs, logError, mailGesprekLees, mcDmStand, path, potVzRegister, rolPrimair, schrijfLog, velden, get nu() { return nu; }, require, podMap: __dirname });
 const { CONCEPT_LEER_DIR, CONCEPT_LEER_REGISTER, conceptLeer, conceptLeerInfo, conceptVervangKaart } = lerenDavidsAanpassingenVervangenDeel;
 // ── gmail-labels: verhuisd naar server-delen/gmail-labels.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, logError, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
+const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, jobs, logError, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
 const { gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtInfo } = gmailLabelsDeel;
 // ── ovis-mail-fase-davids: verhuisd naar server-delen/ovis-mail-fase-davids.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const ovisMailFaseDavidsDeel = laadDeel('ovis-mail-fase-davids', { appAgendaApi, datums, fs, logError, mailIntakeStukken, mailVoorwerk, mailman, mailmanIntakeOpen, path, get mailAppLuikBytes() { return mailAppLuikBytes; }, get mailAppPasMaak() { return mailAppPasMaak; }, get mailAppTodoist() { return mailAppTodoist; }, get mailAppToestemming() { return mailAppToestemming; }, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
@@ -8666,7 +8666,7 @@ const { appEnergie } = energieDeel;
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
-const gmailExtensieDeel = laadDeel('gmail-extensie', { appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWeiger, fs, gmailOpdracht, jobs, logError, mailman, path, require, podMap: __dirname });
+const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailOpdracht, intakeProces, logError, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtInfo } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),

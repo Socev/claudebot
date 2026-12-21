@@ -255,3 +255,31 @@ test('gelijktijdig (Codex ronde 2 ZOU 1): een tik terwijl de start van een knop 
   assert.strictEqual(u.j.opdracht.status, 'loopt');
   assert.strictEqual(starts.length, 2);
 });
+
+test('wv4942: Doktersmaten is een eigen postvak: zelfde draad-id, eigen opdracht; geen Naar Facturen/Brain; de ronde alleen daar', async function () {
+  const o = opzet(), paar = await sleutelpaar(), roepen = [];
+  const ronde = { ronde: function () { return { ok: true, bekend: true, lijst: [], overig: [], weg: [], verzonden: [], versturen: { aan: false } }; }, aantal: function () { return 3; },
+    overslaan: function (i, w) { roepen.push(['overslaan', i, w]); return { status: 200, j: { ok: true } }; }, terug: function (l) { roepen.push(['terug', l]); return { status: 200, j: { ok: true, terug: 0 } }; },
+    stuur: function (l) { roepen.push(['stuur', l]); return { status: 409, j: { ok: false, uit: true, fout: 'Versturen staat nog niet aan.' } }; },
+    draadRegel: function () { return { aantal: 3, regels: [] }; }, feiten: function (pv) { roepen.push(['feiten', pv]); return { betaald: null, geen_document: pv === 'doktersmaten', bezig: false }; } };
+  const kern = GE.maak({ dir: fs.mkdtempSync(path.join(tmp, 'dm-')), prive: PRIVE, ronde, io: { sleutel: sleutelDeel.appSleutelLees, check: sleutelDeel.appBindingCheck,
+    gelijk: function (a, b) { return a === b; }, beschrijf: function () { return 'x'; }, laag: function () { return { laag: 'jij', reden: 'vraagt_actie' }; }, laatste: function () { return BERICHT; },
+    conceptOpen: function (l) { return new Set(l); }, naar: function () { roepen.push(['naar']); return { status: 200, j: { ok: true } }; }, knop: function (x) { return o.opdracht.knop(x); }, stand: function (d, pv) { return o.opdracht.stand(d, pv); } } });
+  const x = { ext: kern }, id = await koppel(x, paar), DM = GE.DOKTERSMATEN;
+  const d = await roep(x, paar, 'draad', { ext: id, account: DM, draad: DRAAD });
+  assert.strictEqual(d.j.postvak, 'doktersmaten'); assert.strictEqual(d.j.socev, null, 'geen regel van een privé-draad met hetzelfde id'); assert.strictEqual(d.j.concept, false);
+  assert.deepStrictEqual(d.j.knoppen, ['antwoord', 'zoekuit', 'todo', 'vraag']); assert.strictEqual(d.j.geen_document, true); assert.strictEqual(d.j.exact.aantal, 3);
+  const p = await roep(x, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD });
+  assert.strictEqual(p.j.postvak, 'prive'); assert.ok(p.j.socev); assert.strictEqual(p.j.exact, null); assert.strictEqual(p.j.geen_document, false);
+  await roep(x, paar, 'doe', { ext: id, account: DM, draad: DRAAD, knop: 'todo' });
+  assert.strictEqual((await roep(x, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).j.opdrachten.length, 0);
+  assert.strictEqual((await roep(x, paar, 'draad', { ext: id, account: DM, draad: DRAAD })).j.opdrachten.length, 1);
+  for (const k of ['facturen', 'brain']) assert.strictEqual((await roep(x, paar, 'doe', { ext: id, account: DM, draad: DRAAD, knop: k })).status, 400);
+  assert.ok(!roepen.some(function (r) { return r[0] === 'naar'; }));
+  assert.strictEqual((await roep(x, paar, 'merkjes', { ext: id, account: DM, draden: [DRAAD] })).j.ronde, 3);
+  const m = await roep(x, paar, 'merkjes', { ext: id, account: PRIVE, draden: [DRAAD] }); assert.strictEqual(m.j.ronde, undefined);
+  for (const s of GE.RONDE_SOORTEN) assert.strictEqual((await roep(x, paar, s, { ext: id, account: PRIVE, id: DRAAD, stukken: [], ids: [] })).status, 400, s + ' in privé');
+  assert.strictEqual((await roep(x, paar, 'ronde', { ext: id, account: 'iemand@praktijk.example' })).j.bekend, false);
+  const s = await roep(x, paar, 'stuur', { ext: id, account: DM, stukken: [{ id: DRAAD, doel: 'inkoop', kies: [0] }] });
+  assert.strictEqual(s.status, 409); assert.strictEqual(s.j.uit, true); assert.ok(s.j.ronde);
+});

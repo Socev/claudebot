@@ -171,6 +171,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'reisstand Gambia bij', bron: 'server-delen/gambia.js rolPrimair' },
   { id: 'gmail-opdracht', klokken: ['server-delen/gmail-labels.js:rolPrimair'], naam: 'Socev-labels in Gmail (opdrachten uitvoeren)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 2 min',
     model: 'geen', hartslag: [], uitkomst: 'labels in Gmail zoals Socev ze zette', bron: 'server-delen/gmail-labels.js rolPrimair' },
+  { id: 'gmail-ronde', klokken: ['server-delen/gmail-extensie.js:gmailRondeTik', 'server-delen/gmail-extensie.js:gmailRondeStuurTik'], naam: 'Doktersmaten-ronde (facturen voor Exact klaarzetten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; versturen elke minuut (staat uit)',
+    model: 'geen', hartslag: [], uitkomst: 'lijst in Socev in Gmail bij Doktersmaten', bron: 'server-delen/gmail-extensie.js gmailRondeTik' },
   { id: 'aix-ronde', klokken: ['server-delen/ideeenbeurs.js:rolPrimair'], naam: 'Ideeënbeurs → AIX (uur- en weekronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elk uur; weekronde zondag vanaf 11:00',
     model: 'geen', hartslag: [], uitkomst: 'AIX-ronde; box-rij', bron: 'server-delen/ideeenbeurs.js rolPrimair' },
   { id: 'intake-tik', klokken: ['server-delen/intake-facturen.js:intakeTik'], naam: 'OVIS Intake (router: wat de Facturen-app wil weten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min (eerste na 2 min)',
@@ -285,6 +287,7 @@ const OVERIG = [
   {"n8n": "QsoEDYT0T6yra1iK", "naam": "Injectielabel (pod)", "soort": "luik"},
   {"n8n": "Z0OxkHC6vk3WCCHA", "naam": "Kluisluik (webhook)", "soort": "luik", "bewust_uit": true},   // wv4122: uit sinds 26-11-2026, geen aanroeper (David Ja op besluitenpagina nr 73); dubbel met Secret-invoerluik
   {"n8n": "ruUxLjRmYxgM8jzp", "naam": "Mailconcept naar Gmail", "soort": "luik"},
+  {"n8n": "TZlV4BnfGZTe3ZlZ", "naam": "Doktersmaten naar Exact", "soort": "luik"},   // wv4942: webhook van de pod (Doktersmaten-ronde); inactief tot Davids Ja op de registerrij doktersmaten-ronde
   {"n8n": "4k8ImfVcA6FC96EF", "naam": "Mailconcept doktersmaten", "soort": "luik"},   // wv4617: webhook van de pod (wv4108/wv4314, aan sinds 1-12-2026)
   {"n8n": "gpBkDT6SAl9TCXxM", "naam": "Mailconcept vervangen", "soort": "luik"},   // wv4617: webhook van de pod (wv4300, aan sinds 1-12-2026)
   {"n8n": "u2XdwcstzRuzb0nC", "naam": "OCR-gateway (DeepSeek) v2 (serieel)", "soort": "luik"},

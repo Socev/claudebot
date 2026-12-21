@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, logError, mailman, path, rolPrimair, schrijfLog } = S;
+  const { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, jobs, logError, mailman, path, rolPrimair, schrijfLog } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, nu
 // ── wv4105 (besluitenpagina nr 162 = 2C62): Socev-labels in Gmail. Logica en waarom in gmail-opdracht.js; ontwerp + Codex-ontwerpreview:
 // mk-scripts/wv4105/ontwerp.md. Hier de koppeling: het lees-luik (alleen mail_zoeken), POST /agent op deze pod (vaste socev:-labels, chat 40687,
@@ -12,14 +12,14 @@ module.exports = function maak(S) {
 // /opt/data/gmail-opdracht/stand.json {"aan": false} = uit (ontbreekt = aan). De pod schrijft niets in Gmail; het label eraf na afloop gaat via
 // MailMan (wv4283, soort opdracht_weg, aan zodra labelset2["gmail:david"].ids de drie Socev-labels kent).
 const GMAIL_OPDRACHT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring'];   // wv4720: + vaste kring (B4d)
+const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring', 'socev: Vraag uit Gmail'];   // wv4720: + vaste kring (B4d)
 function gmailOpdrachtAan() {
   try { const j = JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'stand.json'), 'utf8')); return !(j && j.aan === false); }
   catch (e) { return !(e && e.code !== 'ENOENT'); }   // ontbreekt = aan; onleesbaar = uit (dicht)
 }
 // Staat er in het conceptregister (01_Ontwikkeling/0b-werkmap/conceptregister.jsonl, regel van de skill mailconcept-aanmaken) een concept in
 // deze draad van na `sinds`? Leest alleen het staartstuk (256 kB).
-function gmailOpdrachtConceptNa(draad, sinds) {
+function gmailOpdrachtConceptNa(draad, sinds, postvak) {   // wv4942: een Doktersmaten-draad telt alleen met postvak doktersmaten in de regel
   const f = path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl');
   let fd = null;
   try {
@@ -30,10 +30,19 @@ function gmailOpdrachtConceptNa(draad, sinds) {
     return buf.toString('utf8').split('\n').some(function (r) {
       if (r.indexOf(draad) < 0) return false;
       let j = null; try { j = JSON.parse(r); } catch (e) { return false; }
-      return j && j.thread_id === draad && Date.parse(j.aangemaakt) >= grens;
+      return j && j.thread_id === draad && (String(j.postvak || '') === 'doktersmaten') === (postvak === 'doktersmaten') && Date.parse(j.aangemaakt) >= grens;
     });
   } catch (e) { return false; }
   finally { if (fd != null) try { fs.closeSync(fd); } catch (e) {} }
+}
+// wv4942: het rapport van de agent voor het Socev-paneel (stond in 0.1 wel klaar maar was nergens aangesloten: het paneel kreeg nooit een antwoord)
+function gmailUitkomst(job) {
+  const j = jobs && jobs[job];
+  const r = j && j.result;
+  if (!r) return null;
+  if (typeof r.output === 'string' && r.output) return r.output;
+  if (r.output_file) { try { return fs.readFileSync(r.output_file, 'utf8').slice(0, 8000); } catch (e) { return null; } }
+  return null;
 }
 const gmailOpdracht = (function () {
   const p = path.join(__dirname, 'gmail-opdracht.js');
@@ -44,11 +53,15 @@ const gmailOpdracht = (function () {
         aan: gmailOpdrachtAan,
         luik: function (body) { return appAgendaApi(body, { timeoutMs: 20000 }); },
         grondwet: function () { return typeof autoGrondwet === 'function' ? autoGrondwet() : null; },
-        jev: function (draad) { const z = mailman && typeof mailman.voorwerkBron === 'function' ? mailman.voorwerkBron({ draad: draad }) : []; return z && z[0] && z[0].jev || null; },
+        // wv4942: berichten en Jev-injectiescore van een Doktersmaten-draad uit het MailMan-logboek
+        berichten: function (draad, pv) { return pv === 'doktersmaten' && mailman && typeof mailman.postvakBerichten === 'function' ? mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }) : []; },
+        jev: function (draad, pv) { if (pv === 'doktersmaten') { const l = mailman && typeof mailman.postvakBerichten === 'function' ? mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }) : []; return { injectie: l.reduce(function (n, b) { return Math.max(n, b.injectie || 0); }, 0), aan_ai: 0 }; }
+          const z = mailman && typeof mailman.voorwerkBron === 'function' ? mailman.voorwerkBron({ draad: draad }) : []; return z && z[0] && z[0].jev || null; },
         // wv4720 (systeemreview B4d): vaste kring. kring.json {aan, sinds, adressen {adres: rol}} (ontbreekt/onleesbaar = uit); bron = MailMan-zaken
         kring: function () { try { return JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'kring.json'), 'utf8')); } catch (e) { return null; } },
         kringBron: function (d) { return mailman && typeof mailman.kringBron === 'function' ? mailman.kringBron(d) : null; },
         conceptNa: gmailOpdrachtConceptNa,
+        uitkomst: gmailUitkomst,
         agentStand: function (job) {
           const a = S.agentsReg && S.agentsReg[job];
           if (!a) return null;
