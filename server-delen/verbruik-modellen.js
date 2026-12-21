@@ -18,9 +18,13 @@ const APP_RUNTIME_NAAM = { claude: 'Claude (Anthropic)', codex: 'Codex (OpenAI)'
 // Elk model hieronder gaf op 8-10-2026 op deze pod een geslaagde proefbeurt (wv138: /run met model, antwoord "OK").
 const APP_MODEL_KEUZES = {
   claude: [
-    { id: 'claude-opus-5-5', naam: 'Opus 5.5', noot: 'het dagelijkse brein' },
+    // 21-12-2026 (David app 21:37 "Opus 5.6 is uit! Zorg dat wij het kunnen gebruiken"): proefbeurt claude-opus-5-6 via /run (account 1)
+    // en /agent (account 2), claude-sonnet-5-6 via /agent, elk "OK <id>"; standaardbrein sindsdien Opus 5.6 (runtime.json).
+    { id: 'claude-opus-5-6', naam: 'Opus 5.6', noot: 'het dagelijkse brein' },
     { id: 'claude-fable-5-2', naam: 'Fable 5.2', noot: 'zwaarst; voor moeilijk werk' },   // wv4837: proefbeurt via /agent 15-12
-    { id: 'claude-sonnet-5-5', naam: 'Sonnet 5.5', noot: 'sneller en lichter' },
+    { id: 'claude-sonnet-5-6', naam: 'Sonnet 5.6', noot: 'sneller en lichter' },
+    { id: 'claude-opus-5-5', naam: 'Opus 5.5', noot: 'vorige versie' },
+    { id: 'claude-sonnet-5-5', naam: 'Sonnet 5.5', noot: 'vorige versie' },
     { id: 'claude-haiku-5-5', naam: 'Haiku 5.5', noot: 'snelst; alleen licht werk' },        // wv4837: proefbeurt via /agent 15-12
     { id: 'claude-fable-5-1', naam: 'Fable 5.1', noot: 'vorige versie' },                    // antwoordde 15-12 nog; blijft kiesbaar
     { id: 'claude-haiku-4-5-20251001', naam: 'Haiku 4.5', noot: 'vorige versie' },

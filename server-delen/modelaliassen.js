@@ -28,7 +28,10 @@ const MODEL_ALIASSEN = {
   // Opus 5.5 (22-9-2026): $4/$20 in plaats van $5/$25, ~40% goedkoper te draaien en ruim 30%
   // sneller dan Opus 5, en volgens Anthropic terughoudender met moeilijk terug te draaien
   // handelingen. Vereist Claude Code >= 2.1.280; het image dat die CLI meebrengt is die van 22-9.
-  opus55: 'claude-opus-5-5'
+  opus55: 'claude-opus-5-5',
+  // 21-12-2026: Opus 5.6 en Sonnet 5.6 ($4/$20 en $2/$10; denken staat altijd aan, uitzetten geeft een fout); proefbeurt op deze pod geslaagd.
+  opus56: 'claude-opus-5-6',
+  sonnet56: 'claude-sonnet-5-6'
 };
 // Modelkeuze op ÉÉN plek (review podcode 23-9-2026). Geeft { runtime, model } terug, of null als de naam
 // niet te plaatsen is. runtime is null als de naam niets over de runtime zegt (leeg = de standaard).
