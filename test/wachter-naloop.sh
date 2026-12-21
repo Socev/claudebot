@@ -73,7 +73,7 @@ t('bericht: registerstap staat in de opdracht', /concepthulp\.py register --conc
     && M.geenKaartNodig('correspondentie', { bevinding: 'Proefgesprek opstarten. Intern, laag belang, log' })
     && !M.geenKaartNodig('correspondentie', { bevinding: 'Proef: laag belang. \u2016 Weging: nu dringend, deadline vrijdag.' })
     && !M.geenKaartNodig('correspondentie', { bevinding: 'Proef laag belang \u2016 10-12 David (app): Ik stuur een herinnering [t:abc]' })
-    && !M.geenKaartNodig('correspondentie', { bevinding: 'Antwoord is nodig vóór 1-1.' }) && !M.geenKaartNodig('actie', { bevinding: 'laag belang' }));
+    && !M.geenKaartNodig('correspondentie', { bevinding: 'Antwoord is nodig vóór 1-1.' }) && !M.geenKaartNodig('correspondentie', { bevinding: 'Geen reactie, antwoord strikt nodig vóór 1-1.' }) && M.geenKaartNodig('correspondentie', { bevinding: 'Proefweging: antwoord niet strikt nodig.' }) && !M.geenKaartNodig('actie', { bevinding: 'laag belang' }));
   t('wv4929 kort: woordgrens, …', M.kort('Proefmanagers Proefdorp-maten (Proefkamp, Lange Proefgeer)', 40) === 'Proefmanagers Proefdorp-maten\u2026' && M.kort('kort', 40) === 'kort', M.kort('Proefmanagers Proefdorp-maten (Proefkamp, Lange Proefgeer)', 40));
 
   // ── met io ──

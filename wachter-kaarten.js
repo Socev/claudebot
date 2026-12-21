@@ -68,7 +68,7 @@ const VERBODEN_RE = /(https?:\/\/|\[\[|\]\]|\/opt\/|\/app\/|\bwv\d{2,}\b)/i;
 // over?"): de mailkaart linkt naar de Mail-App op die draad (privé-Gmail; de app opent hem zelf, ook op de telefoon), noemt onderwerp, datum en
 // ontvanger, telt "sinds" vanaf verzonden_op, en een rij waarvan de laatste weging zegt "geen antwoord (strikt) nodig"/"laag belang" krijgt geen kaart.
 const MAIL_APP_DRAAD = 'https://app.socev.dev/mail#map=alle&draad=';
-const GEEN_NODIG_RE = /\blaag belang\b|\b(geen|niet)\b[^.;\u2016|]{0,30}\bstrikt nodig\b|\bgeen (mail-?)?antwoord nodig\b/i;
+const GEEN_NODIG_RE = /\blaag belang\b|\bgeen (mail-?)?antwoord (strikt )?nodig\b|\b(mail-?)?antwoord (is )?niet strikt nodig\b/i;   // ontkenning direct bij het antwoord (Codex r1 ZOU 1)
 
 // ── puur ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function schoon(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
