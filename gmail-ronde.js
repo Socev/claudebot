@@ -318,7 +318,7 @@ function maak(o) {
     return n;
   }
   function facturenRijen() {
-    const uit = { sha: new Map(), nr: new Map() };
+    const uit = { sha: new Map(), nr: new Map(), paar: new Map() };
     try {
       const f = io.facturen();
       if (!f) return uit;
@@ -327,6 +327,8 @@ function maak(o) {
         uit.sha.set(r.sha256, r);
         const n = bewijsNummer(r.nummer);
         if (n) uit.nr.set(n, r);
+        const ruw = kern.normNummer(r.nummer);   // ook een nummer dat op een datum lijkt (20261225), maar dan alleen samen met hetzelfde bedrag
+        if (ruw && ruw.length >= 3 && r.incl != null) uit.paar.set(ruw + ' ' + r.incl, r);
       }
     } catch (e) { fout('gmail-ronde', e); }
     return uit;
@@ -380,6 +382,7 @@ function maak(o) {
         let f = null;
         for (const s of r.st) if (s.sha && fac.sha.has(s.sha)) f = fac.sha.get(s.sha);
         if (!f) for (const n of nrs) { const y = fac.nr.get(n); if (y && (n.length >= 8 || fst.some(function (s) { return s.incl != null && s.incl === y.incl; }))) f = y; }
+        if (!f) for (const s of fst) if (s.nummer && s.incl != null) f = f || fac.paar.get(kern.normNummer(s.nummer) + ' ' + s.incl) || null;
         if (f) zeg('facturen', 'Deze factuur ' + (FACTUREN_STATUS[f.status] || 'staat al in Facturen') + '.');
         const dp = isEigen(r.afzender) ? null : disp.get(hoofdDomein(r.afzender));
         if (dp) zeg('dispuut', 'Er loopt een geschil met deze leverancier (mail van ' + dagKort(dp.tijd) + ').');

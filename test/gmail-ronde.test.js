@@ -93,6 +93,12 @@ test('waarschuwingen: zelfde nummer al weg, al in Facturen, geschil, ZorgMail; o
   await o.lees();
   const r = o.m.ronde(), code = function (n) { return vind(r, n).waar.map(function (w) { return w.code; }).join(','); };
   assert.strictEqual(code(3), 'al_door'); assert.strictEqual(code(5), 'facturen'); assert.strictEqual(code(6), 'dispuut'); assert.strictEqual(code(8), 'zorgmail');
+  // een nummer dat op een datum lijkt telt alleen samen met het bedrag
+  o.s.in(11, 'w@waarnemer.example', 'Waarneming 15 dec', 6); o.s.in(12, 'w@waarnemer.example', 'Waarneming 16 dec', 6);
+  o.s.stukken[id(11)] = [['w.pdf', PDF_IN.replace('LV-2026-0815', '20261225')]]; o.s.stukken[id(12)] = [['w.pdf', PDF_IN.replace('LV-2026-0815', '20261225').replace('121,00', '130,00')]];
+  o.fdb.exec("INSERT INTO document VALUES ('d2', 'y'); INSERT INTO factuur VALUES ('20261225', 12100, 'concept_klaar', 'W', '', 'd2', 'groenhouten', NULL)");
+  o.s.nu += 120000; await o.lees(); const r2 = o.m.ronde();
+  assert.deepStrictEqual([11, 12].map(function (n) { return vind(r2, n).waar.map(function (w) { return w.code; }).join(','); }), ['facturen', '']);
   for (const n of [3, 5, 6, 8, 9]) assert.strictEqual(vind(r, n).aan, false, 'vinkje uit ' + n);
   assert.strictEqual(vind(r, 9).ouder, true); assert.strictEqual(vind(r, 8).kan, false);
   // David hangt de pdf aan de mail met de toegangscode en stuurt die door: de ZorgMail-melding is dan klaar
