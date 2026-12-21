@@ -214,7 +214,45 @@ function doorVan(m, dag) {
       else open.delete(t);
     });
   });
-  return doorSorteer(Array.from(open.values())).map(function (x) { return { tekst: x.tekst, sinds: x.sinds }; });
+  return doorSorteer(Array.from(open.values())).filter(function (x) { return !voorbij(x.tekst, dag); })
+    .map(function (x) { return { tekst: x.tekst, sinds: x.sinds }; });
+}
+// wv4938 (David 21-12-2026 over "Reserveer de tafel voor Cynthia's verjaardagsdiner zo 20-12": "Reserveer voor gister een tafel" — je
+// moet zulke lijsten pro-actiever doorwerken): een doorgeschoven punt dat bij een moment hoort dat al voorbij is, schuift niet meer door.
+// Vaste code, bewust smal: alle datums in de tekst liggen vóór dag, er staat een moment-woord in (diner, reis, afspraak, reserveren …),
+// geen geld- of termijnwoord, en geen datum staat direct na een termijn- of herkomstwoord (vóór, uiterlijk, t/m, van, sinds, mailde …).
+// Een verstreken termijn (betalen, indienen, antwoorden vóór een datum) blijft dus staan; twijfel = blijft staan.
+const VB_DATUM_RE = /(^|[^\d\/-])(?:(?:ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\.?\s+)?(\d{1,2})-(\d{1,2})(?:-(\d{4}))?(?![\d\/-])|(^|[^\d])(?:(?:ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\.?\s+)?(\d{4})-(\d{2})-(\d{2})(?![\d])/gi;
+const VB_MOMENT = /reserv|tafel|diner|etentje|lunch|ontbijt|feest|verjaardag|jarig|borrel|uitje|reis|vakantie|weekend|vertrek|vlucht|trein|hotel|afspraak|bezoek|wedstrijd|voorstelling|concert|kerst|oud ?en ?nieuw|meenemen|neem\b.*\bmee|cadeau|kaartjes|tickets|bruiloft|uitvaart|webinar|scholing|cursus|vergadering|overleg|bijeenkomst|kerstmarkt|excursie|optreden/i;
+const VB_HOUD = /betal|factu|€|bedrag|belasting|aangifte|premie|incasso|overmak|declar|salaris|loon|pensioen|termijn|deadline|uiterlijk|uiterst|verloopt|verlopen|verstreken|achterstal|te laat|aanmaning|herinnering|opzeg|indien|inlever|rooster|dienst|waarne|personeel|medewerker|contract|sollicit|verzuim|ziek|restitu|terugbeta|terugvorder|terugkrijg|annule|claim|retour|klacht|schade|verzeker/i;   // Codex r2 MOET 2: diensten en personeel nooit
+const VB_VOOR = /(vóór|voor|uiterlijk|uiterst|deadline|termijn|t\/m|tot en met|tot|vanaf|sinds|van|d\.d\.|per|na|mailde|belde|appte|stuurde|schreef|vroeg|kwam|ontvangen|gemaild|gebeld|gestuurd|binnen)\s*[:,]?\s*$/i;
+const VB_TERUG = 30;
+const VB_ANDERS = /\d{1,2}[\/.]\d{1,2}|(?<![\d-])\d{1,2}-\d{1,2}-\d{2}(?![\d-])|\d{1,2}\s*(jan|feb|mrt|maart|apr|mei|jun|jul|aug|sep|okt|nov|dec)|morgen|overmorgen|volgende week|verplaatst|verschoven|uitgesteld/i;
+function voorbij(tekst, dag) {
+  const t = plat(tekst), v = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dag || ''));
+  if (!v || !t || !VB_MOMENT.test(t) || VB_HOUD.test(t)) return false;
+  if (VB_ANDERS.test(t)) return false;   // Codex r6 MOET 1: een datum in een andere schrijfwijze (22/12, 22.12, 22 december) = niet zeker
+  const nu = Date.UTC(Number(v[1]), Number(v[2]) - 1, Number(v[3]));
+  let n = 0, re = new RegExp(VB_DATUM_RE.source, 'gi'), m;
+  while ((m = re.exec(t)) !== null) {
+    const iso = !!m[6], d = Number(iso ? m[8] : m[2]), mn = Number(iso ? m[7] : m[3]), jr = iso ? Number(m[6]) : (m[4] ? Number(m[4]) : null);
+    const begin = m.index + (iso ? m[5] : m[1]).length;
+    const ervoor = t.slice(Math.max(0, begin - 24), begin);
+    if (VB_VOOR.test(ervoor)) return false;
+    if (mn < 1 || mn > 12 || d < 1 || d > 31) continue;
+    let best = null;
+    (jr ? [jr] : [Number(v[1]) - 1, Number(v[1]), Number(v[1]) + 1]).forEach(function (j) {
+      const x = Date.UTC(j, mn - 1, d);
+      if (new Date(x).getUTCDate() !== d) return;
+      const k = Math.round((x - nu) / 86400000);
+      if (best === null || Math.abs(k) < Math.abs(best)) best = k;
+    });
+    if (best === null) continue;
+    if (best >= 0) return false;
+    if (!jr && best < -VB_TERUG) return false;   // Codex r1 MOET 2: zonder jaartal (01-07 in december) is het jaar niet zeker: blijft staan
+    n++;
+  }
+  return n > 0;
 }
 // wv4868 (David 16-12-2026: "Dat hebben we al gedaan. En jij hebt al 3x beloofd dat je eea zo aanpast dat je altijd controleert wat er al
 // gedaan is."): een doorgeschoven punt kwam drie ochtenden terug onder Van gisteren, terwijl David hetzelfde actiepunt (de Actie-Bewaker
@@ -677,6 +715,6 @@ function klein(tekst, o) {
   };
 }
 
-module.exports = { STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
+module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
   AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };

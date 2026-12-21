@@ -499,3 +499,31 @@ test('wv4506: server.js — route briefing-acties alleen met de beurtpas van de 
   assert.deepStrictEqual(f, { type: 'and', filters: [{ columnName: 'week', condition: 'eq', value: true }, { columnName: 'keuze', condition: 'eq', value: null },
     { columnName: 'status', condition: 'eq', value: 'verlopen' }, { columnName: 'datum', condition: 'lt', value: '2026-12-03' }] });
 });
+test('wv4938: een doorgeschoven punt bij een voorbij moment schuift niet meer door; termijnen en herkomstdatums blijven', function () {
+  const D1 = '2026-12-14', D2 = '2026-12-21';
+  const m = { versie: 1, edities: {} }, t0 = Date.parse('2026-12-14T18:00:00Z');
+  const sl = P.editieSleutel('briefing', D1);
+  P.zetStand(m, sl, { id: 'p000000000a1', tekst: 'Reserveer de tafel voor het nepdiner zo 20-12 in Nepstad.', kern: true }, 'later', t0);
+  P.zetStand(m, sl, { id: 'p000000000a2', tekst: 'Betaal de nepfactuur van het restaurant vóór 18-12.', kern: true }, 'later', t0 + 1);
+  P.zetStand(m, sl, { id: 'p000000000a3', tekst: 'Reserveer de tafel voor het nepdiner zo 27-12.', kern: true }, 'later', t0 + 2);
+  P.zetStand(m, sl, { id: 'p000000000a4', tekst: 'Bel de nepbuurman terug over de afspraak (hij belde ma 14-12).', kern: true }, 'later', t0 + 3);
+  assert.deepStrictEqual(P.doorVan(m, '2026-12-19').length, 4);   // vóór het diner: alles staat er nog
+  assert.deepStrictEqual(P.doorVan(m, D2).map(function (x) { return x.tekst; }),
+    ['Betaal de nepfactuur van het restaurant vóór 18-12.', 'Reserveer de tafel voor het nepdiner zo 27-12.', 'Bel de nepbuurman terug over de afspraak (hij belde ma 14-12).']);
+  assert.doesNotMatch(P.correctieTekst(m, P.editieSleutel('briefing', '2026-12-20'), '2026-12-20'), /zo 20-12 in Nepstad/);
+  assert.strictEqual(P.voorbij('Neem het nepcadeau mee naar het feest op za 19-12.', D2), true);
+  assert.strictEqual(P.voorbij('Nepweekend za 19 t/m ma 21-12: tafel reserveren', D2), false);
+  assert.strictEqual(P.voorbij('Reserveer vandaag 21-12 een tafel.', D2), false);
+  assert.strictEqual(P.voorbij('Stuur de nepfoto naar de vereniging.', D2), false);
+  assert.strictEqual(P.voorbij('Nepkerstdiner 2-1 reserveren', D2), false);
+  assert.strictEqual(P.voorbij('Boek het nephotel voor de reis op 2026-12-19.', D2), true);
+  assert.strictEqual(P.voorbij('Meld je aan voor het nepwebinar van 15-12, uiterlijk 10-12.', D2), false);
+  assert.strictEqual(P.voorbij('Boek het nephotel voor de vakantie op 01-07.', D2), false);   // Codex r1 MOET 2: jaar niet zeker
+  assert.strictEqual(P.voorbij('Boek het nephotel voor de vakantie op 01-07-2026.', D2), true);
+  assert.strictEqual(P.voorbij('Bel de nepbuurman terug over de afspraak (hij belde ma 2026-12-14).', '2026-12-21'), false);   // Codex r3 MOET 2
+  assert.strictEqual(P.voorbij('Vraag restitutie voor de geannuleerde nepvlucht op 20-12-2026.', D2), false);   // Codex r5 MOET 1
+  assert.strictEqual(P.voorbij('Reserveer het nepdiner 20-12, verplaatst naar 22/12.', D2), false);   // Codex r6 MOET 1
+  assert.strictEqual(P.voorbij('Reserveer het nepdiner voor 23 december.', D2), false);
+  assert.strictEqual(P.voorbij('Reserveer het nepdiner 20-12 of 22-12-26.', D2), false);   // Codex r7
+  assert.strictEqual(P.voorbij('Controleer het neprooster voor de kerstvakantie op 20-12-2026.', D2), false);   // Codex r2 MOET 2
+});
