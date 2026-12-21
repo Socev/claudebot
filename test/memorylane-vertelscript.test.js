@@ -20,7 +20,7 @@ function nepSdk(plan, log) {
   }
   return () => ({ klasse: Nep, bron: 'nep' });
 }
-const antwoord = (script) => () => ({ model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 900 },
+const antwoord = (script) => () => ({ model: 'claude-sonnet-5-6', stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 900 },
   content: [{ type: 'text', text: JSON.stringify({ script }) }] });
 function opzet(plan) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mls-'));

@@ -174,7 +174,7 @@ zet('10_Zakelijk/Proefpraktijk/Medewerkers/Ilse Proef.md', ['# Ilse Proef', '', 
   toets('server: kwetsbaar zolang de zoektocht loopt', /if \(a\.intern_stil && \(a\.status === 'pending' \|\| a\.status === 'running'\)\) return 'stil-zoektocht'/.test(S));
   toets('server: knop aangesloten', S.indexOf('zoekSnelUitzoek.knop(p.sleutel, keuze)') > S.indexOf('zoekSnelLeer.knop(p.sleutel, keuze, d.toelichting)'));
   toets('server: kaart alleen door het sleutelmasker', /zetKaart: async function \(k\) \{\s*const m = function \(t\) \{ return appSleutelMasker\(String\(t\)\); \}/.test(S) && !/zetKaart[\s\S]{0,300}appBsnMasker/.test(S));
-  toets('server: Sonnet, smal (geen API_SECRET-omgeving: label socev:)', /ZOEK_UIT_LABEL = 'socev: Zoek het uit', ZOEK_UIT_MODEL = process\.env\.ZOEK_UIT_MODEL \|\| 'claude-sonnet-5-5'/.test(S));
+  toets('server: Sonnet, smal (geen API_SECRET-omgeving: label socev:)', /ZOEK_UIT_LABEL = 'socev: Zoek het uit', ZOEK_UIT_MODEL = process\.env\.ZOEK_UIT_MODEL \|\| 'claude-sonnet-5-6'/.test(S));
   toets('server: /health uitzoek', /uitzoek: typeof zoekSnelUitzoek !== 'undefined' && zoekSnelUitzoek \? zoekSnelUitzoek\.info\(\) : undefined/.test(S));
   toets('uitrol: zoek-snel-uitzoek.js in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bzoek-snel-uitzoek\.js\b/.test(Ut));
   // de afloop-haak zelf, geknipt uit server.js, op een nagebootste jobmap

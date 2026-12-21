@@ -24,17 +24,17 @@ const PROEF_AUTEUR = 'proef-david';
 
 const ROLLEN = {
   rekenaar: {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     taak: 'Je bent de rekenaar. Reken de vraag door: getallen, kosten, tijd, kansen, orde van grootte. Ontbreekt een getal, noem dan je aanname ' +
       'expliciet en reken ermee. Geef het getal dat het verschil maakt.',
   },
   tegenspreker: {
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     taak: 'Je bent de tegenspreker. Zoek het zwakste punt in de vraag of de voor de hand liggende keuze: wat David over het hoofd ziet, het ' +
       'sterkste argument ertegen, wat er misgaat als hij gelijk krijgt. Niet aardig zijn, wel eerlijk.',
   },
   broncontroleur: {
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     taak: 'Je bent de broncontroleur. Scheid feit van aanname: welke beweringen in de vraag (en eerdere antwoorden) zijn met een bron te staven, ' +
       'welke niet, en welke bron het zou beslechten. Je krijgt fragmenten uit Davids eigen archief; noem een fragment alleen met zijn pad, ' +
       'en zeg het als er geen passend fragment bij zit. Verzin nooit een bron.',
@@ -133,7 +133,7 @@ function maak(o) {
       const r = await o.claude(ALGEMEEN + '\n\nJe bent Socev, Davids assistent, en sluit de raad af. Lees de vier stemmen en zeg in elk veld hooguit twee ' +
         'zinnen: waar ze het over eens zijn (eens), waar ze botsen (oneens), en wat jij zou doen (zou_doen). Kies; geen "het hangt ervan af".',
         basis + '\n\nDE VIER STEMMEN (ronde ' + nr + '):\n' + uitkomst.map(function (u) { return '[' + u.van + '] ' + u.tekst; }).join('\n\n'),
-        SLOT_SCHEMA, { model: 'claude-opus-5-5', timeoutMs: 240000 });
+        SLOT_SCHEMA, { model: 'claude-opus-5-6', timeoutMs: 240000 });
       if (!r || !r.ok || !r.data) throw new Error(String(r && r.fout || 'geen antwoord').slice(0, 80));
       slot = '**Eens:** ' + kapZinnen(r.data.eens, 2, 400) + '\n\n**Oneens:** ' + kapZinnen(r.data.oneens, 2, 400) + '\n\n**Wat ik zou doen:** ' + kapZinnen(r.data.zou_doen, 2, 400) +
         (nr === 1 ? '\n\n_Reageer hieronder voor één tweede ronde._' : '');

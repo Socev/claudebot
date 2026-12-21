@@ -12,7 +12,7 @@ module.exports = function maak(S) {
 // `ANTHROPIC_MODEL=claude-sonnet-5-5 claude -p --advisor opus --output-format json` geeft in usage.iterations een
 // advisor_message (model claude-opus-5-5) en modelUsage per model; in het transcript staat per raadpleging een
 // advisor_tool_result. Alleen runtime claude; vaste lijst, een onbekende waarde wordt geweigerd (net als een onbekend model).
-const ADVISEURS = { opus: 'opus', 'claude-opus-5-5': 'claude-opus-5-5' };
+const ADVISEURS = { opus: 'opus', 'claude-opus-5-6': 'claude-opus-5-6', 'claude-opus-5-5': 'claude-opus-5-5' };
 function ontleedAdviseur(v) {
   const k = (v == null ? '' : String(v)).trim().toLowerCase();
   if (!k) return '';

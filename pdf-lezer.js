@@ -47,6 +47,9 @@ const TEKST_MIN = 40;         // tekens zonder witruimte: daaronder telt een pag
 // Prijzen per miljoen tokens (prijspagina 27-10-2026; cache_schrijven = 1,25 × invoer, de standaardregel voor de 5-minutencache). Een model
 // dat hier niet staat, rekent met de duurste regel (DUURST) en krijgt de vlag prijs_onbekend.
 const PRIJZEN = {
+  // wv4940 (prijspagina 21-12-2026): Opus/Sonnet 5.6 kosten per token hetzelfde als 5.5; de 5.5-regels blijven voor terugval en oude regels.
+  'claude-sonnet-5-6': { in: 2, uit: 10, cache_lezen: 0.10, cache_schrijven: 2.5, batch_in: 1, batch_uit: 5 },
+  'claude-opus-5-6': { in: 4, uit: 20, cache_lezen: 0.20, cache_schrijven: 5, batch_in: 2, batch_uit: 10 },
   'claude-sonnet-5-5': { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5, batch_in: 1, batch_uit: 5 },   // cache: prijspagina 0,10, skilltabel 0,20 → de hoogste
   'claude-haiku-5-5': { in: 0.10, uit: 0.50, cache_lezen: 0.01, cache_schrijven: 0.125, batch_in: 0.05, batch_uit: 0.25,
     lang: { drempel: 100000, in: 0.50, uit: 2.50, cache_lezen: 0.05, cache_schrijven: 0.625, batch_in: 0.25, batch_uit: 1.25 } },
@@ -57,7 +60,7 @@ const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5, batch_i
 const STANDAARD = {
   aan: false,                 // hoofdschakelaar (instelling pdf-lezer.json); uit = elke aanroep valt terug op de lokale lezer
   schaduw: false,             // schaduw naast koerier en router (alleen loggen)
-  model: 'claude-sonnet-5-5',
+  model: 'claude-sonnet-5-6',
   effort: 'low',
   grens_maand_usd: 80,
   grens_dag_usd: 10,
@@ -374,10 +377,11 @@ function maak(o) {
     if (!msg) return { ok: false, terugval: 'geen_antwoord' };
     if (msg.stop_reason === 'refusal') return { ok: false, terugval: 'weigering' };
     if (msg.stop_reason === 'max_tokens') return { ok: false, terugval: 'afgekapt' };
+    if (msg.stop_reason === 'schema_enforcement_failed') return { ok: false, terugval: 'schema' };   // wv4940: nieuw bij de 5.6-modellen
     const blokken = Array.isArray(msg.content) ? msg.content : [];
     let start = 0;
     blokken.forEach(function (b, n) { if (b && b.type === 'fallback') start = n + 1; });
-    const tekst = blokken.slice(start).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+    const tekst = blokken.slice(start).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).pop() || '';   // wv4940: 5.6 kan een onaf JSON-blok vooraf geven; het laatste tekstblok telt
     let r;
     try { r = leegNaarNull(JSON.parse(tekst)); } catch (e) { return { ok: false, terugval: 'schema' }; }
     if (!isObj(r) || !isObj(r.factuur) || !isObj(r.geadresseerde) || typeof r.soort_stuk !== 'string') return { ok: false, terugval: 'schema' };

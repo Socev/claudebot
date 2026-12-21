@@ -17,7 +17,7 @@ function nepSdk(antwoorden, log) {
         return { finalMessage: async function () {
           if (a instanceof Error) throw a;
           const j = typeof a === 'function' ? a(p) : a;
-          return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 }, content: [{ type: 'text', text: JSON.stringify(j) }] };
+          return { model: 'claude-sonnet-5-6', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 }, content: [{ type: 'text', text: JSON.stringify(j) }] };
         } };
       } } };
     } };
@@ -63,7 +63,7 @@ test('voorstel: wijziging toegepast, uitleg, eur, niets geschreven', async () =>
   const tekst = log[0].messages[0].content[0].text, tok = /^TOKEN = ([0-9a-f]{12})/.exec(tekst)[1];
   assert.ok(tekst.includes('<pagina-' + tok + '>') && tekst.includes('<zin-' + tok + '>'));
   assert.strictEqual(log[0].tools, undefined);
-  assert.strictEqual(log[0].model, 'claude-sonnet-5-5');
+  assert.strictEqual(log[0].model, 'claude-sonnet-5-6');
 });
 
 test('voorstel: let_op bij een bedrag dat niet gevraagd werd', async () => {
@@ -132,7 +132,7 @@ test('werkbestand: alleen markdown, versie van het werkbestand', async () => {
 test('één tegelijk en daggrens', async () => {
   let los;
   const wacht = new Promise((k) => { los = k; });
-  const m = M.maak({ sleutel: async () => 'nep', sdk: () => ({ klasse: function () { this.beta = { messages: { stream: () => ({ finalMessage: async () => { await wacht; return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: JSON.stringify({ kan: false, uitleg: 'x', wijzigingen: [] }) }] }; } }) } }; } }) });
+  const m = M.maak({ sleutel: async () => 'nep', sdk: () => ({ klasse: function () { this.beta = { messages: { stream: () => ({ finalMessage: async () => { await wacht; return { model: 'claude-sonnet-5-6', stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: JSON.stringify({ kan: false, uitleg: 'x', wijzigingen: [] }) }] }; } }) } }; } }) });
   const a = m.voorstel({ tekst: PAGINA, zin: 'doe iets' });
   await new Promise((k) => setImmediate(k));
   const b = await m.voorstel({ tekst: PAGINA, zin: 'doe iets' });

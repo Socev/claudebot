@@ -308,7 +308,7 @@ function maak(o) {
       kans_eigen: s.kans_eigen, effect_ja: s.effect_ja, effect_nee: s.effect_nee, ingeprijsd: s.ingeprijsd, ingeprijsd_hoe: s.ingeprijsd_hoe, ingeprijsd_reden: s.ingeprijsd_reden,
       poly_id: s.poly ? s.poly.id : null, poly_vraag: s.poly ? s.poly.vraag : null, poly_kant: s.poly ? s.poly.kant : null, poly_eind: s.poly ? s.poly.eind : null, poly_slug: s.poly ? s.poly.slug : null,
       koers_vast: s.koers_vast == null ? null : s.koers_vast, koersreactie: s.koersreactie == null ? null : Math.round(s.koersreactie * 10000) / 10000,
-      bronnen: JSON.stringify(s.bronnen), zoek: JSON.stringify(s.zoek || []), waarom: s.waarom, belang_label: s.belang_label, model: 'claude-sonnet-5-5', regels_sha: CFG_SHA,
+      bronnen: JSON.stringify(s.bronnen), zoek: JSON.stringify(s.zoek || []), waarom: s.waarom, belang_label: s.belang_label, model: 'claude-sonnet-5-6', regels_sha: CFG_SHA,
       vorige_hash: vorige ? vorige.hash : null };
     rij.hash = I.hashVan(rij);
     const kol = Object.keys(rij);

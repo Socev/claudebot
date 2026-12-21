@@ -412,7 +412,7 @@ test('wv2484 als verhaal vertellen: script via Claude (alleen op de tik), gecach
   const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(400, 1)]);
   const nf = async (u, x) => { teksten.push(JSON.parse(x.body).text); return { ok: true, status: 200, headers: { get: () => null }, text: async () => '', arrayBuffer: async () => Uint8Array.from(MP3).buffer }; };
   let antw = '[thoughtful] Proefkamp Vuur.\n\n[softly] Socev las het voor bij het kampvuur in Proefdorp… [laughs]';
-  class Nep { constructor() { this.beta = { messages: { stream: (p) => ({ finalMessage: async () => { vragen.push(p); return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn',
+  class Nep { constructor() { this.beta = { messages: { stream: (p) => ({ finalMessage: async () => { vragen.push(p); return { model: 'claude-sonnet-5-6', stop_reason: 'end_turn',
     usage: { input_tokens: 800, output_tokens: 300 }, content: [{ type: 'text', text: JSON.stringify({ script: antw }) }] }; } }) } }; } }
   const o = omgeving({ eleven: { sleutel: async () => 'nep', routerUrl: 'https://router.proef', fetch: nf }, claude: { sleutel: async () => 'nep-claude', sdk: () => ({ klasse: Nep }) } });
   const wacht = async (hid) => { for (let i = 0; i < 200 && o.ml.detail(hid).body.herinnering.verteller_verhaal.stand === 'bezig'; i++) await new Promise((r) => setTimeout(r, 5)); };
@@ -485,7 +485,7 @@ test('wv2522 automatisch vertellen: zonder tik bij een ingesproken verhaal; niet
     return { ok: true, status: 200, headers: { get: () => null }, text: async () => '', arrayBuffer: async () => Uint8Array.from(MP3).buffer }; };
   class Nep { constructor() { this.beta = { messages: { stream: (p) => ({ finalMessage: async () => { vragen.push(p); const v = p.messages[0].content[0].text;
     const m = /<verhaal>\n([\s\S]*?)\n<\/verhaal>/.exec(v);
-    return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 800, output_tokens: 300 }, content: [{ type: 'text', text: JSON.stringify({ script: '[softly] ' + (m ? m[1] : '') }) }] }; } }) } }; } }
+    return { model: 'claude-sonnet-5-6', stop_reason: 'end_turn', usage: { input_tokens: 800, output_tokens: 300 }, content: [{ type: 'text', text: JSON.stringify({ script: '[softly] ' + (m ? m[1] : '') }) }] }; } }) } }; } }
   const o = omgeving({ box: (t) => boxen.push(t), eleven: { sleutel: async () => 'nep', routerUrl: 'https://router.proef', fetch: nf }, claude: { sleutel: async () => 'nep-claude', sdk: () => ({ klasse: Nep }) } });
   const stil = async () => { for (let i = 0; i < 400 && o.ml.info().verteller.bezig; i++) await new Promise((r) => setTimeout(r, 5)); };
   const ronde = async () => { o.klok.t += 3 * 60000; await o.ml.tik(); await stil(); };

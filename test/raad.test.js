@@ -76,7 +76,7 @@ function vanIn(f, id) { return f.berichten.filter(function (b) { return b.draad_
   let v = vanIn(f, id);
   toets('3 vijf berichten onder eigen naam', JSON.stringify(v) === JSON.stringify(['david', 'rekenaar', 'tegenspreker', 'broncontroleur', 'gpt', 'socev']), JSON.stringify(v));
   toets('3b elke stem ≤ 5 zinnen', f.berichten.filter(function (b) { return b.van === 'rekenaar'; })[0].tekst === 'Een. Twee. Drie. Vier. Vijf.');
-  toets('3c modellen per rol', m.aanroepen.claude.map(function (c) { return c.model; }).sort().join(',') === 'claude-opus-5-5,claude-opus-5-5,claude-sonnet-5-5,claude-sonnet-5-5');
+  toets('3c modellen per rol', m.aanroepen.claude.map(function (c) { return c.model; }).sort().join(',') === 'claude-opus-5-6,claude-opus-5-6,claude-sonnet-5-6,claude-sonnet-5-6');
   toets('3d vaultfragment alleen bij broncontroleur', m.aanroepen.claude.filter(function (c) { return /verzonnen fragment/.test(c.inv); }).length === 1 && !/verzonnen fragment/.test(m.aanroepen.openai[0].invoer));
   toets('3e socev slot met eens/oneens/zou doen', /\*\*Eens:\*\*[\s\S]*\*\*Oneens:\*\*[\s\S]*\*\*Wat ik zou doen:\*\*/.test(f.berichten[f.berichten.length - 1].tekst));
   toets('3f openai-afnemer raadzaal', m.aanroepen.openai[0].afnemer === 'raadzaal');

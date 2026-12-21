@@ -10,7 +10,7 @@
  * VORM.
  *  - voorstel({ tekst, zin }) → { ok, na, uitleg, eur, n } | { ok: false, status, fout, eur }. tekst = de body van de pagina zonder frontmatter
  *    (de route leest hem zelf op de pod, nooit uit de app); er wordt hier niets geschreven of bewaard.
- *  - Eén aanroep Claude Sonnet 5.5 (Anthropic SDK, kluissleutel anthropic_api_key_pdf zoals PDF-lezer en MemoryLane-vertelscript), zonder
+ *  - Eén aanroep Claude Sonnet 5.6 (Anthropic SDK, kluissleutel anthropic_api_key_pdf zoals PDF-lezer en MemoryLane-vertelscript), zonder
  *    tools, met json_schema-uitvoer { kan, uitleg, wijzigingen: [{ oud, nieuw }] }. Pagina en zin staan als GEGEVEN tussen grenzen met een
  *    willekeurig token.
  *  - De code past de wijzigingen toe (pasToe): in volgorde, elke `oud` niet leeg en precies één keer aanwezig in de tekst zoals hij dan is.
@@ -22,12 +22,12 @@
  */
 const crypto = require('crypto');
 
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-sonnet-5-6';
 const API = 'https://api.anthropic.com';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 16000;
 const MAX_TEKST = 60000, MAX_ZIN = 500, MIN_ZIN = 3, MAX_WIJZIGINGEN = 40, MAX_UITLEG = 300, DAG_MAX = 60, TIJD_MS = 90 * 1000;
-const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.5 per miljoen (zoals memorylane-vertelscript.js)
+const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (zoals memorylane-vertelscript.js)
 const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5 };
 
 const SCHEMA = {
@@ -138,11 +138,12 @@ function maak(o) {
     const usd = kosten(msg && msg.model, msg && msg.usage);
     if (!msg || msg.stop_reason === 'refusal') return { fout: 'Claude wilde dit niet aanpassen', usd };
     if (msg.stop_reason === 'max_tokens') return { fout: 'het voorstel werd te lang', usd };
+    if (msg.stop_reason === 'schema_enforcement_failed') return { fout: 'Claude gaf geen bruikbaar voorstel', usd };   // wv4940: nieuw bij 5.6
     const blokken = Array.isArray(msg.content) ? msg.content : [];
     let start = 0;
     blokken.forEach((b, n) => { if (b && b.type === 'fallback') start = n + 1; });
     try {
-      const j = JSON.parse(blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).join(''));
+      const j = JSON.parse(blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).pop() || '');   // wv4940: laatste tekstblok
       if (!isObj(j) || typeof j.kan !== 'boolean' || typeof j.uitleg !== 'string' || !Array.isArray(j.wijzigingen)) throw new Error('schema');
       return { j, usd };
     } catch (e) { return { fout: 'Claude gaf geen bruikbaar voorstel', usd }; }

@@ -43,7 +43,7 @@ function nepSdk(staat) {
         staat.verzoeken.push(p);
         if (staat.gooi) { const e = new Error('nep'); e.status = staat.gooi; throw e; }
         const j = typeof staat.antwoord === 'function' ? staat.antwoord(p) : staat.antwoord;
-        return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 300 }, content: [{ type: 'text', text: typeof j === 'string' ? j : JSON.stringify(j) }] };
+        return { model: 'claude-sonnet-5-6', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 300 }, content: [{ type: 'text', text: typeof j === 'string' ? j : JSON.stringify(j) }] };
       } }) } }; }
     } };
   };

@@ -8,7 +8,7 @@ module.exports = function maak(S) {
   // via S.<naam> (verandert of bestaat pas later in server.js): chatSessions, nu
 // ── OVIS NZa Rechter (wv4376, 27-11-2026; David 23:07 "een druk op de knop, waarna er een evenwichtig oordeel geveld wordt, en opties als oplossingsrichting") ──
 // Bouwplan vault 01_Ontwikkeling/OVIS NZa - Rechter (bouwplan wv4376, 27-11-2026).md. Tab Rechter in Apps › NZa: de zaak naspelen als OEFENING.
-// Drie stemmen (nza-rechter.js): advocaat van de NZa en advocaat van eiser (Opus 5.5, na elkaar, elk een eigen sessie) schrijven een pleitnota uit
+// Drie stemmen (nza-rechter.js): advocaat van de NZa en advocaat van eiser (Opus 5.6, na elkaar, elk een eigen sessie) schrijven een pleitnota uit
 // het dossier; de pod controleert hun citaten met nza.py citaat; de rechter (Fable 5.2, eigen sessie) leest beide als DATA en oordeelt per geschilpunt
 // (gegrond/ongegrond/onzeker) met toetsingskader, dictum, sterk/zwak en oplossingsrichtingen. Alle drie via de loper als socev zoals OVIS NZa zelf
 // (LOPER_ZOALS; zonder loper start er niets, nooit als claude), geen lessen, sessie vóór elke ronde gewist, alleen-lezen (geen nza.py log/gat/bewaar).
@@ -24,13 +24,13 @@ const NZA_RECHTER = (function () {
   try { return require(p); } catch (e) { logError('nza-rechter', new Error('laden faalde')); return null; }
 })();
 const NZA_RECHTER_SESSIES = { 'advocaat-nza': 'ovis-nza-rechter-nza', 'advocaat-eiser': 'ovis-nza-rechter-eiser', rechter: 'ovis-nza-rechter' };
-const NZA_RECHTER_MODEL = { advocaat: (!SERVER_ECHT && process.env.NZA_RECHTER_MODEL_ADV) || 'claude-opus-5-5', rechter: (!SERVER_ECHT && process.env.NZA_RECHTER_MODEL) || 'claude-fable-5-2' };
+const NZA_RECHTER_MODEL = { advocaat: (!SERVER_ECHT && process.env.NZA_RECHTER_MODEL_ADV) || 'claude-opus-5-6', rechter: (!SERVER_ECHT && process.env.NZA_RECHTER_MODEL) || 'claude-fable-5-2' };
 const NZA_RECHTER_MS = { advocaat: 25 * 60 * 1000, rechter: 30 * 60 * 1000 };
 const NZA_RECHTER_PER_DAG = 3;
 const NZA_RECHTER_OPSLAG = NZA_RECHTER ? NZA_RECHTER.maakOpslag(serverPad('nza-rechter', process.env.NZA_RECHTER, '/opt/data/ovis-nza/rechter', serverProefDeel('nza/rechter'))) : null;
 let nzaRechterLopend = null;   // {id, start, stap, job}
 const nzaRechterTel = { gestart: 0, klaar: 0, mislukt: 0, laatste: null };
-function nzaRechterModelNaam(m) { const s = String(m || ''); return /fable-5-2/.test(s) ? 'Fable 5.2' : /opus-5-5/.test(s) ? 'Opus 5.5' : (s || 'onbekend model'); }
+function nzaRechterModelNaam(m) { const s = String(m || ''); return /fable-5-2/.test(s) ? 'Fable 5.2' : /opus-5-6/.test(s) ? 'Opus 5.6' : /opus-5-5/.test(s) ? 'Opus 5.5' : (s || 'onbekend model'); }
 function nzaRechterInfo() {
   let loper = null;
   try { loper = loperVoorRun(NZA_RECHTER_SESSIES.rechter); } catch (e) { loper = null; }

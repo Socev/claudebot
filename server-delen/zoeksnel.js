@@ -167,7 +167,7 @@ async function appZoekSnelGekozen(req, res, a, d) {
 // deze pod (vast label, Sonnet, smal, intern_stil + intern_ref), de stille afloop (processAgent/wees → zoekUitAfloop) en de knop op de kaart.
 // Opslag alleen op de pod (APP_DATA/zoek-snel-uitzoek.json, 0600); api.log en /health alleen standen, aantallen en kosten.
 const ZOEK_SNEL_UITZOEK = process.env.ZOEK_SNEL_UITZOEK || path.join(APP_DATA, 'zoek-snel-uitzoek.json');
-const ZOEK_UIT_LABEL = 'socev: Zoek het uit', ZOEK_UIT_MODEL = process.env.ZOEK_UIT_MODEL || 'claude-sonnet-5-5', ZOEK_UIT_PER_UUR = 20;
+const ZOEK_UIT_LABEL = 'socev: Zoek het uit', ZOEK_UIT_MODEL = process.env.ZOEK_UIT_MODEL || 'claude-sonnet-5-6', ZOEK_UIT_PER_UUR = 20;
 const zoekSnelUitzoek = (function () {
   const p = path.join(__dirname, 'zoek-snel-uitzoek.js');
   if (!fs.existsSync(p) || !zoekSnel || !zoekSnelLeer || typeof zoekSnel.bronAnker !== 'function') return null;

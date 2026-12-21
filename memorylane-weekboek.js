@@ -220,7 +220,7 @@ function maak(o) {
     let r = null, g = null, n = pogingen;
     while (!g && n < POGINGEN) {   // twee pogingen binnen de stap (de ochtendeditie wacht niet)
       n++;
-      r = await o.claude(SYSTEEM, invoer, SCHEMA, { model: o.model || 'claude-sonnet-5-5', effort: 'low', timeoutMs: 240000 });
+      r = await o.claude(SYSTEEM, invoer, SCHEMA, { model: o.model || 'claude-sonnet-5-6', effort: 'low', timeoutMs: 240000 });
       g = r && r.ok ? geldig(r.data, invoer) : null;
     }
     if (!g) {

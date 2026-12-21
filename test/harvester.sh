@@ -404,7 +404,7 @@ let invoer=''; process.stdin.on('data',c=>invoer+=c); process.stdin.on('end',()=
   const log = JSON.parse(fs.readFileSync(NEP_LOG, 'utf8'));
   toets('10 modelaanroep: account 2-token, prompt via stdin (niet in argv)', c.ok && c.verbruik.account === 2 && log.tok === acc2 && log.invoer === 'PROMPT met brontekst' && !log.argv.some((x) => /PROMPT/.test(x)), { c, log });
   toets('10 modelaanroep: zonder tools/MCP/sessie, Sonnet, schema', ['--restricted', '--strict-mcp-config', '--no-session-persistence', '--json-schema'].every((x) => log.argv.indexOf(x) >= 0) &&
-    log.argv[log.argv.indexOf('--tools') + 1] === '' && log.argv[log.argv.indexOf('--model') + 1] === 'claude-sonnet-5-5', log.argv);
+    log.argv[log.argv.indexOf('--tools') + 1] === '' && log.argv[log.argv.indexOf('--model') + 1] === 'claude-sonnet-5-6', log.argv);
   toets('10 modelaanroep: geen geheimen in de omgeving', log.anders.length === 0, log.anders);
   bezwaar = 'tank week vol';
   c = await S.harvesterClaude('SYS', 'P', {});

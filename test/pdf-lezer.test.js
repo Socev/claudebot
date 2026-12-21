@@ -62,9 +62,11 @@ function nepApi() {
         ev('message_start', { message: { id: 'msg_nep', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null,
           usage: { input_tokens: 5000, output_tokens: 1, cache_read_input_tokens: a.cache || 0, cache_creation_input_tokens: 0 } } });
         const tekst = a.tekst != null ? a.tekst : JSON.stringify(a.json);
-        ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-        ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: tekst } });
-        ev('content_block_stop', { index: 0 });
+        [].concat(a.vooraf == null ? [] : a.vooraf, tekst).forEach((t, index) => {   // vooraf: een onaf tekstblok vóór het antwoord (5.6)
+          ev('content_block_start', { index, content_block: { type: 'text', text: '' } });
+          ev('content_block_delta', { index, delta: { type: 'text_delta', text: t } });
+          ev('content_block_stop', { index });
+        });
         ev('message_delta', { delta: { stop_reason: a.stop || 'end_turn', stop_sequence: null }, usage: { output_tokens: 400 } });
         ev('message_stop', {});
         return s.end();
@@ -142,15 +144,15 @@ test('schema per aanroeper: overal additionalProperties false en alles required;
 });
 
 test('kosten: model uit het antwoord, iteraties per poging, batch halve prijs, onbekend model = duurste regel', () => {
-  const k = L.kostenUsage('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e5, cache_read_input_tokens: 1e6 });
-  assert.equal(Math.round(k.usd * 100) / 100, 2 + 1 + 0.2, 'cachetreffer 0,20 (de hoogste van prijspagina en skilltabel)');
-  assert.equal(L.kostenUsage('claude-sonnet-5-5', { input_tokens: 1e6 }, true).usd, 1);
+  const k = L.kostenUsage('claude-sonnet-5-6', { input_tokens: 1e6, output_tokens: 1e5, cache_read_input_tokens: 1e6 });
+  assert.equal(Math.round(k.usd * 100) / 100, 2 + 1 + 0.1, 'cachetreffer 0,10 (prijspagina 21-12)');
+  assert.equal(L.kostenUsage('claude-sonnet-5-6', { input_tokens: 1e6 }, true).usd, 1);
   assert.equal(L.kostenUsage('claude-haiku-5-5', { input_tokens: 200000 }).usd, 0.1, 'Haiku boven 100k: $ 0,50');
   assert.equal(L.kostenUsage('claude-onbekend-9', { input_tokens: 1e6 }).onbekend, true);
-  const it = L.kostenAntwoord({ model: 'claude-opus-4-8', usage: { input_tokens: 1, iterations: [{ type: 'message', model: 'claude-sonnet-5-5', input_tokens: 1e6, output_tokens: 0 },
+  const it = L.kostenAntwoord({ model: 'claude-opus-4-8', usage: { input_tokens: 1, iterations: [{ type: 'message', model: 'claude-sonnet-5-6', input_tokens: 1e6, output_tokens: 0 },
     { type: 'fallback_message', model: 'claude-opus-4-8', input_tokens: 1e6, output_tokens: 0 }] } });
   assert.equal(it.usd, 2 + 5);
-  assert.deepEqual(it.modellen, ['claude-sonnet-5-5', 'claude-opus-4-8']);
+  assert.deepEqual(it.modellen, ['claude-sonnet-5-6', 'claude-opus-4-8']);
 });
 
 test('lees: echte SDK naar de nep-API — expliciete sleutel en basis (niet uit de omgeving), fallbacks default + beta-kop, effort low, schema, cache_control, document', { skip: !KLASSE && 'SDK niet beschikbaar (PDF_SDK)' }, async () => {
@@ -171,7 +173,7 @@ test('lees: echte SDK naar de nep-API — expliciete sleutel en basis (niet uit 
   assert.ok(!JSON.stringify(v.kop).includes('verkeerd-uit-de-omgeving'));
   assert.match(v.kop['anthropic-beta'], /server-side-fallback-2026-07-01/);
   assert.equal(v.body.fallbacks, 'default');
-  assert.equal(v.body.model, 'claude-sonnet-5-5');
+  assert.equal(v.body.model, 'claude-sonnet-5-6');
   assert.equal(v.body.stream, true);
   assert.equal(v.body.output_config.effort, 'low');
   assert.equal(v.body.output_config.format.type, 'json_schema');
@@ -183,7 +185,7 @@ test('lees: echte SDK naar de nep-API — expliciete sleutel en basis (niet uit 
   assert.equal(v.body.max_tokens, L.maxTokens(1, false));
   const vb = regels(path.join(l.dir, 'verbruik.jsonl'));
   assert.equal(vb.length, 3);
-  assert.equal(vb[0].model, 'claude-sonnet-5-5'); assert.equal(vb[0].in, 5000); assert.equal(vb[0].uit, 400);
+  assert.equal(vb[0].model, 'claude-sonnet-5-6'); assert.equal(vb[0].in, 5000); assert.equal(vb[0].uit, 400);
   assert.ok(!JSON.stringify(vb).includes('Zwaluwstaartvlinder') && !JSON.stringify(vb).includes('VB-2026-0412'), 'geen tekst of velden in het verbruikslog');
   const h = l.health();
   assert.equal(h.aanroepen_vandaag, 3); assert.ok(h.vandaag_usd > 0); assert.equal(h.sleutel, 'aanwezig'); assert.equal(h.gereserveerd_usd, 0);
@@ -211,6 +213,10 @@ test('terugval: weigering, afgekapt, ongeldige JSON, HTTP-fout, geen pdf, te vee
   assert.equal((await l.lees(b, { aanroeper: 'facturen' })).terugval, 'weigering');
   api.antwoord = () => ({ tekst: '{"soort_stuk":', stop: 'max_tokens' });
   assert.equal((await l.lees(b, { aanroeper: 'facturen' })).terugval, 'afgekapt');
+  api.antwoord = () => ({ json: ANTWOORD, stop: 'schema_enforcement_failed' });   // wv4940
+  assert.equal((await l.lees(b, { aanroeper: 'facturen' })).terugval, 'schema');
+  api.antwoord = () => ({ vooraf: '{"soort_stuk":', json: ANTWOORD });   // wv4940: onaf JSON-blok vooraf
+  assert.equal((await l.lees(b, { aanroeper: 'facturen' })).ok, true);
   api.antwoord = () => ({ tekst: 'geen json' });
   assert.equal((await l.lees(b, { aanroeper: 'facturen' })).terugval, 'schema');
   api.antwoord = () => ({ status: 400 });
@@ -223,14 +229,14 @@ test('terugval: weigering, afgekapt, ongeldige JSON, HTTP-fout, geen pdf, te vee
   assert.equal((await kluis.lees(b, { aanroeper: 'facturen' })).terugval, 'kluis_fout');
   const uit = lezer(api, {}, { aan: false });
   assert.equal((await uit.lees(b, { aanroeper: 'facturen' })).terugval, 'uit');
-  assert.equal(l.health().terugvallen_maand, 6);
+  assert.equal(l.health().terugvallen_maand, 7);
   assert.equal(l.health().gereserveerd_usd, 0, 'reservering na elke uitkomst vrij');
   api.sluit();
 });
 
 test('grens: reservering vóór de aanroep (parallel niet erover), dag- en maandgrens, één melding per maand, telling na een herstart', { skip: !KLASSE && 'SDK niet beschikbaar' }, async () => {
   const api = await nepApi();
-  const een = (() => { const i = Object.assign({}, L.STANDAARD); return L.kostenUsage('claude-sonnet-5-5', { input_tokens: 1 * i.tokens_per_pagina + 3000, output_tokens: L.maxTokens(1, false) }).usd; })();
+  const een = (() => { const i = Object.assign({}, L.STANDAARD); return L.kostenUsage('claude-sonnet-5-6', { input_tokens: 1 * i.tokens_per_pagina + 3000, output_tokens: L.maxTokens(1, false) }).usd; })();
   const l = lezer(api, {}, { grens_dag_usd: een * 1.5 });
   const b = nepPdf(FACTUUR);
   const [a, c] = await Promise.all([l.lees(b, { aanroeper: 'facturen' }), l.lees(b, { aanroeper: 'facturen' })]);
@@ -406,7 +412,7 @@ test('batches: indienen zonder fallbacks, reservering tegen batchprijs, ophalen 
   assert.equal(l2.health().batch.open, 0);
   const vb = regels(path.join(l.dir, 'verbruik.jsonl')).filter((x) => x.batch);
   assert.equal(vb.length, 1);
-  assert.equal(vb[0].usd, L.kostenUsage('claude-sonnet-5-5', { input_tokens: 4000, output_tokens: 300 }, true).usd);
+  assert.equal(vb[0].usd, L.kostenUsage('claude-sonnet-5-6', { input_tokens: 4000, output_tokens: 300 }, true).usd);
   // lege wachtrij en geen open batch: geen API-aanroep
   const voor = api.verzoeken.length;
   await l2.batchTik();

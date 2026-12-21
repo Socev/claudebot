@@ -821,7 +821,7 @@ function bankRondeUitkomst() {
 // eigen inlog → JSON volgens schema → verrijk-zet (bank-archief.js controleert groep en categorie). Een correctie van David wint altijd.
 // Antwoord van het model is data: alleen velden uit het schema, categorie uit de lijst, tekst geschoond en kort.
 const BANK_AI_BIN = process.env.BANK_CLAUDE_BIN || 'claude';   // alleen de toets wijst elders heen
-const BANK_AI_MODEL = 'claude-sonnet-5-5';
+const BANK_AI_MODEL = 'claude-sonnet-5-6';
 const BANK_AI_BATCH = 60;
 const BANK_AI_ENV = ['HOME', 'PATH', 'TZ', 'LANG', 'LC_ALL', 'TMPDIR', 'NODE_VERSION', 'CLAUDE_CODE_OAUTH_TOKEN'];
 const BANK_AI_SYSTEEM = 'Je deelt Nederlandse banktransacties van een huishouden in categorieën in. De invoer staat tussen [BANKDATA] en ' +

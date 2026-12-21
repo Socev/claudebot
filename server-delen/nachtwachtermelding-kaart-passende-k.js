@@ -14,7 +14,7 @@ const WK_MOD = (function () { try { return require(path.join(__dirname, 'wachter
 const WK_DIR = process.env.WK_DIR || '/opt/data/wachter-kaarten';
 // wv4189: voorwerk aan/uit zonder uitrol: WK_DIR/voorwerk-stand.json {"aan": false} = uit (ontbreekt = aan); model vast Sonnet
 const WK_VOORWERK_AAN = true;
-const WK_VOORWERK_MODEL = process.env.WK_VOORWERK_MODEL || 'claude-sonnet-5-5';
+const WK_VOORWERK_MODEL = process.env.WK_VOORWERK_MODEL || 'claude-sonnet-5-6';
 // wv4711: voorwerk-stand.json {"naloop": false} zet alleen de naloop (B4) uit; ontbreekt het veld of het bestand = aan
 function wkNaloopAan() { try { const j = JSON.parse(fs.readFileSync(path.join(WK_DIR, 'voorwerk-stand.json'), 'utf8')); return !(j && (j.aan === false || j.naloop === false)); } catch (e) { return !(e && e.code !== 'ENOENT'); } }
 // wv4711: een voorwerkconcept telt ook als voorwerk.py (script, na de webhook met concept-id) het in deze draad op klaar zette na de start.

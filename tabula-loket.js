@@ -32,7 +32,7 @@ const TEKST_MAX = 200000;
 const STANDAARD = {
   aan: false, plafond_aantal: 400, plafond_tokens: 4000000, max_tegelijk: 3,
   modellen: { spelling: 'claude-haiku-5-5', engels: 'claude-haiku-5-5', nederlands: 'claude-haiku-5-5', markdown: 'claude-haiku-5-5',
-    steekwoorden: 'claude-haiku-5-5', samenvatting: 'claude-sonnet-5-5', vraag: 'claude-sonnet-5-5', brainvraag: 'claude-sonnet-5-5' },
+    steekwoorden: 'claude-haiku-5-5', samenvatting: 'claude-sonnet-5-6', vraag: 'claude-sonnet-5-6', brainvraag: 'claude-sonnet-5-6' },
 };
 const MODEL_RE = /^claude-(haiku|sonnet|opus)-[0-9]+(-[0-9]+)?$/;
 const PING_MS = 30000, PONG_MAX_MS = 75000, VANGNET_MS = 5 * 60000, TIK_MS = 60000, HTTP_MS = 15000;
@@ -93,9 +93,10 @@ function cijfers(t) {
 function cijfersGelijk(a, b) { const x = cijfers(a), y = cijfers(b); return x.length === y.length && x.every(function (v, i) { return v === y[i]; }); }
 function maxTokens(kind, n) {
   if (kind === 'steekwoorden') return 400;
-  if (kind === 'samenvatting') return 1500;
-  if (kind === 'vraag') return 4000;
-  if (kind === 'brainvraag') return 1500;
+  // wv4940: + 1.500 want Sonnet 5.6 denkt altijd even (effort low) en dat telt mee
+  if (kind === 'samenvatting') return 3000;
+  if (kind === 'vraag') return 5500;
+  if (kind === 'brainvraag') return 3000;
   return Math.min(64000, Math.max(1000, Math.ceil(n / 2) + 500));
 }
 
@@ -290,9 +291,9 @@ function maak(o) {
     const p = { model: m, max_tokens: maxTokens(kind, job.input.length),
       system: [{ type: 'text', text: systeemTekst(kind), cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: inhoud }], output_config: { effort: 'low' } };
-    // gemeten 18-11: Haiku 5.5 zonder denken ± 0,8 s, Sonnet 5.5 met between_tools ± 0,9 s (zonder: 1,4 s) op een korte spellingopdracht
+    // Sonnet 5.6: geen thinking-veld, effort low. Gemeten 18-11: Haiku 5.5 zonder denken ± 0,8 s, Sonnet 5.5 met between_tools ± 0,9 s (zonder: 1,4 s) op een korte spellingopdracht
     if (/^claude-haiku-/.test(m)) p.thinking = { type: 'disabled' };
-    else if (/^claude-sonnet-/.test(m)) p.thinking = { type: 'between_tools' };
+    else if (m === 'claude-sonnet-5-5') p.thinking = { type: 'between_tools' };   // wv4940: elk ander Sonnet/Opus-model weigert dit (400); weglaten = zelf bepalen op effort low
     let msg;
     try { msg = await c.messages.stream(p).finalMessage(); }
     catch (e) { fout('tabula-model', { message: 'HTTP ' + (e && e.status || '?') }); return { ok: false, output: ZIN.model, reden: 'model' }; }

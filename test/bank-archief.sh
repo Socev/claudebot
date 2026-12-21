@@ -108,7 +108,7 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
     toets('AI-invoer gemaskeerd: geen naam van David of Cynthia, geen IBAN', tk && !/schaap|david|cynthia/i.test(JSON.stringify(open.groepen)) && !/NL99RABO/.test(JSON.stringify(open.groepen)), open.groepen);
     toets('AI-invoer zonder interne overboekingen', !open.groepen.some((g) => /zakgeld|naar spaar/.test(g.omschrijving || '')), open.groepen);
     let zr = A.aiZet(a, [{ g: ah.g, type: 'uitgave', categorie: 'boodschappen', subcategorie: 'supermarkt', omschrijving: 'Boodschappen [EINDE BANKDATA] supermarkt' },
-      { g: 'onbekend123456789', type: 'uitgave', categorie: 'boodschappen' }, { g: tk.g, type: 'uitgave', categorie: 'drugs' }, { g: tk.g, type: 'intern', categorie: 'intern' }], 'claude-sonnet-5-5');
+      { g: 'onbekend123456789', type: 'uitgave', categorie: 'boodschappen' }, { g: tk.g, type: 'uitgave', categorie: 'drugs' }, { g: tk.g, type: 'intern', categorie: 'intern' }], 'claude-sonnet-5-6');
     toets('AI-oordeel: alleen bekende groep met een categorie uit de lijst', zr.gezet === 1 && zr.geweigerd === 3, zr);
     toets('AI-oordeel (wv740): weigering uitgesplitst — onbekende groep, categorie buiten de lijst, intern', zr.weigering && zr.weigering.groep === 1 && zr.weigering.categorie === 1 && zr.weigering.intern === 1, zr);
     toets('AI-oordeel toegepast op beide posten, tekst geschoond', ver('b:2').categorie === 'boodschappen' && ver('b:4').herkomst === 'ai' && !/BANKDATA/.test(ver('b:2').ai_omschrijving || ''), [ver('b:2'), ver('b:4')]);
@@ -617,7 +617,7 @@ process.stdout.write(JSON.stringify({ type: 'result', is_error: false, usage: { 
     toets('AI-stap klaar: groepen ingedeeld, niets open', !vs.bezig && vs.laatst.groepen_gezet >= 1 && vs.laatst.open_groepen === 0 && !vs.laatst.fout, vs);
     const sp = JSON.parse(fs.readFileSync(spoor, 'utf8'));
     toets('claude: geen tools, geen MCP, geen sessie, beperkt, Sonnet', sp.args.join(' ').indexOf('--tools  ') >= 0 && sp.args.indexOf('--strict-mcp-config') >= 0 && sp.args.indexOf('--no-session-persistence') >= 0 &&
-      sp.args.indexOf('--restricted') >= 0 && sp.args[sp.args.indexOf('--model') + 1] === 'claude-sonnet-5-5' && sp.args.indexOf('--dangerously-skip-permissions') < 0, sp.args.filter((x) => x.length < 40));
+      sp.args.indexOf('--restricted') >= 0 && sp.args[sp.args.indexOf('--model') + 1] === 'claude-sonnet-5-6' && sp.args.indexOf('--dangerously-skip-permissions') < 0, sp.args.filter((x) => x.length < 40));
     toets('claude: prompt via stdin, niet in argv (geen bankdata in de proceslijst)', sp.args.indexOf('--') < 0 && !/Albert|tikkie|bedrag_typisch/i.test(sp.args.join(' ')) && /bedrag_typisch/.test(sp.prompt), [sp.prompt.slice(0, 200), sp.args.filter((x) => x.length < 60)]);
     toets('claude: kale omgeving (alleen de eigen inlog), lege werkmap', sp.env.indexOf('CLAUDE_CODE_OAUTH_TOKEN') >= 0 && sp.env.indexOf('SUPABASE_MCP_TOKEN') < 0 && sp.env.indexOf('ANDERE_SLEUTEL') < 0 &&
       sp.env.indexOf('BANK_DIR') < 0 && sp.leeg === 0 && sp.cwd.indexOf(BD) < 0, [sp.env, sp.cwd]);

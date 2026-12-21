@@ -79,7 +79,7 @@ const VERSIE = 'herinneringen-verhaal-2';
 const VERSIE_NR = 4;
 const API = 'https://api.anthropic.com';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-sonnet-5-6';
 const PER_DAG = 12;                       // aanroepen per Amsterdamse dag (6 opnames per dag + herhalingen)
 const GRENS_DAG_USD = 3, GRENS_MAAND_USD = 25;
 const POGINGEN = 3, PAUZE_MS = 10 * 60000;
@@ -94,7 +94,7 @@ const HOOFDPERSONEN = '20_Prive/Herinneringen/Hoofdpersonen.md';
 const NAMEN_PAGINA = '20_Prive/Herinneringen/Namen.md';
 const HID_RE = /^hr_[0-9a-f]{16}$/;
 const ID_RE = /^r[0-9]{8}-[0-9a-f]{16}$/;
-const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.5 per miljoen (gelijk aan pdf-lezer.js)
+const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (gelijk aan pdf-lezer.js)
 const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5 };
 const OVERLAP_MIN = 0.5;
 const GEHEEL_MIN = 0.35;               // wv2180: aandeel eigen inhoudswoorden over het hele verhaal
@@ -901,10 +901,11 @@ function maak(o) {
     verbruik({ model: msg && msg.model || null, ms: nu() - t0, in: k.in, uit: k.uit, usd: Math.round(k.usd * 1e6) / 1e6, stop: msg && msg.stop_reason || null, prijs_onbekend: k.onbekend || undefined });
     if (!msg || msg.stop_reason === 'refusal') return { reden: 'weigering' };
     if (msg.stop_reason === 'max_tokens') return { reden: 'afgekapt' };
+    if (msg.stop_reason === 'schema_enforcement_failed') return { reden: 'schema' };   // wv4940: nieuw bij de 5.6-modellen
     const blokken = Array.isArray(msg.content) ? msg.content : [];
     let start = 0;
     blokken.forEach((b, n) => { if (b && b.type === 'fallback') start = n + 1; });
-    const tekst = blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).join('');
+    const tekst = blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).pop() || '';   // wv4940: laatste tekstblok
     let j;
     try { j = JSON.parse(tekst); } catch (e) { return { reden: 'schema' }; }
     if (!isObj(j) || !Array.isArray(j.herinneringen)) return { reden: 'schema' };

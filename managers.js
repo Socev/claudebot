@@ -31,23 +31,23 @@ const DOOR = { david: 'door jou', socev: 'door Socev', machinekamer: 'door de ma
 
 // Het register (de naam-whitelist). Een nieuwe manager = één regel hier (+ test/managers.sh). rooster: dag 0 = zondag, tijd Europe/Amsterdam (de n8n-trigger).
 const MANAGERS = [
-  { id: 'data', naam: 'Data Manager', skill: 'data-manager', sessie: 'data-manager', model: 'claude-sonnet-5-5', hartslag: 'data_manager', patroon: '^DM[0-9]', onderhoud: ['DM9', 'DM10'], boxVan: ['data-manager'],
+  { id: 'data', naam: 'Data Manager', skill: 'data-manager', sessie: 'data-manager', model: 'claude-sonnet-5-6', hartslag: 'data_manager', patroon: '^DM[0-9]', onderhoud: ['DM9', 'DM10'], boxVan: ['data-manager'],
     bewaakt: 'Waar al je gegevens staan (databanken, pod, Drive, vault) en of elke plek een backup en een eigenaar heeft.',
     rooster: { dag: 0, uur: 9, min: 30 }, slot: 'DATA-MANAGER', slotRe: /^DATA-MANAGER \d{4}-\d{2}-\d{2}: [1-9]\d* bronnen gemeten/,
     slotFormaat: 'DATA-MANAGER <JJJJ-MM-DD>: <n> bronnen gemeten, <m> niet vast te stellen, <N> open (<k> nieuw), kaart geen' },
   // wv4116 (besluit nr 71 / C61, David 25-11-2026): Design en UI Manager zijn één ronde met twee delen (vorm DS, gebruik UI), om de week
   // op zaterdag 10:00 vanaf 28-11-2026 (de n8n-IF in AI - Design Manager kiest dezelfde weken); AI - UI Manager staat uit. Afroep = beide delen.
-  { id: 'design', naam: 'Design Manager', skill: 'design-manager', sessie: 'design-manager', model: 'claude-sonnet-5-5', hartslag: 'design_manager', patroon: '^DS[0-9]', delen: ['ui'], boxVan: ['design-manager', 'ui-manager'],
+  { id: 'design', naam: 'Design Manager', skill: 'design-manager', sessie: 'design-manager', model: 'claude-sonnet-5-6', hartslag: 'design_manager', patroon: '^DS[0-9]', delen: ['ui'], boxVan: ['design-manager', 'ui-manager'],
     bewaakt: 'Om de week, in één ronde: of alle apps één vormgeving houden (Socev-blauw, de bouwdoos, een logische indeling) en hoe je de app echt gebruikt (waar je vastloopt, wat traag is of niets doet).',
     rooster: { dag: 6, uur: 10, min: 0, omDeWeekVanaf: '2026-11-28' }, slot: 'DESIGN-MANAGER', slotRe: /^DESIGN-MANAGER \d{4}-\d{2}-\d{2}: \d+ checks/,
     slotFormaat: 'DESIGN-MANAGER <JJJJ-MM-DD>: <n> checks, <m> niet vast te stellen, <N> open (<k> nieuw), kaart geen, wv geen' },
-  { id: 'ciso', naam: 'CISO', skill: 'ciso', sessie: 'ciso', model: 'claude-opus-5-5', hartslag: 'ciso', patroon: '^C[0-9]', boxVan: ['ciso'],
+  { id: 'ciso', naam: 'CISO', skill: 'ciso', sessie: 'ciso', model: 'claude-opus-5-6', hartslag: 'ciso', patroon: '^C[0-9]', boxVan: ['ciso'],
     bewaakt: 'De beveiliging: sleutels, toegang, versies en wat er van buitenaf bereikbaar is.',
     rooster: { dag: 1, uur: 6, min: 0 }, slot: 'CISO', slotRe: /^CISO \d{4}-\d{2}-\d{2}: \d+ checks/,
     slotFormaat: 'CISO <JJJJ-MM-DD>: <n> checks, <m> niet vast te stellen, <N> open (<k> nieuw), bundel <id of geen>' },
   // wv2430 MrLean (wo 10:00, Sonnet; David 4-11-2026): meet wat controles, vragen, vingerafdrukken en regels kosten en opleveren en
   // legt voorstellen voor (Voor jou-kaarten); schrapt nooit zelf. Ontwerp: 01_Ontwikkeling/MrLean - de lean-manager (ontwerp 4-11-2026).md
-  { id: 'mrlean', naam: 'MrLean', skill: 'mrlean', sessie: 'mrlean', model: 'claude-sonnet-5-5', hartslag: 'mrlean', patroon: '^ML[0-9]', boxVan: ['mrlean'],
+  { id: 'mrlean', naam: 'MrLean', skill: 'mrlean', sessie: 'mrlean', model: 'claude-sonnet-5-6', hartslag: 'mrlean', patroon: '^ML[0-9]', boxVan: ['mrlean'],
     bewaakt: 'Of alles lean blijft: controles, nacontroles, vragen aan jou, vingerafdrukken en regels die niets opleveren.',
     rooster: { dag: 3, uur: 10, min: 0 }, slot: 'MRLEAN', slotRe: /^MRLEAN \d{4}-\d{2}-\d{2}: \d+ checks/,
     slotFormaat: 'MRLEAN <JJJJ-MM-DD>: <n> checks, <m> niet vast te stellen, <k> kandidaten, voorstellen <v>, kaarten geen' },

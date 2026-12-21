@@ -322,7 +322,8 @@ function maak(o) {
     try { const k = require('./pdf-lezer.js').kostenAntwoord(msg); t.usd += k.usd; t.tokens_in += k.in + k.cache_lezen + k.cache_schrijven; t.tokens_uit += k.uit; } catch (e) { /* telling */ }
     if (!msg || msg.stop_reason === 'refusal') throw new Error('model weigerde');
     if (msg.stop_reason === 'max_tokens') throw new Error('antwoord afgekapt');
-    const tekst = (Array.isArray(msg.content) ? msg.content : []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+    if (msg.stop_reason === 'schema_enforcement_failed') throw new Error('antwoord buiten het schema');   // wv4940: nieuw bij de 5.6-modellen
+    const tekst = (Array.isArray(msg.content) ? msg.content : []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).pop() || '';   // wv4940: laatste tekstblok
     const j = safeJson(tekst);
     if (!j || !Array.isArray(j.feiten)) throw new Error('antwoord buiten het schema');
     return j.feiten;
@@ -342,7 +343,7 @@ function maak(o) {
       voorstellen: 0, goedgekeurd: 0, kaart_al_bekend: 0, kaart_op_pagina: 0, geweigerd_pod: {}, geweigerd_db: 0, claims_nieuw: 0, kern_nieuw: 0, tegenspraak: 0, afwijkend: 0, artifacts: 0, alles_geweigerd: 0,
       paginas: 0, geschreven: 0, gelijk: 0, afgerond: 0, geblokkeerd: 0, tussendoor: 0, kapot: 0, overig: 0, fout: 0, usd: 0, tokens_in: 0, tokens_uit: 0,
       blokkades: [], nieuw_geblokkeerd: [], kaart: null };
-    const inst = { model: typeof s.model === 'string' && /^claude-[a-z0-9-]{3,60}$/.test(s.model) ? s.model : 'claude-sonnet-5-5',
+    const inst = { model: typeof s.model === 'string' && /^claude-[a-z0-9-]{3,60}$/.test(s.model) ? s.model : 'claude-sonnet-5-6',
       effort: ['low', 'medium', 'high'].indexOf(s.effort) >= 0 ? s.effort : 'medium',
       max_aanroepen: Number.isInteger(s.max_aanroepen) && s.max_aanroepen >= 0 && s.max_aanroepen <= 100 ? s.max_aanroepen : 25 };
     const kaartPunten = new Map();   // object_id → { kern, tegenspraak }

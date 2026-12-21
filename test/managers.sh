@@ -40,12 +40,12 @@ const wacht = () => new Promise((r) => setImmediate(r));
     const r = await m.start('design', 'machinekamer', 'na-bouwstap');
     toets('1 machinekamer start direct (202, job, rapport machinekamer)', r.status === 202 && r.j.job_id === st.runs[0].id && r.j.rapport === 'machinekamer', r);
     const p = st.runs[0].o;
-    toets('1 run op de eigen sessie en model van de manager', p.sessie === 'design-manager' && p.model === 'claude-sonnet-5-5');
+    toets('1 run op de eigen sessie en model van de manager', p.sessie === 'design-manager' && p.model === 'claude-sonnet-5-6');
     toets('1 prompt: skill, OP AFROEP, geen kaart/bundel/registerrij/werkvoorraad/hartslag, slotformaat, datum Amsterdam',
       /OP AFROEP/.test(p.prompt) && /skill `design-manager`/.test(p.prompt) && /GEEN Voor jou-kaart, GEEN bundel, GEEN rij in Open vragen aan David en GEEN werkvoorraadrij/.test(p.prompt)
       && /GEEN hartslagstempel/.test(p.prompt) && /DESIGN-MANAGER <JJJJ-MM-DD>: <n> checks/.test(p.prompt) && /DATUM = 2026-10-21/.test(p.prompt), p.prompt);
     toets('1 reden staat niet in de prompt', !/bouwstap/.test(p.prompt));
-    toets('1 CISO op Opus (wv1733: model altijd ingevuld), Data op Sonnet', M.MANAGERS.find((x) => x.id === 'ciso').model === 'claude-opus-5-5' && M.MANAGERS.find((x) => x.id === 'data').model === 'claude-sonnet-5-5');
+    toets('1 CISO op Opus (wv1733: model altijd ingevuld), Data op Sonnet', M.MANAGERS.find((x) => x.id === 'ciso').model === 'claude-opus-5-6' && M.MANAGERS.find((x) => x.id === 'data').model === 'claude-sonnet-5-6');
   }
   // ── 2. loopt al, uurgrens, weekvenster, tellers ──
   { const { m, st } = omgeving();

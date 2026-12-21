@@ -6386,7 +6386,7 @@ const { herinneringenVerhaal, herinneringenVerhaalInfo, scansnapInfo } = memoryl
 // modelaanroep (Sonnet zonder tools, account 2) en de hartslag. Schrijven alleen op de primaire kant. Ontbreekt harvester.js in de
 // release (terugrol), dan 404 op de routes en harvester.aan=false in /health.
 const HARVESTER_DIR = serverPad('harvester', process.env.HARVESTER_DIR, '/opt/data/harvester', serverProefDeel('harvester'));
-const HARVESTER_MODEL = 'claude-sonnet-5-5';
+const HARVESTER_MODEL = 'claude-sonnet-5-6';
 const HARVESTER_BIN = process.env.HARVESTER_CLAUDE_BIN || 'claude';   // alleen de toets wijst elders heen
 const HARVESTER_ENV = ['HOME', 'PATH', 'TZ', 'LANG', 'LC_ALL', 'TMPDIR', 'NODE_VERSION'];
 // Eén claude -p-aanroep zoals de bankindeling (Fable wv820 #10): geen tools, geen MCP, geen sessie, lege map, prompt via stdin.

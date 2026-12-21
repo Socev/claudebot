@@ -69,7 +69,7 @@ test('start → advocaat NZa, advocaat eiser, rechter (eigen sessies, vers, mode
   assert.strictEqual(l1.body.lopend.id, id);
   await draaiRij(o);
   assert.deepStrictEqual(o.uit.prompts.map((p) => p.chatId), ['ovis-nza-rechter-nza', 'ovis-nza-rechter-eiser', 'ovis-nza-rechter']);
-  assert.deepStrictEqual(o.uit.prompts.map((p) => p.model), ['claude-opus-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
+  assert.deepStrictEqual(o.uit.prompts.map((p) => p.model), ['claude-opus-5-6', 'claude-opus-5-6', 'claude-fable-5-2']);
   assert.deepStrictEqual(o.uit.prompts.map((p) => p.max), [25 * 60000, 25 * 60000, 30 * 60000]);
   assert.strictEqual(o.ctx.chatSessions['vault|ovis-nza-rechter'], undefined);
   assert.strictEqual(o.ctx.chatSessions['vault|ovis-nza-rechter-nza'], undefined);

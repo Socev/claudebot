@@ -150,11 +150,11 @@ async function tabulaOogstModel(systeem, tekst) {
     tabulaOogstClientSleutel = sleutel;
   }
   const c = tabulaOogstConfig();
-  const m = c.modellen && typeof c.modellen.oogst === 'string' && /^claude-[a-z0-9-]{3,60}$/.test(c.modellen.oogst) ? c.modellen.oogst : 'claude-sonnet-5-5';
+  const m = c.modellen && typeof c.modellen.oogst === 'string' && /^claude-[a-z0-9-]{3,60}$/.test(c.modellen.oogst) ? c.modellen.oogst : 'claude-sonnet-5-6';
   let msg;
   try {
-    msg = await tabulaOogstClient.messages.stream({ model: m, max_tokens: 6000, system: systeem, messages: [{ role: 'user', content: tekst }],
-      output_config: { effort: 'low' }, thinking: /^claude-haiku-/.test(m) ? { type: 'disabled' } : { type: 'between_tools' } }).finalMessage();
+    msg = await tabulaOogstClient.messages.stream(Object.assign({ model: m, max_tokens: 8000, system: systeem, messages: [{ role: 'user', content: tekst }],
+      output_config: { effort: 'low' } }, /^claude-haiku-/.test(m) ? { thinking: { type: 'disabled' } } : m === 'claude-sonnet-5-5' ? { thinking: { type: 'between_tools' } } : {})).finalMessage();   // wv4940: 5.6 weigert between_tools
   } catch (e) { logError('tabula-oogst-model', { message: 'HTTP ' + ((e && e.status) || '?') }); return { ok: false, reden: 'model' }; }
   const u = msg && msg.usage ? { in: msg.usage.input_tokens || 0, uit: msg.usage.output_tokens || 0 } : undefined;
   if (!msg || msg.stop_reason === 'refusal') return { ok: false, reden: 'weigering', u: u };

@@ -29,11 +29,11 @@ const path = require('path');
 const crypto = require('crypto');
 const H = require('./herinneringen-verhaal.js');
 
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-sonnet-5-6';
 const API = 'https://api.anthropic.com';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 8000;
-const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.5 per miljoen (gelijk aan herinneringen-verhaal.js)
+const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (gelijk aan herinneringen-verhaal.js)
 const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5 };
 const SCHATTING_EUR = 0.10;   // ruime schatting van twee Claude-aanroepen voor het plafond vooraf
 const MAX_WEG = 0.3, LENGTE_FACTOR = 1.3, LENGTE_EXTRA = 20;
@@ -217,12 +217,12 @@ function maak(o) {
     try { msg = await c.beta.messages.stream(p).finalMessage(); }
     catch (e) { tel.fout++; fout('ml-vertelscript', new Error('API-aanroep mislukt: ' + (e && e.status ? 'api_' + e.status : 'fout'))); return { fout: 'Claude gaf geen antwoord', usd: 0 }; }
     const usd = kosten(msg && msg.model, msg && msg.usage);
-    if (!msg || msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') return { fout: 'Claude gaf geen bruikbaar script', usd };
+    if (!msg || ['refusal', 'max_tokens', 'schema_enforcement_failed'].includes(msg.stop_reason)) return { fout: 'Claude gaf geen bruikbaar script', usd };
     const blokken = Array.isArray(msg.content) ? msg.content : [];
     let start = 0;
     blokken.forEach((b, n) => { if (b && b.type === 'fallback') start = n + 1; });
     try {
-      const j = JSON.parse(blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).join(''));
+      const j = JSON.parse(blokken.slice(start).filter((b) => b && b.type === 'text').map((b) => b.text).pop() || '');   // wv4940: laatste tekstblok
       if (!isObj(j) || typeof j.script !== 'string') throw new Error('schema');
       return { ruw: j.script, usd };
     } catch (e) { return { fout: 'Claude gaf geen bruikbaar script', usd }; }

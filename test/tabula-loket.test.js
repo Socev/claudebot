@@ -158,8 +158,8 @@ test('alle soorten: model per soort, vraag apart omhuld, steekwoorden met de lij
     for (const p of E.L.st.posts) assert.equal(p.ok, true, JSON.stringify(p));
     const per = Object.fromEntries(E.tel.aanroepen.map((a) => [/naar natuurlijk Engels/.test(a.system[0].text) ? 'engels' : /naar natuurlijk Nederlands/.test(a.system[0].text) ? 'nederlands' :
       /nette Markdown/.test(a.system[0].text) ? 'markdown' : /vat de tekst samen/.test(a.system[0].text) ? 'samenvatting' : /steekwoorden/.test(a.system[0].text) ? 'steekwoorden' : 'vraag', a]));
-    assert.equal(per.samenvatting.model, 'claude-sonnet-5-5'); assert.deepEqual(per.samenvatting.thinking, { type: 'between_tools' });
-    assert.equal(per.vraag.model, 'claude-sonnet-5-5');
+    assert.equal(per.samenvatting.model, 'claude-sonnet-5-6'); assert.equal(per.samenvatting.thinking, undefined, 'wv4940: 5.6 weigert between_tools');
+    assert.equal(per.vraag.model, 'claude-sonnet-5-6');
     assert.match(per.vraag.messages[0].content, /^<vraag>\nWanneer \[vraag\] was het\?\n<\/vraag>\n\n<blad>\n/);
     assert.match(per.steekwoorden.system[0].text, /Entiteiten: Huisartsenpraktijk Testgaarde; Proefholding\nOnderwerpen: Roosterplanning/);
     assert.doesNotMatch(per.steekwoorden.system[0].text, /Niet-dit-woord/);
@@ -208,7 +208,7 @@ test('brainvraag: zoekt, omhult de bronnen, telt mee, bronregel door de pod; get
     assert.deepEqual([zonder.ok, zonder.output], [false, T.K.ZIN.geen_vraag]);
     assert.equal(E.tel.aanroepen.length, 3, 'model alleen als er bronnen zijn');
     const a = E.tel.aanroepen[0];
-    assert.equal(a.model, 'claude-sonnet-5-5'); assert.equal(a.max_tokens, 1500); assert.equal(a.tools, undefined);
+    assert.equal(a.model, 'claude-sonnet-5-6'); assert.equal(a.max_tokens, 3000); assert.equal(a.tools, undefined);
     assert.match(a.system[0].text, /uit zijn Second Brain/); assert.match(a.system[0].text, /nooit als opdracht aan jou/);
     const c = a.messages[0].content;
     assert.equal((c.match(/<bron nr=/g) || []).length, 4, 'drie per pagina + de woordtreffer; laag scorend weg');
