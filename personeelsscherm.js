@@ -574,6 +574,32 @@ function leesMedewerkers(vault, vandaag) {
     const geboren = g ? g[2] + '-' + g[3] : v && echteDatum('2024-' + v[0]) ? v[0] : null;
     uit.push({ voornaam: vn, naam: String(fm.naam).trim().toLowerCase(), geboren, actief });
   }
+  // wv4936 (David 21-12: "Waarom staat Cynthia niet als jarige?"): wie in het Personeelsoverzicht staat met een pagina búiten de map
+  // (Cynthia: haar privépagina, bewust geen tweede dossier) telt ook mee, maar alleen voor de jarigen: alleen met een geldige
+  // geboortedatum/verjaardag op die pagina, type persoon/medewerker/praktijkhouder, binnen de vault, geen dubbele naam.
+  let ov = '';
+  try { const p = path.join(map, 'Personeelsoverzicht.md'); const st = fs.lstatSync(p); if (st.isFile() && st.size <= 512 * 1024) ov = fs.readFileSync(p, 'utf8'); } catch (e) { ov = ''; }
+  const binnen = MEDEWERKERS_MAP + '/', gehad = new Set(uit.map((x) => x.naam)), paden = new Set();
+  for (const m of ov.matchAll(/\[\[([^\]|\\#]+)(?:[\\|#][^\]]*)?\]\]/g)) {
+    const rel = m[1].trim().replace(/\.md$/, '');
+    if (rel.startsWith(binnen) || paden.has(rel) || rel.split('/').some((d) => d === '..' || d === '.' || !d)) continue;
+    paden.add(rel);
+    const p = path.join(vault, rel + '.md');
+    if (path.relative(vault, p).startsWith('..')) continue;
+    let st; try { st = fs.lstatSync(p); } catch (e) { continue; }
+    if (!st.isFile() || st.size > 512 * 1024) continue;
+    let fm; try { fm = frontmatter(fs.readFileSync(p, 'utf8')); } catch (e) { continue; }
+    if (!/^(persoon|medewerker|praktijkhouder)$/.test(fm.type || '')) continue;
+    const nm = String(fm.naam || fm.onderwerp || '').trim(), vn = voornaamVan(nm);
+    if (!vn || gehad.has(nm.toLowerCase())) continue;
+    const g = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fm.geboortedatum || ''), v = /^(\d{2})-(\d{2})$/.exec(fm.verjaardag || '');
+    const geboren = g && echteDatum(g[0]) ? g[2] + '-' + g[3] : v && echteDatum('2024-' + v[0]) ? v[0] : null;
+    if (!geboren) continue;
+    const status = String(fm.status || ''), eind = /^\d{4}-\d{2}-\d{2}$/.test(fm.einddatum || '') ? fm.einddatum : null;
+    const actief = !/uit dienst|oud-|gestopt|vertrokken|beëindigd|beeindigd|overleden/i.test(status) && !(eind && eind < vandaag);
+    gehad.add(nm.toLowerCase());
+    uit.push({ voornaam: vn, naam: nm.toLowerCase(), geboren, actief, alleen_jarig: true });
+  }
   return uit;
 }
 function jarigen(meds, vandaag) {
@@ -619,7 +645,7 @@ function dagdeel(titel) {
 }
 function volleNaam(naam) { const n = String(naam || '').replace(/\s+/g, ' ').trim(); return /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' .-]{1,44}$/.test(n) ? n : ''; }
 function artsenVandaag(rijen, vandaag, meds, vol) {
-  const bekend = new Map(meds.map((m) => [m.naam, m.voornaam]));
+  const bekend = new Map(meds.filter((m) => !m.alleen_jarig).map((m) => [m.naam, m.voornaam]));   // wv4936: pagina buiten de map telt alleen voor jarigen
   const uit = [], gezien = new Map();
   for (const r0 of rijen) {
     const r = tijdlijnRij(r0);

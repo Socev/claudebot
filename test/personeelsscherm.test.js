@@ -1219,6 +1219,30 @@ test('wv4141 verjaardag zonder jaar: veld verjaardag MM-DD telt als er geen gebo
   assert.deepStrictEqual(m.map((x) => x.geboren).sort(), ['03-12', '05-01', null].sort());
 });
 
+test('wv4936 jarige met pagina buiten de map via het Personeelsoverzicht (alleen met geboortedatum, alleen voor jarigen)', () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-ov-'));
+  const map = path.join(vault, '10_Zakelijk/Tolgaarde/Medewerkers'); fs.mkdirSync(map, { recursive: true });
+  const schrijf = (rel, fm) => { fs.mkdirSync(path.dirname(path.join(vault, rel)), { recursive: true }); fs.writeFileSync(path.join(vault, rel + '.md'), '---\n' + Object.entries(fm).map(([k, v]) => k + ': ' + v).join('\n') + '\n---\n'); };
+  schrijf('10_Zakelijk/Tolgaarde/Medewerkers/Proef Een', { type: 'medewerker', naam: 'Proef Een', geboortedatum: '1980-05-01' });
+  schrijf('20_Prive/Familie/Wieke Proef', { type: 'persoon', onderwerp: 'Wieke Proef', status: 'actueel', geboortedatum: '1985-12-21' });
+  schrijf('20_Prive/Familie/Zonder Datum', { type: 'persoon', onderwerp: 'Zonder Datum' });
+  schrijf('10_Zakelijk/_Gedeeld/POH-S', { type: 'begrip', onderwerp: 'POH-S', geboortedatum: '1999-01-01' });
+  schrijf('20_Prive/Familie/Oud Proef', { type: 'persoon', onderwerp: 'Oud Proef', status: 'uit dienst', geboortedatum: '1970-12-21' });
+  schrijf('Dubbel/Proef Een', { type: 'persoon', onderwerp: 'Proef Een', geboortedatum: '1980-12-21' });
+  fs.writeFileSync(path.join(map, 'Personeelsoverzicht.md'), '---\ntype: themapagina\n---\n| [[20_Prive/Familie/Wieke Proef\\|Wieke]] | x |\n| [[10_Zakelijk/Tolgaarde/Medewerkers/Proef Een\\|Proef]] | [[10_Zakelijk/_Gedeeld/POH-S|POH-S]] |\n'
+    + '[[20_Prive/Familie/Zonder Datum]] [[20_Prive/Familie/Oud Proef]] [[Dubbel/Proef Een]] [[../../etc/passwd]] [[20_Prive/Familie/Bestaat Niet]]\n');
+  const m = PS._t.leesMedewerkers(vault, '2026-12-21');
+  assert.deepStrictEqual(m.map((x) => [x.voornaam, x.geboren, x.actief, !!x.alleen_jarig]).sort(), [['Oud', '12-21', false, true], ['Proef', '05-01', true, false], ['Wieke', '12-21', true, true]]);
+  assert.deepStrictEqual(PS._t.jarigDag(m, '2026-12-21'), [{ naam: 'Wieke', wanneer: 'vandaag' }]);
+  assert.deepStrictEqual(PS._t.jarigen(m, '2026-12-20').map((x) => x.naam), ['Wieke']);
+  // telt niet mee als bekende naam voor het artsenrooster (roosterrij met haar volle naam zonder code = "Waarnemer", niet haar voornaam)
+  const rij = { feed: 'rooster-tg-artsen', status: 'actief', soort: 'dienst', begin_datum: '2026-12-21', titel: 'Wieke Proef', entiteiten: [{ rol: 'betreft', naam: 'Wieke Proef' }] };
+  assert.ok(!PS._t.artsenVandaag([rij], '2026-12-21', m, false).some((a) => a.naam === 'Wieke'));
+  // zonder Personeelsoverzicht: alleen de map
+  fs.unlinkSync(path.join(map, 'Personeelsoverzicht.md'));
+  assert.deepStrictEqual(PS._t.leesMedewerkers(vault, '2026-12-21').map((x) => x.voornaam), ['Proef']);
+});
+
 // ── wv4149 (2C31): pagina "Deze week op Tolgaarde"; verzonnen rooster uit fase1 (ma 16-11: Jorrit ochtend, Sanne, Wietske, 3 waarnemers; di 17-11 Morgen Dokter) ──
 const WEEK_TEKST = ['Deze week op Tolgaarde: per werkdag (maandag tot en met vrijdag) welke artsen en waarnemers volgens het artsenrooster werken.'];
 function weekOpzet(o = {}) {
