@@ -53,6 +53,28 @@ t('bericht: registerstap staat in de opdracht', /concepthulp\.py register --conc
   t('naloopIngang: vraag, knoppen uit de catalogus, waarom met datum', ing.vraag === 'Personeel: Proefmedewerker: jaargesprek' && ing.knoppen.length === 3 && ing.knoppen.every(function (k) { return k.tekst && k.effect; }) && /Ligt sinds 1-9 \(100 dagen\)/.test(ing.waarom), ing);
   const kaart = M.kaartVoor(ing, { item_id: 'p1', status: 'gemeld' }, V, { status: 'klaar', regels: ['Bellen met Proefbedrijf: tel:+31612345678'] });
   t('kaart: titel ≤ 90, eerste stap bovenaan', kaart.titel.length <= 90 && /^Alvast klaargezet: Bellen/.test(kaart.stappen[0]), kaart);
+  // ── wv4929: mailkaart noemt de mail, sinds = verzonden_op, link naar de Mail-App, laag belang = geen kaart ──
+  const mr = { thread_id: 'abcdef0123456789', status: 'wacht', type: 'wacht_op_antwoord', bron: 'prive mail 0123456789abcdef',
+    tegenpartij: 'Proefmanagers Proefdorp-maten (Proefkamp, Lange Proefgeer, Proefenkamp, Proefelaar, Proefkom) + facturen@ Proefpraktijk/Proefhouten',
+    onderwerp: 'Proef-GGZ contracteringsadvies Proefverzekeraar 2027: uren uit tabel invullen in de proefcontractering', verzonden_op: '2026-11-20',
+    createdAt: '2026-11-25T02:41:26.342Z', bevinding: 'Proefweging: wacht op reactie.' };
+  n = M.naloopVan('correspondentie', mr, V);
+  t('wv4929 naloopVan: sinds = verzonden_op, niet createdAt', n.sinds === '2026-11-20' && n.dagen === 20 && n.laag === false, n);
+  const mi = M.naloopIngang('correspondentie', n, V, 'naloop');
+  t('wv4929 titel: onderwerp + datum, ≤ 90, eindigt op een heel woord', mi.vraag.length <= 90 && /^Geen antwoord op je mail van 20-11: Proef-GGZ/.test(mi.vraag) && /\u2026$/.test(mi.vraag) && mr.onderwerp.indexOf(mi.vraag.slice(37, -1).trim()) >= 0 && / $|\S\u2026$/.test(mi.vraag) && mr.onderwerp.split(/\s/).indexOf(mi.vraag.slice(0, -1).split(/\s/).pop()) >= 0, mi.vraag);
+  t('wv4929 waarom: aan wie (hele naam), onderwerp, verstuurd + dagen', mi.waarom.indexOf('Aan: Proefmanagers Proefdorp-maten') === 0 && mi.waarom.indexOf('Verstuurd 20-11, nog geen antwoord (20 dagen)') > 0 && mi.waarom.indexOf('Ligt sinds') < 0 && mi.waarom.length <= 400 && !/Proefelaa\u2026|Proefel\u2026/.test(mi.waarom), mi.waarom);
+  const mk = M.kaartVoor(mi, mr, V, null);
+  t('wv4929 kaart: Mail-App-link op de draad, geen Gmail-web', mk.stappen.some(function (x) { return x === 'Open hem in de Mail-App: https://app.socev.dev/mail#map=alle&draad=abcdef0123456789'; }) && mk.stappen.join(' ').indexOf('mail.google.com') < 0 && mk.titel === mi.vraag, mk.stappen);
+  const mw = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: Proefmanagers antwoorden niet, wat doen we?', waarom: 'w', knoppen: [] }, mr, V, null);
+  t('wv4929 kaart van de wachter zelf: stap noemt datum, ontvanger en onderwerp', /^Je mail van 20-11 aan Proefmanagers .*: \u201eProef-GGZ .*\u201d\. Open hem in de Mail-App: https:\/\/app\.socev\.dev\/mail#map=alle&draad=abcdef0123456789$/.test(mw.stappen[0]), mw.stappen);
+  const mm = M.kaartVoor(mi, Object.assign({}, mr, { bron: 'doktersmaten mail 0123456789abcdef' }), V, null);
+  t('wv4929 doktersmaten: geen link, wel waar', mm.stappen.join(' ').indexOf('https://') < 0 && /doktersmaten-postvak/.test(mm.stappen.join(' ')), mm.stappen);
+  t('wv4929 laag belang: laatste weging telt', M.geenKaartNodig('correspondentie', { bevinding: 'Proef. Geen mail-antwoord strikt nodig. \u2016 Weging: geen reactie; geen antwoord strikt nodig, laag belang; stil.' })
+    && M.geenKaartNodig('correspondentie', { bevinding: 'Proefgesprek opstarten. Intern, laag belang, log' })
+    && !M.geenKaartNodig('correspondentie', { bevinding: 'Proef: laag belang. \u2016 Weging: nu dringend, deadline vrijdag.' })
+    && !M.geenKaartNodig('correspondentie', { bevinding: 'Proef laag belang \u2016 10-12 David (app): Ik stuur een herinnering [t:abc]' })
+    && !M.geenKaartNodig('correspondentie', { bevinding: 'Antwoord is nodig vóór 1-1.' }) && !M.geenKaartNodig('actie', { bevinding: 'laag belang' }));
+  t('wv4929 kort: woordgrens, …', M.kort('Proefmanagers Proefdorp-maten (Proefkamp, Lange Proefgeer)', 40) === 'Proefmanagers Proefdorp-maten\u2026' && M.kort('kort', 40) === 'kort', M.kort('Proefmanagers Proefdorp-maten (Proefkamp, Lange Proefgeer)', 40));
 
   // ── met io ──
   function wereld() {

@@ -64,6 +64,11 @@ const RONDE_MS = 10 * 60000;
 const TERUG_MS = 2 * 60000;   // algemene knop pas doorgeven na de ↩️-minuut (+ marge)
 const SLEUTEL_RE = /^wk-(actie|correspondentie|agenda|personeel)-[0-9a-f]{10}-\d{8}$/;
 const VERBODEN_RE = /(https?:\/\/|\[\[|\]\]|\/opt\/|\/app\/|\bwv\d{2,}\b)/i;
+// wv4929 (Davids Anders 20-12 18:21: "Dat soort links werken niet, dan kom ik in de webversie van Gmail, en dan de inbox. Welke mail gaat dit
+// over?"): de mailkaart linkt naar de Mail-App op die draad (privé-Gmail; de app opent hem zelf, ook op de telefoon), noemt onderwerp, datum en
+// ontvanger, telt "sinds" vanaf verzonden_op, en een rij waarvan de laatste weging zegt "geen antwoord (strikt) nodig"/"laag belang" krijgt geen kaart.
+const MAIL_APP_DRAAD = 'https://app.socev.dev/mail#map=alle&draad=';
+const GEEN_NODIG_RE = /\blaag belang\b|\b(geen|niet)\b[^.;\u2016|]{0,30}\bstrikt nodig\b|\bgeen (mail-?)?antwoord nodig\b/i;
 
 // ── puur ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function schoon(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
@@ -73,6 +78,22 @@ function plus(iso, d) { return nrIso(dagNr(iso) + d); }
 function dm(iso) { const n = dagNr(iso); if (n === null) return '?'; const d = new Date(n * 86400000); return d.getUTCDate() + '-' + (d.getUTCMonth() + 1); }
 function sleutelVoor(wachter, rij, dag) { return 'wk-' + wachter + '-' + crypto.createHash('sha256').update('wv4124|' + wachter + '|' + rij).digest('hex').slice(0, 10) + '-' + dag.replace(/-/g, ''); }
 function sleutelVan(wachter, rij) { return wachter + '|' + rij; }
+// wv4929: inkorten op een woordgrens (nooit midden in een naam), met … als er iets af ging
+function kort(t, n) {
+  const s = schoon(t, 4000);
+  if (s.length <= n) return s;
+  const c = s.slice(0, n - 1), i = c.search(/\s\S*$/);
+  return (i > n / 2 ? c.slice(0, i) : c).replace(/[\s,;:(+\u2013-]+$/, '') + '\u2026';
+}
+// wv4929: de wachter schreef in zijn laatste weging dat er geen antwoord nodig is of dat het laag belang is → geen kaart.
+// Alleen het laatste stuk van de bevinding telt (stukken met ‖ of | gescheiden): een latere weging of Davids tik gaat voor.
+function geenKaartNodig(wachter, r) {
+  if (wachter !== 'correspondentie' || !r) return false;
+  const delen = String(r.bevinding || '').split(/\s(?:\u2016|\|)\s/).filter(function (x) { return x.trim(); });
+  return delen.length > 0 && GEEN_NODIG_RE.test(delen[delen.length - 1]);
+}
+function mailDatum(r) { return r && /^\d{4}-\d{2}-\d{2}/.test(String(r.verzonden_op || '')) && dagNr(r.verzonden_op) !== null ? String(r.verzonden_op).slice(0, 10) : null; }
+function zonderLinks(t) { return String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\/(opt|app)\/\S*/g, ' ').replace(/\bwv\d{2,}\b/gi, ' '); }
 
 // De knop zoals David hem ziet en wat hij doet. tot = de dag die de wachter gaf (alleen bij 'tot').
 function knopVan(wachter, k, vandaag) {
@@ -147,9 +168,14 @@ function kaartVoor(g, rij, dag, vw) {
     vw.regels.slice(1, 6).forEach(function (r) { stappen.push(r); });
   }
   if (g.concept) stappen.push(('Herinnering om te kopiëren: `' + g.concept + '`').slice(0, 400));
-  if (g.wachter === 'correspondentie' && rij && /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || '')) && !/doktersmaten/i.test(String(rij.bron || '')))
-    stappen.push('De mailwisseling: https://mail.google.com/mail/u/0/#all/' + rij.thread_id);
-  else if (g.wachter === 'correspondentie' && /doktersmaten/i.test(String(rij && rij.bron || ''))) stappen.push('De mailwisseling staat in het doktersmaten-postvak.');
+  if (g.wachter === 'correspondentie' && rij) {   // wv4929: welke mail (naloop heeft het al in titel en waarom) en de link naar de Mail-App
+    const op = mailDatum(rij), ond = kort(zonderLinks(rij.onderwerp), 160), aan = kort(zonderLinks(rij.tegenpartij), 160);
+    const feit = g.door || !(op || aan || ond) ? '' : 'Je mail' + (op ? ' van ' + dm(op) : '') + (aan ? ' aan ' + aan : '') + (ond ? ': \u201e' + ond + '\u201d' : '') + '. ';
+    const maten = /doktersmaten/i.test(String(rij.bron || ''));
+    if (!maten && /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || ''))) stappen.push(feit + 'Open hem in de Mail-App: ' + MAIL_APP_DRAAD + rij.thread_id);
+    else if (maten) stappen.push(feit + 'Hij staat in het doktersmaten-postvak' + (ond ? '; zoek daar op het onderwerp.' : '.'));
+    else if (feit) stappen.push(feit.trim());
+  }
   stappen.push('Kies hieronder wat je wilt; de ' + (g.wachter === 'actie' ? 'Actie-Bewaker' : NAAM[g.wachter].toLowerCase() + 'wachter') + ' neemt het vannacht mee.');
   const k = { sleutel: sleutelVoor(g.wachter, g.rij, dag), soort: 'doen', waar: 'overal', prive: false, duur_min: 2, volgorde: 45,
     titel: schoon(g.vraag, 90), waarom: schoon(g.waarom || ('Nachtwachter ' + NAAM[g.wachter] + ' vroeg dit vannacht.'), 400), stappen: stappen,
@@ -169,19 +195,33 @@ function naloopVan(wachter, r, vandaag) {
   else if (wachter === 'correspondentie') tekst = weg((/^belofte/.test(String(r.type || '')) ? 'Jouw toezegging aan ' : 'Antwoord van ') + (r.tegenpartij || 'de ander') + ': ' + (r.onderwerp || ''));
   else tekst = weg((r.medewerker ? r.medewerker + ': ' : '') + (r.omschrijving || r.type || ''));
   if (tekst.length < 6) return null;
-  const sinds = dagNr(String(r.createdAt || r.aangemaakt || '').slice(0, 10));
+  // wv4929: bij een mail telt de verzenddatum (verzonden_op), niet de dag waarop de wachter de rij aanmaakte
+  const sinds = dagNr((wachter === 'correspondentie' && mailDatum(r)) || String(r.createdAt || r.aangemaakt || '').slice(0, 10));
   // rust = geduld_tot (wachter wacht bewust op een ander, of David koos rust); volgende_check is alleen het eigen herkijkritme van de wachter
   // (gemeten 9-12: 27 van de 34 punten > 30 d hadden een volgende_check binnen 7 dagen) en telt dus niet
   const g = /^\d{4}-\d{2}-\d{2}/.test(String(r.geduld_tot || '')) ? String(r.geduld_tot).slice(0, 10) : '';
   const rust = g > vandaag ? g : null;
-  return { rij: sl, tekst: tekst, sinds: sinds === null ? null : nrIso(sinds), dagen: sinds === null ? 0 : dagNr(vandaag) - sinds, rust: rust };
+  const n = { rij: sl, tekst: tekst, sinds: sinds === null ? null : nrIso(sinds), dagen: sinds === null ? 0 : dagNr(vandaag) - sinds, rust: rust };
+  if (wachter === 'correspondentie') {   // wv4929: voor titel en waarom van de kaart
+    n.onderwerp = schoon(zonderLinks(r.onderwerp), 300); n.aan = schoon(zonderLinks(r.tegenpartij), 300);
+    n.belofte = /^belofte/.test(String(r.type || '')); n.laag = geenKaartNodig(wachter, r);
+  }
+  return n;
 }
 function naloopIngang(wachter, n, vandaag, door) {
   const pre = { actie: 'Actie: ', correspondentie: 'Mail: ', personeel: 'Personeel: ' }[wachter];
   const vraag = schoon(pre + n.tekst, 90);
   const ids = { actie: ['gedaan', 'week', 'vallen'], correspondentie: ['binnen', 'herinnering', 'vallen'], personeel: ['geregeld', 'ditjaar', 'vallen'] }[wachter];
   const knoppen = ids.map(function (id) { return knopVan(wachter, { id: id }, vandaag); });
-  const waarom = (door === 'opruim' ? 'Je koos Doen in je opruimzitting. ' : '') + (n.sinds ? 'Ligt sinds ' + dm(n.sinds) + ' (' + n.dagen + ' dagen). ' : '') + 'Socev zette de eerste stap alvast klaar.';
+  const opruim = door === 'opruim' ? 'Je koos Doen in je opruimzitting. ' : '';
+  if (wachter === 'correspondentie' && n.onderwerp) {   // wv4929: titel = welke mail (onderwerp + datum), waarom = aan wie, het hele onderwerp en hoe lang
+    const op = n.sinds ? ' van ' + dm(n.sinds) : '';
+    const titel = kort((n.belofte ? 'Je toezegging in je mail' + op + ': ' : 'Geen antwoord op je mail' + op + ': ') + n.onderwerp, 90);
+    const duur = n.sinds ? (n.belofte ? 'Je beloofde dit op ' + dm(n.sinds) + ' (' + n.dagen + ' dagen geleden). ' : 'Verstuurd ' + dm(n.sinds) + ', nog geen antwoord (' + n.dagen + ' dagen). ') : '';
+    const waaromM = opruim + (n.aan ? 'Aan: ' + kort(n.aan, 160) + '. ' : '') + 'Onderwerp: ' + kort(n.onderwerp, 160) + '. ' + duur + 'Socev zette de eerste stap alvast klaar.';
+    return { wachter: wachter, rij: n.rij, vraag: titel, waarom: kort(waaromM, 400), concept: null, knoppen: knoppen, dag: vandaag, door: door };
+  }
+  const waarom = opruim + (n.sinds ? 'Ligt sinds ' + dm(n.sinds) + ' (' + n.dagen + ' dagen). ' : '') + 'Socev zette de eerste stap alvast klaar.';
   return { wachter: wachter, rij: n.rij, vraag: vraag.length >= 10 ? vraag : schoon(NAAM[wachter] + ': ' + n.tekst, 90), waarom: schoon(waarom, 300), concept: null, knoppen: knoppen,
     dag: vandaag, door: door };
 }
@@ -244,6 +284,7 @@ function maak(io) {
       try { r = await io.rij(wachter, g.rij); } catch (e) { uit.fouten.push({ rij: g.rij, fout: 'wachtertabel niet te lezen' }); continue; }
       if (!r) { uit.fouten.push({ rij: g.rij, fout: 'rij bestaat niet in de tabel van deze wachter' }); continue; }
       if (!isOpen(wachter, r)) { uit.fouten.push({ rij: g.rij, fout: 'rij staat niet open (status ' + schoon(r.status, 20) + ')' }); continue; }
+      if (geenKaartNodig(wachter, r)) { uit.fouten.push({ rij: g.rij, fout: 'je laatste weging zegt geen antwoord nodig of laag belang: dan geen kaart (wv4929)' }); continue; }
       const k = sleutelVan(wachter, g.rij), oud = s.ingangen[k];
       if (oud && (oud.status === 'kaart' || (oud.tik && oud.tik.stap !== 'klaar'))) { uit.al_kaart.push(g.rij); continue; }
       const vv = g.voorwerk_vraag;
@@ -270,6 +311,7 @@ function maak(io) {
       let r;
       try { r = await io.rij(g.wachter, g.rij); } catch (e) { uit.fouten++; continue; }
       if (!isOpen(g.wachter, r)) { g.status = 'overgeslagen'; g.reden = 'rij intussen dicht'; uit.dicht++; continue; }
+      if (g.door !== 'opruim' && geenKaartNodig(g.wachter, r)) { g.status = 'overgeslagen'; g.reden = 'geen antwoord nodig / laag belang (laatste weging)'; uit.laag = (uit.laag || 0) + 1; continue; }
       if ((g.wachter === 'actie' || g.wachter === 'correspondentie')) {
         let l = false;
         try { l = await io.inLijstje(g.wachter, g.rij, vandaag); } catch (e) { l = false; }
@@ -516,7 +558,7 @@ function maak(io) {
       try { rs = await io.lijst(w) || []; } catch (e) { uit.fouten++; io.log({ stap: 'naloop-fout', wachter: w, fout: 'tabel niet te lezen' }); continue; }
       rs.forEach(function (r) {
         const n = naloopVan(w, r, vandaag);
-        if (!n || n.rust || n.dagen < NL_MIN_DAGEN) return;
+        if (!n || n.rust || n.dagen < NL_MIN_DAGEN || n.laag) return;   // wv4929: laag belang krijgt geen kaart, dus ook geen voorwerk
         const k = sleutelVan(w, n.rij);
         if (bezet(k) || s.voorwerk[k]) return;
         n.r = r; n.w = w; n.lijst = !!lijstje[(WK_PORTIE_BRON_MOD[w] || '-') + '|' + n.rij];
@@ -578,4 +620,5 @@ function maak(io) {
 }
 
 module.exports = { maak: maak, toets: toets, knopVan: knopVan, rijData: rijData, kaartVoor: kaartVoor, rangschik: rangschik, sleutelVoor: sleutelVoor,
-  CATALOGUS: CATALOGUS, WACHTERS: WACHTERS, OPEN: OPEN, SLEUTEL_RE: SLEUTEL_RE, RONDE_MS: RONDE_MS, KAART_UUR: KAART_UUR, naloopVan: naloopVan, naloopIngang: naloopIngang };
+  CATALOGUS: CATALOGUS, WACHTERS: WACHTERS, OPEN: OPEN, SLEUTEL_RE: SLEUTEL_RE, RONDE_MS: RONDE_MS, KAART_UUR: KAART_UUR, naloopVan: naloopVan, naloopIngang: naloopIngang,
+  geenKaartNodig: geenKaartNodig, kort: kort };

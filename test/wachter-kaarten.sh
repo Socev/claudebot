@@ -34,7 +34,7 @@ t('rijData rust: status blijft, check verzet, merk', !('status' in d1) && d1.vol
 t('rijData klaar → afgerond', M.rijData('actie', { status: 'open', bevinding: '' }, { tekst: 'Is gedaan', effect: 'klaar' }, V, '[t:1]').status === 'afgerond');
 t('rijData vallen → genegeerd', M.rijData('agenda', { status: 'gemeld' }, { tekst: 'x', effect: 'vallen' }, V, '[t:1]').status === 'genegeerd');
 const k = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: rappel voor de offerte?', waarom: 'w', concept: 'Hoi, hoe staat het met de offerte?', knoppen: [] }, { thread_id: 'abcdef0123456789', uiterlijk: '2026-11-30', bron: 'gmail' }, V);
-t('kaart: sleutel, lengtes, concept als kopieerblok, maillink, deadline', M.SLEUTEL_RE.test(k.sleutel) && k.titel.length <= 90 && k.stappen[0].indexOf('`Hoi') > 0 && k.stappen[1].indexOf('https://mail.google.com/mail/u/0/#all/abcdef0123456789') > 0 && k.deadline === '2026-11-30' && k.sleutel.length <= 61 && /^[a-z0-9][a-z0-9-]{1,60}$/.test(k.sleutel), k);
+t('kaart: sleutel, lengtes, concept als kopieerblok, maillink, deadline', M.SLEUTEL_RE.test(k.sleutel) && k.titel.length <= 90 && k.stappen[0].indexOf('`Hoi') > 0 && k.stappen[1].indexOf('https://app.socev.dev/mail#map=alle&draad=abcdef0123456789') > 0 && k.stappen.join(' ').indexOf('mail.google.com') < 0 && k.deadline === '2026-11-30' && k.sleutel.length <= 61 && /^[a-z0-9][a-z0-9-]{1,60}$/.test(k.sleutel), k);
 const kd = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: rappel voor de offerte?', knoppen: [] }, { thread_id: 'abcdef0123456789', bron: 'doktersmaten id' }, V);
 t('kaart: doktersmaten zonder link', kd.stappen.join(' ').indexOf('https://') < 0 && kd.stappen[0].indexOf('doktersmaten') > 0, kd);
 
@@ -131,6 +131,16 @@ function wereld() {
   s = await A.kaartStap();
   t('ingang ouder dan 2 dagen verloopt', W.staat.ingangen['agenda|e1'].status === 'verlopen', s);
   t('info telt zonder namen', JSON.stringify(A.info()).indexOf('SOCEV') < 0);
+  // wv4929: laag belang / geen antwoord nodig → zet weigert, en de ochtend slaat een ingang over als de laatste weging het intussen zegt
+  W.datum = '2026-12-01'; W.klok = '06:55'; W.staat.kaartdag = null;
+  W.tabel.correspondentie.cl = { thread_id: 'cl', status: 'wacht', bevinding: 'Proefweging: geen antwoord strikt nodig, laag belang.', bron: 'gmail' };
+  W.tabel.correspondentie.cm = { thread_id: 'cm', status: 'wacht', bevinding: 'Proefweging: wacht op reactie.', bron: 'gmail' };
+  z = await A.zet('correspondentie', [{ rij: 'cl', vraag: 'SOCEV PROEF: laag belang mail nog open?', knoppen: ['herinnering', 'vallen'] },
+    { rij: 'cm', vraag: 'SOCEV PROEF: gewone mail nog open?', knoppen: ['herinnering', 'vallen'] }]);
+  t('wv4929 zet: laag belang geweigerd, gewone mail gezet', z.gezet.join() === 'cm' && z.fouten.length === 1 && z.fouten[0].rij === 'cl' && /laag belang/.test(z.fouten[0].fout), z);
+  W.tabel.correspondentie.cm.bevinding += ' \u2016 Weging: geen reactie; geen antwoord nodig.';
+  s = await A.kaartStap();
+  t('wv4929 kaart: laatste weging zegt geen antwoord nodig → overgeslagen, geen kaart', s.laag === 1 && W.staat.ingangen['correspondentie|cm'].status === 'overgeslagen' && !Object.keys(W.kaarten).some(function (x) { return W.kaarten[x].sleutel === M.sleutelVoor('correspondentie', 'cm', '2026-12-01'); }), s);
   console.log(goed + ' groen, ' + fout + ' rood');
   process.exit(fout ? 1 : 0);
 })().catch(function (e) { console.log('ROOD  crash ' + (e && e.stack)); process.exit(1); });
