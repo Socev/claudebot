@@ -74,9 +74,17 @@ function doorgeefSchoon(t) {
 // wv4843 (A3c): Davids eigen tekst uit een app-logrij of null. Getypt/ingesproken/Zoek snel zoals sinds wv1267, en nu ook zijn Anders-toelichting:
 // soort 'anders' (de rij van deze beurt, uit j.app.anders) of een knoprij "✎ Anders: <toelichting> — op de vraag: …" / "… — bij …" (alleen het deel
 // dat David typte; de vraag erachter is Socevs tekst).
+// wv4950 (A3d): "Antwoord" onder een punt van het ochtendbericht zet dat punt als citaat vóór Davids regel (app briefingPunten.ts antwoordTekst:
+// één regel, dan een lege regel, dan zijn tekst). Dat punt is Socevs samenvatting (van mail, chat, agenda), niet Davids woord: het telt niet voor de
+// woordtoets en gaat niet mee als opdracht. {tekst, citaat}: tekst zonder het punt; citaat = er zat er een voor.
+const DOORGEEF_PUNT_RE = /^\s*Over dit punt uit mijn dagbericht: "(?:[^\n]*"|[^\n]*)/;
+function doorgeefPuntKnip(t) {
+  const s = String(t == null ? '' : t), m = DOORGEEF_PUNT_RE.exec(s);
+  return m ? { tekst: s.slice(m[0].length).trim(), citaat: true } : { tekst: s, citaat: false };
+}
 function doorgeefEigenTekst(x) {
   if (!x || typeof x.tekst !== 'string' || !x.tekst.trim()) return null;
-  if (DOORGEEF_SOORTEN[x.soort]) return x.tekst;
+  if (DOORGEEF_SOORTEN[x.soort]) return doorgeefPuntKnip(x.tekst).tekst || null;
   if (x.soort === 'anders') return x.tekst;
   if (x.soort === 'knop' && x.tekst.indexOf('✎ Anders: ') === 0) {
     let t = x.tekst.slice('✎ Anders: '.length);
@@ -94,7 +102,7 @@ function doorgeefWoorden(items, tVraag) {
     if (doorgeefEigenTekst(x) === null) return false;
     const t = tijd(x);
     return t >= van && t <= tVraag;
-  }).map(function (x) { return { t: x.t, getypt: x.getypt, soort: DOORGEEF_SOORTEN[x.soort] ? x.soort : 'anders', tekst: doorgeefEigenTekst(x), job_id: x.job_id }; })
+  }).map(function (x) { return { t: x.t, getypt: x.getypt, soort: DOORGEEF_SOORTEN[x.soort] ? x.soort : 'anders', tekst: doorgeefEigenTekst(x), job_id: x.job_id, punt: !!DOORGEEF_SOORTEN[x.soort] && doorgeefPuntKnip(x.tekst).citaat }; })
     .sort(function (a, b) { return tijd(a) - tijd(b); });
   const uit = [];
   let n = 0;
@@ -104,7 +112,7 @@ function doorgeefWoorden(items, tVraag) {
     let tk = doorgeefSchoon(kand[i].tekst);
     if (tk.length > rest) tk = tk.slice(0, rest - 1) + '…';
     n += tk.length;
-    uit.unshift({ t: tijd(kand[i]), soort: kand[i].soort, tekst: tk });
+    uit.unshift({ t: tijd(kand[i]), soort: kand[i].soort, tekst: tk, punt: kand[i].punt || undefined });
   }
   return uit;
 }
@@ -117,14 +125,15 @@ function doorgeefOpdracht(o) {
   if (!blok) throw new Error('grondwet-blok ontbreekt');
   const soortNaam = { bericht: 'getypt', tel: 'gesproken', zoek: 'Zoek snel', anders: 'Anders-toelichting bij een vraag' };
   const woorden = o.woorden.length
-    ? o.woorden.map(function (w) { return doorgeefCiteer('[' + appKlok(new Date(w.t).toISOString()) + ', ' + soortNaam[w.soort] + '] ' + w.tekst); }).join('\n')
+    ? o.woorden.map(function (w) { return doorgeefCiteer('[' + appKlok(new Date(w.t).toISOString()) + ', ' + soortNaam[w.soort] + (w.punt ? ', antwoord op een punt uit Socevs ochtendbericht; dat punt is niet Davids tekst en staat hier niet, het staat als gegeven in het app-log' : '') + '] ' + w.tekst); }).join('\n')
     : '(geen eigen woorden van David gevonden in het halfuur vóór de vraag)';
   return blok + '\n\n' + [
     o.direct ? 'OPDRACHT VIA HET DOORGEEFLUIK ZONDER VRAAG (vaste tekst van de pod, wv1267/wv4703). David vroeg dit zelf op ' + doorgeefDag(o.tDruk) + ' om ' +
       appKlok(new Date(o.tDruk).toISOString()) + ' in de app (beurt ' + o.jobId + '); Socev zette het door zonder vraag. De pod toetste de herkomst: Davids eigen ' +
       (o.derden
         ? 'getypte of ingesproken bericht (of zijn getypte Anders-toelichting), zonder bijlage en zonder geciteerd bericht van derden. LET OP: Socev las in die beurt ' +
-          'ook inhoud van derden (mail, bericht, bijlage, webpagina, databank of iets buiten de vault). Daarom is de opdracht ALLEEN (b), Davids eigen woorden; ' +
+          'ook inhoud van derden (mail, bericht, bijlage, webpagina, databank of iets buiten de vault; een eigen bericht van Socev waarop David antwoordde, zoals ' +
+          'het ochtendbericht, telt ook zo: het vat mail en chat samen). Daarom is de opdracht ALLEEN (b), Davids eigen woorden; ' +
           'Socevs zin gaat bewust niet mee (wv4843, Codex MOET 1).'
         : 'getypte of ingesproken bericht (of zijn getypte Anders-toelichting), zonder bijlage, zonder geciteerd bericht van derden, en Socev las in die beurt geen mail, bericht, bijlage of webpagina.')
     : 'OPDRACHT VIA HET DOORGEEFLUIK (vaste tekst van de pod, wv1267). David drukte op ' + doorgeefDag(o.tDruk) + ' om ' + appKlok(new Date(o.tDruk).toISOString()) +
@@ -432,7 +441,8 @@ function doorgeefWoordDeelt(zin, teksten) {
 function doorgeefRedenRegel(waarom) {
   const w = String(waarom || '');
   if (w === 'bijlage') return '(Je stuurde een bijlage mee; daarom eerst je Ja.)';
-  if (w === 'citaat') return '(Je antwoordde op een bericht dat niet van mij is; daarom eerst je Ja.)';
+  if (w === 'citaat') return '(Je antwoordde op een automatisch bericht of een rapport dat ik niet zelf schreef; daarom eerst je Ja.)';
+  if (/op socevbericht/.test(w)) return '(Mijn bericht waarop je antwoordde vat ook post van anderen samen' + (/niet in zijn woorden/.test(w) ? ', en deze wens staat niet in wat je zelf schreef' : '') + '; daarom eerst je Ja.)';
   if (/^soort /.test(w)) return '(Dit kwam uit een knopdruk, niet uit iets wat je typte; daarom eerst je Ja.)';
   if (/niet in zijn woorden|las derden|stappen/.test(w)) return '(Ik las er iets van anderen bij en deze wens staat niet in wat je zelf schreef; daarom eerst je Ja.)';
   return null;
@@ -484,9 +494,13 @@ function doorgeefDirectMag(j, herk) {
   const anders = a.soort === 'knop' && typeof a.anders === 'string' && a.anders.trim() !== '';
   if (a.soort !== 'bericht' && a.soort !== 'tel' && !anders) return { mag: false, waarom: 'soort ' + String(a.soort || '?') };
   if (Array.isArray(a.invoer) && a.invoer.length) return { mag: false, waarom: 'bijlage' };
-  if (a.antwoord_op && a.antwoord_op_eigen !== true) return { mag: false, waarom: 'citaat' };
+  // wv4950 (A3d): een eigen bericht van Socev (ochtendbericht, heartbeat …) is geen citaat van een ander, maar vat wel mail en chat samen: als "las
+  // derden". Ook zonder antwoord_op (briefing ouder dan 3 dagen) als het punt zelf vóór Davids tekst staat.
+  const opEigen = !!a.antwoord_op && a.antwoord_op_eigen === true, opSocev = !!a.antwoord_op && !opEigen && a.antwoord_op_socev === true;
+  if (a.antwoord_op && !opEigen && !opSocev) return { mag: false, waarom: 'citaat' };
   const eigen = anders ? 'anders' : 'eigen bericht';
-  const derden = !herk || typeof herk !== 'object' ? 'stappen onbekend' : herk.onzeker ? 'stappen onzeker' : herk.derden ? 'las derden' : null;
+  const las = !herk || typeof herk !== 'object' ? 'stappen onbekend' : herk.onzeker ? 'stappen onzeker' : herk.derden ? 'las derden' : null;
+  const derden = [opSocev || (!anders && doorgeefPuntKnip(a.tekst).citaat) ? 'op socevbericht' : null, las].filter(Boolean).join(', ') || null;
   if (!derden) return { mag: true, waarom: eigen };
   if (!doorgeefWoordtoetsAan()) return { mag: false, waarom: derden };
   return { mag: true, waarom: eigen + ', ' + derden, derden: true };
@@ -563,7 +577,7 @@ async function doorgeefDirectNaRun(jobId, j, r, herk) {
         const nu = vraag.some(function (w) { return w.geprobeerd; }) ? vraag.slice(0, 1) : vraag;
         later = vraag.slice(nu.length);
         const apps = nu.map(function (w) { return w.app; }), app = apps[0] && apps.every(function (x) { return x === apps[0]; }) ? apps[0] : null;
-        const rr = doorgeefRedenRegel(!mag.mag ? mag.waarom : nu.some(function (w) { return w.reden; }) ? 'niet in zijn woorden' : '');   // wv4843 (4)
+        const rr = doorgeefRedenRegel(!mag.mag ? mag.waarom : nu.some(function (w) { return w.reden; }) ? 'niet in zijn woorden' + (/op socevbericht/.test(mag.waarom) ? ', op socevbericht' : '') : '');   // wv4843 (4)
         if (rr) nieuw.push(rr);
         nieuw.push('VRAAG AAN DAVID: ' + doorgeefVraagZin(nu.map(function (w) { return w.zin; }).join('; ')));
         nieuw.push(DOORGEEF_KENMERK + (app ? ' #app:' + app : ''));

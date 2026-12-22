@@ -19,6 +19,14 @@ const APP_ANTWOORD_OP_GEVOELIG = '(Getypt antwoord op een open vraag over verstu
 const APP_TUSSENDOOR_MAX = 5;
 const APP_TUSSENDOOR_ZONDER_MS = 3 * 3600 * 1000;   // geen eerder antwoord gevonden: hooguit zo ver terug
 const APP_ANTWOORD_SOORTEN = { bericht: true, knop: true, telegram: true, tel: true };
+// wv4950 (systeemreview 8-12, A3d): berichten (soort socev) waarvan Socev de tekst zelf schreef: het ochtendbericht en zijn deel bij aankomst op de
+// praktijk (de pod kiest daar punten uit het ochtendbericht), de heartbeat en socev-spreekt (Socevs eigen verwoording van een klusuitkomst of een
+// gevolgde mail). Ze vatten mail en chat samen, dus voor de doorgeefregel gelden ze als "las derden" (woordtoets, alleen Davids woorden als
+// opdracht), niet als een antwoord van Socev. Elke andere bron (n8n, agentrapport, agenda, pakjes, onbekend) blijft een citaat van een ander.
+const APP_SOCEV_BRONNEN = { briefing: true, aankomst: true, heartbeat: true, 'socev-spreekt': true };
+function appAntwoordVanSocev(x) {
+  return !!x && x.soort === 'socev' && Object.prototype.hasOwnProperty.call(APP_SOCEV_BRONNEN, String(x.bron || ''));
+}
 // Tijd zoals David hem ziet: vandaag hh:mm, anders d-m hh:mm.
 function appTijdKort(ms) {
   const nl = function (x) { try { return new Date(x).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam' }); } catch (e) { return new Date(x).toISOString().slice(0, 10); } };
@@ -167,5 +175,5 @@ function appRijTerug(req, res, a, d) {
   res._app.reden = 'rij terug ' + id + ((j.app.invoer || []).length ? ' (' + j.app.invoer.length + ' bijlage(n) weg)' : '');
   appStuur(res, 200, { ok: true, tekst: j.app.tekst || '', invoer: j.app.invoer || [] });
 }
-  return { APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_OP_MS, APP_ANTWOORD_SOORTEN, appAntwoordOpRegel, appAntwoordOpZoek, appEenRegel, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, appRijTerug, appTijdKort };
+  return { APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_OP_MS, APP_ANTWOORD_SOORTEN, appAntwoordOpRegel, appAntwoordOpZoek, appAntwoordVanSocev, appEenRegel, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, appRijTerug, appTijdKort };
 };

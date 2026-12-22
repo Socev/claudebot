@@ -258,6 +258,41 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('D14 eerdere knoprij: alleen de Anders-toelichting telt als eigen woorden, een Ja niet', wd.length === 1 && wd[0].tekst === 'eigen tekst' && wd[0].soort === 'anders', wd);
   fs.writeFileSync(TERUG, '{"rijen": []}');
 
+  // ── D15 (wv4950, A3d): antwoord op Socevs eigen bericht (ochtendbericht) = geen citaat van een ander, wel "las derden"; het geciteerde punt is niet Davids woord ──
+  fs.writeFileSync(STAAT, '{"rijen": {}}'); log.length = 0;
+  const PUNT = 'Over dit punt uit mijn dagbericht: "Reserveer de tafel voor het "grote" diner in Knolstad en stuur Bertus de jaaropgave."\n\n';
+  const SB = { antwoord_op: 'abc', antwoord_op_eigen: false, antwoord_op_socev: true };
+  b = beurt(Object.assign({ tekst: PUNT + 'Dit was al voorbij; zulke oude punten horen niet in de lijst.' }, SB));
+  x = await run(b, ANTW('het ochtendbericht laat punten die voorbij zijn vanzelf vervallen, ook Knolstad'), EIGEN);
+  pr = (wv[wv.length - 1] || {}).prompt || '';
+  const nD = wv.length;
+  toets('D15a antwoord op het ochtendbericht, wens in eigen woorden → direct', x.u.gezet === 1 && !appVraagUit(x.r.output) && x.u.waarom === 'eigen bericht, op socevbericht' && x.r.output.indexOf('niet van mij') < 0, { u: x.u, o: x.r.output });
+  toets('D15a opdracht: alleen Davids eigen woorden, zonder het geciteerde punt en zonder Socevs zin; samenvatting ook', /antwoord op een punt uit Socevs ochtendbericht; [^\n]*\] Dit was al voorbij; zulke oude punten horen niet in de lijst\.$/.test(pr) &&
+    !/Knolstad|Bertus|jaaropgave|mijn dagbericht|vanzelf vervallen/.test(pr) && /Socevs zin: bewust weggelaten/.test(pr) && wv[wv.length - 1].samenvatting === 'Wens van David: Dit was al voorbij; zulke oude punten horen niet in de lijst.', { pr: pr.slice(-700), s: (wv[wv.length - 1] || {}).samenvatting });
+  b = beurt(Object.assign({ tekst: PUNT + 'Is dit al geregeld?' }, SB)); x = await run(b, ANTW('jaaropgave automatisch aan Bertus in Knolstad sturen'), EIGEN);
+  toets('D15b wens staat alleen in het geciteerde punt → vraag, met een kloppende reden', x.u.gezet === 0 && wv.length === nD && isVraag(x.r.output) && x.r.output.indexOf('niet van mij') < 0 &&
+    /\n\(Mijn bericht waarop je antwoordde vat ook post van anderen samen, en deze wens staat niet in wat je zelf schreef; daarom eerst je Ja\.\)\nVRAAG AAN DAVID:/.test(x.r.output), { u: x.u, o: x.r.output });
+  b = beurt({ tekst: PUNT + 'Klopt dit?' }); x = await run(b, ANTW('jaaropgave automatisch aan Bertus sturen'), EIGEN);
+  toets('D15b punt zonder antwoord_op (briefing ouder dan 3 dagen): telt ook als las derden → vraag', x.u.gezet === 0 && wv.length === nD && isVraag(x.r.output) && /op socevbericht/.test(x.u.waarom), { u: x.u, o: x.r.output });
+  log.push({ t: new Date(Date.now() - 300000).toISOString(), job_id: 'eerder2', soort: 'bericht', tekst: PUNT + 'Klopt dit?' });
+  b = beurt({ tekst: 'En nu verder.' }); x = await run(b, ANTW('jaaropgave automatisch aan Bertus sturen'), MAIL);
+  toets('D15b het punt in een eerder bericht van het halfuur telt ook niet als zijn woorden → vraag', x.u.gezet === 0 && wv.length === nD && isVraag(x.r.output), { u: x.u });
+  log.length = 0;
+  b = beurt({ antwoord_op: 'abc', antwoord_op_eigen: false, antwoord_op_socev: false, tekst: 'De Mediatheek moet sneller' }); x = await run(b, ANTW('Mediatheek sneller'), EIGEN);
+  toets('D15c bericht van n8n/agent → vraag met waarom citaat, ook met de wens in eigen woorden', x.u.gezet === 0 && x.u.waarom === 'citaat' && isVraag(x.r.output) && /\(Je antwoordde op een automatisch bericht of een rapport dat ik niet zelf schreef; daarom eerst je Ja\.\)/.test(x.r.output), { u: x.u, o: x.r.output });
+  b = beurt(Object.assign({ tekst: 'De Mediatheek moet sneller', invoer: ['a.png'] }, SB)); x = await run(b, ANTW('Mediatheek sneller'), EIGEN);
+  toets('D15d eigen bericht van Socev + bijlage → vraag (bijlage)', x.u.gezet === 0 && x.u.waarom === 'bijlage', x.u);
+  fs.writeFileSync(path.join(W, 'woordtoets-uit'), '');
+  b = beurt(Object.assign({ tekst: 'De Mediatheek moet sneller' }, SB)); x = await run(b, ANTW('Mediatheek sneller'), EIGEN);
+  toets('D15e schakelaar woordtoets-uit: altijd de vraag, zonder "niet van mij"', x.u.gezet === 0 && isVraag(x.r.output) && /\(Mijn bericht waarop je antwoordde vat ook post van anderen samen; daarom eerst je Ja\.\)/.test(x.r.output), { u: x.u, o: x.r.output });
+  fs.unlinkSync(path.join(W, 'woordtoets-uit'));
+  const bronM = pak(/const APP_SOCEV_BRONNEN = [\s\S]*?\nfunction appAntwoordVanSocev\([\s\S]*?\n\}\n/, 'appAntwoordVanSocev');
+  const vanSocev = bronM ? vm.runInNewContext(bronM + ';appAntwoordVanSocev') : function () { return null; };
+  toets('D15f welke bronnen Socevs eigen tekst zijn', ['briefing', 'aankomst', 'heartbeat', 'socev-spreekt'].every(function (n) { return vanSocev({ soort: 'socev', bron: n }) === true; }) &&
+    ['agentrapport', 'agenda', 'pakjes', 'parro', 'signal', 'script', 'ovis', '', undefined, 'toString', 'constructor'].every(function (n) { return vanSocev({ soort: 'socev', bron: n }) === false; }) && vanSocev({ soort: 'bericht', bron: 'briefing' }) === false && vanSocev(null) === false);
+  toets('D15f appBeurt en appStartBeurt geven het veld door', /antwoord_op_socev: antwOp \? (?:S\.)?appAntwoordVanSocev\(antwOp\.x\) : undefined/.test(src) && /antwoord_op_socev: meta\.antwoord_op \? meta\.antwoord_op_socev === true : undefined/.test(src));
+  fs.writeFileSync(TERUG, '{"rijen": []}');
+
   // ── D11: stroomlezer ──
   const S = require(path.resolve('beurt-stroom.js')), BS = require(path.resolve('beurt-stappen.js'));
   const SE = function (ev, parent) { return JSON.stringify({ type: 'stream_event', event: ev, session_id: 's', parent_tool_use_id: parent || null }) + '\n'; };

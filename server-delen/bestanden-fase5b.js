@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BEURTEN, APP_BEURT_LOPEND, APP_DATA, APP_ECHT, APP_IO, APP_KANALEN, APP_RIJ_GETYPT_MAX, APP_TEKST_MAX, APP_UIT, APP_UPLOAD_BESTAND_MAX, APP_UPLOAD_BEURT_MAX, APP_UPLOAD_DEEL, APP_UPLOAD_DELEN_MAX, APP_UPLOAD_DIR, APP_UPLOAD_GROOT_MAX, APP_UPLOAD_MAX_N, APP_UPLOAD_MS, APP_UPLOAD_PER_UUR, APP_UPLOAD_SCHIJF_RESERVE, APP_UPLOAD_TOTAAL_MAX, DEFAULT_WS, appBeurtIds, appGetyptInRij, appInhoudKlopt, appLeesJson, appLopendLees, appMagBeurt, appOntmasker, appRijAan, appSchrijfJson, appSha, appStaat, appStartBeurt, appStartFout, appStuur, appTeller, appWachtInRij, appWeiger, codeIdVanKanaal, crypto, fs, jobs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_SOORTEN, APP_CHATLOG_NIET, APP_JOB_RE, NZA_STUK, NZA_VRAGEN, NZA_VRAGEN_DRAAD_RE, appAntwoordOpRegel, appAntwoordOpZoek, appConceptWeg, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, nzaDoorvraagPrompt, nzaStukIn, pmaChatIn, voorpostBijStart, voorpostStart
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_SOORTEN, APP_CHATLOG_NIET, APP_JOB_RE, NZA_STUK, NZA_VRAGEN, NZA_VRAGEN_DRAAD_RE, appAntwoordOpRegel, appAntwoordOpZoek, appAntwoordVanSocev, appConceptWeg, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, nzaDoorvraagPrompt, nzaStukIn, pmaChatIn, voorpostBijStart, voorpostStart
 // ── fase 5b: bestanden (wv99, bouwplan § 4.7) ──
 // Klaarstaand: APP_UPLOAD_DIR/<apparaat>/<sha256(beurt_id) 32>/<n> + <n>.json {naam}. Alleen hetzelfde apparaat kan ze in
 // een beurt gebruiken; na het starten van de beurt (of na een uur, of bij de noodstop) weg.
@@ -537,6 +537,7 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
       st = appStartBeurt(a, kanaal, promptTekst, { beurt_id: bid, soort: 'bericht', tekst: tekst, upload: upload, rij: rijAan || undefined, job_id: vpJob || undefined,
         antwoord_op: antwOp ? antwOp.x.job_id : undefined, draad: draad || undefined, over: over || undefined,   // wv3156; wv4235
         antwoord_op_eigen: antwOp ? S.APP_ANTWOORD_SOORTEN[antwOp.x.soort] === true : undefined,   // wv4703: een antwoord van Socev, geen bericht van n8n/agent
+        antwoord_op_socev: antwOp ? S.appAntwoordVanSocev(antwOp.x) : undefined,   // wv4950: Socevs eigen bericht (ochtendbericht, heartbeat …)
         // wv628 (§ 4.2 1a/1b): rijregel en tussendoor-regel pas bij de start (wat er dan afrondde of binnenkwam)
         bijStart: kanaal === 'machinekamer' ? function () { return S.appRijStaart(jidRef, kanaal, !!antwOp); }
           : codeIdVanKanaal(kanaal) ? function () { return S.appRijStaart(jidRef, kanaal, !!antwOp, true); }   // wv3227
