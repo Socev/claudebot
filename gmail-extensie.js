@@ -12,12 +12,13 @@
  * (getekend met de sleutel die hij aanmeldt), David bevestigt die code in de Socev-app met een verse vingerafdruk (appVersOk). Ontkoppelen in de
  * app = de sleutel telt niet meer. Verzoeken komen alleen binnen via app.socev.dev (Cloudflare Access met Davids inlog) en het poortgeheim van de
  * Function. De extensie stuurt alleen id's, het mailadres van de open mailbox, de knop en (bij Vraag Socev) Davids vraag; nooit mailinhoud. De pod
- * leest de draad zelf (de agent via het lees-luik). Er is geen route die archiveert, labelt of verwijdert: Naar Facturen/Brain gaan via
+ * leest de draad zelf (de agent via het lees-luik). Er is geen route die verwijdert; labelen en archiveren alleen in Doktersmaten (gmail-ronde.js, vaste labels): Naar Facturen/Brain gaan via
  * MailMans bestaande keuze-tak (mailNaar), de rest via de bestaande opdrachtregistratie van gmail-opdracht.js (één opdracht per draad en knop).
  * POSTVAKKEN (wv4942, 0.2): een vaste lijst, Davids privé-Gmail en het gedeelde Doktersmaten; elk ander adres krijgt een nette melding. Het adres
  * zit in het getekende verzoek; elke stand, knop en opdracht hoort bij (postvak + draad), nooit bij het draad-id alleen. In Doktersmaten geen
  * Naar Facturen/Brain (MailMan doet dat daar niet) en wel de Doktersmaten-ronde (gmail-ronde.js): lijst, overslaan, en versturen/terug. Versturen
  * naar Exact is de enige route die iets naar buiten kan zetten en staat uit tot de registerrij doktersmaten-ronde aan is (gmail-ronde.js stand).
+ * wv4947 (0.3): dezelfde route 'stuur' kan ook Davids vaste factuurlabels zetten en archiveren (handeling, alleen_label), onder dezelfde rij met "labels" in ruim.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -174,13 +175,14 @@ function maak(o) {
     let u;
     try {
       if (soort === 'ronde') return { status: 200, j: ronde.ronde(), apparaat: id, reden: 'gmail-ext ronde' };
-      if (soort === 'overslaan') u = ronde.overslaan(String(d.id || ''), d.weg !== false);
+      if (soort === 'overslaan' && d.gezien === true) u = ronde.gezien(String(d.id || ''));   // wv4947: "Gezien" bij een mail die niet (zeker) wegging
+      else if (soort === 'overslaan') u = ronde.overslaan(String(d.id || ''), d.weg !== false);
       else if (soort === 'stuur') u = ronde.stuur(d.stukken, id);
       else u = ronde.terug(d.ids);
     } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod; er is niets verstuurd', 'gmail-ext ' + soort + ' fout'); }
     let na = null;
     try { na = ronde.ronde(); } catch (e) { fout('gmail-ext', e); }
-    return { status: u.status, j: Object.assign({}, u.j, na ? { ronde: na } : {}), apparaat: id, reden: 'gmail-ext ' + soort + (u.status >= 300 ? ' ' + u.status : '') + (u.j.gezet != null ? ' ' + u.j.gezet : '') };
+    return { status: u.status, j: Object.assign({}, u.j, na ? { ronde: na } : {}, ID_RE.test(String(d.draad || '')) ? { draad: draadStand(String(d.draad), pv) } : {}), apparaat: id, reden: 'gmail-ext ' + soort + (u.status >= 300 ? ' ' + u.status : '') + (u.j.gezet != null ? ' ' + u.j.gezet : '') + (u.j.gelabeld ? ' labels ' + u.j.gelabeld : '') };
   }
   function conceptIn(draad, pv) { return pv === 'prive' ? io.conceptOpen([draad]).has(draad) : false; }
   function draadStand(draad, pv) {

@@ -287,3 +287,147 @@ test('opdracht.sqlite: zelfde draad-id in twee postvakken = twee opdrachten; oud
   assert.strictEqual(g.conceptKlaar().length, 0, 'Doktersmaten nooit naar MailMans CONCEPT_KLAAR (privé)');
   assert.strictEqual((await g.knop({ soort: 'antwoord', draad: id(1), gmail_id: id(1), postvak: 'elders' })).status, 400);
 });
+
+// ── wv4947: gecombineerde handelingen (labels, archief, versturen) ──
+const RUIM = Object.assign({}, AAN, { ruim: ['labels'] });
+// nep-Gmail: per bericht de sleutels; label_stand leest, label_zet past toe. s.lab.fout = 'mislukt' | 'later' | 'weg' (time-out), s.lab.na = haak vóór het antwoord
+function metLabels(o, begin) {
+  const s = o.s, door = s.antwoord; s.lab = { ber: begin, n: { label_stand: 0, label_zet: 0 }, zet: [] };
+  s.antwoord = function (b) {
+    if (!/^label_/.test(b.opdracht)) { s.verstuurd = (s.verstuurd || 0) + 1; return (s.doorAntwoord || door)(b); }
+    s.lab.n[b.opdracht]++; const f = s.lab.fout && s.lab.fout[b.opdracht];
+    if (f === 'weg') throw new Error('timeout'); if (f) return { status: 200, j: { uitkomst: f, fout: 'het label "FACTUREN/NOG BETALEN" bestaat niet (meer) in Doktersmaten' } };
+    if (b.opdracht === 'label_stand') return { status: 200, j: { uitkomst: 'stand', berichten: Object.keys(s.lab.ber).map(function (k) { return { id: k, heeft: s.lab.ber[k].slice() }; }) } };
+    s.lab.zet.push(b.wijzig); for (const w of b.wijzig) s.lab.ber[w.id] = s.lab.ber[w.id].filter(function (k) { return !w.eraf.includes(k); }).concat(w.erbij.filter(function (k) { return !s.lab.ber[w.id].includes(k); }));
+    if (s.lab.na) { const g = s.lab.na; s.lab.na = null; g(); }
+    return { status: 200, j: { uitkomst: 'gezet' } };
+  };
+  return s.lab;
+}
+const even = function () { return new Promise(function (r) { setTimeout(r, 15); }); };
+const heeft = function (o, n) { return o.s.lab.ber[id(n)].slice().sort().join(','); };
+async function een(rij) { const o = opzet({ rij: rij || RUIM }); o.s.in(1, 'a@leverancier.example', 'Factuur LV-2026-0815', 3); o.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; await o.lees(); metLabels(o, { [id(1)]: ['inbox', 'facturen'] }); return o; }
+const met = function (o, h, n) { return Object.assign(regel(vind(o.m.ronde(), n || 1)), { handeling: h }); };
+const vst = function (o) { return o.m._db().prepare('SELECT status, fout FROM verzending ORDER BY id DESC LIMIT 1').get(); };
+const hst = function (o) { return o.m._db().prepare('SELECT status, fout FROM handeling ORDER BY id DESC LIMIT 1').get(); };
+
+test('handeling nog betalen en betaald: labels meteen, versturen na de bedenktijd; daarna Nu betaald zonder opnieuw te sturen', async function () {
+  for (const [h, na] of [['nog_betalen', 'inbox,maatschap,nog_betalen'], ['betaald', 'betaald,maatschap']]) {
+    const o = await een(); const u = o.m.stuur([met(o, h)], 'e'); assert.deepStrictEqual([u.status, u.j.gezet], [200, 1]);
+    assert.strictEqual(o.m.stuur([Object.assign({ id: id(1), doel: 'inkoop', kies: [0], gezien: [] }, { handeling: h })], 'e2').j.al, 1, 'dubbel klikken = één');
+    await even(); assert.strictEqual(heeft(o, 1), na); assert.strictEqual(o.s.verstuurd || 0, 0, 'binnen de bedenktijd niets naar Exact');
+    const w = o.m.draadRegel(id(1)).hoofd; assert.deepStrictEqual([w.stand, w.terug, w.handeling.soort, w.handeling.status], ['wacht', true, h, 'gezet']);
+    o.s.nu += R.BEDENK_MS + 1000; await o.m.verzendTik(); await o.m.verzendTik(); await o.m.labelTik();
+    assert.strictEqual(o.s.verstuurd, 1); assert.strictEqual(vst(o).status, 'verstuurd'); assert.strictEqual(heeft(o, 1), na);
+    if (h === 'nog_betalen') {
+      o.s.nu += 3600000; o.m.draadRegel(id(1)); await even();
+      const v = o.m.draadRegel(id(1)).hoofd; assert.strictEqual(v.stand, 'weg'); assert.deepStrictEqual(v.labels, { nog_betalen: true, betaald: false, inbox: true });
+      assert.strictEqual(o.m.stuur([{ id: id(1), alleen_label: true, handeling: 'betaald' }], 'e').j.gelabeld, 1); await even();
+      assert.strictEqual(heeft(o, 1), 'betaald,maatschap'); assert.strictEqual(o.s.verstuurd, 1, 'niet opnieuw verstuurd');
+      assert.strictEqual(o.m.terug([id(1)]).j.terug, 1); await even(); assert.strictEqual(heeft(o, 1), na, 'Nu betaald teruggedraaid');
+      o.m.stuur([{ id: id(1), alleen_label: true, handeling: 'betaald' }], 'e'); await even(); o.s.nu += R.BEDENK_MS + 1000; assert.strictEqual(o.m.terug([id(1)]).j.te_laat, 1);
+    }
+  }
+});
+
+test('terugdraaien zet labels en inbox terug zoals ze waren, ook midden in de labelstap; wat David zelf zette blijft', async function () {
+  const o = await een(); o.m.stuur([met(o, 'betaald')], 'e'); await even();
+  o.s.lab.ber[id(1)].push('nog_betalen');   // David zet intussen zelf iets
+  assert.strictEqual(o.m.terug([id(1)]).j.terug, 1); await even(); assert.strictEqual(heeft(o, 1), 'facturen,inbox,nog_betalen');
+  assert.strictEqual(hst(o).status, 'terug'); o.s.nu += 3600000; await o.m.verzendTik(); assert.strictEqual(o.s.verstuurd || 0, 0); assert.strictEqual(o.m.ronde().let_op.length, 0, 'eigen terugdraaien is geen melding');
+  const p = await een(); p.s.lab.na = function () { p.m.terug([id(1)]); }; p.m.stuur([met(p, 'betaald')], 'e'); await even(); await even();
+  assert.strictEqual(heeft(p, 1), 'facturen,inbox'); assert.strictEqual(hst(p).status, 'terug');
+  // zolang het terugzetten loopt kan er niets nieuws beginnen (anders ging hij weg zonder labels)
+  const q = await een(); q.m.stuur([met(q, 'betaald')], 'e'); await even(); q.s.lab.fout = { label_zet: 'weg' }; q.m.terug([id(1)]); await even();
+  assert.strictEqual(q.m.stuur([met(q, 'betaald')], 'e').status, 409); q.s.lab.fout = null; q.s.nu += 120000; await q.m.labelTik(); assert.strictEqual(heeft(q, 1), 'facturen,inbox');
+  assert.strictEqual(q.m.stuur([met(q, 'betaald')], 'e').j.gezet, 1);
+});
+
+test('mislukt, onzeker of tegengehouden: mail terug in de inbox, labels terug, bovenaan de ronde tot Gezien', async function () {
+  for (const [antw, status] of [[function () { throw new Error('timeout'); }, 'onzeker'], [function () { return { status: 200, j: { uitkomst: 'mislukt', fout: 'stuk gewijzigd' } }; }, 'mislukt']]) {
+    const o = await een(); o.s.lab.ber[id(1)] = ['facturen']; o.s.doorAntwoord = antw;   // stond al niet meer in de inbox
+    o.m.stuur([met(o, 'betaald')], 'e'); await even(); o.s.nu += 3600000; await o.m.verzendTik(); await o.m.labelTik();
+    assert.strictEqual(vst(o).status, status); assert.strictEqual(heeft(o, 1), 'facturen,inbox');
+    const r = o.m.ronde(); assert.strictEqual(r.let_op.length, 1); assert.match(r.let_op[0].tekst, status === 'onzeker' ? /Kijk in Verzonden/ : /stuk gewijzigd/);
+    assert.strictEqual(r.lijst.length, status === 'mislukt' ? 1 : 0); if (status === 'onzeker') assert.strictEqual(o.m.aantal(), 1);
+    assert.strictEqual(o.m.gezien(id(1)).status, 200); assert.strictEqual(o.m.ronde().let_op.length, 0);
+    await o.m.verzendTik(); assert.strictEqual(o.s.verstuurd, 1, 'nooit vanzelf opnieuw');
+  }
+  // onzeker, maar het logboek toont hem in Verzonden: de melding verdwijnt vanzelf
+  const p = await een(); p.s.doorAntwoord = function () { throw new Error('timeout'); }; p.m.stuur([met(p, 'betaald')], 'e'); await even(); p.s.nu += 3600000; await p.m.verzendTik();
+  p.s.uit(2, id(1), 'inkoop', 'Fwd: Factuur LV-2026-0815', -0.9); p.m.oogst(); assert.strictEqual(p.m.ronde().let_op.length, 0);
+  // in de bedenktijd via Facturen verstuurd: tegengehouden, alles terug
+  const q = await een(); q.m.stuur([met(q, 'betaald')], 'e'); await even();
+  q.fdb.exec("INSERT INTO document VALUES ('d1', 'x'); INSERT INTO factuur VALUES ('LV-2026-0815', 12100, 'verstuurd', 'X', '', 'd1', 'groenhouten', NULL)");
+  q.s.nu += 3600000; await q.m.verzendTik(); await q.m.labelTik(); assert.strictEqual(q.s.verstuurd || 0, 0); assert.strictEqual(heeft(q, 1), 'facturen,inbox'); assert.match(q.m.ronde().let_op[0].tekst, /Niet verstuurd: Deze factuur is al via Facturen/);
+});
+
+test('label ontbreekt of Gmail antwoordt niet: niets naar Exact', async function () {
+  const o = await een(); o.s.lab.fout = { label_stand: 'mislukt' }; o.m.stuur([met(o, 'nog_betalen')], 'e'); await even();
+  assert.deepStrictEqual([vst(o).status, hst(o).status, heeft(o, 1)], ['teruggedraaid', 'mislukt', 'facturen,inbox']); assert.match(o.m.ronde().let_op[0].tekst, /NOG BETALEN" bestaat niet/);
+  o.s.nu += 3600000; await o.m.verzendTik(); assert.strictEqual(o.s.verstuurd || 0, 0);
+  const p = await een(); p.s.lab.fout = { label_stand: 'weg' }; p.m.stuur([met(p, 'nog_betalen')], 'e'); await even();
+  for (let i = 0; i < 30; i++) { p.s.nu += 60001; await p.m.verzendTik(); await p.m.labelTik(); }
+  assert.strictEqual(p.s.verstuurd || 0, 0); assert.strictEqual(vst(p).status, 'teruggedraaid'); assert.ok(p.s.lab.n.label_stand <= 5);
+  // zetten halverwege onduidelijk: opnieuw (herhaalbaar), en dan pas versturen
+  const q = await een(); q.s.lab.fout = { label_zet: 'weg' }; q.m.stuur([met(q, 'nog_betalen')], 'e'); await even(); q.s.nu += R.BEDENK_MS + 1000; await q.m.verzendTik(); assert.strictEqual(q.s.verstuurd || 0, 0, 'zonder labels gaat hij niet weg');
+  q.s.lab.fout = null; await q.m.labelTik(); await q.m.verzendTik(); assert.strictEqual(q.s.verstuurd, 1); assert.strictEqual(q.s.lab.n.label_stand, 1);
+});
+
+test('labels alleen met ruim in de registerrij; alleen_label verstuurt nooit en een verstuurknop labelt nooit stil', async function () {
+  const o = await een(AAN); assert.strictEqual(o.m.stuur([met(o, 'betaald')], 'e').status, 409); assert.strictEqual(o.s.calls.length, 0); assert.strictEqual(o.m.ronde().versturen.labels, false);
+  const p = await een(); assert.strictEqual(p.m.stuur([{ id: id(1), alleen_label: true, handeling: 'betaald' }], 'e').status, 409, 'nog niet bij Exact');
+  for (const y of [{ handeling: 'weggooien' }, { handeling: 'constructor' }, { alleen_label: true }]) assert.strictEqual(p.m.stuur([Object.assign(regel(vind(p.m.ronde(), 1)), y)], 'e').status, 400);
+  const x = met(p, 'betaald'); p.s.uit(2, id(1), 'inkoop', 'Fwd: Factuur LV-2026-0815', 0); assert.strictEqual(p.m.stuur([x], 'e').status, 409); await even(); assert.strictEqual(p.s.calls.length, 0);
+  // uitgezet tijdens de bedenktijd: terugzetten mag nog
+  const q = await een(); q.m.stuur([met(q, 'betaald')], 'e'); await even(); q.s.rij = null; q.m.terug([id(1)]); await even(); assert.strictEqual(heeft(q, 1), 'facturen,inbox');
+});
+
+test('herstart: halve labelstap en halve verzending komen goed uit de twee tabellen', async function () {
+  const o = await een(); o.m.stuur([met(o, 'betaald')], 'e'); await even();
+  o.m._db().prepare("UPDATE verzending SET status = 'bezig', claim_tijd = ?").run(new Date(o.s.nu).toISOString()); o.s.nu += 3600000;
+  await o.m.verzendTik(); await o.m.labelTik(); assert.strictEqual(vst(o).status, 'onzeker'); assert.strictEqual(heeft(o, 1), 'facturen,inbox');
+});
+
+test('gesprek met twee facturen: de andere houdt zijn labels en blijft in de inbox; een herinnering met dezelfde factuur gaat mee', async function () {
+  const o = opzet({ rij: RUIM }); o.s.in(1, 'a@leverancier.example', 'Factuur LV-2026-0815', 9); o.s.in(2, 'a@leverancier.example', 'Factuur LV-2026-0999', 5, { draad: id(1) }); o.s.in(3, 'a@leverancier.example', 'Herinnering factuur LV-2026-0815', 3, { draad: id(1) });
+  o.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; o.s.stukken[id(3)] = [['a.pdf', PDF_IN]]; o.s.stukken[id(2)] = [['b.pdf', PDF_IN.replace('0815', '0999')]]; await o.lees();
+  o.s.log.push({ gmail_id: id(50), draad: id(1), ontvangen: uur(2), afzender: 'a@leverancier.example', aan: [], onderwerp: 'Re: Factuur', bijlagen: [], labels: ['INBOX'], uit: false, concept: false, stroom: 'info' });
+  metLabels(o, { [id(1)]: ['inbox', 'facturen'], [id(2)]: ['inbox', 'facturen'], [id(3)]: ['inbox'], [id(50)]: ['inbox'] });
+  assert.strictEqual(o.m.draadRegel(id(1)).hoofd.andere, 2);
+  o.m.stuur([met(o, 'betaald')], 'e'); await even();
+  assert.deepStrictEqual([1, 2, 3, 50].map(function (n) { return heeft(o, n); }), ['betaald,maatschap', 'facturen,inbox', 'betaald,maatschap', 'inbox']);
+  // dezelfde factuur in een andere mail van dit gesprek: niet tegelijk (ze zouden elkaars labels raken); de andere factuur mag wel
+  const nog = o.m.stuur([met(o, 'nog_betalen', 3)], 'e'); assert.strictEqual(nog.status, 409); assert.match(nog.j.fout, /zelfde factuur/);
+  assert.strictEqual(o.m.stuur([met(o, 'nog_betalen', 2)], 'e').j.gezet, 1); await even(); assert.strictEqual(heeft(o, 2), 'inbox,maatschap,nog_betalen'); assert.strictEqual(heeft(o, 1), 'betaald,maatschap');
+  // één factuur: een gewoon antwoord gaat mee, een bericht dat MailMan nog niet zag of een ongelezen stuk blijft staan
+  const p = opzet({ rij: RUIM }); p.s.in(1, 'a@leverancier.example', 'Factuur LV-2026-0815', 9); p.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; await p.lees();
+  p.s.log.push({ gmail_id: id(50), draad: id(1), ontvangen: uur(2), afzender: 'a@leverancier.example', aan: [], onderwerp: 'Re: Factuur', bijlagen: [], labels: ['INBOX'], uit: false, concept: false, stroom: 'info' });
+  p.s.log.push({ gmail_id: id(61), draad: id(1), ontvangen: uur(1), afzender: 'doktersmaten@hapleusden.nl', aan: [], onderwerp: 'Re: Factuur', bijlagen: ['application/pdf'], labels: [], uit: false, concept: false, stroom: 'info' });   // stuk dat de ronde niet las
+  metLabels(p, { [id(1)]: ['inbox'], [id(50)]: ['inbox'], [id(60)]: ['inbox'], [id(61)]: ['inbox'] }); p.m.stuur([met(p, 'betaald')], 'e'); await even();
+  assert.deepStrictEqual([1, 50, 60, 61].map(function (n) { return heeft(p, n); }), ['betaald,maatschap', 'betaald,maatschap', 'inbox', 'inbox']);
+  // A, B en een verzamelmail met allebei: de verzamelmail blijft van beide handelingen vrij
+  const q = opzet({ rij: RUIM }), B = PDF_IN.replace('0815', '0999'); q.s.in(1, 'a@leverancier.example', 'Factuur A', 9); q.s.in(2, 'a@leverancier.example', 'Factuur B', 8, { draad: id(1) }); q.s.in(3, 'a@leverancier.example', 'Beide', 7, { draad: id(1) });
+  q.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; q.s.stukken[id(2)] = [['b.pdf', B]]; q.s.stukken[id(3)] = [['a.pdf', PDF_IN], ['b.pdf', B]]; await q.lees(); metLabels(q, { [id(1)]: ['inbox'], [id(2)]: ['inbox'], [id(3)]: ['inbox'] });
+  assert.strictEqual(q.m.stuur([met(q, 'betaald', 1), met(q, 'nog_betalen', 2)], 'e').j.gezet, 2); await even(); assert.deepStrictEqual([1, 2, 3].map(function (n) { return heeft(q, n); }), ['betaald,maatschap', 'inbox,maatschap,nog_betalen', 'inbox']);
+  assert.strictEqual(q.m.stuur([met(q, 'betaald', 3)], 'e').status, 409);
+  p.m.terug([id(1)]); await even(); assert.deepStrictEqual([1, 50, 60].map(function (n) { return heeft(p, n); }), ['inbox', 'inbox', 'inbox']);
+});
+
+test('voorstel: incasso, voldaan of bank = betaald; anders nog betalen', async function () {
+  for (const [t, u] of [['Het bedrag wordt omstreeks 28 december van uw rekening afgeschreven.', 'incasso'], ['Betaling via automatische incasso', 'incasso'], ['Wij schrijven € 12,00 van uw rekening af', 'incasso'], ['U kunt ook betalen via automatische incasso.', ''], ['Indien u reeds betaald heeft, kunt u dit negeren.', ''], ['Deze factuur is voldaan.', 'voldaan'],
+    ['Reeds voldaan', 'voldaan'], ['Totaal te incasseren bedrag: € 1.200,00', 'incasso'], ['Bij niet tijdig betalen volgen incassokosten.', ''], ['Gelieve binnen 30 dagen te betalen', ''], ['De automatische incasso is mislukt.', '']]) assert.strictEqual(R.betaalwijs(t), u, t);
+  const o = opzet(); o.s.in(1, 'a@leverancier.example', 'Factuur LV-2026-0815', 72); o.s.in(2, 'b@twee.example', 'Factuur 555123', 5); o.s.in(3, 'c@drie.example', 'Factuur 555124', 5);
+  o.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; o.s.stukken[id(2)] = [['b.pdf', PDF_IN.replace('LV-2026-0815', '555123') + '\n\nWordt automatisch afgeschreven.']]; o.s.stukken[id(3)] = [['c.pdf', PDF_IN.replace('LV-2026-0815', '555124').replace('121,00', '88,00')]]; await o.lees();
+  o.fdb.exec("INSERT INTO bank_transactie VALUES ('2026-12-20', -12100, 'Leverancier Voorbeeld', 'LV-2026-0815', NULL, NULL)");
+  assert.deepStrictEqual([1, 2, 3].map(function (n) { return vind(o.m.ronde(), n).voorstel.inkoop; }), ['betaald', 'betaald', 'nog_betalen']); assert.match(vind(o.m.ronde(), 1).voorstel.waarom, /betaald op 20 december/);
+});
+
+test('geopende mail die nog niet gelezen is: de pod leest hem meteen; een stuk zonder factuur is twijfel', async function () {
+  const o = opzet(); o.s.in(1, 'a@leverancier.example', 'Factuur LV-2026-0815', 3); o.s.in(2, 'x@y.example', 'Folder', 2, { stroom: 'info' }); o.s.stukken[id(1)] = [['a.pdf', PDF_IN]]; o.s.stukken[id(2)] = [['f.pdf', 'Een folder met alleen maar vriendelijke tekst over de opening van een winkel in de buurt.']];
+  assert.strictEqual(o.m.draadRegel(id(1)).hoofd.leest, true); await even(); assert.strictEqual(o.m.draadRegel(id(1)).hoofd.gelezen, true);
+  assert.strictEqual(o.m.draadRegel(id(2)).hoofd, null); await o.lees(); assert.strictEqual(o.m.draadRegel(id(2)).hoofd.twijfel, true); assert.strictEqual(o.m.draadRegel(id(9)).bekend, false);
+  // een stuk dat nog zonder 'bw' gelezen is wordt één keer opnieuw gelezen
+  o.m._db().prepare("UPDATE bericht SET stukken = replace(stukken, ',\"bw\":\"\"', ''), lees_pogingen = 1 WHERE gmail_id = ?").run(id(1)); o.s.nu += 2 * 3600000; await o.m.tik();
+  assert.match(o.m._db().prepare('SELECT stukken FROM bericht WHERE gmail_id = ?').get(id(1)).stukken, /"bw"/);
+});

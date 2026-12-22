@@ -13,7 +13,7 @@ module.exports = function maak(S) {
 const GMAIL_EXT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
 const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120 };
 // ── wv4942 (David 21-12-2026 22:20): de Doktersmaten-ronde (gmail-ronde.js). Lezen: MailMan-logboek, lees-luik (account doktersmaten), Facturen-
-// databank (alleen lezen). Versturen: alleen met registerrij doktersmaten-ronde op aan + ronde.json {workflow}; de n8n-workflow kent alleen het
+// databank (alleen lezen). Labels en archief (wv4947) gaan via dezelfde workflow, alleen met "labels" in ruim van die registerrij. Versturen: alleen met registerrij doktersmaten-ronde op aan + ronde.json {workflow}; de n8n-workflow kent alleen het
 // pod-geheim en heeft de twee Exact-adressen hard in zich. GMAIL_RONDE_REGISTER: hetzelfde bestand als de andere registerrijen.
 const GMAIL_RONDE_REGISTER = process.env.TOESTEMMINGEN_PAD || '/opt/data/mk-scripts/toestemmingen.json';
 const gmailRonde = (function () {
@@ -49,7 +49,7 @@ const gmailRonde = (function () {
   } catch (e) { logError('gmail-ronde', e); return null; }
 })();
 function gmailRondeTik() { if (rolPrimair() && gmailRonde) gmailRonde.tik().catch(function (e) { logError('gmail-ronde', e); }); }
-function gmailRondeStuurTik() { if (rolPrimair() && gmailRonde) gmailRonde.verzendTik().catch(function (e) { logError('gmail-ronde', e); }); }
+function gmailRondeStuurTik() { if (rolPrimair() && gmailRonde) gmailRonde.verzendTik().catch(function (e) { logError('gmail-ronde', e); }).then(function () { return gmailRonde.labelTik(); }).catch(function (e) { logError('gmail-ronde', e); }); }   // wv4947: ook de labels (zetten, terugzetten)
 if (gmailRonde && SERVER_ECHT) {
   setInterval(gmailRondeTik, 5 * 60000).unref();
   setInterval(gmailRondeStuurTik, 60000).unref();

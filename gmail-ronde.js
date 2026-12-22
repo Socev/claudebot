@@ -17,7 +17,11 @@
  * VERSTUREN. Gebouwd, UIT tot Davids Ja met vingerafdruk: alleen als registerrij REGISTER_RIJ op 'aan' staat (io.register, live) én ronde.json een
  * workflow noemt. De extensie geeft alleen id's en doel; de adressen staan hier en hard in de n8n-workflow. Per mail één rij (UNIQUE), bedenktijd
  * BEDENK_MS met Terugdraaien, plafond per dag, claim vóór de aanroep, en een onduidelijk antwoord = 'onzeker' en nooit vanzelf opnieuw.
- * Niets hier archiveert, labelt of verwijdert in Gmail.
+ * HANDELINGEN (wv4947; David 22-12-2026 06:35, zijn vaste factuurafwerking): nog_betalen = FACTUREN eraf, Maatschap + NOG BETALEN erop, blijft in de inbox;
+ * betaald = Maatschap + BETAALD & VERWERKT erop en uit de inbox. De labels gaan er meteen op, het versturen na de bedenktijd en alleen als de labels staan.
+ * Tabel handeling bewaart eerst hoe het was (voor) en pas dan gaat de wijziging naar Gmail, dus terugzetten kan altijd; terugdraaien, mislukt, onzeker of
+ * verlopen zet alles terug en de mail in de inbox. Alleen met 'labels' in het veld ruim van de registerrij. Hier gaan alleen sleutels rond; de labelnamen en
+ * hun id's kent alleen de n8n-workflow. Er wordt nooit een label gemaakt en nooit iets verwijderd. Ontwerp + review: mk-scripts/wv4947.
  *
  * PUUR: nummersIn, nummerInOnderwerp, stukKenmerken, doelVoor, koppelDoor, verwijstNaarBijlage, bedragenInTekst, betaaldUit.
  */
@@ -36,6 +40,9 @@ const DAG = 86400000;
 const OOGST_MS = 13 * DAG, BEWAAR_MS = 400 * DAG, OUDER_MS = 14 * DAG, LIJST_MS = 60 * DAG, DISPUUT_MS = 120 * DAG;
 const LEES_PER_TIK = 2, LEES_POGINGEN = 8, LEES_WACHT_MS = 60 * 60000, STUK_MAX = 8, STUK_BYTES = 8 * 1024 * 1024;
 const BEDENK_MS = 10 * 60000, DAG_MAX = 40, KLIK_MAX = 20, BEZIG_KWIJT_MS = 10 * 60000, STUUR_TOTAAL = 20 * 1024 * 1024;
+const LABEL_POGINGEN = 5, LABEL_WACHT_MS = 60000, LABEL_LAAT_MS = 15 * 60000, LABEL_TERUG_MS = 3 * DAG, LABEL_VERS_MS = 60000, LETOP_MS = 7 * DAG, HANDEL_DAG_MAX = 100;
+const SLEUTELS = ['maatschap', 'facturen', 'nog_betalen', 'betaald', 'inbox'];
+const HANDELING = { nog_betalen: { erbij: ['maatschap', 'nog_betalen'], eraf: ['facturen', 'betaald'] }, betaald: { erbij: ['maatschap', 'betaald'], eraf: ['facturen', 'nog_betalen', 'inbox'] } };
 const FACTUREN_STATUS = { in_wachtrij: 'staat klaar om te versturen in Facturen', wordt_verstuurd: 'gaat nu via Facturen', concept_klaar: 'staat als concept klaar in Facturen', verstuurd: 'is al via Facturen verstuurd' };
 
 function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -182,6 +189,40 @@ function betaaldUit(d, tx) {
   }
   return null;
 }
+/*
+ * Zegt het stuk zelf dat er niets meer betaald hoeft te worden? 'incasso' | 'voldaan' | ''. Per zin, want "u kunt ook per incasso betalen" en "heeft u al
+ * betaald, dan kunt u deze herinnering negeren" zeggen het tegendeel. Bepaalt alleen welke knop vooraan staat.
+ */
+function betaalwijs(tekst) {
+  let v = '';
+  for (const z of String(tekst || '').replace(/[ \t]+/g, ' ').split(/[.!?;](?:\s|$)|\n\s*\n/)) {
+    const x = z.replace(/\s+/g, ' ');
+    if (/\b(geen|niet|nooit|indien|als|mocht|wanneer|tenzij|kunt|kun|liever|voortaan|aanvragen|heeft u|hebt u|heb je|mislukt\w*|gestorneerd|storn\w*)\b/i.test(x)) continue;
+    if (/\bautomatische? (incasso|afschrijving)\b|\b(via|per|middels|met) (sepa[- ]?)?incasso\b|\bsepa[- ]?incasso\b|\bincassodatum\b|\bdirect debit\b|\b(wordt|worden|zal|zullen)\b.{0,120}\b(afgeschreven|ge[iï]ncasseerd)\b|\b(schrijven (wij|we)|(wij|we) schrijven)\b.{0,120}\baf\b|\b(incasseren (wij|we)|(wij|we) incasseren|te incasseren)\b|\bautomatisch van uw (bank)?rekening\b/i.test(x)) return 'incasso';
+    if (/\b(reeds|al|inmiddels) (voldaan|betaald)\b|\b(factuur|nota|bedrag|bestelling) is (volledig )?(voldaan|betaald)\b|\bbetaald (met|via|per) (ideal|pin|creditcard|paypal|klarna|bancontact)\b|\bpaid (with|by|on)\b/i.test(x)) v = 'voldaan';
+  }
+  return v;
+}
+// Wat er per bericht moet veranderen: alleen wat er nog niet op of af is. berichten = [{ id, heeft: [sleutels] }]; mag = berichten die zeker bij deze factuur horen.
+function wijzigVan(soort, berichten, mag) {
+  const h = HANDELING[soort], uit = [];
+  for (const b of berichten) {
+    if (mag && !mag.has(b.id)) continue;
+    const erbij = h.erbij.filter(function (k) { return !b.heeft.includes(k); }), eraf = h.eraf.filter(function (k) { return b.heeft.includes(k); });
+    if (erbij.length || eraf.length) uit.push({ id: b.id, erbij, eraf });
+  }
+  return uit;
+}
+// Het omgekeerde: alleen wat wij deden. inboxId = die mail hoort hoe dan ook weer in de inbox (niet of misschien niet verstuurd).
+function omkeer(wijzig, inboxId) {
+  const uit = wijzig.map(function (w) { return { id: w.id, erbij: w.eraf.slice(), eraf: w.erbij.slice() }; });
+  if (inboxId) {
+    let w = uit.find(function (x) { return x.id === inboxId; });
+    if (!w) uit.push(w = { id: inboxId, erbij: [], eraf: [] });
+    if (!w.erbij.includes('inbox')) w.erbij.push('inbox');
+  }
+  return uit;
+}
 function euro(c) { return '€ ' + (c / 100).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 /*
@@ -196,8 +237,9 @@ function maak(o) {
   const fout = typeof io.fout === 'function' ? io.fout : function () {};
   const regelLog = typeof io.regel === 'function' ? io.regel : function () {};
   const iso = function (ms) { return new Date(ms == null ? nu() : ms).toISOString(); };
-  let db = null, bezig = false, stuurBezig = false, oogstTijd = 0;
-  const staat = { tik: null, fout: null, luik: null };
+  let db = null, bezig = false, stuurBezig = false, oogstTijd = 0, labelBezig = false, labelNog = false;
+  const staat = { tik: null, fout: null, luik: null, label: null };
+  const labelNu = new Map();   // draad → { t, heeft: { gmail_id: [sleutels] } } of { t, bezig }: hoe de labels er nu op staan (alleen voor de knoppen)
   function open() {
     if (db) return db;
     fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
@@ -216,7 +258,13 @@ function maak(o) {
         gemaakt TEXT NOT NULL, stuur_na TEXT NOT NULL, claim_tijd TEXT, klaar TEXT, verstuurd_id TEXT, fout TEXT, ext TEXT);
       CREATE UNIQUE INDEX IF NOT EXISTS verzending_een ON verzending (gmail_id) WHERE status NOT IN ('mislukt','teruggedraaid');
       CREATE TABLE IF NOT EXISTS mailfeit (postvak TEXT NOT NULL, gmail_id TEXT NOT NULL, geen_document INTEGER NOT NULL, bedragen TEXT NOT NULL, namen TEXT NOT NULL, tijd TEXT NOT NULL,
-        PRIMARY KEY (postvak, gmail_id));`);
+        PRIMARY KEY (postvak, gmail_id));
+      CREATE TABLE IF NOT EXISTS handeling (id INTEGER PRIMARY KEY, gmail_id TEXT NOT NULL, draad TEXT NOT NULL, soort TEXT NOT NULL CHECK (soort IN ('nog_betalen','betaald')), verzending INTEGER,
+        status TEXT NOT NULL CHECK (status IN ('zetten','gezet','terug_zetten','terug','mislukt')), voor TEXT, wijzig TEXT, inbox_terug INTEGER NOT NULL DEFAULT 0, gemaakt TEXT NOT NULL,
+        pogingen INTEGER NOT NULL DEFAULT 0, volgende TEXT, terug_sinds TEXT, klaar TEXT, fout TEXT, gemeld TEXT, ext TEXT);
+      CREATE UNIQUE INDEX IF NOT EXISTS handeling_een ON handeling (gmail_id) WHERE status IN ('zetten','terug_zetten');
+      CREATE INDEX IF NOT EXISTS handeling_verz ON handeling (verzending);`);
+    if (!d.prepare('PRAGMA table_info(verzending)').all().some(function (k) { return k.name === 'gemeld'; })) d.exec('ALTER TABLE verzending ADD COLUMN gemeld TEXT');   // David zag dat deze niet (zeker) wegging
     db = d;
     return db;
   }
@@ -288,7 +336,7 @@ function maak(o) {
         if (b.bytes.subarray(0, 1024).indexOf('%PDF-') < 0) { s.fout = 'geen pdf'; continue; }
         const t = await io.tekst(b.bytes);
         if (!t || typeof t.tekst !== 'string') { s.fout = 'tekst niet te lezen'; continue; }
-        Object.assign(s, stukKenmerken(t.tekst, eigen, r.onderwerp), t.ocr ? { ocr: true } : {});
+        Object.assign(s, stukKenmerken(t.tekst, eigen, r.onderwerp), t.ocr ? { ocr: true } : {}, { bw: betaalwijs(t.tekst) });
       }
       d.prepare('UPDATE bericht SET stukken = ?, gelezen_tijd = ?, lees_fout = NULL WHERE gmail_id = ?').run(JSON.stringify(uit), iso(), r.gmail_id);
       staat.luik = 'ok';
@@ -303,6 +351,22 @@ function maak(o) {
   function teLezen() {
     return open().prepare(`SELECT * FROM bericht WHERE stukken IS NULL AND lees_pogingen < ? AND ontvangen >= ? AND (gelezen_tijd IS NULL OR gelezen_tijd < ?)
       AND afzender NOT LIKE '%zorgmail.nl' ORDER BY ontvangen DESC`).all(LEES_POGINGEN, iso(nu() - LIJST_MS), iso(nu() - LEES_WACHT_MS));
+  }
+
+  // Stukken van vóór wv4947 kennen 'bw' (incasso of al voldaan) nog niet: open facturen één keer opnieuw lezen, pas als er niets anders te lezen is.
+  function herLezen() {
+    return open().prepare(`SELECT * FROM bericht WHERE stukken LIKE '%"factuur":true%' AND stukken NOT LIKE '%"bw":%' AND stukken NOT LIKE '%"soort":"xml"%' AND lees_pogingen < ? AND ontvangen >= ? AND gelezen_tijd < ?
+      AND NOT EXISTS (SELECT 1 FROM door WHERE door.draad = bericht.draad) ORDER BY ontvangen DESC`).all(LEES_POGINGEN, iso(nu() - 30 * DAG), iso(nu() - LEES_WACHT_MS));
+  }
+  // David heeft deze mail nu open: niet wachten op de volgende tik.
+  const leesLoopt = new Set();
+  function leesNu(r) {
+    if (r.stukken || r.lees_pogingen >= LEES_POGINGEN || leesLoopt.size >= 2) return leesLoopt.has(r.gmail_id);
+    if (leesLoopt.has(r.gmail_id)) return true;
+    if (r.gelezen_tijd && Date.parse(r.gelezen_tijd) > nu() - 5 * 60000) return false;
+    leesLoopt.add(r.gmail_id);
+    leesBericht(r).catch(function (e) { fout('gmail-ronde', e); }).finally(function () { leesLoopt.delete(r.gmail_id); });
+    return true;
   }
 
   // ── de lijst ──
@@ -399,17 +463,54 @@ function maak(o) {
     }
     return open_;
   }
+  // Nog te betalen of al betaald? Alleen de volgorde van de twee knoppen; verkoop krijgt bij David altijd BETAALD & VERWERKT (gemeten 22-12: 23 van 27).
+  function voorstelVan(x) {
+    const bw = x.fst.map(function (s) { return s.bw; });
+    if (bw.includes('incasso')) return { inkoop: 'betaald', waarom: 'incasso volgens het stuk' };
+    if (bw.includes('voldaan')) return { inkoop: 'betaald', waarom: 'al voldaan volgens het stuk' };
+    let b = null;
+    if (x.fst.length && !isEigen(x.r.afzender)) try { const f = feiten(ACCOUNT, x.r.draad, true); if (f.betaald && f.basis === x.r.gmail_id) b = f.betaald; } catch (e) { fout('gmail-ronde', e); }
+    return b ? { inkoop: 'betaald', waarom: 'betaald op ' + dagKort(b.datum + 'T12:00:00Z') } : { inkoop: 'nog_betalen', waarom: null };
+  }
   function naarBuiten(x) {
     const r = x.r;
     const kan = !x.v0.handwerk && x.gelezen && x.r.st.some(function (s) { return s.sha && !s.fout; });
     return { id: r.gmail_id, draad: r.draad, onderwerp: r.onderwerp || '(geen onderwerp)', van: r.naam || r.afzender || '', afzender: r.afzender || '', datum: r.ontvangen,
       doel: x.v0.doel, waarom: x.v0.waarom, handwerk: !!x.v0.handwerk, gelezen: x.gelezen || !!x.v0.handwerk, lees_fout: !x.gelezen && r.lees_pogingen >= LEES_POGINGEN,
       kan, aan: kan && !!x.v0.doel && !x.waar.length && x.fst.length > 0 && Date.parse(r.ontvangen) >= nu() - OUDER_MS,
-      waar: x.waar, eerder: x.eerder, ouder: Date.parse(r.ontvangen) < nu() - OUDER_MS,
+      voorstel: voorstelVan(x), waar: x.waar, eerder: x.eerder, ouder: Date.parse(r.ontvangen) < nu() - OUDER_MS,
       stukken: r.st.map(function (s, i) { return { i, naam: s.naam, soort: s.soort, factuur: !!s.factuur, kies: !!s.factuur && !s.fout, kan: !!s.sha && !s.fout, nummer: s.nummer && String(s.nummer).length >= 4 ? s.nummer : null, bedrag: s.incl != null ? euro(s.incl) : null, fout: s.fout || null }; }) };
   }
   function verzendUit(v, r) {
-    return { id: v.gmail_id, draad: v.draad, onderwerp: r ? r.onderwerp : null, doel: v.doel, status: v.status, stuur_na: v.stuur_na, klaar: v.klaar || null, terug: v.status === 'wacht', fout: v.fout || null };
+    const h = handelingVan(v.id);
+    return { id: v.gmail_id, draad: v.draad, onderwerp: r ? r.onderwerp : null, doel: v.doel, status: v.status, stuur_na: v.stuur_na, klaar: v.klaar || null, terug: v.status === 'wacht', fout: v.fout || null, handeling: h ? h.soort : null };
+  }
+  function handelingVan(vid) { return open().prepare('SELECT * FROM handeling WHERE verzending = ? ORDER BY id DESC LIMIT 1').get(vid) || null; }
+  function laatsteHandeling(gid) { return open().prepare('SELECT * FROM handeling WHERE gmail_id = ? ORDER BY id DESC LIMIT 1').get(gid) || null; }
+  /*
+   * Wat niet goed ging en waar David nog niets van zei: onzeker (tot hij Gezien drukt, of tot het logboek de doorsturing toont), niet verstuurd (7 dagen, tot hij
+   * hem opnieuw stuurt) en labels die niet te zetten of niet terug te zetten waren. Zo ligt er nooit stil iets in het archief.
+   */
+  function letOp(b) {
+    const d = open(), perId = new Map(b.map(function (x) { return [x.r.gmail_id, x]; })), uit = [], sinds = iso(nu() - LETOP_MS);
+    for (const v of d.prepare("SELECT * FROM verzending WHERE gemeld IS NULL AND (status = 'onzeker' OR (status IN ('mislukt','teruggedraaid') AND fout IS NOT NULL AND klaar >= ?)) ORDER BY id DESC").all(sinds)) {
+      const x = perId.get(v.gmail_id);
+      if (x && (x.door.length || (x.v && x.v.id !== v.id)) || uit.some(function (y) { return y.id === v.gmail_id; })) continue;
+      uit.push({ id: v.gmail_id, draad: v.draad, onderwerp: x ? x.r.onderwerp : null, onzeker: v.status === 'onzeker', tekst: v.status === 'onzeker' ? 'Onzeker of deze wegging. Kijk in Verzonden; Socev stuurt hem niet opnieuw.' : kort('Niet verstuurd: ' + String(v.fout).replace(/^niet verstuurd:\s*/i, ''), 200) });
+    }
+    for (const h of d.prepare("SELECT * FROM handeling WHERE gemeld IS NULL AND ((status = 'mislukt' AND klaar >= ?) OR (status = 'terug_zetten' AND pogingen >= 3)) ORDER BY id DESC").all(sinds)) {
+      if (uit.some(function (y) { return y.id === h.gmail_id; }) || laatsteHandeling(h.gmail_id).id !== h.id) continue;
+      const x = perId.get(h.gmail_id);
+      uit.push({ id: h.gmail_id, draad: h.draad, onderwerp: x ? x.r.onderwerp : null, onzeker: false, tekst: kort(h.terug_sinds ? 'De labels konden nog niet worden teruggezet; kijk zelf of de mail in de inbox staat.' : 'De labels zijn niet gezet: ' + (h.fout || 'onbekende fout') + '.', 200) });
+    }
+    return uit;
+  }
+  function gezien(id) {
+    if (!ID_RE.test(String(id))) return { status: 400, j: { ok: false, fout: 'geen mail' } };
+    const d = open(), t = iso();
+    d.prepare("UPDATE verzending SET gemeld = ? WHERE gmail_id = ? AND gemeld IS NULL AND status IN ('onzeker','mislukt','teruggedraaid')").run(t, String(id));
+    d.prepare("UPDATE handeling SET gemeld = ? WHERE gmail_id = ? AND gemeld IS NULL AND status IN ('mislukt','terug_zetten')").run(t, String(id));
+    return { status: 200, j: { ok: true } };
   }
   function vers() { if (nu() - oogstTijd > 60000) { try { oogst(); } catch (e) { fout('gmail-ronde', e); staat.fout = iso(); } } }
   function ronde() {
@@ -417,23 +518,60 @@ function maak(o) {
     const b = beeld(), d = open(), perId = new Map(b.map(function (x) { return [x.r.gmail_id, x.r]; }));
     const nog = b.filter(function (x) { return !x.door.length && !x.v; }).reverse();
     const s = stand();
-    return { ok: true, bekend: true, versturen: { aan: s.aan, tekst: s.aan ? null : 'Versturen staat nog niet aan.' , minuten: BEDENK_MS / 60000 },
+    return { ok: true, bekend: true, versturen: { aan: s.aan, tekst: s.aan ? null : 'Versturen staat nog niet aan.' , minuten: BEDENK_MS / 60000, labels: s.labels },
+      let_op: letOp(b),
       lijst: nog.filter(function (x) { return !x.r.weg && x.factuur; }).map(naarBuiten),
       overig: nog.filter(function (x) { return !x.r.weg && !x.factuur; }).map(naarBuiten),
       weg: nog.filter(function (x) { return !!x.r.weg; }).map(naarBuiten),
       verzonden: d.prepare("SELECT * FROM verzending WHERE gemaakt >= ? OR status IN ('wacht','bezig') ORDER BY id DESC LIMIT 60").all(iso(nu() - DAG)).map(function (v) { return verzendUit(v, perId.get(v.gmail_id)); }) };
   }
-  function aantal() { vers(); return beeld().filter(function (x) { return !x.door.length && !x.v && !x.r.weg && x.factuur && Date.parse(x.r.ontvangen) >= nu() - OUDER_MS; }).length; }
+  function telOpen(b) { return b.filter(function (x) { return !x.door.length && !x.v && !x.r.weg && x.factuur && Date.parse(x.r.ontvangen) >= nu() - OUDER_MS; }).length + letOp(b).filter(function (y) { return y.onzeker; }).length; }
+  function aantal() { vers(); return telOpen(beeld()); }
   // Naast een geopende mail in Doktersmaten: één regel per stuk in dit gesprek (al naar Exact, of nog niet) en het aantal van de ronde.
   function draadRegel(draad) {
     vers();
-    const l = beeld().filter(function (x) { return x.r.draad === draad && x.factuur; }), uit = [];
+    const alles = beeld(), l = alles.filter(function (x) { return x.r.draad === draad && x.factuur; }), uit = [];
     for (const x of l.slice(-3)) {
       if (x.v && x.v.status !== 'verstuurd') uit.push({ wacht: x.v.status === 'wacht', tekst: x.v.status === 'wacht' || x.v.status === 'bezig' ? 'Gaat zo naar Exact (' + x.v.doel + ').' : x.v.status === 'al_doorgestuurd' ? 'Was al naar Exact gestuurd.' : 'Onzeker of deze naar Exact ging: kijk in Verzonden.' });
       else if (x.door.length) { const e = x.door[x.door.length - 1]; uit.push({ klaar: true, tekst: 'Naar Exact gestuurd op ' + dagKort(e.tijd) + ' (' + e.doel + ').' }); }
       else if (!x.r.weg) uit.push({ tekst: x.v0.handwerk ? 'Nota via ZorgMail: open hem met de code en stuur hem zelf door.' : 'Nog niet naar Exact' + (x.v0.doel ? '; voorstel ' + x.v0.doel : '') + '.' });
     }
-    return { aantal: aantal(), regels: uit };
+    let bekend = true; try { bekend = (io.draadLog(POSTVAK, draad) || []).length > 0; } catch (e) { fout('gmail-ronde', e); }
+    return { aantal: telOpen(alles), regels: uit, hoofd: hoofdVan(draad, l, alles), bekend };   // bekend = MailMan zag dit gesprek al (hij kijkt elk kwartier)
+  }
+  const isWeg = function (x) { return x.door.length > 0 || (!!x.v && ['verstuurd', 'al_doorgestuurd'].includes(x.v.status)); };
+  // wv4947: alles voor de balk in de mail: het nieuwste open stuk van dit gesprek (anders het nieuwste dat al weg is), met zijn stand en wat er nog kan.
+  function hoofdVan(draad, l, alles) {
+    const open_ = l.filter(function (x) { return !isWeg(x) && !x.v && !x.r.weg; }), loopt = l.filter(function (x) { return x.v && ['wacht', 'bezig', 'onzeker'].includes(x.v.status); });
+    // twijfel = er zit een leesbaar stuk bij dat Socev niet als factuur herkent: alleen in het paneel, niet als knop of toets
+    const x = loopt[loopt.length - 1] || open_[open_.length - 1] || l.filter(isWeg).pop() || alles.filter(function (y) { return y.r.draad === draad && !y.factuur && !y.r.weg && !y.v0.handwerk && y.r.st.some(function (z) { return z.sha && !z.fout; }); }).pop();
+    if (!x) return null;
+    const s = stand(), h = laatsteHandeling(x.r.gmail_id), u = naarBuiten(x), vers_ = h && !h.verzending && Date.parse(h.gemaakt) > nu() - BEDENK_MS;
+    u.stand = x.v && ['wacht', 'bezig', 'onzeker'].includes(x.v.status) && !x.door.length ? x.v.status : isWeg(x) ? 'weg' : 'open';
+    u.twijfel = !x.factuur;
+    u.andere = open_.filter(function (y) { return y !== x; }).length;
+    u.versturen = { aan: s.aan, labels: s.labels, minuten: BEDENK_MS / 60000 };
+    if (x.v) { u.doel = x.v.doel; u.stuur_na = x.v.stuur_na; }
+    if (u.stand === 'weg') { const e = x.door[x.door.length - 1]; u.doel = e ? e.doel : x.v.doel; u.weg_op = e ? e.tijd : x.v.klaar; }
+    u.handeling = h ? { soort: h.soort, status: h.status, fout: h.fout || null, terug: h.status === 'terug_zetten' || h.status === 'terug' } : null;
+    u.terug = u.stand === 'wacht' || !!(vers_ && ['zetten', 'gezet'].includes(h.status));
+    if (u.stand === 'open' && !u.gelezen) u.leest = leesNu(x.r);
+    u.labels = u.stand === 'weg' ? labelsNu(x.r) : null;
+    u.let_op = (letOp(alles).find(function (y) { return y.id === x.r.gmail_id; }) || {}).tekst || null;
+    return u;
+  }
+  // Hoe staan de labels er nu op? Eén leesvraag aan de workflow, hooguit eens per minuut per gesprek; { bezig } zolang het antwoord er niet is, null = niet te weten.
+  function labelsNu(r) {
+    const s = stand(), c = labelNu.get(r.draad);
+    if (!s.labels) return null;
+    if (c && (c.bezig || nu() - c.t < LABEL_VERS_MS)) return c.bezig ? { bezig: true } : c.heeft && c.heeft[r.gmail_id] ? { nog_betalen: c.heeft[r.gmail_id].includes('nog_betalen'), betaald: c.heeft[r.gmail_id].includes('betaald'), inbox: c.heeft[r.gmail_id].includes('inbox') } : null;
+    if (labelNu.size > 200) labelNu.clear();
+    const m = { t: nu(), bezig: true }; labelNu.set(r.draad, m);
+    roep(s.wf, { opdracht: 'label_stand', gmail_id: r.gmail_id, thread_id: r.draad }).then(function (u) {
+      if (labelNu.get(r.draad) !== m) return;   // intussen iets gewijzigd: dit antwoord is oud
+      labelNu.set(r.draad, { t: nu(), heeft: u.berichten ? Object.fromEntries(u.berichten.map(function (b) { return [b.id, b.heeft]; })) : null });
+    }).catch(function (e) { fout('gmail-ronde', e); labelNu.delete(r.draad); });
+    return { bezig: true };
   }
   function overslaan(id, weg) {
     if (!ID_RE.test(String(id))) return { status: 400, j: { ok: false, fout: 'geen mail' } };
@@ -446,21 +584,36 @@ function maak(o) {
     let rij = null, wf = '';
     try { rij = typeof io.register === 'function' ? io.register() : null; } catch (e) { rij = null; }
     try { wf = String(JSON.parse(fs.readFileSync(path.join(o.dir, 'ronde.json'), 'utf8')).workflow || ''); } catch (e) { wf = ''; }
-    return { aan: !!(isObj(rij) && rij.id === REGISTER_RIJ && rij.status === 'aan' && /^[A-Za-z0-9]{8,40}$/.test(wf)), wf };
+    if (!/^[A-Za-z0-9]{8,40}$/.test(wf)) wf = '';
+    const aan = !!(isObj(rij) && rij.id === REGISTER_RIJ && rij.status === 'aan' && wf);
+    return { aan, wf, labels: aan && Array.isArray(rij.ruim) && rij.ruim.includes('labels') };
   }
   function vandaag() { return Number(open().prepare("SELECT count(*) n FROM verzending WHERE status NOT IN ('teruggedraaid','mislukt') AND gemaakt >= ?").get(iso(nu() - DAG)).n); }
   /*
-   * David drukt Verstuur: stukken = [{ id, doel, kies: [index], gezien: [waarschuwingscodes die hij zag] }]. Alles of niets: klopt één rij niet meer
-   * (nieuwe waarschuwing, intussen doorgestuurd, stuk niet gelezen), dan gaat er niets weg en krijgt het paneel de verse lijst.
+   * David drukt Verstuur: stukken = [{ id, doel, kies: [index], gezien: [waarschuwingscodes die hij zag], handeling: null|nog_betalen|betaald, alleen_label }]. Alles of niets: klopt één rij niet meer
+   * (nieuwe waarschuwing, intussen doorgestuurd, stuk niet gelezen), dan gaat er niets weg en krijgt het paneel de verse lijst. alleen_label = David zag dat
+   * de mail al bij Exact is ("Nu betaald"): dan nooit versturen; andersom wordt een verstuurknop nooit stil een labelknop.
    */
   function stuur(l, ext) {
     const s = stand();
     if (!s.aan) return { status: 409, j: { ok: false, uit: true, fout: 'Versturen staat nog niet aan. Er is niets verstuurd.' } };
     if (!Array.isArray(l) || !l.length || l.length > KLIK_MAX) return { status: 400, j: { ok: false, fout: 'kies 1 tot ' + KLIK_MAX + ' mails' } };
     oogst();   // gooit bij een onleesbaar logboek: dan niets versturen
-    const b = new Map(beeld().map(function (x) { return [x.r.gmail_id, x]; })), d = open(), klaar = [], gezien = new Set(), al = [];
+    const b = new Map(beeld().map(function (x) { return [x.r.gmail_id, x]; })), d = open(), klaar = [], etiket = [], gezien = new Set(), al = [];
     for (const y of l) {
-      const id = String(y && y.id || ''), doel = String(y && y.doel || ''), x = b.get(id);
+      const id = String(y && y.id || ''), doel = String(y && y.doel || ''), x = b.get(id), soort = y && y.handeling != null ? String(y.handeling) : null, alleen = !!(y && y.alleen_label === true);
+      if ((soort !== null && !Object.prototype.hasOwnProperty.call(HANDELING, soort)) || (alleen && !soort)) return { status: 400, j: { ok: false, fout: 'onbekende handeling' } };
+      if (soort && !s.labels) return { status: 409, j: { ok: false, uit: true, fout: 'Labels zetten staat nog niet aan. Er is niets veranderd.' } };
+      if (alleen) {
+        if (!ID_RE.test(id) || !x || gezien.has(id)) return { status: 400, j: { ok: false, fout: 'onbekende mail; vernieuw de lijst' } };
+        gezien.add(id);
+        if (!isWeg(x)) return { status: 409, j: { ok: false, ververs: true, fout: 'Deze mail is nog niet bij Exact. Er is niets veranderd.' } };
+        const h = laatsteHandeling(id);
+        if (h && h.status === 'zetten') { al.push(id); continue; }
+        if (h && h.status === 'terug_zetten') return { status: 409, j: { ok: false, fout: 'Socev zet de labels van deze mail nog terug. Probeer het zo nog eens.' } };
+        etiket.push({ id, draad: x.r.draad, soort });
+        continue;
+      }
       if (!ID_RE.test(id) || !x || gezien.has(id) || !Object.prototype.hasOwnProperty.call(DOEL, doel)) return { status: 400, j: { ok: false, fout: 'onbekende mail of bestemming; vernieuw de lijst' } };
       gezien.add(id);
       if (x.v) { al.push(id); continue; }   // dubbel klikken of tweede pc: er staat al een rij, geen tweede
@@ -471,27 +624,148 @@ function maak(o) {
       const kies = Array.from(new Set((Array.isArray(y.kies) ? y.kies : []).map(Number))).map(function (i) { return x.r.st[i]; });
       if (!kies.length || kies.some(function (st) { return !st || st.fout || !HEX64.test(String(st.sha_b64 || '')); }) || x.v0.handwerk) return { status: 409, j: { ok: false, ververs: true, fout: 'Bij "' + naam + '" is geen leesbaar stuk gekozen. Er is niets verstuurd.' } };
       if (kies.reduce(function (n, st) { return n + st.grootte; }, 0) > STUUR_TOTAAL) return { status: 409, j: { ok: false, fout: '"' + naam + '" is te groot om door te sturen. Er is niets verstuurd.' } };
-      klaar.push({ id, draad: x.r.draad, doel, codes, kies: kies.map(function (st) { return { naam: st.naam, sha: st.sha, sha_b64: st.sha_b64, nummer: st.nummer || null }; }) });
+      const h = laatsteHandeling(id);
+      if (soort && h && ['zetten', 'terug_zetten'].includes(h.status)) return { status: 409, j: { ok: false, fout: 'Socev zet de labels van "' + naam + '" nog terug. Er is niets verstuurd; probeer het zo nog eens.' } };
+      klaar.push({ id, draad: x.r.draad, doel, codes, soort, kies: kies.map(function (st) { return { naam: st.naam, sha: st.sha, sha_b64: st.sha_b64, nummer: st.nummer || null }; }) });
     }
     if (vandaag() + klaar.length > DAG_MAX) return { status: 429, j: { ok: false, fout: 'Hooguit ' + DAG_MAX + ' per dag; er is niets verstuurd.' } };
+    const metLabel = klaar.filter(function (k) { return k.soort; }).concat(etiket);
+    for (const k of metLabel) if (botst(k, metLabel.filter(function (y) { return y !== k && y.draad === k.draad; }).map(function (y) { return y.id; }))) return { status: 409, j: { ok: false, fout: 'In dit gesprek loopt al een handeling voor dezelfde factuur. Wacht tot die weg is of draai hem terug; er is niets verstuurd.' } };
+    if (Number(d.prepare('SELECT count(*) n FROM handeling WHERE gemaakt >= ?').get(iso(nu() - DAG)).n) + etiket.length > HANDEL_DAG_MAX) return { status: 429, j: { ok: false, fout: 'Hooguit ' + HANDEL_DAG_MAX + ' labelhandelingen per dag; er is niets veranderd.' } };
+    const hin = d.prepare("INSERT INTO handeling (gmail_id, draad, soort, verzending, status, gemaakt, ext) VALUES (?, ?, ?, ?, 'zetten', ?, ?)"), e_ = String(ext || '').slice(0, 16);
     const na = iso(nu() + BEDENK_MS), ins = d.prepare("INSERT OR IGNORE INTO verzending (gmail_id, draad, doel, stukken, gezien, status, gemaakt, stuur_na, ext) VALUES (?, ?, ?, ?, ?, 'wacht', ?, ?, ?)");
     let n = 0;
     d.exec('BEGIN IMMEDIATE');
-    try { for (const k of klaar) n += Number(ins.run(k.id, k.draad, k.doel, JSON.stringify(k.kies), JSON.stringify(k.codes), iso(), na, String(ext || '').slice(0, 16)).changes); d.exec('COMMIT'); }
-    catch (e) { d.exec('ROLLBACK'); throw e; }
-    regelLog('gmail-ronde klaargezet ' + n);
-    return { status: 200, j: { ok: true, gezet: n, al: al.length, stuur_na: na } };
+    try {
+      for (const k of klaar) {
+        const r = ins.run(k.id, k.draad, k.doel, JSON.stringify(k.kies), JSON.stringify(k.codes), iso(), na, e_);
+        if (Number(r.changes) !== 1) continue;
+        n++;
+        if (k.soort) hin.run(k.id, k.draad, k.soort, Number(r.lastInsertRowid), iso(), e_);   // samen of niet: anders ging hij weg zonder labels
+      }
+      for (const k of etiket) hin.run(k.id, k.draad, k.soort, null, iso(), e_);
+      d.exec('COMMIT');
+    } catch (e) { d.exec('ROLLBACK'); throw e; }
+    regelLog('gmail-ronde klaargezet ' + n + (etiket.length ? ', alleen labels ' + etiket.length : ''));
+    labelTik().catch(function (e) { fout('gmail-ronde', e); });
+    return { status: 200, j: { ok: true, gezet: n, gelabeld: etiket.length, al: al.length, stuur_na: na } };
   }
   function terug(ids) {
     const l = (Array.isArray(ids) ? ids : []).map(String).filter(function (x) { return ID_RE.test(x); }).slice(0, 100), d = open();
     let n = 0;
-    for (const id of l) n += Number(d.prepare("UPDATE verzending SET status = 'teruggedraaid', klaar = ? WHERE gmail_id = ? AND status = 'wacht'").run(iso(), id).changes);
-    if (n) regelLog('gmail-ronde teruggedraaid ' + n);
+    for (const id of l) {
+      const k = Number(d.prepare("UPDATE verzending SET status = 'teruggedraaid', klaar = ? WHERE gmail_id = ? AND status = 'wacht'").run(iso(), id).changes), h = laatsteHandeling(id);
+      if (k) n++;
+      else if (h && !h.verzending && ['zetten', 'gezet'].includes(h.status) && Date.parse(h.gemaakt) > nu() - BEDENK_MS) { startTerug(h, null, false); n++; }
+    }
+    veeg();
+    if (n) { regelLog('gmail-ronde teruggedraaid ' + n); labelTik().catch(function (e) { fout('gmail-ronde', e); }); }
     return { status: 200, j: { ok: true, terug: n, te_laat: l.length - n } };
   }
   function zet(id, status, velden) {
     const k = Object.keys(velden || {}), d = open();
     return Number(d.prepare('UPDATE verzending SET status = ?, klaar = ?' + k.map(function (x) { return ', ' + x + ' = ?'; }).join('') + " WHERE id = ? AND status = 'bezig'").run(status, iso(), ...k.map(function (x) { return velden[x]; }), id).changes);
+  }
+  // ── labels (wv4947) ──
+  async function roep(wf, body) {   // → { berichten } | { gezet: true } | { mislukt: 'reden' } | {} (onduidelijk: later opnieuw, de labelstap mag herhaald)
+    let r = null;
+    try { r = await io.stuur(wf, body); } catch (e) { fout('gmail-ronde', e); }
+    const j = r && r.status === 200 && isObj(r.j) ? r.j : {};
+    if (j.uitkomst === 'stand' && Array.isArray(j.berichten)) {
+      const l = j.berichten.filter(function (b) { return isObj(b) && ID_RE.test(String(b.id)) && Array.isArray(b.heeft); }).map(function (b) { return { id: String(b.id), heeft: b.heeft.map(String).filter(function (k) { return SLEUTELS.includes(k); }) }; });
+      return l.length === j.berichten.length ? { berichten: l } : {};
+    }
+    if (j.uitkomst === 'gezet') return { gezet: true, over: Array.isArray(j.overgeslagen) ? j.overgeslagen.map(String) : [] };
+    if (j.uitkomst === 'mislukt') return { mislukt: kort(j.fout || 'Gmail weigerde', 140) };
+    return {};
+  }
+  // Terug naar hoe het was. Nog niets gewijzigd (geen wijzig) = meteen klaar; anders doet labelStap het omgekeerde.
+  function startTerug(h, reden, inbox) {
+    labelNu.delete(h.draad);
+    return Number(open().prepare(`UPDATE handeling SET status = CASE WHEN wijzig IS NULL THEN ? ELSE 'terug_zetten' END, pogingen = 0, volgende = NULL, terug_sinds = CASE WHEN wijzig IS NULL THEN NULL ELSE ? END,
+      klaar = CASE WHEN wijzig IS NULL THEN ? ELSE NULL END, fout = ?, inbox_terug = ? WHERE id = ? AND status IN ('zetten','gezet')`).run(reden ? 'mislukt' : 'terug', iso(), iso(), reden || null, inbox ? 1 : 0, h.id).changes) === 1;
+  }
+  // Een verzending die niet (zeker) wegging: haar labels en archief gaan terug. Ook na een herstart: dit kijkt alleen naar de twee tabellen.
+  function veeg() {
+    const l = open().prepare("SELECT h.*, v.status vs, v.fout vf FROM handeling h JOIN verzending v ON v.id = h.verzending WHERE h.status IN ('zetten','gezet') AND v.status IN ('mislukt','onzeker','teruggedraaid')").all();
+    for (const h of l) startTerug(h, h.vf || null, h.vs !== 'teruggedraaid' || !!h.vf);
+    return l.length;
+  }
+  function labelMis(h, reden) {
+    if (startTerug(h, reden, !!h.verzending) && h.verzending) open().prepare("UPDATE verzending SET status = 'teruggedraaid', klaar = ?, fout = ? WHERE id = ? AND status = 'wacht'").run(iso(), kort('niet verstuurd: labels niet gezet (' + reden + ')', 200), h.verzending);
+    regelLog('gmail-ronde labels ' + h.soort + ' mislukt');
+  }
+  async function labelStap(id) {
+    const d = open(), s = stand();
+    let h = d.prepare('SELECT * FROM handeling WHERE id = ?').get(id);
+    if (!h || !s.wf || (h.status === 'zetten' && !s.labels) || !['zetten', 'terug_zetten'].includes(h.status)) return;   // uitgezet: terugzetten mag nog, zetten niet
+    const terug_ = h.status === 'terug_zetten', p = h.pogingen + 1;
+    d.prepare('UPDATE handeling SET pogingen = ?, volgende = ? WHERE id = ?').run(p, iso(nu() + LABEL_WACHT_MS * (terug_ ? Math.min(p, 30) : 1)), id);
+    const zet_ = function (status, reden) { labelNu.delete(h.draad); return Number(d.prepare('UPDATE handeling SET status = ?, klaar = ?, fout = COALESCE(?, fout) WHERE id = ? AND status = ?').run(status, iso(), reden || null, id, h.status).changes); };
+    if (terug_) {
+      const w = omkeer(lijst(h.wijzig), h.inbox_terug ? h.gmail_id : null), u = w.length ? await roep(s.wf, { opdracht: 'label_zet', gmail_id: h.gmail_id, thread_id: h.draad, wijzig: w }) : { gezet: true };
+      if (u.gezet) { zet_('terug'); staat.label = 'ok'; }
+      else if (Date.parse(h.terug_sinds) < nu() - LABEL_TERUG_MS) zet_('mislukt', u.mislukt || 'geen antwoord');
+      else staat.label = u.mislukt || 'geen antwoord';
+      return;
+    }
+    if (!h.wijzig) {
+      const u = await roep(s.wf, { opdracht: 'label_stand', gmail_id: h.gmail_id, thread_id: h.draad });
+      if (u.mislukt) return labelMis(h, u.mislukt);
+      if (!u.berichten) { if (p >= LABEL_POGINGEN) labelMis(h, 'geen antwoord van Gmail'); return; }
+      if (!u.berichten.some(function (b) { return b.id === h.gmail_id; })) return labelMis(h, 'de mail staat niet meer in Doktersmaten');
+      const w = wijzigVan(h.soort, u.berichten, hoortBij(h));
+      if (Number(d.prepare("UPDATE handeling SET voor = ?, wijzig = ? WHERE id = ? AND status = 'zetten' AND wijzig IS NULL").run(JSON.stringify(u.berichten), JSON.stringify(w), id).changes) !== 1) return;   // intussen teruggedraaid
+      h = d.prepare('SELECT * FROM handeling WHERE id = ?').get(id);
+    }
+    const w = lijst(h.wijzig);
+    const u = w.length ? await roep(s.wf, { opdracht: 'label_zet', gmail_id: h.gmail_id, thread_id: h.draad, wijzig: w }) : { gezet: true };
+    if (u.gezet && u.over && u.over.includes(h.gmail_id)) labelMis(h, 'de mail staat niet meer in Doktersmaten');
+    else if (u.gezet) { zet_('gezet'); staat.label = 'ok'; }   // teruggedraaid tijdens deze stap: zet_ doet niets en de volgende ronde keert om
+    else if (u.mislukt || p >= LABEL_POGINGEN) { staat.label = u.mislukt || 'geen antwoord'; labelMis(h, u.mislukt || 'geen antwoord van Gmail'); }
+  }
+  /*
+   * Welke berichten van dit gesprek horen zeker bij deze factuur? De mail zelf en dezelfde factuur nog eens (herinnering); en alleen als er geen andere factuur
+   * in het gesprek zit ook de rest dat MailMan al zag (antwoorden, doorsturingen). Een bericht dat Socev nog niet kent of een stuk dat nog niet gelezen is
+   * blijft dus altijd zoals het is, in de inbox (Codex diffronde MOET 1). Zo delen twee verschillende facturen ook nooit een bericht.
+   */
+  function gesprekStukken(draad) {
+    return open().prepare('SELECT * FROM bericht WHERE draad = ?').all(draad).map(function (r) {
+      const st = lijst(r.stukken).filter(function (s) { return s.factuur; });
+      return { id: r.gmail_id, kan: !r.stukken || st.length > 0 || r.stroom === 'factuur' || r.stroom === 'verkoop', st, merk: new Set([...nummersVan(r, st), ...st.map(function (s) { return s.sha; }).filter(Boolean)]) };
+    });
+  }
+  const zelfdeFactuur = function (a, b) { return !!a && !!b && Array.from(a.merk).some(function (m) { return b.merk.has(m); }); };
+  // Elk factuurstuk van x is ook een stuk van ik: een mail met twee facturen hoort dus bij geen van beide (Codex ronde 2 MOET 2).
+  const helemaalZelfde = function (x, ik) { return !!ik && x.st.length > 0 && x.st.every(function (s) { const n = s.nummer && bewijsNummer(s.nummer); return (s.sha && ik.merk.has(s.sha)) || (n && ik.merk.has(n)); }); };
+  function hoortBij(h) {
+    const l = gesprekStukken(h.draad), ik = l.find(function (x) { return x.id === h.gmail_id; }), uit = new Set([h.gmail_id]);
+    let ander = false;
+    for (const x of l) { if (x === ik || !x.kan) continue; if (helemaalZelfde(x, ik)) uit.add(x.id); else ander = true; }
+    if (!ander) try { for (const b of io.draadLog(POSTVAK, h.draad) || []) if (!b.concept && (!heeftStuk(b) || l.some(function (x) { return x.id === b.gmail_id && !x.kan; }))) uit.add(b.gmail_id); } catch (e) { fout('gmail-ronde', e); }   // met een stuk alleen als dat gelezen is en geen factuur bleek
+    return uit;
+  }
+  // Loopt er in dit gesprek nog een handeling (terug te draaien of onderweg) voor dezelfde factuur in een andere mail? Dan zouden ze elkaars labels raken.
+  function botst(k, mee) {
+    const l = open().prepare(`SELECT h.gmail_id id FROM handeling h LEFT JOIN verzending v ON v.id = h.verzending WHERE h.draad = ? AND h.gmail_id <> ? AND (h.status IN ('zetten','terug_zetten')
+      OR (h.status = 'gezet' AND (v.status IN ('wacht','bezig') OR (h.verzending IS NULL AND h.gemaakt > ?))))`).all(k.draad, k.id, iso(nu() - BEDENK_MS)).map(function (x) { return x.id; }).concat(mee);
+    if (!l.length) return false;
+    const g = gesprekStukken(k.draad), ik = g.find(function (x) { return x.id === k.id; });
+    return l.some(function (id) { const x = g.find(function (y) { return y.id === id; }); return !x || !ik || zelfdeFactuur(x, ik); });
+  }
+  async function labelTik() {   // één tegelijk: terugdraaien loopt nooit door een lopende zetstap heen
+    if (labelBezig) { labelNog = true; return 0; }
+    labelBezig = true;
+    let n = 0;
+    try {
+      do {
+        labelNog = false;
+        veeg();
+        for (const h of open().prepare("SELECT id FROM handeling WHERE status IN ('zetten','terug_zetten') AND (volgende IS NULL OR volgende <= ?) ORDER BY id LIMIT 40").all(iso())) { await labelStap(h.id); n++; }
+        if (veeg()) labelNog = true;
+      } while (labelNog);
+    } finally { labelBezig = false; }
+    return n;
   }
   // Eén voor één; de claim (wacht → bezig) is synchroon en gaat vóór de aanroep. Een rij die op bezig bleef staan (herstart) wordt onzeker.
   async function verzendTik() {
@@ -509,6 +783,12 @@ function maak(o) {
       for (const v of d.prepare("SELECT * FROM verzending WHERE status = 'wacht' AND stuur_na <= ? ORDER BY id LIMIT 10").all(iso())) {
         const s = stand();
         if (!s.aan) break;
+        const h = handelingVan(v.id);
+        if (h && h.status !== 'gezet') {   // eerst de labels, dan pas weg; lukt dat niet op tijd, dan gaat er niets weg en komt alles terug
+          if (h.status === 'zetten' && Date.parse(v.stuur_na) > nu() - LABEL_LAAT_MS) continue;
+          d.prepare("UPDATE verzending SET status = 'teruggedraaid', klaar = ?, fout = 'niet verstuurd: de labels konden niet op tijd gezet worden' WHERE id = ? AND status = 'wacht'").run(iso(), v.id);
+          continue;
+        }
         const alle = d.prepare('SELECT gmail_id, ontvangen FROM bericht WHERE draad = ?').all(v.draad), door = d.prepare('SELECT * FROM door WHERE draad = ? ORDER BY tijd').all(v.draad);
         const mijn = (koppelDoor(alle, door).get(v.gmail_id) || []).length > 0;
         if (Number(d.prepare("UPDATE verzending SET status = 'bezig', claim_tijd = ? WHERE id = ? AND status = 'wacht'").run(iso(), v.id).changes) !== 1) continue;
@@ -535,15 +815,15 @@ function maak(o) {
         else zet(v.id, 'onzeker', { fout: 'geen duidelijk antwoord van Gmail; kijk in Verzonden of hij weg is' });
         regelLog('gmail-ronde ' + v.doel + ' uitkomst=' + (d.prepare('SELECT status FROM verzending WHERE id = ?').get(v.id) || {}).status);
       }
-    } finally { stuurBezig = false; }
+    } finally { try { veeg(); } catch (e) { fout('gmail-ronde', e); } stuurBezig = false; }
     return n;
   }
 
   // ── feiten naast een geopende mail: betaald, en "er zit geen document bij" ──
   let feitBezig = 0;
   const feitLoopt = new Set();
-  function feiten(postvak, draad) {
-    const uit = { betaald: null, geen_document: false, bezig: false };
+  function feiten(postvak, draad, stil) {   // stil = voor de lijst: geen extra mail lezen, alleen wat er al is
+    const uit = { betaald: null, geen_document: false, bezig: false, basis: null };
     const mm = postvak === ACCOUNT ? POSTVAK : 'gmail:david';
     let log = [];
     try { log = (io.draadLog(mm, draad) || []).filter(function (b) { return !b.concept; }); } catch (e) { fout('gmail-ronde', e); return uit; }
@@ -555,7 +835,7 @@ function maak(o) {
       uit.geen_document = !!mf.geen_document;
       for (const x of lijst(mf.bedragen)) bedragen.add(x);
       for (const x of lijst(mf.namen)) namen.add(x);
-    } else {
+    } else if (!stil) {
       const k = postvak + ' ' + laatste.gmail_id;
       uit.bezig = feitLoopt.has(k) || feitBezig < 3;
       if (!feitLoopt.has(k) && feitBezig < 3) { feitLoopt.add(k); feitBezig++; leesFeit(postvak, laatste).catch(function (e) { fout('gmail-ronde', e); }).finally(function () { feitBezig--; setTimeout(function () { feitLoopt.delete(k); }, 60000).unref(); }); }
@@ -565,6 +845,7 @@ function maak(o) {
     const stukVan = function (g) { if (postvak !== ACCOUNT) return []; const r = d.prepare('SELECT stukken FROM bericht WHERE gmail_id = ? AND draad = ?').get(g, draad); return r ? lijst(r.stukken) : []; };
     const sleutels = function (b) { return nummerInOnderwerp(b.onderwerp).concat(stukVan(b.gmail_id).flatMap(function (x) { return [x.sha, x.nummer && bewijsNummer(x.nummer)]; })).filter(Boolean); };
     const basis = inn.slice().reverse().find(function (b) { return b.bijlagen.length || nummerInOnderwerp(b.onderwerp).length; }) || laatste, bs = new Set(sleutels(basis));
+    uit.basis = basis.gmail_id;
     const eerst = inn.find(function (b) { return b === basis || sleutels(b).some(function (x) { return bs.has(x); }); });
     const los = new Set(woorden(kaalOnderwerp(basis.onderwerp)));
     if (basis === laatste) for (const w of namen) los.add(w); else bedragen.clear();   // bedragen en woorden uit een latere vraag horen niet zeker bij dit stuk
@@ -614,7 +895,8 @@ function maak(o) {
       staat.tik = iso();
       oogst();
       let n = 0;
-      for (const r of teLezen().slice(0, LEES_PER_TIK)) { if (!(await leesBericht(r))) break; n++; }
+      const te = teLezen();
+      for (const r of (te.length ? te : herLezen()).slice(0, LEES_PER_TIK)) { if (!(await leesBericht(r))) break; n++; }
       return { ok: true, gelezen: n };
     } catch (e) { staat.fout = iso(); fout('gmail-ronde', e); return { ok: false }; }
     finally { bezig = false; }
@@ -623,10 +905,11 @@ function maak(o) {
     try {
       const d = open(), t = {};
       for (const r of d.prepare('SELECT status, count(*) n FROM verzending GROUP BY 1').all()) t[r.status] = Number(r.n);
-      return { versturen: stand().aan, open: aantal(), te_lezen: teLezen().length, verzending: t, laatste_tik: staat.tik, laatste_fout: staat.fout, luik: staat.luik };
+      const h = {}; for (const r of d.prepare('SELECT status, count(*) n FROM handeling GROUP BY 1').all()) h[r.status] = Number(r.n);
+      return { versturen: stand().aan, labels: stand().labels, handeling: h, label_laatst: staat.label, open: aantal(), te_lezen: teLezen().length, verzending: t, laatste_tik: staat.tik, laatste_fout: staat.fout, luik: staat.luik };
     } catch (e) { return { fout: true }; }
   }
-  return { tik, oogst, ronde, aantal, draadRegel, overslaan, stuur, terug, verzendTik, feiten, stand, health, _db: open, _leesBericht: leesBericht, _leesFeit: leesFeit };
+  return { tik, oogst, ronde, aantal, draadRegel, overslaan, gezien, stuur, terug, verzendTik, labelTik, feiten, stand, health, _db: open, _leesBericht: leesBericht, _leesFeit: leesFeit };
 }
 
-module.exports = { maak, POSTVAK, ACCOUNT, REGISTER_RIJ, DOEL, BEDENK_MS, DAG_MAX, KLIK_MAX, bewijsNummer, nummerInOnderwerp, stukKenmerken, doelVoor, koppelDoor, eigenDeel, verwijstNaarBijlage, bedragenInTekst, woorden, betaaldUit };
+module.exports = { maak, POSTVAK, ACCOUNT, REGISTER_RIJ, DOEL, BEDENK_MS, DAG_MAX, KLIK_MAX, bewijsNummer, nummerInOnderwerp, stukKenmerken, doelVoor, koppelDoor, eigenDeel, verwijstNaarBijlage, bedragenInTekst, woorden, betaaldUit, betaalwijs, wijzigVan, omkeer, HANDELING, SLEUTELS };
