@@ -230,3 +230,34 @@ test('wv2959 onbetaald: server.js telt wacht_op_kaart mee in de logregel', () =>
   const server = require(require('path').join(__dirname, 'server-bron.js')).plat();
   assert.match(server, /wacht_op_kaart: plan\.wacht_op_kaart \|\| 0/);
 });
+
+// ───────────────────────────── wv4958: ligt al bij Cynthia ─────────────────────────────
+const bij = (o) => rij(Object.assign({ zelf_betalen: 0, nb_status: 'verstuurd', nb_entiteit: 'tolgaarde', nb_op: '2026-10-31T23:30:00Z', nb_aangemaakt_op: '2026-10-31T23:00:00Z' }, o || {}));
+const SL = 'facturen-onbetaald-' + 'a'.repeat(16);
+const plan = (r, punten) => K.onbetaaldPlan({ rijen: [r], punten: punten || [], vandaag: '2026-11-25', nuKort: NK });
+
+test('wv4958: verstuurd of onderweg naar Cynthia = geen kaart', () => {
+  for (const o of [{}, { nb_status: 'wacht' }, { nb_status: 'verzenden' }, { betaalspoor: 'ingevoerd' }]) assert.strictEqual(plan(bij(o)).zet.length, 0, JSON.stringify(o));
+});
+
+test('wv4958: mislukt, onzeker, ingetrokken, nooit verstuurd, zelf betalen, andere administratie, al betaald of later terugboeking = kaart zoals altijd', () => {
+  for (const o of [{ nb_status: 'mislukt' }, { nb_status: 'onzeker' }, { nb_status: 'vervallen' }, { nb_status: null }, { zelf_betalen: 1 }, { zelf_betalen: null },
+    { nb_entiteit: 'groenhouten' }, { betaalspoor: 'betaald_vooraf' }, { toch_op: '2026-11-02T08:00:00Z' }]) {
+    assert.strictEqual(plan(bij(o)).zet.length, 1, JSON.stringify(o));
+  }
+  // het verzoek ná (of bij) "toch zelf betalen" telt wel
+  assert.strictEqual(plan(bij({ toch_op: '2026-10-31T23:00:00Z' })).zet.length, 0);
+});
+
+test('wv4958: open of geparkeerde kaart gaat dicht met "Ligt bij Cynthia sinds" (Nederlandse datum); gaat het verzoek nog, dan blijft hij staan', () => {
+  for (const van of ['open', 'later']) {
+    const p = plan(bij(), [{ sleutel: SL, status: van }]);
+    assert.deepStrictEqual(p.dicht, [{ sleutel: SL, van, bewijs: NK + ': Ligt bij Cynthia sinds 1-11-2026.', reden: 'facturen-onbetaald: betaalverzoek ligt bij Cynthia (David 22-12)' }]);
+    assert.strictEqual(p.zet.length, 0);
+  }
+  for (const st of ['wacht', 'verzenden']) {
+    const p = plan(bij({ nb_status: st }), [{ sleutel: SL, status: 'open' }]);
+    assert.deepStrictEqual([p.zet.length, p.dicht.length], [0, 0], st);
+  }
+  assert.strictEqual(plan(bij(), [{ sleutel: SL, status: 'gedaan' }]).dicht.length, 0);
+});

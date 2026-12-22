@@ -563,3 +563,27 @@ test('wv4660 M35: kolom zelf_betalen erbij met SEL aan, de rest uit; herhaalbaar
   assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   D.sluit(f);
 });
+
+test('wv4958: vangnet onbetaald leest het betaalverzoek uit de database: verstuurd = geen kaart, open kaart dicht; mislukt = wel kaart', () => {
+  const t = opzet();
+  const KA = require(path.join(ROOT, 'facturen-kaart.js'));
+  const plan = (id, punten) => KA.onbetaaldPlan({ rijen: KA.onbetaald(t.fdb).filter((x) => x.id === id).map((x) => Object.assign(x, { bank_tot: '2027-01-31', kaart_tot: null })),
+    punten: punten || [], vandaag: '2027-01-31', nuKort: '31-1 08:00' });
+  const nooit = oudeTeBetalen(t);
+  assert.equal(plan(nooit).zet.length, 1, 'nooit verstuurd = kaart');
+  const stuur = (id, naar) => {
+    assert.equal(t.call('POST', 'naar-cynthia', { id }).status, 200);
+    assert.deepEqual([plan(id).zet.length], [0], 'staat klaar = geen kaart');
+    const v = t.routes.nogBetalen.voorbereid(t.fdb, t.rij(id).id, { nu: NU + 3600000 });
+    assert.equal(v.actie, 'versturen');
+    assert.equal(t.routes.nogBetalen.uitkomst(t.fdb, v.id, 'verzenden', naar, naar === 'verstuurd' ? { verzonden_op: '2026-11-19T13:30:00Z' } : { reden: 'proef' }, NU + 3600000), true);
+  };
+  stuur(nooit, 'verstuurd');
+  const sleutel = 'facturen-onbetaald-' + nooit;
+  const p = plan(nooit, [{ sleutel, status: 'open' }]);
+  assert.equal(p.zet.length, 0);
+  assert.deepEqual(p.dicht.map((d) => d.bewijs), ['31-1 08:00: Ligt bij Cynthia sinds 19-11-2026.']);
+  const fout = oudeTeBetalen(t, { lev: 1 });
+  stuur(fout, 'mislukt');
+  assert.equal(plan(fout).zet.length, 1, 'mislukt = kaart');
+});

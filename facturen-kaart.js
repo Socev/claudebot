@@ -89,6 +89,9 @@ async function bijwerken(x, io) {
  * sleutel al (in welke status ook), dan geen nieuwe kaart: hooguit één per factuur, Davids "gedaan" blijft. Is de factuur intussen
  * gekoppeld of niet meer open, dan gaat een open of geparkeerde kaart dicht (door agent, met bewijs). Loopt de bank nog niet tot de grens,
  * dan zeggen we niets (niet vast te stellen). Hooguit MAX_ONBETAALD nieuwe kaarten per ronde.
+ * wv4958 (David 22-12-2026 08:02: "Staat al via jou bij Cynthia dus hoeft hier niet aan mij geattendeerd"): ligt het betaalverzoek bij
+ * Cynthia (nogbetalen@), dan geen kaart (bijCynthia hieronder); een open kaart gaat dicht. Gaat het verzoek nog, dan geen nieuwe kaart en
+ * blijft een open kaart staan tot de uitkomst bekend is (een gesloten kaart komt niet terug). De herinnering aan Cynthia staat hier los van.
  */
 const ONBETAALD = /^facturen-onbetaald-([0-9a-f]{16})$/;
 const ONBETAALD_DAGEN = 7;
@@ -119,8 +122,13 @@ function onbetaald(fdb) {
     // wv2959: leverancier die via de creditcard betaald wordt (komt voor in kaart_regel) → ook de kaartstand: de oudste van de ingelezen-tot
     // per kaart waarop hij voorkomt (laatste periode_tot van een overzicht, anders de laatste transactiedatum). NULL = geen kaartleverancier.
     "(SELECT min(coalesce((SELECT max(b.periode_tot) FROM kaart_bestand b WHERE b.kaart = k.id), (SELECT max(r2.transactiedatum) FROM kaart_regel r2 WHERE r2.kaart = k.id))) " +
-    "FROM kaart k WHERE f.leverancier IS NOT NULL AND EXISTS (SELECT 1 FROM kaart_regel kr WHERE kr.kaart = k.id AND kr.leverancier = f.leverancier)) AS kaart_tot " +
+    "FROM kaart k WHERE f.leverancier IS NOT NULL AND EXISTS (SELECT 1 FROM kaart_regel kr WHERE kr.kaart = k.id AND kr.leverancier = f.leverancier)) AS kaart_tot, " +
+    // wv4958: het laatste betaalverzoek naar Cynthia, of David die administratie zelf betaalt, en de laatste "toch zelf betalen"/terugboeking
+    "e.zelf_betalen, nb.status AS nb_status, nb.entiteit AS nb_entiteit, coalesce(nb.verzonden_op, nb.bijgewerkt_op) AS nb_op, nb.aangemaakt_op AS nb_aangemaakt_op, " +
+    "(SELECT max(a.wanneer) FROM audit a WHERE a.object_soort = 'factuur' AND a.object_id = f.id " +
+    "AND a.wat IN ('betaalspoor_toch_zelf_betalen','betaalspoor_teruggeboekt') AND a.wanneer >= coalesce(f.bevestigd_op, '')) AS toch_op " +
     "FROM factuur f LEFT JOIN leverancier l ON l.id = f.leverancier LEFT JOIN entiteit e ON e.sleutel = f.entiteit " +
+    "LEFT JOIN betaal_verzending nb ON nb.id = (SELECT v.id FROM betaal_verzending v WHERE v.factuur = f.id ORDER BY v.aangemaakt_op DESC, v.volgnummer DESC LIMIT 1) " +
     "WHERE f.status IN ('in_wachtrij','wordt_verstuurd','concept_klaar','verstuurd','verzending_mislukt','concept_verwijderd','met_de_hand') AND f.entiteit IS NOT NULL AND f.entiteit <> 'prive' " +
     "AND f.soort = 'factuur' AND f.incl > 0 AND f.betaalspoor IN ('te_betalen','ingevoerd','betaald_vooraf') " +
     "AND (SELECT count(*) FROM koppeling k WHERE k.factuur = f.id AND coalesce(k.methode, '') <> 'sepa_terug') <= " +
@@ -136,6 +144,19 @@ function onbetaald(fdb) {
 // wv3981: de ids van facturen die op incasso_verwacht staan (geen kaart; een bestaande kaart voor zo'n factuur gaat dicht met INCASSO_BEWIJS).
 function incassoIds(fdb) {
   return new Set(fdb.db.prepare("SELECT id FROM factuur WHERE betaalspoor = 'incasso_verwacht'").all().map(function (r) { return r.id; }));
+}
+/*
+ * wv4958: ligt deze factuur (rij uit onbetaald) bij Cynthia? → { sinds: 'JJJJ-MM-DD' } (verstuurd) | { sinds: null } (staat klaar of gaat nu)
+ * | null (kaart zoals altijd). Alleen het laatste verzoek telt. null bij: geen verzoek, mislukt, onzeker of vervallen; een administratie die
+ * David zelf betaalt; een andere administratie dan waarvoor het verzoek ging; David zette hem op "al betaald" (dan bewaakt de herinnering
+ * aan Cynthia hem niet meer); of na het verzoek kwam er een terugboeking of "toch zelf betalen".
+ */
+function bijCynthia(r) {
+  if (!r.nb_status || r.zelf_betalen !== 0 || r.nb_entiteit !== r.entiteit || r.betaalspoor === 'betaald_vooraf') return null;
+  if (r.toch_op && String(r.toch_op) > String(r.nb_aangemaakt_op)) return null;
+  if (r.nb_status === 'wacht' || r.nb_status === 'verzenden') return { sinds: null };
+  if (r.nb_status !== 'verstuurd' || !Number.isFinite(Date.parse(r.nb_op))) return null;
+  return { sinds: new Date(r.nb_op).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }) };
 }
 function onbetaaldKaart(r, grens, nuKort) {
   const naam = String(r.naam || 'onbekende leverancier').slice(0, 50);
@@ -164,8 +185,14 @@ function onbetaaldPlan(x) {
   const bekend = new Map(punten.map(function (p) { return [p.sleutel, p.status]; }));
   const uit = { zet: [], dicht: [], wacht_op_bank: 0, wacht_op_kaart: 0 };
   const nog = new Set();
+  const haar = new Map();   // wv4958: sleutel → datum waarop het verzoek naar Cynthia ging
   for (const r of x.rijen || []) {
     if (!OPEN_SPOREN.includes(r.betaalspoor)) continue;
+    const cyn = bijCynthia(r);
+    if (cyn) {
+      if (cyn.sinds) haar.set('facturen-onbetaald-' + r.id, cyn.sinds); else nog.add('facturen-onbetaald-' + r.id);
+      continue;
+    }
     const verval = /^\d{4}-\d{2}-\d{2}$/.test(String(r.vervaldatum || '')) ? r.vervaldatum : isoPlus(r.factuurdatum, 14);
     let grens = verval ? isoPlus(verval, ONBETAALD_DAGEN) : null;
     // in een SEPA-batch met een latere uitvoerdatum: tellen vanaf die datum (diffreview ZOU 5)
@@ -184,7 +211,9 @@ function onbetaaldPlan(x) {
     if ((p.status === 'open' || p.status === 'later') && !nog.has(p.sleutel)) {
       const incasso = !!x.incasso && x.incasso.has(String(p.sleutel).slice('facturen-onbetaald-'.length));
       const nu = x.nuKort ? x.nuKort + ': ' : '';
+      const sinds = haar.get(p.sleutel);
       uit.dicht.push(incasso ? { sleutel: p.sleutel, van: p.status, bewijs: nu + INCASSO_BEWIJS, reden: 'facturen-onbetaald: incasso uitblijven wordt niet gemeld (David 23-11)' }
+        : sinds ? { sleutel: p.sleutel, van: p.status, bewijs: nu + 'Ligt bij Cynthia sinds ' + nlDatum(sinds) + '.', reden: 'facturen-onbetaald: betaalverzoek ligt bij Cynthia (David 22-12)' }
         : { sleutel: p.sleutel, van: p.status, bewijs: nu + 'de factuur is nu aan een betaling gekoppeld of staat niet meer open.' });
     }
   }
@@ -208,4 +237,4 @@ async function opruimen(x, io) {
   return uit;
 }
 
-module.exports = { MODULE, SLEUTEL, herkomst, kaart, bijwerken, opruimen, BEWIJS_TEGEL, teBeoordelen, ONBETAALD, onbetaald, incassoIds, onbetaaldPlan, onbetaaldKaart, INCASSO_BEWIJS };
+module.exports = { bijCynthia, MODULE, SLEUTEL, herkomst, kaart, bijwerken, opruimen, BEWIJS_TEGEL, teBeoordelen, ONBETAALD, onbetaald, incassoIds, onbetaaldPlan, onbetaaldKaart, INCASSO_BEWIJS };
