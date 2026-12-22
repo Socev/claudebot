@@ -7,6 +7,10 @@ test('site: alleen een eigen domein, geen betaaldienst, ip of bouwdoos', () => {
     ['checkout.stripe.com', null], ['mollie.com', null], ['127.0.0.1', null], ['localhost', null], ['', null], ['q park.nl', null]]) assert.equal(B.siteNorm(a), b, a);
   assert.ok(B.hostMag('shop.q-park.nl', 'q-park.nl')); assert.ok(B.hostMag('pay.mollie.com', 'q-park.nl'));
   assert.ok(!B.hostMag('eviq-park.nl', 'q-park.nl')); assert.ok(!B.hostMag('q-park.nl.evil.com', 'q-park.nl')); assert.ok(!B.hostMag('evilmollie.com', 'q-park.nl'));
+  // IKEA (wv4987): ACI en IXOPAY; bij IXOPAY alleen de gateway zelf, niet de rest van het domein
+  for (const h of ['oppwa.com', 'eu-prod.oppwa.com', 'gateway.ixopay.com']) assert.ok(B.hostMag(h, 'ikea.com'), h);
+  for (const h of ['ixopay.com', 'klant.ixopay.com', 'nepoppwa.com', 'oppwa.com.evil.test', 'gateway.ixopay.com.evil.test', 'evilgateway.ixopay.com']) assert.ok(!B.hostMag(h, 'ikea.com'), h);
+  assert.equal(B.siteNorm('gateway.ixopay.com'), null); assert.equal(B.siteNorm('oppwa.com'), null); assert.equal(B.siteNorm('https://www.ikea.com/nl/nl/'), 'ikea.com');
 });
 test('bedrag: alleen als het zeker is', () => {
   const ok = (t, k, b) => assert.deepEqual(B.bedragVan([].concat(t), k), { ok: true, bedrag: b }, JSON.stringify([t, k]));

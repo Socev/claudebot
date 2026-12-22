@@ -30,7 +30,8 @@ const GEDEELD = /(^|\.)(myshopify\.com|github\.io|pages\.dev|workers\.dev|vercel
 // Betaaldienstverleners waarvan een betaalpagina of kaartveld vertrouwd wordt, mits bereikt vanaf de site van het ticket.
 const BETAALDIENSTEN = ['mollie.com', 'stripe.com', 'adyen.com', 'adyenpayments.com', 'buckaroo.nl', 'multisafepay.com', 'pay.nl', 'payments.nl', 'v-psp.com', 'ogone.com', 'worldline-solutions.com',
   'worldpay.com', 'checkout.com', 'braintreegateway.com', 'braintree-api.com', 'datatrans.com', 'saferpay.com', 'computop-paygate.com', 'pay1.de', 'unzer.com', 'heidelpay.com', 'novalnet.de',
-  'omnikassa.rabobank.nl', 'betalen.rabobank.nl', 'nexigroup.com', 'nets.eu', 'shopifycs.com', 'shopify.com', 'cybersource.com', 'globalpay.com', 'realexpayments.com', 'planetpayment.com', 'payu.com', 'payplug.com', 'squareup.com', 'sumup.com', 'docdatapayments.com', 'icepay.com', 'ccv.eu', 'easypay.nl', 'six-payment-services.com'];
+  'omnikassa.rabobank.nl', 'betalen.rabobank.nl', 'nexigroup.com', 'nets.eu', 'shopifycs.com', 'shopify.com', 'cybersource.com', 'globalpay.com', 'realexpayments.com', 'planetpayment.com', 'payu.com', 'payplug.com', 'squareup.com', 'sumup.com', 'docdatapayments.com', 'icepay.com', 'ccv.eu', 'easypay.nl', 'six-payment-services.com',
+  'oppwa.com', 'gateway.ixopay.com'];   // ACI Worldwide en IXOPAY: de twee kaartverwerkers in IKEA's eigen kassacode (gemeten 22-12-2026, wv4987)
 function host(u) { try { const x = new URL(u); return x.hostname.toLowerCase().replace(/\.$/, ''); } catch (e) { return ''; } }
 function onder(h, d) { return h === d || h.endsWith('.' + d); }
 // De site van het ticket: een domein, geen gedeelde bouwdoos zonder eigen naam, geen ip. 'www.' eraf. null = niet bruikbaar.
@@ -282,7 +283,7 @@ function draai() {
         if (!i || !i.zicht || ['hidden', 'checkbox', 'radio', 'submit', 'button', 'email'].includes(i.type)) continue;
         const s = veldSoort(i.a);
         if (!s) continue;
-        if (!frameMag(f)) { if (s !== 'naam') dubbel.push('vreemd:' + s); continue; }
+        if (!frameMag(f)) { if (s !== 'naam') dubbel.push('vreemd:' + s + '@' + frameHost(f)); continue; }
         if (uit[s]) { dubbel.push(s); continue; }
         uit[s] = { h, f, i };
       }
@@ -318,7 +319,7 @@ function draai() {
     if (!frameMag(p.mainFrame())) return nee('deze betaalpagina (' + h + ') hoort niet bij ' + cfg.site + ' en is geen bekende betaaldienst');
     const { v, dubbel } = await velden(p);
     const vreemd = dubbel.filter((x) => x.startsWith('vreemd:'));
-    if (!v.nummer && vreemd.length) return nee('de kaartvelden komen van een onbekende partij');
+    if (!v.nummer && vreemd.length) return nee('de kaartvelden komen van een onbekende partij (' + [...new Set(vreemd.map((x) => x.split('@')[1].replace(/[^a-z0-9.-]/g, '').slice(0, 80) || 'geen adres'))].slice(0, 3).join(', ') + ')');
     if (!v.nummer || !v.cvc || !(v.verval || (v.maand && v.jaar))) return nee('de velden voor kaartnummer, vervaldatum en CVC staan (nog) niet op deze pagina; kies eerst creditcard');
     if (dubbel.some((x) => ['nummer', 'cvc', 'verval'].includes(x))) return nee('er staan twee kaartformulieren op de pagina');
     const kn = await kiesKnop(p, wens);
