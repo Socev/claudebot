@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -191,6 +191,7 @@ async function smalActie(actie, d, wie) {
     if (String(d.opdracht || '') === 'voorstel' && !wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een lampflow-voorstel kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail of rapport' } };
     return S.HOMEY_POD.homeyFlowSmal(d, wie);
   }
+  if (actie === 'betaal') return typeof S.betaalSmal === 'function' ? S.betaalSmal(d, wie) : { status: 404, j: { ok: false, fout: 'betalen zit niet in deze release' } };   // wv4877: betalen met de bunq-kaart (server-delen/betaalkaart.js)
   if (actie === 'homey/lamp') {   // wv4912: Socev zet lampen direct aan/uit/dimt op Davids vraag in een gesprek; registerrij homey-lampen-direct (homey.js)
     if (!S.HOMEY_POD || typeof S.HOMEY_POD.homeyLampSmal !== 'function') return { status: 404, j: { ok: false, fout: 'lampen direct zit niet in deze release' } };
     if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen lampen schakelen' } };

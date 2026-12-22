@@ -53,7 +53,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           C=$(grep -vE '^\s*(\*|//)' bunq-lezer.js)
-          if echo "$C" | grep -nEi "['\"](PUT|PATCH|DELETE)['\"]|draft-payment|schedule-payment|payment-batch|request-inquiry|request-response|bunqme|/card|/whitelist|credential-password-ip|/ip\b|attachment|note-text"; then
+          if echo "$C" | grep -nEi "['\"](PUT|PATCH|DELETE)['\"]|draft-payment|schedule-payment|payment-batch|request-inquiry|request-response|bunqme|/card/|/card-|/whitelist|credential-password-ip|/ip\b|attachment|note-text"; then
             echo "::error::bunq-lezer.js bevat een schrijf- of betaalroute. Dit luik is alleen-lezen."; exit 1
           fi
           if echo "$C" | grep -nE "[\"'\`]POST[\"'\`]" | grep -vE "methode === 'POST'|'/v1/session-server'"; then echo "::error::POST buiten /v1/session-server"; exit 1; fi
@@ -61,7 +61,19 @@ jobs:
           # één netwerkaanroep, en die gaat altijd eerst door padToets
           if [ "$(echo "$C" | grep -cE "\bfetch\(")" != "1" ] || ! grep -qE "const url = padToets\(methode, padQuery" <<< "$C"; then echo "::error::fetch buiten roep() of zonder padToets"; exit 1; fi
           if echo "$C" | grep -nE "\b(http|https|net|tls|undici)\b'\)|require\('(node:)?(http|https|net|tls|child_process)'" ; then echo "::error::bunq-lezer.js mag geen eigen netwerk- of procesmodules laden"; exit 1; fi
+          # wv4877: /card alleen als kale lijst (het patroon in LEES_PADEN en de ene GET in kaarten())
+          if [ "$(echo "$C" | grep -cE "/card[^a-z]")" != "2" ] || [ "$(echo "$C" | grep -cF 'card$/')" != "1" ] || [ "$(echo "$C" | grep -cF "/card?count=200'")" != "1" ]; then echo "::error::bunq-lezer.js: /card buiten de kaartenlijst"; exit 1; fi
           echo "bunq-lezer.js: alleen lezen."
+
+      # bunq-kaart.js (wv4877): het ENIGE schrijfpad naar bunq in de pod: de uitgavelimiet van de ene betaalkaart (PUT met alleen card_limit, 0-100 EUR).
+      - name: bunq-kaart.js mag alleen de limiet van de betaalkaart zetten
+        if: ${{ !cancelled() }}
+        run: bash test/bunq-kaart-poort.sh
+
+      # wv4877: betaalticket (herkomst, bedrag, dag/maand, ingediend vóór de klik, uitkomst van de bank, geen kaartnummer in antwoord of log)
+      - name: betaalkaart-toetsen (Socev betaalt met bunq-kaart)
+        if: ${{ !cancelled() }}
+        run: node --no-warnings --test test/bunq-kaart.test.js test/betaal-browser.test.js test/betaalkaart.test.js
 
       # bank-archief.js (wv687): de transactiedatabase is puur lokaal. Geen netwerk- of procesmodule en geen fetch: het archief
       # kan per constructie niets naar een bank of elders sturen (ook niet als een AI-oordeel of omschrijving iets anders vraagt).
@@ -1417,6 +1429,10 @@ jobs:
             echo "== als $u"
             docker run --rm -v "$PWD":/src:ro --user $u --entrypoint bash ghcr.io/socev/claudebot:${{ github.run_number }} -c 'OPHALEN_JS=/app/ophalen.js EIS_BROWSER=1 OPHALEN_TOETS_ZONDER_SANDBOX=1 bash /src/test/ophalen.sh' || exit 1
           done
+
+      # wv4877: de betaalbrowser met de echte Chromium tegen een lokale nepwinkel (testkaart); alleen als claude, zoals in de pod.
+      - name: "Rooktest - betaalbrowser (wv4877)"
+        run: docker run --rm -e EIS_BROWSER=1 -e TOETS_ZONDER_SANDBOX=1 -v "$PWD":/src:ro --user claude --entrypoint node ghcr.io/socev/claudebot:${{ github.run_number }} --test /src/test/betaal-browser-echt.test.js
 
       - name: Rooktest opruimen
         if: always()

@@ -125,12 +125,13 @@ api.listen(0, '127.0.0.1', async function () {
       mag('GET', '/v1/user/4242/monetary-account/1/payment?count=200&older_id=17') === true && mag('POST', '/v1/session-server') === true, null);
     const geweigerd = [['POST', '/v1/user/4242/monetary-account/1/payment'], ['PUT', '/v1/user/4242/monetary-account/1/payment'], ['DELETE', '/v1/user/4242/monetary-account/1'],
       ['POST', '/v1/user/4242/monetary-account/1/draft-payment'], ['GET', '/v1/user/4242/monetary-account/1/draft-payment'], ['POST', '/v1/user/4242/monetary-account/1/payment-batch'],
-      ['GET', '/v1/user/4242/card'], ['GET', '/v1/user/4242/credential-password-ip'], ['POST', '/v1/user/4242/credential-password-ip/1/ip'], ['POST', '/v1/installation'], ['POST', '/v1/device-server'],
+      ['GET', '/v1/user/4242/card/7'], ['GET', '/v1/user/4242/card/7/generated-cvc2'], ['GET', '/v1/user/99/card'], ['PUT', '/v1/user/4242/card/7'], ['POST', '/v1/user/4242/card'], ['GET', '/v1/user/4242/credential-password-ip'], ['POST', '/v1/user/4242/credential-password-ip/1/ip'], ['POST', '/v1/installation'], ['POST', '/v1/device-server'],
       ['GET', '/v1/user/9999/monetary-account'], ['GET', '/v1/user/4242/monetary-account?count=200&foo=1'], ['GET', '/v1/user/4242/monetary-account?count=200&count=5'],
       ['GET', '/v1/user/4242/monetary-account/1/payment/../../../card'], ['GET', '/v1/user/4242/monetary-account/%2e%2e/card'], ['GET', '//evil.example/v1/user/4242/monetary-account'],
       ['GET', 'https://evil.example/v1/user/4242/monetary-account'], ['GET', '/v1/user/4242/monetary-account-external'], ['GET', '/v1/user/4242/monetary-account/1/payment/5'],
       ['GET', '/v1/user/4242/monetary-account?older_id=1%26count=2'], ['POST', '/v1/session-server?x=1'], ['PATCH', '/v1/session-server']];
     const door = geweigerd.filter(([m, p]) => mag(m, p) !== false);
+    toets('witte lijst: kaartenlijst lezen mag (wv4877)', mag('GET', '/v1/user/4242/card?count=200') === true);
     toets('witte lijst: betaal-, schrijf-, onbekende, vreemde-gebruiker- en traversalpaden geweigerd (' + geweigerd.length + ')', door.length === 0, door);
 
     // ── rekeningen: eerste keer een sessie en de lijst ──

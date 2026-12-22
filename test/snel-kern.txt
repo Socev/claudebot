@@ -161,3 +161,5 @@ apps-manifest (wv4727, één kaartje per App)
 klokken (wv4731, één planner-register)
 server-delen (wv4733, server.js opdelen)
 pc-klus-route (wv4810, Socev-klus op de werk-pc)
+bunq-kaart.js mag alleen de limiet van de betaalkaart zetten
+betaalkaart-toetsen (Socev betaalt met bunq-kaart)

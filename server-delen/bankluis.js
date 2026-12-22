@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CF_ACCOUNT, APP_FIN_DB, APP_MELD_TABEL, APP_POT_DB, POD_FAVICON, POT_AF_MAAND_RE, POT_AF_MELD, POT_AF_VANAF, POT_AF_VANAF_UUR, ROL_START_WACHT_MS, SECRET, VAULT, VV, appAgendaApi, appN8nBasis, appN8nZend, appSbRpc, crypto, docplanBezettingRonde, docplanControleRonde, facturenMaandspecRonde, facturenNaBankRonde, facturenPaypalRonde, fs, logError, mailman, metOomEerst, ochtendBufferZet, ovisBoxRij, path, podStijl, potAfAan, potAfFacKort, potAfFacLevend, potAfFacStand, potAfFacturen, potAfMaakKind, potAfMaandNaam, potAfModus, potAfStaat, potAfStaatKapot, potAfStaatZet, potAfVorigeMaand, potAfWanneer, reqPath, rol, rolEerste, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, tibberUurNaBankRonde, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): nmbrsNaBankRonde, nu, potAfBezig, ahNaBankRonde, stroomTabelNaBankRonde
+  // via S.<naam> (verandert of bestaat pas later in server.js): nmbrsNaBankRonde, nu, potAfBezig, ahNaBankRonde, stroomTabelNaBankRonde, betaalkaartNaBankRonde
 // ── wv680: bankluis (alleen lezen, Enable Banking) ───────────────────────────────────────────────────────────────────
 // WAAROM. David wil dat Socev zijn bankrekeningen kan lezen (idee 15; bouwplan: vault 01_Ontwikkeling/Bankkoppeling open
 // banking - verkenning en bouwplan (20-10-2026).md). Socev buiten de machinekamer heeft geen kluistoegang (wv424), dus doet
@@ -628,6 +628,11 @@ async function bankRonde() {
     if (bz) uit.docplan_bezetting = bz.ok ? { ok: true, nieuw: bz.nieuw, opgelost: bz.opgelost, gesloten: bz.gesloten, open: bz.open, fouten: bz.fouten.length }
       : { ok: false, fout: String(bz.reden || '?').slice(0, 80) };
   } catch (e) { logError('docplan-bezetting', e); uit.docplan_bezetting = { ok: false, fout: 'docplan-bezetting faalde in de pod' }; }
+  // wv4877: elke afschrijving van Socevs betaalkaart hoort bij een betaalticket; alleen aantallen naar n8n, een fout raakt de ronde niet
+  if (uit.ok && typeof S.betaalkaartNaBankRonde === 'function') try {
+    const bk = await S.betaalkaartNaBankRonde();
+    if (bk) uit.betaalkaart = bk;
+  } catch (e) { logError('betaalkaart', e); uit.betaalkaart = { ok: false, fout: 'betaalkaart-controle faalde in de pod' }; }
   // box-melding ná de kaartstap, met wat die deed (Fable wv685 #9)
   (r.box || []).forEach(function (m) {
     const kaart = uit.kaarten ? (uit.kaarten.gezet.length ? 'de ronde zette Voor jou-kaart ' + uit.kaarten.gezet.join(', ') + (m.reden === 'toestemming' ? ' en een regel voor het hoofdkanaal' : '')

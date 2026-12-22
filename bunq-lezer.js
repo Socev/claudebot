@@ -9,9 +9,10 @@
  * device-server met alleen het thuis-IP, sleutelpaar en serversleutel in BANK_DIR/bunq/staat.json (600).
  *
  * LET OP. De bunq-sleutel is een volledige productiesleutel: met een sessie kan hij ook betalen. Dit bestand is daarom de
- * enige plek die bunq aanroept, en het kent precies twee soorten verzoeken (witte lijst in padToets, alles anders weigert):
+ * enige LEESplek van bunq (de kaartlimiet van de betaalkaart zet bunq-kaart.js, wv4877), en het kent precies twee soorten verzoeken (witte lijst in padToets, alles anders weigert):
  *   GET  /v1/user/{eigen id}/monetary-account[-bank|-savings|-joint]   (query alleen count, older_id)
  *   GET  /v1/user/{eigen id}/monetary-account/{id}/payment              (query alleen count, older_id) = transactielijst
+ *   GET  /v1/user/{eigen id}/card                                        (query alleen count) = kaarten: limiet, laatste vier, rekening (wv4877)
  *   POST /v1/session-server                                              (sessie openen met de sleutel; ondertekend)
  * Geen PUT, PATCH, DELETE en geen andere POST; geen redirects volgen. De CI-build controleert dat (build.yml).
  * Elk 2xx-antwoord moet een geldige X-Bunq-Server-Signature hebben (RSA-SHA256 over de ruwe body, serversleutel uit de
@@ -46,11 +47,12 @@ class BunqWeigering extends Error {}
 const LEES_PADEN = [
   /^\/v1\/user\/(\d{1,15})\/monetary-account(?:-bank|-savings|-joint)?$/,
   /^\/v1\/user\/(\d{1,15})\/monetary-account\/\d{1,15}\/payment$/,
+  /^\/v1\/user\/(\d{1,15})\/card$/,   // wv4877: kaartenlijst, alleen GET; schrijven staat los in bunq-kaart.js
 ];
 const QUERY_MAG = { count: /^\d{1,3}$/, older_id: /^\d{1,15}$/ };
 // Geeft de volledige URL terug of gooit BunqWeigering. userId = eigen gebruiker uit staat.json: een ander id weigert.
 function padToets(methode, padQuery, userId) {
-  if (typeof padQuery !== 'string' || padQuery.length > 300 || !/^\/v1\//.test(padQuery)) throw new BunqWeigering('bunq-pad niet toegestaan');
+  if (typeof padQuery !== 'string' || padQuery.length > 300 || !/^\/v1\//.test(padQuery) || /\.\.|%2e|\\/i.test(padQuery)) throw new BunqWeigering('bunq-pad niet toegestaan');
   const u = new URL(padQuery, 'http://x');
   if (u.origin !== 'http://x' || u.hash || u.username || u.password) throw new BunqWeigering('bunq-pad niet toegestaan');
   const p = u.pathname;
@@ -201,6 +203,35 @@ async function rekeningen(ctx) {
   return { rekeningen: uit, overgeslagen: overgeslagen, afgekapt: !!pad };
 }
 
+// ── kaarten (wv4877) ────────────────────────────────────────────────────────
+// Alleen wat de betaalkaart nodig heeft. bunq stuurt in dit antwoord ook de actuele CVC mee (card_generated_cvc2, gemeten 22-12-2026):
+// die en al het andere blijft hier achter, er komt een nieuw object met vaste velden uit.
+async function kaarten(ctx) {
+  const uit = [];
+  let pad = '/v1/user/' + ctx.staat.user_id + '/card?count=200', paginas = 0;
+  while (pad && paginas < 5) {
+    const j = await lees(ctx, pad);
+    paginas++;
+    (j.Response || []).forEach(function (x) {
+      Object.keys(x).forEach(function (k) {
+        const c = x[k];
+        if (!/^Card(Debit|Credit)$/.test(k) || !c || typeof c !== 'object') return;
+        const l = c.card_limit || {};
+        uit.push({ id: c.id, soort: k === 'CardCredit' ? 'credit' : 'debit', status: String(c.status || '?'), order_status: String(c.order_status || '?'),
+          laatste4: (c.primary_account_numbers || []).map(function (p) { return String(p && p.four_digit || ''); }).filter(function (p) { return /^\d{4}$/.test(p); }),
+          limiet: l.currency === 'EUR' && isFinite(Number(l.value)) && l.value !== '' && l.value != null ? r2(Number(l.value)) : null,
+          rekeningen: (c.pin_code_assignment || []).map(function (p) { return p && p.monetary_account_id; }).filter(function (p) { return p != null; }),
+          reserve_rekening: c.monetary_account_id_fallback != null, naam: typeof c.name_on_card === 'string' ? c.name_on_card : null });
+      });
+    });
+    const ou = j.Pagination && j.Pagination.older_url;
+    pad = ou ? ou : null;
+    if (pad) await pauze();
+  }
+  if (pad) throw new BunqFout(0, 'storing', 'kaartenlijst afgekapt');
+  return uit;
+}
+
 // ── transacties (payment-lijst, nieuwste eerst) ─────────────────────────────
 function dagAms(ts) {
   // bunq geeft "JJJJ-MM-DD UU:MM:SS.ffffff" in UTC
@@ -246,4 +277,4 @@ function eenvoudig(lijst, schoon) {
   });
 }
 
-module.exports = { BunqFout, BunqWeigering, padToets, staatLees, context, rekeningen, transacties, eenvoudig, dagAms, sessieOpen, SOORTEN };
+module.exports = { BunqFout, BunqWeigering, padToets, staatLees, context, rekeningen, transacties, kaarten, eenvoudig, dagAms, sessieOpen, kop, handtekeningOk, SOORTEN, BASIS };
