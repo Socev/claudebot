@@ -15,7 +15,11 @@
 //   nog niet eerder is voorgelegd. Ja = de pod zet precies de bevroren regel in het correctiebestand (nr 318); Nee = nooit meer deze.
 // - vervangKan() / vervangKaart() / vervangKnop(): alleen met registerrij mailconcept-vervang op aan (toestemmingen.json); een eigen, onbewerkt
 //   concept (tekst gelijk aan wat de pod bewaarde, precies één concept in de draad) → kaart "weghalen en vervangen?"; Ja met verse
-//   vingerafdruk → de pod haalt het oude weg (n8n toetst draad en tekst opnieuw) en zet de nieuwe versie in de draad.
+//   vingerafdruk → n8n toetst draad en tekst opnieuw en zet de nieuwe versie op de plek van het oude.
+// - wv4965 (David 22-12-2026 13:56: "jij hangt de PDF er aan … mij erbij roepen alleen voor de laatste goedkeuring"): het veld `ruim` op die rij
+//   bepaalt wat er meer mag. 'bijlagen' = de nieuwe (en de oude) versie mag bestanden hebben. 'zonder-vraag' = geen kaart als ZEKER is dat David het
+//   concept niet aanraakte: Gmail geeft bij elke bewerking een nieuw bericht-id, en de pod legt dat id vast bij het registreren (merk()). Kent de
+//   pod het id niet of is het anders, dan de kaart zoals altijd; is de tekst anders, dan niets.
 // Nooit mailtekst in logs, box of /health: alleen aantallen. Alles naar buiten (luik, concept, vervang, register, kaarten) komt van server.js (io).
 const fs = require('fs');
 const path = require('path');
@@ -23,11 +27,14 @@ const crypto = require('crypto');
 
 const DAG = 86400000;
 const BEWAAR_MS = 30 * DAG, KAART_GEHEUGEN_MS = 180 * DAG, VERVANG_MS = 3 * DAG;
+const MERK_MS = 10 * 60000;
 const RONDE_MAX = 10, OPNIEUW_MS = 6 * 3600000, MIN_LEEFTIJD_MS = 15 * 60000, MARGE_MS = 30000;
 const PATROON_MIN = 4, GELIJK_MIN = 0.35, KORTER = 0.7, TEKST_MAX = 20000, REGEL_MAX = 300;
 const SLEUTEL_RE = /^mailstem-leer-\d{4}-\d{2}$/;
 const VERVANG_RE = /^mailconcept-vervang-[0-9a-f]{12}$/;
 const VERVANG_RIJ = 'mailconcept-vervang';
+const BIJL_MAX = 10, BIJL_BYTES = 11 * 1024 * 1024;   // n8n-webhook neemt 16 MiB JSON aan (gemeten wv834)
+const BIJL_EXT = /\.(pdf|docx|xlsx|csv|txt|md|xml|png|jpe?g|wav|mp3|sta|940|mt940)$/i;   // de echte toets (kopbytes) doet n8n
 const SOORT_VOLGORDE = ['groet', 'aanhef', 'slotzin_weg', 'je_u', 'korter'];
 const sha = function (t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); };
 const isObj = function (x) { return !!x && typeof x === 'object' && !Array.isArray(x); };
@@ -183,8 +190,31 @@ function regelEruit(tekst, regel) {
   return i < 0 ? null : t.slice(0, i) + t.slice(i + regel.length + 1);
 }
 
+// wv4965: bijlagen zoals concepthulp.py ze meegeeft: [{ naam, inhoud_base64 }] → { lijst: [{ naam, bytes, sha, buf }] } of { fout }
+function bijlagenLees(x) {
+  if (x == null) return { lijst: [] };
+  if (!Array.isArray(x) || x.length > BIJL_MAX) return { fout: 'bijlagen: een lijst van hooguit ' + BIJL_MAX + ' bestanden' };
+  const lijst = [], namen = new Set(); let totaal = 0;
+  for (let i = 0; i < x.length; i++) {
+    const b = isObj(x[i]) ? x[i] : {}, naam = typeof b.naam === 'string' ? b.naam.normalize('NFC').trim() : '';
+    if (!naam || naam.length > 120 || /[\\/<>:"|?*\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(naam) || /\s{2}/.test(naam) || naam[0] === '.') return { fout: 'bijlage ' + (i + 1) + ': naam ontbreekt, is te lang of heeft vreemde tekens' };
+    if (!BIJL_EXT.test(naam)) return { fout: 'bijlage ' + (i + 1) + ': dit bestandstype kan niet als bijlage' };
+    if (namen.has(naam.toLowerCase())) return { fout: 'bijlage ' + (i + 1) + ': twee bestanden met dezelfde naam' };
+    namen.add(naam.toLowerCase());
+    const b64 = typeof b.inhoud_base64 === 'string' ? b.inhoud_base64.replace(/\s+/g, '') : '';
+    if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return { fout: 'bijlage ' + (i + 1) + ': leeg of geen base64' };
+    const buf = Buffer.from(b64, 'base64');
+    totaal += buf.length;
+    if (totaal > BIJL_BYTES) return { fout: 'bijlagen samen groter dan 11 MB' };
+    lijst.push({ naam, bytes: buf.length, sha: crypto.createHash('sha256').update(buf).digest('hex'), buf });
+  }
+  return { lijst };
+}
+const namenLijst = function (x) { return JSON.stringify((x || []).map(function (n) { return String(n).normalize('NFC'); }).sort()); };
+function jsonLijst(t) { try { const x = JSON.parse(t || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+
 // io: { dir, nu(), fout(label,e), log(r), gesprek(draad) → {berichten}, uitkomst(regel) (append), register(regel) (append),
-//       correcties: { pad, wijzig(fn) → bool }, registerAan() → bool (rij mailconcept-vervang aan), concept(body) → {status,j},
+//       correcties: { pad, wijzig(fn) → bool }, registerAan() → bool (rij mailconcept-vervang aan), registerRuim() → ['bijlagen','zonder-vraag'] (wv4965), concept(body) → {status,j},
 //       vervang(body) → {status,j} }
 function maak(io) {
   const nu = typeof io.nu === 'function' ? io.nu : Date.now;
@@ -207,6 +237,10 @@ function maak(io) {
       CREATE TABLE IF NOT EXISTS patroon (patroon TEXT PRIMARY KEY, voorgesteld TEXT NOT NULL, kaart TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS vervang (sleutel TEXT PRIMARY KEY, draad TEXT NOT NULL, oud_id TEXT NOT NULL, verwacht_sha TEXT NOT NULL, body TEXT NOT NULL,
         gezet TEXT NOT NULL, status TEXT NOT NULL, fout TEXT, nieuw_id TEXT, klaar_op TEXT);`);
+    // wv4965: bericht-id en bijlagenamen van het eigen concept; bijlagen van de nieuwe versie; auto = zonder kaart
+    const kolom = function (tabel, naam, soort) { if (!db.prepare('PRAGMA table_info(' + tabel + ')').all().some(function (k) { return k.name === naam; })) db.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + naam + ' ' + soort); };
+    kolom('concept', 'bericht_id', 'TEXT'); kolom('concept', 'bijlage_namen', 'TEXT');
+    kolom('vervang', 'bijlagen', 'TEXT'); kolom('vervang', 'auto', 'INTEGER NOT NULL DEFAULT 0');
     return db;
   }
   function str(x, n) { return typeof x === 'string' ? x.replace(/\r\n?/g, '\n').slice(0, n) : ''; }
@@ -221,9 +255,41 @@ function maak(io) {
     if (tekst.trim().length < 5) return { ok: false, fout: 'tekst ontbreekt' };
     if (tekst.length > TEKST_MAX) return { ok: false, fout: 'tekst langer dan 20.000 tekens' };
     const t = new Date(nu()).toISOString();
-    open().prepare(`INSERT OR REPLACE INTO concept (concept_id, draad, aangemaakt, aan, cc, onderwerp, tekst, bron, bijlagen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, draad, t, str(d.aan, 500), str(d.cc, 1000), str(d.onderwerp, 300), tekst, /^[a-z-]{2,30}$/.test(String(d.bron || '')) ? d.bron : 'chat', Math.max(0, Math.min(10, Number(d.bijlagen) | 0)));
+    const namen = Array.isArray(d.bijlage_namen) ? d.bijlage_namen.slice(0, BIJL_MAX).map(function (x) { return String(x).slice(0, 120); }) : [];
+    const bid = /^[0-9a-f]{12,24}$/.test(String(d.bericht_id || '')) ? String(d.bericht_id) : null;
+    open().prepare(`INSERT OR REPLACE INTO concept (concept_id, draad, aangemaakt, aan, cc, onderwerp, tekst, bron, bijlagen, bijlage_namen, bericht_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, draad, t, str(d.aan, 500), str(d.cc, 1000), str(d.onderwerp, 300), tekst, /^[a-z-]{2,30}$/.test(String(d.bron || '')) ? d.bron : 'chat', Math.max(namen.length, Math.max(0, Math.min(10, Number(d.bijlagen) | 0))), JSON.stringify(namen), bid);
     return { ok: true, bewaard_tot: new Date(nu() + BEWAAR_MS).toISOString().slice(0, 10) };
+  }
+  // wv4965: direct na het registreren het bericht-id van dit concept vastleggen. Alleen als er precies één concept in de draad staat dat in alles
+  // (tekst, ontvangers, onderwerp, bijlagenamen) nog gelijk is aan wat Socev maakte. Lukt het niet, dan blijft het leeg: later vervangen vraagt dan
+  // gewoon om de kaart. Hooguit 10 minuten na het bewaren: daarna kan "gelijk" ook een teruggedraaide bewerking zijn.
+  async function merk(id) {
+    const r = open().prepare('SELECT * FROM concept WHERE concept_id = ?').get(String(id || ''));
+    if (!r || r.bericht_id || nu() - Date.parse(r.aangemaakt) > MERK_MS) return false;
+    let g = null;
+    try { g = await io.gesprek(r.draad); } catch (e) { g = null; }
+    const c = eigenConcept(g, r);
+    if (!c.gelijk || !/^[0-9a-f]{12,24}$/.test(c.bericht_id)) return false;
+    open().prepare('UPDATE concept SET bericht_id = ? WHERE concept_id = ? AND bericht_id IS NULL AND aangemaakt = ?').run(c.bericht_id, r.concept_id, r.aangemaakt);
+    return true;
+  }
+  // Staat Socevs concept nog onaangeroerd in dit gesprek? → { gelijk, reden, bericht_id, namen }
+  function eigenConcept(g, r) {
+    const nee = function (reden) { return { gelijk: false, reden, bericht_id: '', namen: [] }; };
+    if (!g || !Array.isArray(g.berichten)) return nee('onleesbaar');
+    const concepten = g.berichten.filter(function (b) { return heeftLabel(b, 'DRAFT'); });
+    if (!concepten.length) return nee('geen_concept');
+    if (concepten.length > 1) return nee('meer_concepten');
+    const c = concepten[0], namen = (Array.isArray(c.bijlagen) ? c.bijlagen : []).map(function (x) { return String(x && x.naam || ''); });
+    if (typeof c.tekst !== 'string' || c.tekst_afgekapt || plat(c.tekst) !== plat(r.tekst)) return nee('bewerkt');
+    // Codex wv4107 MOET 3: ook ontvangers en onderwerp moeten nog zijn wat Socev zette (luik: aan als tekst, adressen eruit vergelijken)
+    if (adressen(c.aan).join(',') !== adressen(r.aan).join(',') || adressen(c.cc).join(',') !== adressen(r.cc).join(',')) return nee('bewerkt');
+    if (r.onderwerp && typeof c.onderwerp === 'string' && plat(c.onderwerp).toLowerCase() !== plat(r.onderwerp).toLowerCase()) return nee('bewerkt');
+    const eigen = jsonLijst(r.bijlage_namen);
+    if (r.bijlagen !== eigen.length) return nee('bijlagen');   // van vóór wv4965: er hoorde iets bij, de namen zijn niet bewaard
+    if (namenLijst(namen) !== namenLijst(eigen)) return nee(namen.length > eigen.length ? 'bijlagen' : 'bewerkt');
+    return { gelijk: true, reden: 'onbewerkt', bericht_id: String(c.id || ''), namen };
   }
   function opruim() {
     try {
@@ -232,6 +298,10 @@ function maak(io) {
       d.prepare('DELETE FROM kaart WHERE gezet < ?').run(new Date(nu() - KAART_GEHEUGEN_MS).toISOString());
       d.prepare('DELETE FROM patroon WHERE voorgesteld < ?').run(new Date(nu() - KAART_GEHEUGEN_MS).toISOString());
       d.prepare("DELETE FROM vervang WHERE gezet < ?").run(new Date(nu() - BEWAAR_MS).toISOString());
+      // wv4965: bestanden van een vervangkaart waar niets meer mee gebeurt (Nee, verlopen) blijven niet liggen
+      let mappen = [];
+      try { mappen = fs.readdirSync(path.join(io.dir, 'vervang-bijlagen')); } catch (e) { mappen = []; }
+      mappen.forEach(function (s) { if (!d.prepare("SELECT 1 FROM vervang WHERE sleutel = ? AND (status IN ('open', 'bezig') OR klaar_op >= ?)").get(s, new Date(nu() - DAG).toISOString())) bijlWeg(s); });
       return n;
     } catch (e) { fout('concept-leer-opruim', e); return 0; }
   }
@@ -375,42 +445,60 @@ function maak(io) {
 
   // ── vervangen (3C173) ──
   function vervangAan() { try { return io.registerAan() === true; } catch (e) { return false; } }
-  // → { kan, reden, concept_id? }. reden: uit | geen_eigen | onleesbaar | geen_concept | meer_concepten | bewerkt | bijlagen | onbewerkt
+  function ruim(wat) { try { return typeof io.registerRuim === 'function' && (io.registerRuim() || []).indexOf(wat) >= 0; } catch (e) { return false; } }
+  const bijlDir = function (sleutel) { return path.join(io.dir, 'vervang-bijlagen', sleutel); };
+  function bijlWeg(sleutel) { if (!VERVANG_RE.test(sleutel)) return; try { fs.rmSync(bijlDir(sleutel), { recursive: true, force: true }); } catch (e) { fout('concept-vervang-bijlagen', e); } }
+  // → { kan, reden, zeker?, concept_id?, bericht_id? }. reden: uit | geen_eigen | onleesbaar | geen_concept | meer_concepten | bewerkt | bijlagen | onbewerkt
   async function vervangKan(draad) {
     if (!/^[0-9a-f]{12,24}$/.test(String(draad || ''))) return { kan: false, reden: 'geen_draad' };
     if (!vervangAan()) return { kan: false, reden: 'uit' };
     const r = open().prepare("SELECT * FROM concept WHERE draad = ? AND aangemaakt >= ? AND vervangen_door IS NULL ORDER BY aangemaakt DESC LIMIT 1")
       .get(String(draad), new Date(nu() - BEWAAR_MS).toISOString());
     if (!r) return { kan: false, reden: 'geen_eigen' };
-    if (r.bijlagen > 0) return { kan: false, reden: 'bijlagen' };
     let g = null;
     try { g = await io.gesprek(draad); } catch (e) { g = null; }
-    if (!g || !Array.isArray(g.berichten)) return { kan: false, reden: 'onleesbaar' };
-    const concepten = g.berichten.filter(function (b) { return heeftLabel(b, 'DRAFT'); });
-    if (!concepten.length) return { kan: false, reden: 'geen_concept' };
-    if (concepten.length > 1) return { kan: false, reden: 'meer_concepten' };
-    const c = concepten[0];
-    if ((Array.isArray(c.bijlagen) && c.bijlagen.length) || c.tekst_afgekapt || typeof c.tekst !== 'string') return { kan: false, reden: 'bijlagen' };
-    if (plat(c.tekst) !== plat(r.tekst)) return { kan: false, reden: 'bewerkt' };
-    // Codex wv4107 MOET 3: ook ontvangers en onderwerp moeten nog zijn wat Socev zette (luik: aan als tekst, adressen eruit vergelijken)
-    if (adressen(c.aan).join(',') !== adressen(r.aan).join(',') || adressen(c.cc).join(',') !== adressen(r.cc).join(',')) return { kan: false, reden: 'bewerkt' };
-    if (r.onderwerp && typeof c.onderwerp === 'string' && plat(c.onderwerp).toLowerCase() !== plat(r.onderwerp).toLowerCase()) return { kan: false, reden: 'bewerkt' };
-    return { kan: true, reden: 'onbewerkt', concept_id: r.concept_id, onderwerp: r.onderwerp || '', rij: r };
+    const c = eigenConcept(g, r);
+    if (!c.gelijk) return { kan: false, reden: c.reden };
+    const zeker = !!r.bericht_id && r.bericht_id === c.bericht_id;
+    // wv4965: hangt er iets aan het oude concept, dan alleen met de ruimere rij én als zeker is dat David er niets aan veranderde
+    if (c.namen.length && !(ruim('bijlagen') && zeker)) return { kan: false, reden: 'bijlagen' };
+    return { kan: true, reden: 'onbewerkt', zeker, concept_id: r.concept_id, bericht_id: c.bericht_id, bijlagen: c.namen, onderwerp: r.onderwerp || '', rij: r };
   }
-  // Nieuwe versie bevriezen + kaart. body = { aan, cc?, van?, onderwerp, bericht }. → { ok, kaart?, reden }
+  // Nieuwe versie bevriezen + kaart, of (wv4965, rij ruim 'zonder-vraag' en zeker) meteen doen.
+  // body = { aan, cc?, van?, onderwerp, bericht, bijlagen?: [{ naam, inhoud_base64 }], bijlagen_weg? }. → { ok, kaart?, direct?, status?, reden, fout? }
   async function vervangKaart(draad, body) {
     body = isObj(body) ? body : {};
     const bericht = typeof body.bericht === 'string' ? body.bericht.replace(/\r\n?/g, '\n') : '';
     if (bericht.trim().length < 5 || bericht.length > TEKST_MAX) return { ok: false, reden: 'tekst' };
     if (typeof body.aan !== 'string' || !body.aan.trim() || typeof body.onderwerp !== 'string' || !body.onderwerp.trim()) return { ok: false, reden: 'velden' };
+    const bl = bijlagenLees(body.bijlagen);
+    if (bl.fout) return { ok: false, reden: 'bijlage_fout', fout: bl.fout };
+    if (bl.lijst.length && vervangAan() && !ruim('bijlagen')) return { ok: false, reden: 'bijlagen_uit' };
     const k = await vervangKan(draad);
     if (!k.kan) return { ok: false, reden: k.reden };
-    const sleutel = 'mailconcept-vervang-' + sha(draad + '|' + k.concept_id + '|' + bericht).slice(0, 12);
+    // een bijlage van de vorige versie mag niet stil wegvallen
+    if (k.bijlagen.length && !bl.lijst.length && body.bijlagen_weg !== true) return { ok: false, reden: 'bijlage_valt_weg', fout: k.bijlagen.join(', ') };
+    const loopt = open().prepare("SELECT 1 FROM vervang WHERE draad = ? AND status = 'bezig' AND gezet >= ?").get(String(draad), new Date(nu() - 5 * 60000).toISOString());
+    if (loopt) return { ok: false, reden: 'loopt' };
+    const direct = ruim('zonder-vraag') && k.zeker;
+    // het bericht-id hoort in de sleutel: het concept-id blijft bij vervangen gelijk, dus zonder dat zou dezelfde tekst later op de oude rij landen
+    const sleutel = 'mailconcept-vervang-' + sha([draad, k.concept_id, k.bericht_id, bericht].concat(bl.lijst.map(function (x) { return x.naam + ':' + x.sha; })).join('|')).slice(0, 12);
     const vrij = { aan: body.aan.slice(0, 1000), onderwerp: body.onderwerp.slice(0, 300), bericht, thread_id: String(draad) };
     if (typeof body.cc === 'string' && body.cc.trim()) vrij.cc = body.cc.slice(0, 1000);
     if (typeof body.van === 'string' && body.van.trim()) vrij.van = body.van.slice(0, 200);
-    open().prepare("INSERT OR REPLACE INTO vervang (sleutel, draad, oud_id, verwacht_sha, body, gezet, status) VALUES (?, ?, ?, ?, ?, ?, 'open')")
-      .run(sleutel, String(draad), k.concept_id, sha(plat(k.rij.tekst)), JSON.stringify(vrij), new Date(nu()).toISOString());
+    bijlWeg(sleutel);
+    if (bl.lijst.length) {
+      fs.mkdirSync(bijlDir(sleutel), { recursive: true, mode: 0o700 });
+      bl.lijst.forEach(function (x, i) { fs.writeFileSync(path.join(bijlDir(sleutel), i + '.bin'), x.buf, { mode: 0o600 }); });
+    }
+    open().prepare("INSERT OR REPLACE INTO vervang (sleutel, draad, oud_id, verwacht_sha, body, gezet, status, bijlagen, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(sleutel, String(draad), k.concept_id, sha(plat(k.rij.tekst)), JSON.stringify(vrij), new Date(nu()).toISOString(), direct ? 'bezig' : 'open',
+        JSON.stringify(bl.lijst.map(function (x) { return { naam: x.naam, bytes: x.bytes, sha: x.sha }; })), direct ? 1 : 0);
+    if (direct) {
+      const status = await vervangVoer(sleutel), st = vervangStand(draad);
+      const gelukt = status === 'vervangen' || status === 'vervangen_los';
+      return gelukt ? { ok: true, direct: true, status, concept_id: open().prepare('SELECT nieuw_id FROM vervang WHERE sleutel = ?').get(sleutel).nieuw_id, bijlagen: bl.lijst.length } : { ok: false, direct: true, reden: status === 'onzeker' ? 'onzeker' : 'niet_gelukt', status, fout: st.fout };
+    }
     const ond = (k.onderwerp || vrij.onderwerp).replace(/^(re|fw|fwd|antw)\s*:\s*/i, '').slice(0, 40);
     const kaartP = {
       sleutel, soort: 'besluit', waar: 'overal', prive: true, duur_min: 1, volgorde: 15,
@@ -419,6 +507,7 @@ function maak(io) {
       waarom: 'Je vroeg om een nieuwe versie, maar in deze Gmail-draad staat nog mijn vorige concept. Dat is nog precies zoals ik het maakte (jij hebt er niets aan veranderd). ' +
         'Met Ja verwijder ik dat oude concept en zet ik de nieuwe versie in dezelfde draad. Versturen doe je zelf.',
       stappen: ['Begin van de nieuwe versie: ' + plat(bericht).slice(0, 220) + (plat(bericht).length > 220 ? ' …' : ''),
+        bl.lijst.length ? 'Bijlage: ' + bl.lijst.map(function (x) { return x.naam; }).join(', ').slice(0, 300) : 'Zonder bijlage.',
         'Ja (met vingerafdruk): oud concept weg, nieuw concept erin.', 'Nee: niets verandert; de nieuwe tekst staat in de chat.'],
       herkomst: { handmatig: 'mailconcept-vervang' } };
     return { ok: true, kaart: kaartP, sleutel };
@@ -451,6 +540,7 @@ function maak(io) {
     const v = open().prepare('SELECT * FROM vervang WHERE sleutel = ?').get(sleutel);
     const klaar = function (status, foutTekst, nieuwId) {
       open().prepare('UPDATE vervang SET status = ?, fout = ?, nieuw_id = ?, klaar_op = ? WHERE sleutel = ?').run(status, foutTekst || null, nieuwId || null, new Date(nu()).toISOString(), sleutel);
+      bijlWeg(sleutel);
       if (io.log) io.log('mailconcept-vervang ' + status + (foutTekst ? ' ' + String(foutTekst).slice(0, 80) : ''));
       return status;
     };
@@ -460,25 +550,42 @@ function maak(io) {
     if (!oud || sha(plat(oud.tekst)) !== v.verwacht_sha) return klaar('mislukt', 'bewaarde tekst weg of anders');
     // de pod toetst vlak vóór het weghalen opnieuw (bewerkt intussen?), n8n daarna nog eens op het concept-id zelf
     const k = await vervangKan(v.draad);
-    if (!k.kan || k.concept_id !== v.oud_id) return klaar('niet_weg', k.reden || 'ander concept');
-    // Codex wv4107 MOET 2/3: één n8n-stap (AI - Mailconcept vervangen). Eerst nieuw-dan-oud-weg kan niet: een tweede concept in een draad blijft
-    // na het weggooien van het eerste een onzichtbaar spook (gemeten wv2728). Dus: n8n toetst vlak vóór het weghalen draad, tekst, geen bijlage,
-    // ontvangers en onderwerp van het oude concept, leest het als ruwe kopie, haalt het weg, maakt het nieuwe, en zet bij mislukken de ruwe
-    // kopie byte-gelijk terug in de draad (Codex' tweede optie: volledig automatisch herstel).
+    if (!k.kan || k.concept_id !== v.oud_id) return klaar('niet_weg', k.kan ? 'ander concept' : k.reden);
+    if (v.auto && !(ruim('zonder-vraag') && k.zeker)) return klaar('niet_weg', 'niet zeker onbewerkt');
+    const metas = jsonLijst(v.bijlagen), bijl = [];
+    if (metas.length && !ruim('bijlagen')) return klaar('uit', 'bijlagen staan uit');
+    for (let i = 0; i < metas.length; i++) {
+      let buf = null;
+      try { buf = fs.readFileSync(path.join(bijlDir(sleutel), i + '.bin')); } catch (e) { buf = null; }
+      if (!buf || crypto.createHash('sha256').update(buf).digest('hex') !== metas[i].sha) return klaar('mislukt', 'bewaarde bijlage weg of anders');
+      bijl.push({ naam: metas[i].naam, inhoud_base64: buf.toString('base64') });
+    }
+    // Eén n8n-stap (AI - Mailconcept vervangen). Sinds wv4965 vervangt Gmail op de plek zelf (drafts.update): zelfde concept-id, nooit een moment zonder
+    // concept en nooit een tweede (een spook, wv2728). n8n toetst vlak vooraf draad, bericht-id, tekst, bijlagen, ontvangers en onderwerp van het oude
+    // concept, leest het nieuwe na en zet bij een verschil de ruwe kopie van het oude terug, bijlage incluis.
     const body = JSON.parse(v.body);
     let a;
     try {
       a = await io.vervang({ oud_concept_id: v.oud_id, thread_id: v.draad, verwacht_tekst: oud.tekst, verwacht_aan: oud.aan || '', verwacht_cc: oud.cc || '', verwacht_onderwerp: oud.onderwerp || '',
+        verwacht_bericht_id: k.bericht_id, verwacht_bijlagen: k.bijlagen, bijlagen: bijl,
         aan: body.aan, cc: body.cc || '', van: body.van || '', onderwerp: body.onderwerp, bericht: body.bericht });
-    } catch (e) { return klaar('mislukt', 'vervangluik: ' + String(e && e.message || e)); }
+    } catch (e) {   // time-out of afgebroken: Gmail kan het al gedaan hebben
+      const t = String(e && e.message || e);
+      return klaar(/niet ingericht/.test(t) ? 'mislukt' : 'onzeker', 'vervangluik: ' + t);
+    }
     const j = a && a.j;
+    if (isObj(j) && (j.onzeker === true || j.hersteld === false)) return klaar('onzeker', 'n8n: ' + String(j.fout || '').slice(0, 120));
+    // het oude staat terug met een nieuw bericht-id: opnieuw vastleggen, anders vraagt de volgende poging onnodig om de kaart
+    if (isObj(j) && j.hersteld === true && /^[0-9a-f]{12,24}$/.test(String(j.bericht_id || ''))) open().prepare('UPDATE concept SET bericht_id = ? WHERE concept_id = ? AND bericht_id = ?').run(j.bericht_id, v.oud_id, k.bericht_id);
     if (!a || a.status !== 200 || !isObj(j) || j.ok !== true || typeof j.concept_id !== 'string') return klaar('niet_weg', 'n8n: ' + (a ? a.status + ' ' + String(j && j.fout || '').slice(0, 80) : 'geen antwoord'));
-    open().prepare('UPDATE concept SET vervangen_door = ?, uitkomst = ?, reden = ?, uitkomst_op = ? WHERE concept_id = ?').run(j.concept_id, 'niet_verstuurd', 'vervangen', new Date(nu()).toISOString(), v.oud_id);
-    try { io.uitkomst({ gemeten: new Date(nu()).toISOString(), concept_id: v.oud_id, thread_id: v.draad, bron: oud.bron, uitkomst: 'niet_verstuurd', reden: 'vervangen', wijzigingen: [] }); } catch (e) { fout('concept-leer-uitkomst', e); }
-    bewaar({ concept_id: j.concept_id, draad: typeof j.thread_id === 'string' && j.thread_id ? j.thread_id : v.draad, aan: body.aan, cc: body.cc || '', onderwerp: body.onderwerp, tekst: body.bericht, bron: 'vervang' });
+    if ((Number(j.bijlagen) || 0) !== bijl.length) return klaar('onzeker', 'aantal bijlagen klopt niet');
+    const zelfde = j.concept_id === v.oud_id, namen = metas.map(function (x) { return x.naam; });
+    if (!zelfde) open().prepare('UPDATE concept SET vervangen_door = ?, uitkomst = ?, reden = ?, uitkomst_op = ? WHERE concept_id = ?').run(j.concept_id, 'niet_verstuurd', 'vervangen', new Date(nu()).toISOString(), v.oud_id);
+    if (!zelfde) try { io.uitkomst({ gemeten: new Date(nu()).toISOString(), concept_id: v.oud_id, thread_id: v.draad, bron: oud.bron, uitkomst: 'niet_verstuurd', reden: 'vervangen', wijzigingen: [] }); } catch (e) { fout('concept-leer-uitkomst', e); }
+    bewaar({ concept_id: j.concept_id, draad: typeof j.thread_id === 'string' && j.thread_id ? j.thread_id : v.draad, aan: body.aan, cc: body.cc || '', onderwerp: body.onderwerp, tekst: body.bericht, bron: 'vervang', bijlage_namen: namen, bericht_id: j.bericht_id });
     try {
-      io.register({ aangemaakt: new Date(nu()).toISOString(), concept_id: j.concept_id, thread_id: j.thread_id || v.draad, aan: body.aan, onderwerp: body.onderwerp,
-        hash: sha(body.bericht), tekens: body.bericht.length, bron: 'vervang', vervangt: v.oud_id });
+      io.register(Object.assign({ aangemaakt: new Date(nu()).toISOString(), concept_id: j.concept_id, thread_id: j.thread_id || v.draad, aan: body.aan, onderwerp: body.onderwerp,
+        hash: sha(body.bericht), tekens: body.bericht.length, bron: 'vervang', vervangt: v.oud_id }, namen.length ? { bijlagen: namen } : {}));
     } catch (e) { fout('concept-leer-register', e); }
     return klaar(j.thread_id === v.draad ? 'vervangen' : 'vervangen_los', null, j.concept_id);
   }
@@ -493,11 +600,11 @@ function maak(io) {
       d.prepare('SELECT coalesce(uitkomst, \'open\') u, count(*) n FROM concept GROUP BY 1').all().forEach(function (r) { per[r.u] = r.n; });
       const vv = {}; d.prepare('SELECT status, count(*) n FROM vervang GROUP BY 1').all().forEach(function (r) { vv[r.status] = r.n; });
       return { bewaard: Object.values(per).reduce(function (a, b) { return a + b; }, 0), per_uitkomst: per, kaarten: d.prepare('SELECT count(*) n FROM kaart').get().n,
-        patronen_klaar: patronen().length, vervang_aan: vervangAan(), vervang: vv };
+        patronen_klaar: patronen().length, vervang_aan: vervangAan(), vervang_ruim: ['bijlagen', 'zonder-vraag'].filter(ruim), vervang: vv };
     } catch (e) { return { fout: true }; }
   }
-  return { bewaar, ronde, opruim, patronen, kaart, kaartGezet, knop, vervangKan, vervangKaart, vervangKnop, vervangVoer, vervangStand, health, _db: open };
+  return { bewaar, merk, ronde, opruim, patronen, kaart, kaartGezet, knop, vervangKan, vervangKaart, vervangKnop, vervangVoer, vervangStand, health, _db: open };
 }
 
-module.exports = { maak, adressen, vergelijk, wijzigingen, schoon, zonderCitaat, zonderHandtekening, opbouw, gelijkenis, voorstelRegel, regelErin, regelEruit,
+module.exports = { maak, bijlagenLees, adressen, vergelijk, wijzigingen, schoon, zonderCitaat, zonderHandtekening, opbouw, gelijkenis, voorstelRegel, regelErin, regelEruit,
   isoWeekLokaal, SLEUTEL_RE, VERVANG_RE, VERVANG_RIJ, _grenzen: { BEWAAR_MS, PATROON_MIN, GELIJK_MIN, RONDE_MAX } };

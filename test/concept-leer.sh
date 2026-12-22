@@ -17,13 +17,13 @@ let klok = Date.parse('2026-11-23T10:00:00+01:00');   // maandag, ISO-week 48
 const draden = {};   // draad → { berichten }
 const uitkomsten = [], register = [], vervangAanroepen = [];
 let corr = '# Mailstem\n\n## Correcties\n\n- 2026-11-01 — Oud: iets.\n';
-let registerAan = false, vervangAntwoord = { status: 200, j: { ok: true, concept_id: 'r900000001', thread_id: 'abcdef0123456789' } };
+let ruim = []; let registerAan = false, vervangAntwoord = { status: 200, j: { ok: true, concept_id: 'r900000001', thread_id: 'abcdef0123456789' } };
 const io = {
   dir: path.join(W, 'cl'), nu: function () { return klok; }, fout: function (l, e) { console.log('   (fout ' + l + ': ' + (e && e.message) + ')'); },
   gesprek: async function (d) { if (!draden[d]) throw new Error('onleesbaar'); return draden[d]; },
   uitkomst: function (r) { uitkomsten.push(r); }, register: function (r) { register.push(r); },
   correcties: { wijzig: function (fn) { const n = fn(corr); if (n == null) return false; corr = n; return true; } },
-  registerAan: function () { return registerAan; },
+  registerAan: function () { return registerAan; }, registerRuim: function () { return ruim; },
   vervang: async function (b) { vervangAanroepen.push(b); return vervangAntwoord; },
 };
 const m = C.maak(io);
@@ -140,7 +140,46 @@ const omgebroken = function (t) { return t.replace(/(.{60,70}?) /g, '$1\n'); }; 
   // n8n weigert → niets veranderd
   const vk3 = await m.vervangKaart(dr(14).replace(/.$/, '7'), nieuw);
   toets('vervangkaart: geen eigen concept = geen kaart', vk3.ok === false);
-  registerAan = false;
+  // ── wv4965: met bijlage en zonder vraag ──
+  const pdf = Buffer.from('%PDF-1.4 verzonnen'), bij = [{ naam: 'Getekend (één).pdf', inhoud_base64: pdf.toString('base64') }];
+  const zet = function (n, id, bid, namen, tekst) {
+    draden[dr(n)] = { berichten: [{ id: 'aa11', labels: ['SENT'], datum: iso(klok - H), tekst: 'eerder' }, { id: bid, labels: ['DRAFT'], datum: iso(klok), aan: 'y@voorbeeld.invalid', onderwerp: 'Re: Iets', tekst: tekst || concept('Eva'), bijlagen: (namen || []).map(function (x) { return { naam: x }; }) }] };
+    return m.bewaar({ concept_id: id, draad: dr(n), aan: 'y@voorbeeld.invalid', onderwerp: 'Re: Iets', tekst: concept('Eva'), bijlage_namen: namen || [] });
+  };
+  zet(31, 'r300000001', '1a29dc758d511e01');
+  toets('merk: bericht-id vastgelegd', (await m.merk('r300000001')) === true && (await m.vervangKan(dr(31))).zeker === true);
+  toets('ruim uit: nieuwe versie met bijlage geweigerd', (await m.vervangKaart(dr(31), Object.assign({ bijlagen: bij }, nieuw))).reden === 'bijlagen_uit');
+  toets('ruim uit: zonder bijlage nog steeds de kaart', !!(await m.vervangKaart(dr(31), nieuw)).kaart);
+  ruim = ['bijlagen', 'zonder-vraag'];
+  toets('bijlage: exe, dubbele naam en pad geweigerd', C.bijlagenLees([{ naam: 'a.exe', inhoud_base64: 'AAAA' }]).fout && C.bijlagenLees([bij[0], bij[0]]).fout && C.bijlagenLees([{ naam: '../a.pdf', inhoud_base64: 'AAAA' }]).fout);
+  vervangAanroepen.length = 0;
+  vervangAntwoord = { status: 200, j: { ok: true, concept_id: 'r300000001', thread_id: dr(31), bericht_id: '1a29dc758d511e02', bijlagen: 1 } };
+  const u1 = await m.vervangKaart(dr(31), Object.assign({ bijlagen: bij }, nieuw)), a1 = vervangAanroepen[0] || {};
+  toets('zeker + ruim: meteen vervangen, zonder kaart, met bijlage en bericht-id', u1.ok && u1.direct && !u1.kaart && vervangAanroepen.length === 1 && a1.verwacht_bericht_id === '1a29dc758d511e01' && a1.bijlagen.length === 1 && a1.bijlagen[0].naam === bij[0].naam.normalize('NFC') && a1.bijlagen[0].inhoud_base64 === bij[0].inhoud_base64, [u1, a1]);
+  toets('register: regel met bijlagenaam; bestand van de pod af', register[register.length - 1].bijlagen[0] === bij[0].naam && fs.readdirSync(path.join(W, 'cl', 'vervang-bijlagen')).length === 0);
+  draden[dr(31)].berichten[1] = { id: '1a29dc758d511e02', labels: ['DRAFT'], datum: iso(klok), aan: nieuw.aan, onderwerp: nieuw.onderwerp, tekst: nieuw.bericht, bijlagen: [{ naam: bij[0].naam }] };
+  toets('daarna: het nieuwe concept is weer zeker (zelfde concept-id)', (await m.vervangKan(dr(31))).zeker === true, await m.vervangKan(dr(31)));
+  toets('oude bijlage mag niet stil wegvallen', (await m.vervangKaart(dr(31), nieuw)).reden === 'bijlage_valt_weg');
+  draden[dr(31)].berichten[1].id = '1a29dc758d511e03';
+  toets('oude bijlage + ander bericht-id = niets', (await m.vervangKan(dr(31))).reden === 'bijlagen');
+  zet(32, 'r300000002', '1a29dc758d512e01'); await m.merk('r300000002'); draden[dr(32)].berichten[1].id = '1a29dc758d512e02';
+  const u2 = await m.vervangKaart(dr(32), Object.assign({ bijlagen: bij }, nieuw));
+  toets('ander bericht-id, zelfde tekst (twijfel): kaart met de bijlagenaam, niets gedaan', u2.ok && !u2.direct && /Getekend/.test(u2.kaart.stappen.join()) && vervangAanroepen.length === 1, u2);
+  const uk = m.vervangKnop(u2.sleutel, 'ja'); vervangAntwoord = { status: 200, j: { ok: true, concept_id: 'r300000002', thread_id: dr(32), bericht_id: '1a29dc758d512e03', bijlagen: 1 } };
+  uk.bijStart('ja', true); await new Promise(function (r) { setTimeout(r, 50); });
+  toets('kaart-Ja: bijlage van de pod gaat mee', m.vervangStand(dr(32)).status === 'vervangen' && vervangAanroepen[1].bijlagen.length === 1, m.vervangStand(dr(32)));
+  zet(33, 'r300000003', '1a29dc758d513e01'); await m.merk('r300000003'); draden[dr(33)].berichten[1].tekst += ' David erbij';
+  toets('bewerkt: ook met ruim niets', (await m.vervangKaart(dr(33), nieuw)).reden === 'bewerkt');
+  zet(34, 'r300000004', '1a29dc758d514e01'); await m.merk('r300000004'); vervangAntwoord = { status: 502, j: { ok: false, fout: 'terug', hersteld: true, bericht_id: '1a29dc758d514e02' } };
+  const u4 = await m.vervangKaart(dr(34), nieuw); draden[dr(34)].berichten[1].id = '1a29dc758d514e02';
+  toets('n8n zette het oude terug: gemeld, en daarna weer zeker', !u4.ok && u4.reden === 'niet_gelukt' && (await m.vervangKan(dr(34))).zeker === true, u4);
+  vervangAntwoord = { status: 502, j: { ok: false, fout: 'onzeker', onzeker: true, hersteld: false } };
+  toets('onzeker blijft onzeker', (await m.vervangKaart(dr(34), nieuw)).reden === 'onzeker');
+  vervangAntwoord = { status: 200, j: { ok: true, concept_id: 'r300000004', thread_id: dr(34), bericht_id: '1a29dc758d514e05', bijlagen: 0 } };
+  toets('bijlage niet aangekomen = onzeker, nooit "gelukt"', (await m.vervangKaart(dr(34), Object.assign({ bijlagen: bij }, nieuw))).reden === 'onzeker');
+  m.bewaar({ concept_id: 'r300000005', draad: dr(34), aan: 'y@voorbeeld.invalid', onderwerp: 'Re: Iets', tekst: concept('Eva') }); klok += 11 * 60000;
+  toets('merk: te laat (na 10 min) legt niets vast', (await m.merk('r300000005')) === false);
+  ruim = []; registerAan = false;
 
   // ── 30 dagen ──
   klok += 31 * 24 * H;
@@ -153,6 +192,7 @@ const omgebroken = function (t) { return t.replace(/(.{60,70}?) /g, '$1\n'); }; 
   toets('server: knop vóór zoek-het-uit', /conceptLeer\.knop\(p\.sleutel, keuze, d\.toelichting\) \|\| conceptLeer\.vervangKnop\(p\.sleutel, keuze\)/.test(S));
   toets('server: /smal/mailconcept register/vervang', /d\.opdracht === 'register'/.test(S) && /d\.opdracht === 'vervang'/.test(S) && /d\.opdracht === 'vervang-stand'/.test(S));
   toets('server: schakelaar = registerrij', /x\.id === CL\.VERVANG_RIJ && x\.status === 'aan'/.test(S));
+  toets('server: ruim van dezelfde registerrij; register legt bericht-id vast', /registerRuim: function/.test(S) && /await (S\.)?conceptLeer\.merk\(id\)/.test(S));
   toets('server: /health concept_leer', /concept_leer: typeof conceptLeerInfo === 'function'/.test(S));
   toets('voorwerk: bewaar en vervangKaart', /io\.bewaar\(\{ concept_id: j\.concept_id/.test(V) && /io\.vervangKaart\(draad, body\)/.test(V));
   toets('uitrol: concept-leer.js in RELEASE_OPTIONEEL', /RELEASE_OPTIONEEL="[^"]*\bconcept-leer\.js\b/.test(U));

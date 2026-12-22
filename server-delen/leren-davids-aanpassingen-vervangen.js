@@ -27,10 +27,14 @@ const conceptLeer = (function () {
         try { const r = JSON.parse(fs.readFileSync(CONCEPT_LEER_REGISTER, 'utf8')); return !!(r && Array.isArray(r.rijen) && r.rijen.some(function (x) { return x && x.id === CL.VERVANG_RIJ && x.status === 'aan'; })); }
         catch (e) { return false; }   // onleesbaar = uit
       },
+      registerRuim: function () {   // wv4965: wat er meer mag, letterlijk op dezelfde rij
+        try { const r = JSON.parse(fs.readFileSync(CONCEPT_LEER_REGISTER, 'utf8')); const x = ((r && r.rijen) || []).find(function (y) { return y && y.id === CL.VERVANG_RIJ && y.status === 'aan'; }); return x && Array.isArray(x.ruim) ? x.ruim : []; }
+        catch (e) { return []; }
+      },
       vervang: conceptVervangLuik });
   } catch (e) { logError('concept-leer', e); return null; }
 })();
-// De n8n-vervangstap (AI - Mailconcept vervangen): eerst het nieuwe concept in de draad, dan pas het oude weg (zie concept-leer.js vervangVoer).
+// De n8n-vervangstap (AI - Mailconcept vervangen): op de plek van het oude concept (zie concept-leer.js vervangVoer).
 async function conceptVervangLuik(body) {
   const geheim = process.env.N8N_WEBHOOK_MAILCONCEPT;
   let wf = '';
@@ -39,18 +43,18 @@ async function conceptVervangLuik(body) {
   const tekst = JSON.stringify(Object.assign({ secret: geheim }, body));
   for (let poging = 0; poging < 2; poging++) {
     const url = await appWebhookUrl(wf, null, 'conceptVervangUrl', poging > 0);
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: tekst, signal: AbortSignal.timeout(60000) });
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: tekst, signal: AbortSignal.timeout(150000) });
     if (r.status === 404 && poging === 0) continue;
     let j = null; try { j = await r.json(); } catch (e) { j = null; }
     return { status: r.status, j: j };
   }
   return { status: 404, j: null };
 }
-// Kaart "vervangen?" zetten (spoed: David vroeg er net om). → { ok, reden }
+// Vervangen: meteen (wv4965: rij ruim 'zonder-vraag' en zeker onbewerkt), of de kaart "vervangen?" (spoed: David vroeg er net om). → { ok, direct?, reden }
 async function conceptVervangKaart(draad, body) {
   if (!conceptLeer) return { ok: false, reden: 'module' };
   const k = await conceptLeer.vervangKaart(draad, body);
-  if (!k.ok) return k;
+  if (!k.ok || k.direct) return k;
   const r = await appSbRpc('mk_voor_jou_zet', { p: k.kaart });
   appStaat.vjCache = null;
   if (!r || !r.sleutel) return { ok: false, reden: 'kaart niet gezet' };

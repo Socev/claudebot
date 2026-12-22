@@ -60,19 +60,25 @@ async function mailconceptSmal(d) {
     if (typeof d.outdir_bestand === 'string' && d.outdir_bestand) regel.outdir_bestand = d.outdir_bestand.slice(0, 120);
     try { potVzRegister(regel); } catch (e) { logError('mailconcept-register', e); return { status: 500, j: { ok: false, fout: 'registerregel niet geschreven; schrijf hem zelf zoals de skill zegt' } }; }
     let b = { ok: false, fout: 'module ontbreekt' };
-    if (S.conceptLeer) { try { b = S.conceptLeer.bewaar({ concept_id: id, draad: td, aan: regel.aan, cc: String(d.cc || '').slice(0, 1000), onderwerp: regel.onderwerp, tekst, bron: 'chat', bijlagen: bijl.length }); } catch (e) { logError('concept-leer-bewaar', e); b = { ok: false, fout: 'bewaren mislukt' }; } }
+    if (S.conceptLeer) { try { b = S.conceptLeer.bewaar({ concept_id: id, draad: td, aan: regel.aan, cc: String(d.cc || '').slice(0, 1000), onderwerp: regel.onderwerp, tekst, bron: 'chat', bijlagen: bijl.length, bijlage_namen: bijl });
+      if (b.ok) await S.conceptLeer.merk(id); } catch (e) { logError('concept-leer-bewaar', e); b = { ok: false, fout: 'bewaren mislukt' }; } }
     return { status: 200, j: { ok: true, register: true, bewaard: !!b.ok, bewaard_tot: b.bewaard_tot || null, regel: b.ok ? 'In het register; de tekst blijft 30 dagen op de pod om te zien wat David eraan verandert.' : 'In het register (tekst niet bewaard: ' + (b.fout || '?') + ').' } };
   }
   // wv4107 (nr 473 = 3C173): na een 409 van de webhook. Eigen, onbewerkt concept + registerrij aan → kaart "vervangen?" (alleen de pod handelt na Davids Ja)
   if (d.opdracht === 'vervang') {
     if (!draad) return { status: 400, j: { ok: false, fout: 'draad ontbreekt' } };
-    const body = { aan: String(d.aan || ''), cc: String(d.cc || ''), van: String(d.van || ''), onderwerp: String(d.onderwerp || ''), bericht: typeof d.concept === 'string' ? d.concept : '' };
+    const body = { aan: String(d.aan || ''), cc: String(d.cc || ''), van: String(d.van || ''), onderwerp: String(d.onderwerp || ''), bericht: typeof d.concept === 'string' ? d.concept : '',
+      bijlagen: d.bijlagen, bijlagen_weg: d.bijlagen_weg === true };
     let k;
     try { k = await S.conceptVervangKaart(draad, body); } catch (e) { logError('concept-vervang', e); k = { ok: false, reden: 'fout' }; }
     const zin = { uit: 'Vervangen staat (nog) uit.', bewerkt: 'Het oude concept is bewerkt (of anders dan wat Socev maakte): niet vervangen.', geen_eigen: 'Het oude concept is niet van Socev (of ouder dan 30 dagen).',
-      meer_concepten: 'Er staan meer concepten in de draad.', bijlagen: 'Er hangt een bijlage aan (het oude of het nieuwe concept): niet vervangen.', onleesbaar: 'De draad was niet te lezen.', geen_concept: 'Er staat geen concept meer in de draad: zet het nieuwe gewoon met de webhook.' };
+      meer_concepten: 'Er staan meer concepten in de draad.', bijlagen: 'Aan het oude concept hangt een bijlage en ik kan niet vaststellen dat David er niets aan veranderde: niet vervangen.',
+      bijlagen_uit: 'Vervangen met een bijlage staat (nog) uit.', bijlage_fout: 'De bijlage kan niet mee: ' + (k.fout || '') + '.', bijlage_valt_weg: 'Aan het oude concept hangt ' + (k.fout || 'een bijlage') + ': geef die opnieuw mee met --bijlage, of zeg --bijlagen-weg als hij eraf moet.',
+      loopt: 'Er loopt al een vervanging in deze draad; kijk met vervang-stand.', niet_gelukt: 'Vervangen lukte niet; het oude concept staat er nog (' + (k.fout || '?') + ').',
+      onzeker: 'Niet vast te stellen of het concept vervangen is (' + (k.fout || '?') + '): probeer het niet opnieuw, lees de draad met het lees-luik en zeg David wat er staat.', onleesbaar: 'De draad was niet te lezen.', geen_concept: 'Er staat geen concept meer in de draad: zet het nieuwe gewoon met de webhook.' };
+    if (k.ok && k.direct) return { status: 200, j: { ok: true, kaart: false, vervangen: true, bijlagen: k.bijlagen, regel: 'Vervangen: de nieuwe versie staat op de plek van je oude concept in de draad' + (k.bijlagen ? ', met ' + k.bijlagen + (k.bijlagen === 1 ? ' bijlage' : ' bijlagen') : ', zonder bijlage') + '. Zeg David in één regel dat je je eigen concept verving en dat hij alleen nog verstuurt; de registerregel is al geschreven.' } };
     return { status: 200, j: k.ok ? { ok: true, kaart: true, regel: 'In Voor jou staat nu de knop "oude verwijderen en vervangen?". De nieuwe tekst ook in de chat zetten.' }
-      : { ok: true, kaart: false, reden: k.reden, regel: (zin[k.reden] || 'Geen kaart (' + k.reden + ').') + ' Zet de nieuwe tekst in de chat, zoals de skill zegt.' } };
+      : { ok: true, kaart: false, reden: k.reden, regel: (zin[k.reden] || 'Geen kaart (' + k.reden + ').') + (['bijlage_valt_weg', 'bijlage_fout', 'loopt', 'onzeker', 'geen_concept'].indexOf(k.reden) >= 0 ? '' : ' Zet de nieuwe tekst in de chat, zoals de skill zegt.') } };
   }
   if (d.opdracht === 'vervang-stand') {
     if (!draad || !S.conceptLeer) return { status: 400, j: { ok: false, fout: 'draad ontbreekt' } };

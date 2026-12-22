@@ -6274,7 +6274,7 @@ const mailVoorwerk = (function () {
       profiel: mailStemProfiel,   // wv4110 (nr 500): vormprofiel per adres; alleen de prompt
       concept: function (body) { return potVzConcept(body); },
       register: function (regel) { return potVzRegister(regel); },
-      bewaar: function (d) { return conceptLeer ? conceptLeer.bewaar(d) : null; },   // wv4107 (nr 406): concepttekst 30 d op de pod
+      bewaar: function (d) { if (!conceptLeer) return null; const b = conceptLeer.bewaar(d); if (b && b.ok) conceptLeer.merk(d.concept_id).catch(function (e) { logError('concept-leer-merk', e); }); return b; },   // wv4107 (nr 406): concepttekst 30 d op de pod
       vervangKaart: function (draad, body) { return conceptVervangKaart(draad, body); },   // wv4107 (nr 473): kaart "vervangen?" bij een eigen, onbewerkt concept
       versie: mailVoorwerkVersie, verwerkers: mailVoorwerkVerwerkers,
       onderzoek: fs.existsSync(path.join(__dirname, 'voorwerk-lees.js')) ? voorwerkOnderzoek : null });
