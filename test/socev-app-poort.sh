@@ -7772,6 +7772,11 @@ async function bewijs(o) {
           && D({ module: 'pot-afschriften', doel: { scherm: 'pot-afschriften', focus: 'maand:2026-10' } }, 'vast') === '{"module":"pot-afschriften","doel":{"scherm":"pot-afschriften","focus":"maand:2026-10"}}'
           && D({ module: 'financien', doel: { scherm: 'financien', focus: null } }) === '{"module":"financien","doel":{"scherm":"financien","focus":null}}'
           && D({ module: 'facturen', doel: { scherm: 'facturen', focus: 'stap:beoordelen' } }, 'vast') === '{"module":"facturen","doel":{"scherm":"facturen","focus":"stap:beoordelen"}}', D({ module: 'financien', doel: { scherm: 'financien' } }, 'vast'));
+        {   // wv4949: een doe-kaart krijgt geen "Open in OVIS Code" uit het klus-label; een besluit, een proef en een kaart die OVIS Code noemt wel
+          const DK = (o) => H.appVjDoel(Object.assign({ herkomst: { wv: [1], auto: 'wv', doel: { scherm: 'code', focus: 'app:pma' } }, titel: 'Contract accepteren', stappen: ['Log in bij VECOZO.'] }, o), { id: 'x' }).doel;
+          toets('27 wv4949 geen OVIS Code-knop op een doe-kaart uit een klus', DK({ soort: 'doen' }) === null && DK({ soort: 'besluit' }) !== null && DK({ soort: 'proef' }) !== null
+            && DK({ soort: 'doen', stappen: ['Open OVIS Code › PMA.'] }) !== null && DK({ soort: 'doen', herkomst: { wv: [1], auto: 'wv', doel: { scherm: 'intake', focus: null } } }) !== null, JSON.stringify(DK({ soort: 'doen' })));
+        }
         toets('27 wv1706 appVjModuleKaart staat in het app-blok', H.appVjModuleKaart({ herkomst: { module: 'facturen' } }) === true && H.appVjModuleKaart({ herkomst: { module: 'facturen', wv: [5] } }) === false);
         toets('27 wv1706 lijst-route geeft module en doel per punt (null zonder herkomst)', nr.b.punten.every((x) => 'module' in x && 'doel' in x), JSON.stringify(nr.b.punten[0]));
       }

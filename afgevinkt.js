@@ -17,6 +17,10 @@
 const MAX_DAGEN = 30;
 const MAX_UIT = 400;
 const LIJST_TERUG = 14;                     // lijstregels van tot 14 dagen vóór sinds: het afvinkmoment (getikt_op) telt, niet de lijstdag
+// wv4949 (gemeten 22-12-2026): een wachterkaart gaat ook op gedaan als David uitstelt ("Ik doe het deze week", "Laat rusten tot 16-12"). Dat is geen
+// Gedaan van de zaak; nakijk.py noemde "Outlook op de pc van Mienke" en het gesprek met Daniëlle daardoor "mogelijk al rond". Teksten: de
+// rust-knoppen van CATALOGUS in wachter-kaarten.js (toets in test/afgevinkt.sh houdt ze gelijk).
+const UITSTEL_RE = /David tikte "(Ik stuur een herinnering|Ik bel zelf|Laat rusten tot|Ik doe het deze week|Ligt bij een ander|Ik kijk er zelf naar|Pak ik dit jaar op|Naar volgend jaar)/;
 const DAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function plusDagen(s, n) { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -46,7 +50,7 @@ function maak(o) {
     try {
       const r = await o.voorJou(sinds);
       if (!Array.isArray(r)) throw new Error('geen lijst');
-      for (const x of r) if (x) zet('voor-jou', x.titel, x.gesloten_op);
+      for (const x of r) if (x && !UITSTEL_RE.test(String(x.bewijs || ''))) zet('voor-jou', x.titel, x.gesloten_op);
     } catch (e) { blind.push('voor-jou'); }
     try {
       const r = await o.portie(plusDagen(sinds, -LIJST_TERUG));   // Codex wv4818 MOET 1: een oudere lijstregel kan later zijn afgevinkt; getikt_op beslist (zet)
@@ -66,4 +70,4 @@ function maak(o) {
   return { haal };
 }
 
-module.exports = { maak, dagAms, MAX_DAGEN };
+module.exports = { maak, dagAms, MAX_DAGEN, UITSTEL_RE };

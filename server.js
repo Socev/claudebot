@@ -8584,7 +8584,7 @@ const AFGEVINKT_MOD = (function () { try { return require('./afgevinkt.js'); } c
 const afgevinkt = AFGEVINKT_MOD ? AFGEVINKT_MOD.maak({
   vandaag: function () { return appYmd(Date.now()); },
   voorJou: async function (sinds) {
-    const r = await smalSbQuery("select titel, gesloten_op from machinekamer.voor_jou where status = 'gedaan' and gesloten_door = 'david' and gesloten_op >= (" + smalDollar(sinds) + "::date - 1) order by gesloten_op desc limit 400");
+    const r = await smalSbQuery("select titel, gesloten_op, bewijs from machinekamer.voor_jou where status = 'gedaan' and gesloten_door = 'david' and gesloten_op >= (" + smalDollar(sinds) + "::date - 1) order by gesloten_op desc limit 400");
     if (r.status !== 200) throw new Error('databank ' + r.status);
     return r.rijen;
   },

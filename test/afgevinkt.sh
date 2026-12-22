@@ -29,6 +29,17 @@ function mk(o) {
     toets('1 Voor jou Gedaan komt terug met dag 14-12', r.ok && r.vinkjes.length === 1 && r.vinkjes[0].waar === 'voor-jou' && r.vinkjes[0].op === '2026-12-14' && /Mailchimp/.test(r.vinkjes[0].taak) && r.blind.length === 0, r);
     toets('1 sinds gaat door naar de bronnen (lijstje 14 dagen ruimer)', roep.voorJou[0] === '2026-12-14' && roep.portie[0] === '2026-11-30' && roep.briefing[0] === 1, roep);
   }
+  // wv4949: uitstel op een wachterkaart is geen Gedaan; een echte Gedaan of "Is gedaan" wel; alle rust-knoppen van de catalogus vallen eronder
+  {
+    const g = '2026-12-14T10:00:00Z';
+    const { m } = mk({ vj: [{ titel: 'Uitgesteld', gesloten_op: g, bewijs: 'app 14-12: David tikte "Ik doe het deze week"' }, { titel: 'Rust', gesloten_op: g, bewijs: 'app 14-12: David tikte "Laat rusten tot 16-12"' },
+      { titel: 'Echt', gesloten_op: g, bewijs: 'app 14-12 11:00: David tikte Gedaan' }, { titel: 'Wachter klaar', gesloten_op: g, bewijs: 'app 14-12: David tikte "Is gedaan"' }] });
+    const r = await m.haal({ sinds: '2026-12-14' });
+    toets('1b uitstel telt niet als vinkje', JSON.stringify(r.vinkjes.map((x) => x.taak).sort()) === JSON.stringify(['Echt', 'Wachter klaar']), r);
+    const W = require('./wachter-kaarten.js');
+    const alle = [].concat(...Object.values(W.CATALOGUS).map((c) => Object.values(c)));
+    toets('1b elke rust-knop van de wachters is uitstel, elke andere niet', alle.length > 8 && alle.every((k) => A.UITSTEL_RE.test('David tikte "' + k[0]) === (k[1] === 'rust')), alle.filter((k) => A.UITSTEL_RE.test('David tikte "' + k[0]) !== (k[1] === 'rust')));
+  }
   // 2. Nederlandse dag: 23:30Z op 13-12 is 14-12 00:30 in Amsterdam
   {
     const { m } = mk({ vj: [{ titel: 'Laat', gesloten_op: '2026-12-13T23:30:00Z' }, { titel: 'Te vroeg', gesloten_op: '2026-12-13T12:00:00Z' }] });
