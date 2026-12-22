@@ -551,6 +551,117 @@ function actiesVoorWachter(model, dag, standen, lijst) {
   return uit.slice(0, ACTIES_MAX);
 }
 
+// wv4961 (David 21-12-2026: "Je moet echt pro-actiever dit soort lijsten doorwerken"): de tak Later noemde punten die in de Actie-Bewaker al
+// dicht waren (21-12: zes, 22-12: de dividendbelasting). laterDicht haalt ze met vaste code uit de tekst van het ochtendbericht, vóór het
+// punt-model en vóór klein() telt. Strenger dan zonderDicht: hier is geen "eerste Later" als ondergrens, dus een punt valt alleen weg als
+//   - een rij afgerond/genegeerd is, hooguit LD_DAGEN terug (geld: LD_GELD_DAGEN), en hetzelfde zegt: >= 3 gedeelde woorden en >= 60 % van
+//     de kortste, of hetzelfde bedrag met een gedeeld woord, én dezelfde soort handeling (betalen, antwoorden …): "Beantwoord X over de
+//     factuur" dicht sluit "de factuur moet naar Y" niet. Noemt het punt geen handeling, dan pas vanaf 80 % (zie ldLijkt);
+//   - niets botst: maand of kwartaal, datum, bedrag, kenmerk (factuurnummer), eigennaam of praktijk (loonheffing december is niet die van november);
+//   - geen rij die nog open of gemeld staat er minstens zo goed op lijkt;
+//   - David er zelf niet op tikte in dit bericht (standen) en er geen vervolgregel onder staat.
+// Geld blijft zichtbaar: de Gedaan-tik zegt niet dat het is afgeschreven (nakijk.py laat een punt weg zodra de bank het ziet). Dan komt er
+// onderaan Later één regel met wat nog niet is gezien; vanaf BIJNA_DAGEN vóór de datum (en erna) blijft het punt zelf staan. Geen rijen = tekst ongewijzigd.
+const LD_DAGEN = 14, LD_GELD_DAGEN = 35;
+const LD_OPEN = new Set(['open', 'gemeld']);
+const LD_STAART = /[\s,;.–—-]*\(?mogelijk al rond\b[\s\S]*$/i;
+const LD_GELD = /betaal|betal|overboek|overmak|overgemaakt|\bmaak\b.*\bover\b|factu|\bnota\b|belasting|heffing|aanslag|incasso|declaratie|premie|aflos|storten|€/i;
+const LD_SOORT = [/betaal|betal|overboek|overmak|overgemaakt|\bmaak\b.*\bover\b|storten|voldoen/i, /antwoord|reage|reactie/i, /stuur|sturen|gestuurd|concept|(^|:\s)mail\b|\bmailen\b/i,
+  /bestel/i, /reserv/i, /teken/i, /beslis|besluit|\bkies/i, /controleer|\bkijk\b|nakijk/i, /aanmeld|\bmeld|bericht|inschrij|\bschrijf\b.*\bin\b|doorg[ea]/i];
+const LD_MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+// woorden die op elke betaling passen: samen met een gelijk bedrag bewijzen ze niets (Codex r2 MOET 1)
+const LD_GEWOON = /^(betal|betaal|overboek|overmak|overgemaakt|factu|rekening|nota|bedrag|declaratie|premie|belasting|laat|laten|open|vroeg|iemand|erom|mogelijk|tikte|lijstje|maand|jaar)/;
+function ldKenmerk(tekst, entiteit) {
+  const t = plat(tekst), l = t.toLowerCase(), k = { w: actieWoorden(t), bedrag: new Set(), maand: new Set(), datum: new Set(), nr: new Set(), praktijk: new Set(), soort: new Set(), geld: LD_GELD.test(t), naam: new Set() };
+  let m;
+  const b = /€\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/g;
+  while ((m = b.exec(t)) !== null) k.bedrag.add(m[1].replace(/\./g, '') + ',' + (m[2] || '00'));
+  LD_MAAND.forEach(function (x) { if (new RegExp('(^|[^a-z])' + x + '($|[^a-z])').test(l)) k.maand.add(x); });
+  (l.match(/\bq[1-4]\b|\b[1-4]e kwartaal\b/g) || []).forEach(function (x) { k.maand.add('q' + /[1-4]/.exec(x)[0]); });
+  const d = /(^|[^\d\/-])(\d{1,2})-(\d{1,2})(?:-\d{4})?(?![\d\/-])/g;
+  while ((m = d.exec(l)) !== null) if (Number(m[2]) >= 1 && Number(m[2]) <= 31 && Number(m[3]) >= 1 && Number(m[3]) <= 12) k.datum.add(m[2] === '1' && m[3] === '1' ? '31-12' : Number(m[2]) + '-' + Number(m[3]));   // per 1-1 = vóór 31-12
+  // factuur- of dossiernummer: 3+ cijfers, zonder bedragen, datums, tijden en jaartallen (Codex MOET 1: zelfde bedrag, andere factuur)
+  (l.replace(/€\s*[\d.,]+/g, ' ').replace(/\d{1,2}-\d{1,2}(?:-\d{4})?|\d{1,2}[:.]\d{2}/g, ' ').match(/\d{3,}/g) || []).forEach(function (x) { if (!/^(19|20)\d\d$/.test(x)) k.nr.add(x); });
+  (l + ' ' + String(entiteit || '').toLowerCase()).replace(/tolgaarde|groenhouten/g, function (x) { k.praktijk.add(x); return x; });
+  // eigennamen midden in een zin (leverancier, ontvanger): iemand anders = een andere zaak
+  (t.match(/[^\s.:!?;]\s+\p{Lu}[\p{L}\d.&-]{2,}/gu) || []).forEach(function (x) { actieWoorden(x.replace(/^\S+\s+/, '')).forEach(function (w) { k.naam.add(w); }); });
+  LD_SOORT.forEach(function (re, i) { if (re.test(t)) k.soort.add(i); });
+  return k;
+}
+function ldRaakt(a, b) { for (const x of a) if (b.has(x)) return true; return false; }
+function ldBotst(a, b) { return a.size > 0 && b.size > 0 && !ldRaakt(a, b); }
+// elk noemt iemand die in de andere tekst nergens staat (Jansen en Zwaan tegenover Jansen en Pieters): een andere zaak
+function ldNaamBotst(p, r) {
+  const mist = function (a, b) { return Array.from(a.naam).some(function (n) { return !Array.from(b.w).some(function (w) { return w.indexOf(n) === 0 || n.indexOf(w) === 0; }); }); };
+  return mist(p, r) && mist(r, p);
+}
+// 0 = een andere zaak; anders hoe goed de rij op het punt lijkt (0..1; 1 ook bij hetzelfde bedrag). ruim = zonder de soorteis (open rijen)
+function ldLijkt(p, r, ruim) {
+  if (['bedrag', 'maand', 'datum', 'nr', 'praktijk'].some(function (x) { return ldBotst(p[x], r[x]); }) || ldNaamBotst(p, r)) return 0;
+  let g = 0, eigen = 0;
+  p.w.forEach(function (w) {
+    if (r.w.has(w)) { g++; if (!LD_GEWOON.test(w)) eigen++; return; }
+    if (w.length >= 6) for (const x of r.w) if (x.length >= 6 && (x.indexOf(w) === 0 || w.indexOf(x) === 0)) { g++; return; }   // Sevilay/Sevilays
+  });
+  const kl = Math.min(p.w.size, r.w.size), q = kl ? g / kl : 0, zelfde = ldRaakt(p.soort, r.soort);
+  if (eigen >= 1 && ldRaakt(p.bedrag, r.bedrag) && (zelfde || ruim)) return 1;
+  if (ruim) return g >= 2 && q >= 0.5 ? q : 0;
+  // geen handeling in het punt genoemd: alleen als de rij er ook geen heeft, of als beide over betalen gaan ("de declaratie staat nog open")
+  const kaal = !p.soort.size && (!r.soort.size || (p.geld && r.soort.has(0)));
+  return g >= 3 && ((zelfde && q >= 0.6) || (kaal && q >= 0.8)) ? q : 0;
+}
+function ldDag(iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  return ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'][d.getUTCDay()] + ' ' + d.getUTCDate() + '-' + (d.getUTCMonth() + 1);
+}
+// tekst + rijen [{ actie, status, laatst_gecheckt, updatedAt, entiteit }] -> { tekst, weg: [platte tekst], geld: [platte tekst] }
+function laterDicht(tekst, rijen, dag, standen) {
+  const bron = String(tekst || ''), niets = { tekst: bron, weg: [], geld: [] };
+  if (!Array.isArray(rijen) || !rijen.length || !/^\d{4}-\d{2}-\d{2}$/.test(String(dag || ''))) return niets;
+  const dicht = [], open = [];
+  rijen.forEach(function (r) {
+    if (!r || !r.actie) return;
+    if (LD_OPEN.has(String(r.status || ''))) { open.push(ldKenmerk(r.actie, r.entiteit)); return; }
+    if (!DICHT_STATUS.has(String(r.status || ''))) return;
+    const lg = /^\d{4}-\d{2}-\d{2}$/.test(String(r.laatst_gecheckt || '')) ? String(r.laatst_gecheckt) : String(r.updatedAt || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(lg) || lg > dag || lg < dagPlus(dag, -LD_GELD_DAGEN)) return;
+    dicht.push({ k: ldKenmerk(r.actie, r.entiteit), dag: lg, status: String(r.status) });
+  });
+  if (!dicht.length) return niets;
+  const st = standen || {}, regels = bron.split('\n'), uit = [], weg = [], geld = [];
+  let later = false, regel = [];
+  const sluit = function () {   // de geldregel onderaan de tak, los van het bolletje erboven (klein() ziet hem dan niet als vervolgregel)
+    if (!regel.length) return;
+    let n = uit.length;
+    while (n > 0 && !uit[n - 1].trim()) n--;
+    uit.splice(n, 0, '', 'Afschrijving nog niet gezien: ' + regel.join('; ') + '.');
+    regel = [];
+  };
+  regels.forEach(function (ruw, i) {
+    const r = ruw.trim();
+    if (r && isKop(r)) { sluit(); later = LATER_KOP.test(plat(r).replace(/:$/, '')); uit.push(ruw); return; }
+    const volgt = String(regels[i + 1] || '').trim();
+    if (!later || !BOL_RE.test(ruw) || (volgt && !BOL_RE.test(regels[i + 1]) && !isKop(volgt))) { uit.push(ruw); return; }
+    const zin = r.replace(BOL_RE, ''), p = plat(zin);
+    if (!p || /:$/.test(p) || st[puntId(dag, p)]) { uit.push(ruw); return; }
+    const kern = plat(zonderStaart(zin.replace(STAART_RE, '$1')).tekst).replace(LD_STAART, '').trim(), k = ldKenmerk(kern), isGeld = k.geld;
+    let best = null, q = 0;
+    dicht.forEach(function (x) {
+      if (!isGeld && x.dag < dagPlus(dag, -LD_DAGEN)) return;
+      const s = ldLijkt(k, x.k, false);
+      if (s > q || (s && s === q && x.dag > best.dag)) { best = x; q = s; }
+    });
+    if (!best || open.some(function (x) { return ldLijkt(k, x, true) >= q; })) { uit.push(ruw); return; }
+    if (!isGeld) { weg.push(p); return; }
+    const n = dagenTot(kern, dag);
+    if (n !== null && n <= BIJNA_DAGEN) { uit.push(ruw); return; }   // ook een verstreken termijn (Codex MOET 2)
+    geld.push(p);
+    regel.push(kern.replace(/[.;,\s]+$/, '') + ' (' + (best.status === 'afgerond' ? 'op gedaan sinds ' : 'laten vallen op ') + ldDag(best.dag) + ')');
+  });
+  sluit();
+  return weg.length || geld.length ? { tekst: uit.join('\n'), weg: weg, geld: geld } : niets;
+}
+
 // ── wv4696 (systeemreview 8-12, voorstel 1 / bouwlijst A1): het ochtendbericht klein in het gesprek, de rest één tik verderop ─────────
 // Gemeten 25-11 t/m 8-12: 1.325 woorden en 45 punten per ochtend; David tikt alleen onder Vandaag. Vaste regel, geen taalmodel: in het
 // gesprek (logrij.antwoord, ook het seintje) staat alleen wat zijn dag vandaag raakt — de kop, de weerregel, Vandaag / Nieuw sinds vanochtend
@@ -715,6 +826,6 @@ function klein(tekst, o) {
   };
 }
 
-module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
+module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, laterDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
   AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };

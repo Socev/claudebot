@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
+  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, appBriefingDichtVersie, appBriefingLaterSchoon, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
 // ── wv3316 (OVIS Code fase 3, bouwplan § 5d.4): een agentrapport van een rij met app-label landt in het app-gesprek ──
 // Alleen bron agentrapport in kanaal machinekamer met een agent_job uit het agentregister waarvan het label bij precies één app uit het
 // register past (code-apps.js appVanAgentLabel; geen of twee treffers = machinekamer). Een rapport met een VRAAG AAN DAVID blijft in de
@@ -92,7 +92,11 @@ async function berichtNieuw(res, d) {
   // fout hier = het bericht zoals het kwam. Uit: bestand /opt/data/briefing-klein-uit.
   let briefKlein = null;
   if (bron === 'briefing' && kanaal === 'hoofd' && klasse !== 'stil' && typeof BP !== 'undefined' && BP && typeof BP.klein === 'function' && !fs.existsSync(BRIEFING_KLEIN_UIT)) {
-    try { const k = BP.klein(tekst, { dag: appYmd(Date.now()) }); if (k && k.veranderd && String(k.antwoord || '').trim()) briefKlein = k; } catch (e) { logError('briefing-klein', e); briefKlein = null; }
+    // wv4961: eerst uit Later wat al dicht is (hooguit 3 s wachten op actie_state), zodat "voor later" telt wat het Overzicht toont; de volle
+    // tekst in de logrij blijft zoals hij kwam
+    let kt = tekst;
+    try { if (typeof S.appBriefingDichtVersie === 'function') await S.appBriefingDichtVersie(3000); if (typeof S.appBriefingLaterSchoon === 'function') kt = S.appBriefingLaterSchoon(tekst, appYmd(Date.now())); } catch (e) { logError('briefing-later', e); kt = tekst; }
+    try { const k = BP.klein(kt, { dag: appYmd(Date.now()) }); if (k && k.veranderd && String(k.antwoord || '').trim()) briefKlein = k; } catch (e) { logError('briefing-klein', e); briefKlein = null; }
   }
   const idx = berichtIndex(), nu = Date.now();
   const sl = d.sleutel ? appSha('bericht:' + d.sleutel) : null;

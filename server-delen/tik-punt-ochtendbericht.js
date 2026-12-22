@@ -22,10 +22,17 @@ let appBriefingPuntKeten = Promise.resolve();
 function appBriefingVaultBestaat(pad) {
   try { return fs.existsSync(path.join(VAULT, pad + '.md')) || fs.existsSync(path.join(VAULT, pad)); } catch (e) { return false; }
 }
+// wv4961: de tak Later zonder wat in de Actie-Bewaker al dicht is (briefing-punten.js laterDicht); geen rijen of een fout = de tekst zoals hij is.
+// Twee gebruikers: het punt-model hieronder en de telling "voor later" in het gesprek (berichtNieuw, BP.klein). Een punt met een tik blijft.
+function appBriefingLaterSchoon(tekst, dag) {
+  if (!BP || typeof BP.laterDicht !== 'function' || !appBriefingDicht.rijen || appBriefingDicht.vol || appBriefingDicht.fout) return tekst;   // vol = misschien een open rij gemist
+  try { return BP.laterDicht(tekst, appBriefingDicht.rijen, dag, BP.standenVan(appBriefingPuntenLees(), BP.editieSleutel('briefing', dag))).tekst; }
+  catch (e) { logError('briefing-later', e); return tekst; }
+}
 function appBriefingPuntenVan(tekst, dag) {
   if (!BP) return null;
   let p = null;
-  try { p = BP.punten(tekst, dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-punten', e); return null; }
+  try { p = BP.punten(appBriefingLaterSchoon(tekst, dag), dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-punten', e); return null; }
   // wv4158 (3C154): wat David gisteren onder de kernpunten doorschoof (Later) bovenaan, als blok Van gisteren (met vaste code)
   try {
     if (p && typeof BP.metDoor === 'function') {
@@ -40,21 +47,25 @@ function appBriefingPuntenVan(tekst, dag) {
 // wv4868: de dichte actiepunten (actie_state, status afgerond of genegeerd, laatste 14 dagen bijgewerkt) voor de afrondingstoets van Van
 // gisteren. appBriefingLaad vraagt vóór het opbouwen appBriefingDichtVersie(ms): ouder dan 5 min = eerst opnieuw lezen (hooguit ms wachten);
 // verandert de lijst, dan gaat versie omhoog en bouwt appBriefingLaad het punt-model opnieuw. Leesfout = de oude lijst blijft (begin: geen).
+// wv4961: na een leesfout blijft Later ongefilterd tot het lezen weer lukt (fout). 35 dagen terug (geldpunten onder Later) plus alles wat open of gemeld staat (een open rij houdt een Later-punt staan).
 const APP_ACTIE_TABEL = process.env.KK_ACTIE_TABEL || 'vNAY2dVRpSx1l3Ri';   // n8n Data Table actie_state (zoals koppel-klus)
-const APP_DICHT_VERS_MS = 5 * 60000, APP_DICHT_DAGEN = 14;
-const appBriefingDicht = { rijen: null, t: 0, versie: 0, sleutel: '', bezig: null };
+const APP_DICHT_VERS_MS = 5 * 60000, APP_DICHT_DAGEN = 35, APP_DICHT_MAX = 500, APP_DICHT_STATUS = ['afgerond', 'genegeerd', 'open', 'gemeld'];
+const appBriefingDicht = { rijen: null, t: 0, versie: 0, sleutel: '', bezig: null, vol: false, fout: false };
 function appBriefingDichtVernieuw() {
   if (appBriefingDicht.bezig) return appBriefingDicht.bezig;
   const sinds = new Date(Date.now() - APP_DICHT_DAGEN * 86400000).toISOString();
-  const f = { type: 'and', filters: [{ columnName: 'updatedAt', condition: 'gte', value: sinds }] };
-  const deze = Promise.resolve().then(function () { return S.appN8nRijen(APP_ACTIE_TABEL, f, 500); }).then(function (rijen) {
-    const dicht = (Array.isArray(rijen) ? rijen : []).filter(function (r) { return r && (r.status === 'afgerond' || r.status === 'genegeerd') && r.actie; })
-      .map(function (r) { return { actie: String(r.actie).slice(0, 600), status: r.status, laatst_gecheckt: r.laatst_gecheckt || '', updatedAt: r.updatedAt || '' }; });
-    const sl = JSON.stringify(dicht);
-    if (sl !== appBriefingDicht.sleutel) { appBriefingDicht.sleutel = sl; appBriefingDicht.versie++; }
+  const f = { type: 'or', filters: [{ columnName: 'updatedAt', condition: 'gte', value: sinds }, { columnName: 'status', condition: 'eq', value: 'open' }, { columnName: 'status', condition: 'eq', value: 'gemeld' }] };
+  const deze = Promise.resolve().then(function () { return S.appN8nRijen(APP_ACTIE_TABEL, f, APP_DICHT_MAX); }).then(function (rijen) {
+    const dicht = (Array.isArray(rijen) ? rijen : []).filter(function (r) { return r && APP_DICHT_STATUS.indexOf(r.status) >= 0 && r.actie; })
+      .map(function (r) { return { actie: String(r.actie).slice(0, 600), status: r.status, laatst_gecheckt: r.laatst_gecheckt || '', updatedAt: r.updatedAt || '', entiteit: String(r.entiteit || '').slice(0, 60) }; });
+    const vol = Array.isArray(rijen) && rijen.length >= APP_DICHT_MAX;   // wv4961: vóór het filteren tellen (Codex MOET 3)
+    const sl = JSON.stringify(dicht) + (vol ? 'vol' : '');
+    if (sl !== appBriefingDicht.sleutel || appBriefingDicht.fout) { appBriefingDicht.sleutel = sl; appBriefingDicht.versie++; }
     appBriefingDicht.rijen = dicht;
+    appBriefingDicht.vol = vol;
+    appBriefingDicht.fout = false;
     appBriefingDicht.t = Date.now();
-  }).catch(function (e) { appBriefingDicht.t = Date.now() - APP_DICHT_VERS_MS + 60000; logError('briefing-dicht', e); })   // fout: na 1 min opnieuw
+  }).catch(function (e) { if (!appBriefingDicht.fout) { appBriefingDicht.fout = true; appBriefingDicht.versie++; } appBriefingDicht.t = Date.now() - APP_DICHT_VERS_MS + 60000; logError('briefing-dicht', e); })   // fout: na 1 min opnieuw
     .then(function () { appBriefingDicht.bezig = null; });
   appBriefingDicht.bezig = deze;
   return deze;
@@ -160,5 +171,5 @@ async function appBriefingPuntZet(dag, punt, stand) {
   appBriefingPuntKeten = deze.catch(function () {});
   return deze;
 }
-  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingDichtVersie, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
+  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingDichtVersie, appBriefingLaterSchoon, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
 };

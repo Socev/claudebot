@@ -378,6 +378,90 @@ test('wv4868: Van gisteren toetst eerst of het actiepunt al dicht is (afgerond/g
   assert.deepStrictEqual(mod.punten.filter(function (p) { return p.rubriek === 'Van gisteren'; }).map(function (p) { return p.tekst; }), ['Stuur de nepfoto naar de vereniging.']);
 });
 
+// wv4961: laterDicht — een Later-punt dat in de Actie-Bewaker al dicht is valt weg; geld wordt één regel. Verzonnen tekst.
+const LD_DAG = '2026-12-02';
+const LD_TEKST = [
+  '**Vandaag**', '• Antwoord nepbakker Zwaan op zijn vraag over de broodjes.', '',
+  '**Later**',
+  '• do 31-12: Holding: nepheffing van € 1.250 betalen, mogelijk al rond: je tikte Gedaan in je lijstje op ma 23-11. (gezien wo 2-12 07:01 in Todoist)',
+  '• zo 31-1: Holding: loonheffing december (€ 830) betalen.',
+  '• Buurman Zwaan vroeg op 28-11 naar je plannen voor het tuinfeest en wacht nog op antwoord. ([[20_Prive/Buren]])',
+  '• Nepkliniek: de inkoopfactuur van Drukkerij Proef moet naar de boekhouding van Zwaan.',
+  '• vr 11-12: Nepschool: sportdag, gymschoenen mee.', '',
+  '**Ter info**', '• Neef was jarig.',
+].join('\n');
+const ldRij = function (actie, o) { return Object.assign({ actie: actie, status: 'afgerond', laatst_gecheckt: '2026-11-28', entiteit: 'Privé' }, o || {}); };
+const ldLater = function (t) { return P.punten(t, LD_DAG, {}).punten.filter(function (p) { return p.rubriek === 'Later'; }).map(function (p) { return p.tekst; }); };
+test('wv4961: Later zonder wat al dicht is; geld wordt één regel; de rest blijft', function () {
+  const rijen = [
+    ldRij('Laat de nepheffing van € 1.250 vóór do 31-12 overboeken.', { laatst_gecheckt: '2026-11-23' }),
+    ldRij('Betaal de loonheffing over november (€ 830); de aangifte is verzonden.'),   // andere maand
+    ldRij('Antwoord Zwaan op zijn vraag naar de plannen voor het tuinfeest.'),
+    ldRij('Beantwoord Zwaan: hoort de inkoopfactuur van Drukkerij Proef bij de Nepkliniek?'),   // gaat over een andere handeling
+  ];
+  const x = P.laterDicht(LD_TEKST, rijen, LD_DAG, {});
+  assert.strictEqual(x.weg.length, 1); assert.ok(/tuinfeest/.test(x.weg[0]));
+  assert.strictEqual(x.geld.length, 1);
+  assert.strictEqual(x.tekst.split('\n').filter(function (r) { return /^Afschrijving nog niet gezien: /.test(r); }).join('|'),
+    'Afschrijving nog niet gezien: do 31-12: Holding: nepheffing van € 1.250 betalen (op gedaan sinds ma 23-11).');
+  const l = ldLater(x.tekst);
+  assert.deepStrictEqual(l.map(function (t) { return t.slice(0, 12); }), ['zo 31-1: Hol', 'Nepkliniek: ', 'vr 11-12: Ne']);
+  // de ids van wat blijft zijn gelijk; Vandaag en Ter info blijven staan
+  const id = function (t) { return P.punten(t, LD_DAG, {}).punten.map(function (p) { return p.id; }); };
+  const voor = id(LD_TEKST); assert.ok(id(x.tekst).every(function (i) { return voor.indexOf(i) >= 0; }));
+  assert.strictEqual(id(x.tekst).length, voor.length - 2);
+  // klein telt wat er blijft
+  assert.strictEqual(P.klein(LD_TEKST, { dag: LD_DAG }).verder.later, 5);
+  assert.strictEqual(P.klein(x.tekst, { dag: LD_DAG }).verder.later, 3);
+});
+test('wv4961: twijfel = het Later-punt blijft staan', function () {
+  const feest = 'Antwoord Zwaan op zijn vraag naar de plannen voor het tuinfeest.';
+  const gelijk = function (rijen, dag, st) { const x = P.laterDicht(LD_TEKST, rijen, dag || LD_DAG, st || {}); assert.strictEqual(x.tekst, LD_TEKST); };
+  gelijk(null); gelijk([]);
+  gelijk([ldRij(feest, { status: 'open' })]);
+  gelijk([ldRij(feest), ldRij(feest, { status: 'gemeld' })]);   // staat ook nog open
+  gelijk([ldRij(feest, { laatst_gecheckt: '2026-11-10' })]);   // te lang geleden dicht
+  gelijk([ldRij(feest, { laatst_gecheckt: '2026-12-03' })]);   // later dicht dan dit bericht
+  gelijk([ldRij(feest, { laatst_gecheckt: '', updatedAt: '' })]);
+  gelijk([ldRij('Antwoord Zwaan over de schutting.')]);
+  // David tikte er zelf op: blijft zichtbaar met zijn tik
+  const p = P.punten(LD_TEKST, LD_DAG, {}).punten.find(function (q) { return /tuinfeest/.test(q.tekst); }), st = {}; st[p.id] = 'later';
+  gelijk([ldRij(feest)], LD_DAG, st);
+  // vervolgregel onder het bolletje: niet aankomen
+  const v = '**Later**\n• Antwoord Zwaan over de plannen voor het tuinfeest.\n  Hij belt vrijdag.';
+  assert.strictEqual(P.laterDicht(v, [ldRij(feest)], LD_DAG, {}).tekst, v);
+  // zelfde stuk naar iemand anders
+  const j = '**Later**\n• Stuur de definitieve planning voor het tuinfeest naar Jansen.';
+  assert.strictEqual(P.laterDicht(j, [ldRij('Stuur de definitieve planning voor het tuinfeest naar Zwaan.')], LD_DAG, {}).tekst, j);
+  assert.strictEqual(P.laterDicht(j, [ldRij('Stuur de definitieve planning voor het tuinfeest naar Jansen.')], LD_DAG, {}).weg.length, 1);
+  const j2 = '**Later**\n• Stuur de planning voor het tuinfeest naar Jansen en Pieters.';
+  assert.strictEqual(P.laterDicht(j2, [ldRij('Stuur de planning voor het tuinfeest naar Jansen en Zwaan.')], LD_DAG, {}).tekst, j2);
+  // de mail nakijken is niet de mail versturen
+  assert.strictEqual(P.laterDicht(j, [ldRij('Controleer de mail met de definitieve planning voor het tuinfeest van Jansen.')], LD_DAG, {}).tekst, j);
+  // andere praktijk, ander kenmerk
+  const w = '**Later**\n• Tolgaarde: stuur het nepformulier 1234567 naar de nepverzekeraar.';
+  assert.strictEqual(P.laterDicht(w, [ldRij('Stuur het nepformulier naar de nepverzekeraar.', { entiteit: 'Groenhouten' })], LD_DAG, {}).tekst, w);
+  assert.strictEqual(P.laterDicht(w, [ldRij('Stuur het nepformulier 7654321 naar de nepverzekeraar.', { entiteit: 'Tolgaarde' })], LD_DAG, {}).tekst, w);
+  assert.strictEqual(P.laterDicht(w, [ldRij('Stuur het nepformulier naar de nepverzekeraar.', { entiteit: 'Tolgaarde' })], LD_DAG, {}).weg.length, 1);
+});
+test('wv4961: geld met een termijn binnen twee dagen blijft een punt, ook na Gedaan', function () {
+  const r = [ldRij('Laat de nepheffing van € 1.250 vóór do 31-12 overboeken.', { laatst_gecheckt: '2026-12-09' })];
+  const t = '**Later**\n• do 31-12: Holding: nepheffing van € 1.250 betalen.\n• Neppunt.';
+  assert.strictEqual(P.laterDicht(t, r, '2026-12-29', {}).tekst, t);
+  assert.strictEqual(P.laterDicht(t, r, '2027-01-04', {}).tekst, t);   // verstreken: blijft ook
+  const f = '**Later**\n• do 31-12: betaal factuur 1234 van Nepbakker (€ 80).';
+  const fr = function (n) { return [ldRij('Betaal factuur ' + n + ' van Nepbakker (€ 80).')]; };
+  assert.strictEqual(P.laterDicht(f, fr('5678'), LD_DAG, {}).tekst, f);   // zelfde bedrag, andere factuur
+  assert.strictEqual(P.laterDicht(f, fr('1234'), LD_DAG, {}).geld.length, 1);
+  // zelfde bedrag en soort spullen, andere leverancier (geen factuurnummer); en alleen algemene betaalwoorden
+  const h = '**Later**\n• Betaal de factuur van Nepbakker voor kantoorartikelen (€ 80).';
+  assert.strictEqual(P.laterDicht(h, [ldRij('Betaal de factuur van Proefslager voor kantoorartikelen (€ 80).')], LD_DAG, {}).tekst, h);
+  assert.strictEqual(P.laterDicht(h, [ldRij('Betaal de factuur van € 80.')], LD_DAG, {}).tekst, h);
+  assert.strictEqual(P.laterDicht(h, [ldRij('Laat de factuur van Nepbakker (€ 80) overmaken.')], LD_DAG, {}).geld.length, 1);
+  assert.strictEqual(P.laterDicht(t, r, '2026-12-28', {}).geld.length, 1);   // 19 dagen na Gedaan: de regel blijft
+  assert.strictEqual(P.punten(P.laterDicht(t, r, '2026-12-28', {}).tekst, '2026-12-28', {}).punten.length, 1);
+});
+
 // ── wv4514: twee takken (Vandaag / Later / Ter info / Socev zelf). Verzonnen tekst. ──
 const TAKKEN = [
   '**🌅 Ochtendbericht**', '', 'Weer: droog, 5 °C.', '',
