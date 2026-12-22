@@ -231,6 +231,10 @@ async function zoekOp(host, deps) {
   const r = await l(host, { all: true, verbatim: true });
   return Array.isArray(r) ? r : [];
 }
+// wv4945: Nasdaq (api. en www.) laat een aanvraag zonder deze koppen hangen sinds ± 16-12-2026 (gemeten 22-12). Een afnemer geeft ze mee als
+// deps.koppen; ze gelden per hostnaam (ook na een omleiding) en vervangen nooit user-agent, accept of accept-encoding.
+const NASDAQ_HOST_KOPPEN = Object.freeze({ 'accept-language': 'en-US,en;q=0.9', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-site', 'sec-fetch-dest': 'empty' });
+const NASDAQ_KOPPEN = Object.freeze({ 'api.nasdaq.com': NASDAQ_HOST_KOPPEN, 'www.nasdaq.com': NASDAQ_HOST_KOPPEN });
 // Eén https-GET met vastgepind adres, omleidingen met de hand, grens op ruwe én uitgepakte bytes.
 function haalEen(u, adres, deps, accept) {
   return new Promise(function (klaar, faal) {
@@ -239,6 +243,8 @@ function haalEen(u, adres, deps, accept) {
     const lookup = function (h, o, cb) { if (typeof o === 'function') cb = o; if (o && o.all) cb(null, [{ address: adres.address, family: adres.family }]); else cb(null, adres.address, adres.family); };
     const opts = { method: 'GET', host: host, port: 443, path: u.pathname + u.search, lookup: lookup, servername: net.isIP(host) ? undefined : host,
       headers: { 'user-agent': (deps && typeof deps.ua === 'string' && /^[\x20-\x7e]{1,120}$/.test(deps.ua)) ? deps.ua : UA, accept: accept, 'accept-encoding': 'gzip, deflate, br' }, timeout: OPHAAL_MS };   // wv2993: eigen user-agent per afnemer (Beleggen)
+    const eigen = deps && deps.koppen && Object.hasOwn(deps.koppen, host) ? deps.koppen[host] : null;   // wv4945
+    if (eigen) opts.headers = Object.assign({}, eigen, opts.headers);
     if (deps && deps.agent) opts.agent = deps.agent;
     if (deps && deps.ca) opts.ca = deps.ca;
     const req = (deps && deps.request ? deps.request : https.request)(opts, function (res) {
@@ -1027,7 +1033,7 @@ function maak(deps) {
   return { app: app, regel: regel, uitkomst: uitkomst, deelIn: deelIn, teller: teller, smal: smal, rondeStart: rondeStart, rondeUitkomst: rondeUitkomst, ronde: ronde, vul: vul, health: health, mkdir: mkdir, lijst: lijst, spiegel: spiegel, vindFeed: vindFeed };
 }
 
-module.exports = { maak: maak, leesFeed: leesFeed, leesAix: leesAix, AIXB: AIXB, feedInHtml: feedInHtml, isPubliek: isPubliek, veiligHaal: veiligHaal, leesBronnen: leesBronnen, leesBus: leesBus,
+module.exports = { maak: maak, leesFeed: leesFeed, leesAix: leesAix, AIXB: AIXB, feedInHtml: feedInHtml, isPubliek: isPubliek, veiligHaal: veiligHaal, NASDAQ_KOPPEN: NASDAQ_KOPPEN, leesBronnen: leesBronnen, leesBus: leesBus,
   maakKaart: maakKaart, schoon: schoon, schema: schema, keuzes: keuzes, regelOpdracht: regelOpdracht, SOORT: SOORT, SYSTEEM: SYSTEEM, sleutel: sleutel, PAST_BIJ: PAST_BIJ, GRENS: GRENS, GENRE: GENRE, BRONNEN_PAD: BRONNEN_PAD, BUS_PAD: BUS_PAD, SPIEGEL_PAD: SPIEGEL_PAD };
 
 // wv3934: opdrachtregel voor de machinekamer. Schrijft NIET zelf in kaarten.json (Codex MOET 1: de pod schrijft hetzelfde bestand), maar

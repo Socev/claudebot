@@ -23,7 +23,7 @@ const strateegApp = (function () {
     const H = require(path.join(__dirname, 'harvester.js'));
     const STR = require(p);
     return STR.maak({ dbPad: STRATEEG_DB, kind: STR.forkKind(path.dirname(STRATEEG_DB)),
-      haal: async function (url, soort) { const r = await H.veiligHaal(url, { ua: soort === 'ls' ? BELEGGEN_KOERS_UA : BELEGGEN_UA }, 'application/json, text/plain;q=0.9, */*;q=0.5'); return r.body; },
+      haal: async function (url, soort) { const r = await H.veiligHaal(url, { ua: soort === 'ls' ? BELEGGEN_KOERS_UA : BELEGGEN_UA, koppen: H.NASDAQ_KOPPEN }, 'application/json, text/plain;q=0.9, */*;q=0.5'); return r.body; },
       boxRij: function (t) { return ovisBoxRij(strateegBoxTekst(t)); },   // wv4357: strateeg.js geeft een kale zin; zonder kop belandde die midden in de box
       hartslag: function (n, b) { return appSbRpc('mk_hartslag_stempel', { p_component: 'strateeg-dag', p_gemeten_rijen: n, p_bevindingen: b }); },
       log: function (o) { schrijfLog(S.nu() + ' strateeg ' + velden(o)); } });
@@ -60,7 +60,7 @@ const ideeenApp = (function () {
       claude: function (systeem, prompt, schema, opt) { return harvesterClaude(systeem, prompt, schema, opt); },
       haal: async function (url, soort) {
         const ua = soort === 'sec' ? BELEGGEN_UA : BELEGGEN_KOERS_UA;
-        const r = await H.veiligHaal(url, { ua: ua }, soort === 'rss' ? undefined : 'application/json, text/plain;q=0.9, */*;q=0.5'); return r.body; },
+        const r = await H.veiligHaal(url, { ua: ua, koppen: H.NASDAQ_KOPPEN }, soort === 'rss' ? undefined : 'application/json, text/plain;q=0.9, */*;q=0.5'); return r.body; },
       log: function (o) { schrijfLog(S.nu() + ' strateeg ' + velden(o)); } });
   } catch (e) { logError('strateeg-ideeen', new Error('laden faalde')); return null; }
 })();

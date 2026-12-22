@@ -25,7 +25,7 @@ const beleggenNieuws = (function () {
     return require(p).maak({ beleggen: beleggenApp, leesFeed: H.leesFeed,
       haal: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_UA }, accept); return r.body; },
       // wv3728: slotkoersen (api.nasdaq.com hangt zonder browser-UA, gemeten 21-11); zelfde poort (https/443, openbaar adres, grenzen); alleen beurscode + datum in het adres
-      haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA }, accept); return r.body; },
+      haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA, koppen: H.NASDAQ_KOPPEN }, accept); return r.body; },
       claude: harvesterClaude, klok: ovisAms,
       bericht: async function (tekst, sleutel) {
         // wv3882 (2C59 fase 3): eerst het loket (avondeditie); het losse bericht pas weg als de regel al eens in een editie stond en de schuif aan is

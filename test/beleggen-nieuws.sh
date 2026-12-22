@@ -29,7 +29,7 @@ if echo "$B" | grep -nE "logError\([^)]*(e\.message|String\(e|tekst|titel)"; the
 node --test test/beleggen-nieuws.test.js 2>&1 | grep -E "^# (pass|fail)"
 node --test test/beleggen-nieuws.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen-nieuws.test.js"; node --test test/beleggen-nieuws.test.js 2>&1 | grep -E "^not ok" ; f=1; }
 # wv3728: dagkoersen en kaartjes vanzelf (koersronde, waarde van vandaag, uitval, uit blijft uit, alleen codes naar buiten)
-grep -qF "haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA }, accept); return r.body; }," "$SERVER_PLAT" || { echo "ROOD  server.js: koersen niet via veiligHaal"; f=1; }
+grep -qF "haalKoers: async function (url, accept) { const r = await H.veiligHaal(url, { ua: BELEGGEN_KOERS_UA, koppen: H.NASDAQ_KOPPEN }, accept); return r.body; }," "$SERVER_PLAT" || { echo "ROOD  server.js: koersen niet via veiligHaal"; f=1; }
 node --test test/beleggen-koers.test.js 2>&1 | grep -E "^# (pass|fail)"
 node --test test/beleggen-koers.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen-koers.test.js"; node --test test/beleggen-koers.test.js 2>&1 | grep -E "^not ok" ; f=1; }
 

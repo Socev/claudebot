@@ -42,6 +42,7 @@ console.log("GROEN /smal/beleggen: alleen bekende velden door, fout zonder inhou
 node --test test/beleggen.test.js 2>&1 | tail -n 12 | grep -E "^# (pass|fail)" ; node --test test/beleggen.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen.test.js"; f=1; }
 node --test test/beleggen-dash.test.js >/dev/null 2>&1 && echo "GROEN test/beleggen-dash.test.js (daglijn, wereldindex, geld-tegels; wv3754)" || { echo "ROOD  test/beleggen-dash.test.js"; f=1; }
 node --test test/beleggen-regels.test.js >/dev/null 2>&1 && echo "GROEN test/beleggen-regels.test.js (opbouwfase, Past dit?, eigen woorden bij een daling; wv3755)" || { echo "ROOD  test/beleggen-regels.test.js"; f=1; }
+node --test test/beleggen-bron-koppen.test.js >/dev/null 2>&1 && echo "GROEN test/beleggen-bron-koppen.test.js (Nasdaq-koppen alleen naar Nasdaq, ingepakt antwoord; wv4945)" || { echo "ROOD  test/beleggen-bron-koppen.test.js"; f=1; }
 # wv3757 (nr 910 / L10): waarde op datum, peilwaarde 1 januari, Beleggen in Financiën › Vermogen; koppeling in server.js en de bank-lezer
 node --test test/beleggen-peil.test.js 2>&1 | grep -E "^# (pass|fail)"
 node --test test/beleggen-peil.test.js >/dev/null 2>&1 || { echo "ROOD  test/beleggen-peil.test.js"; node --test test/beleggen-peil.test.js 2>&1 | grep -E "^not ok"; f=1; }
