@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, path, potVzRegister } = S;
+  const { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, path, potVzRegister } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): conceptLeer, conceptVervangKaart
 // ── wv4098 (besluitenpagina nr 348 = 3C48 en nr 339 = 3C39, David Ja 25-11-2026 21:46): mailconcept in de chatroute ─────────────────
 // WAAROM. Socev zei bij elk draadconcept "cc zie ik niet" en niets keek of een bedrag of datum in een chatconcept ergens vandaan kwam.
@@ -57,6 +57,7 @@ async function mailconceptSmal(d) {
     const regel = { aangemaakt: new Date().toISOString(), concept_id: id, thread_id: td, aan: String(d.aan || '').slice(0, 500), onderwerp: String(d.onderwerp || '').slice(0, 300),
       hash: crypto.createHash('sha256').update(tekst).digest('hex'), tekens: tekst.length };
     if (bijl.length) regel.bijlagen = bijl;
+    Object.assign(regel, mcHerkomst(d));   // wv4967
     if (typeof d.outdir_bestand === 'string' && d.outdir_bestand) regel.outdir_bestand = d.outdir_bestand.slice(0, 120);
     try { potVzRegister(regel); } catch (e) { logError('mailconcept-register', e); return { status: 500, j: { ok: false, fout: 'registerregel niet geschreven; schrijf hem zelf zoals de skill zegt' } }; }
     let b = { ok: false, fout: 'module ontbreekt' };

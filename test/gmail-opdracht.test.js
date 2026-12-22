@@ -45,6 +45,20 @@ is('opdrachtTekst zonder grondwet = null', G.opdrachtTekst('antwoord', { draad: 
   is('opdrachtTekst: waarschuwing', G.opdrachtTekst('todo', { draad: 'bbbbbbbbbbbb0001', gmail_id: 'aaaaaaaaaaaa0001' }, GW, true).includes('LET OP: OVIS MailMan'));
 }
 
+// wv4965/wv4967: elke opdracht die een concept kan maken zegt wanneer het klaar is, wat te doen bij een bestaand concept, en dat een stuk voor iemand aan een concept aan die persoon hangt
+for (const postvak of ['prive', 'doktersmaten']) {
+  const dm = postvak === 'doktersmaten', basis = { draad: 'bbbbbbbbbbbb0001', gmail_id: 'aaaaaaaaaaaa0001', postvak, vraag: 'Maak een boekstuk voor de boekhouder' };
+  const v = (soort) => ({ voorstel: { id: '0123456789abcdef', soort, zin: 'Doe iets', stappen: [], tekenen: soort === 'teken' }, stuk: soort === 'teken' ? { pad: '/x.pdf', pagina: 1, gezet: ['handtekening'] } : null });
+  const alle = [['antwoord', {}], ['vraag', {}]].concat(['antwoord', 'invullen', 'teken', 'afspraak', 'uitzoeken'].map((s) => ['voorstel', v(s)]));
+  for (const [soort, extra] of alle) {
+    const t = G.opdrachtTekst(soort, Object.assign({}, basis, extra), GW, false, true), naam = postvak + ' ' + soort + ' ' + (extra.voorstel ? extra.voorstel.soort : '') + ': ';
+    is(naam + 'pas klaar als David alleen nog verstuurt', /pas klaar als David het alleen nog hoeft te versturen/.test(t) && /dan hang jij het eraan/.test(t) && /precies die ene concrete vraag/.test(t));
+    is(naam + 'bestaand concept', dm ? /Staat er al een concept in het gesprek: geen tweede/.test(t) && /bijlage in OUTDIR/.test(t) && !/concepthulp\.py vervang/.test(t) : /concepthulp\.py vervang/.test(t) && /--bijlage <pad>/.test(t));
+    is(naam + 'balk', /--wie "<voornaam van de ontvanger>"/.test(t) && /--wat "/.test(t));
+    if (soort !== 'antwoord') is(naam + 'stuk voor iemand = concept aan die persoon, niet dit gesprek', /stuk dat voor iemand bestemd is/.test(t) && /zodat dit gesprek niet meegaat/.test(t) && /niet zeker = geen concept/.test(t) && /concepthulp\.py doktersmaten --nieuw/.test(t));
+  }
+}
+
 // ── maak ──
 function opzet(o) {
   o = o || {};
@@ -240,6 +254,39 @@ function opzet(o) {
     o.close();
     const m = G.maak({ dir, zoek: Z, nu: () => T0, io: { aan: () => true } });
     is('oude databank: kolommen erbij, oude klare rij → eraf', m.labelWeg().length === 1 && m.health().label_eraf.open === 1);
+  }
+  {
+    // wv4967: 'Klaar: …' in de balk, met het echte deel (gmail-labels.js) en een verzonnen conceptregister
+    const D = 'bbbbbbbbbbbb0001', N = 'cccccccccccc0009', J = 'a1b2c3d4e5f60718', vault = fs.mkdtempSync(path.join(os.tmpdir(), 'gmo-v-')), regf = path.join(vault, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl');
+    fs.mkdirSync(path.dirname(regf), { recursive: true });
+    const regel = (x) => fs.appendFileSync(regf, JSON.stringify(Object.assign({ aangemaakt: new Date().toISOString(), concept_id: 'r-1234567', aan: 'administratie@voorbeeld.test' }, x)) + '\n');
+    const bewaard = {}, agents = {}, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmo-d-'));
+    process.env.GMAIL_OPDRACHT_DIR = dir;
+    const deel = require('../server-delen/gmail-labels.js')({ podMap: path.join(__dirname, '..'), require, PORT: 1, SECRET: '', SERVER_ECHT: false, VAULT: vault, appAgendaApi() {}, appBewaardVan: (j) => bewaard[j] || null, autoGrondwet: () => GW, fs, gmailTeken: null, http: null,
+      jobs: {}, logError: (a, e) => console.log('deelfout', a, e && e.message), mailVoorwerk: null, mailman: null, path, rolPrimair: () => true, schrijfLog() {}, agentsReg: agents, nu: () => '' });
+    const g = deel.gmailOpdracht, db = g._db(); let n = 0;
+    const klus = (soort, postvak) => { const job = J.slice(0, -2) + String(10 + n), t = new Date(Date.now() - 60000).toISOString(); agents[job] = { status: 'done', ok: true };
+      db.prepare("INSERT INTO opdracht (postvak, soort, thread_id, gmail_id, status, job_id, gezien, gestart, bron, vraag) VALUES (?, ?, ?, ?, 'loopt', ?, ?, ?, 'knop', 'x')").run(postvak || 'doktersmaten', soort, D, 'eeeeeeeeeeee' + String(1000 + n++), job, t, t); return job; };
+    const laatste = (postvak, soort) => g.stand(D, postvak || 'doktersmaten').filter((x) => x.soort === (soort || 'vraag'))[0];
+    const wis = () => { db.exec('DELETE FROM opdracht'); fs.writeFileSync(regf, ''); };
+    let j = klus('vraag'); bewaard[j] = { bestanden: [{ n: 1, naam: 'Boekstuk.pdf' }] };
+    regel({ thread_id: 'dddddddddddd0001', postvak: 'doktersmaten', klus: 'ffffffffffffffff', wie: 'Ander', bijlagen: ['x.pdf'] });
+    regel({ thread_id: N, postvak: 'doktersmaten', klus: j, wie: 'Aart', wat: 'boekstuk', bijlagen: ['Boekstuk.pdf'], nieuw: true });
+    let b = laatste().balk;
+    is('balk: stuk + concept aan de ander, met link naar dat concept in het goede postvak', b && b.tekst === 'Klaar: boekstuk + concept aan Aart' && b.concept.hier === false && b.concept.link === 'https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#drafts?compose=' + N);
+    is('balk: na de afloop bewaard, ook als het register weg is', (fs.writeFileSync(regf, ''), laatste().balk.tekst === 'Klaar: boekstuk + concept aan Aart'));
+    wis(); j = klus('vraag', 'prive'); regel({ thread_id: N, klus: j }); b = laatste('prive').balk;
+    is('balk: zonder naam het adres, zonder bijlage alleen het concept', b.tekst === 'Klaar: concept aan administratie@voorbeeld.test' && /authuser=d\.schaap@gmail\.com#drafts\?compose=/.test(b.concept.link));
+    wis(); j = klus('vraag'); bewaard[j] = { bestanden: [{ n: 2, naam: 'x', van: {} }, { n: 3, naam: 'Boekstuk 2026.pdf' }] }; b = laatste().balk;
+    is('balk: alleen een bestand → link naar Werkbestanden', b.tekst === 'Klaar: Boekstuk 2026.pdf' && b.concept === null && b.bestand.id === j + '/3');
+    wis(); klus('vraag'); is('balk: alleen een antwoord', laatste().balk.tekst === 'Klaar: antwoord op je vraag, zie Meer');
+    wis(); klus('vraag'); regel({ thread_id: D, postvak: 'doktersmaten', bijlagen: ['a.pdf', 'b.pdf'] }); b = laatste().balk;
+    is('balk: concept in dit gesprek zonder klusnummer (oude skill) telt', b.tekst === 'Klaar: 2 bijlagen + concept in dit gesprek' && b.concept.hier && b.concept.link === null);
+    wis(); klus('vraag', 'prive'); regel({ thread_id: D, postvak: 'doktersmaten' }); is('balk: concept uit het andere postvak telt niet', laatste('prive').balk.concept === null);
+    wis(); klus('antwoord'); regel({ thread_id: D, postvak: 'doktersmaten' }); is('balk: gewoon antwoordconcept houdt de bestaande zin', !laatste(null, 'antwoord').balk && laatste(null, 'antwoord').status === 'concept');
+    db.prepare('UPDATE opdracht SET soort = ?, status = ?, klaar = ?').run('vraag', 'klaar', new Date(Date.now() - 4 * 86400000).toISOString()); is('balk: na drie dagen weg', !laatste().balk);
+    wis(); j = klus('vraag'); agents[j] = { status: 'done', ok: false }; is('balk: mislukt = geen klaar', !laatste().balk && laatste().status === 'mislukt');
+    delete process.env.GMAIL_OPDRACHT_DIR;
   }
   console.log('gmail-opdracht: ' + goed + ' goed, ' + fout + ' fout');
   process.exit(fout ? 1 : 0);

@@ -114,7 +114,7 @@ function post(pad, body) {
     toets('doktersmaten: 11 bijlagen = 400', r.st === 400, r.st);
     r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'groot.pdf', inhoud_base64: Buffer.alloc(12 * 1024 * 1024, 1).toString('base64') }] }));
     toets('doktersmaten: groter dan 11 MB = 400', r.st === 400 && /11 MB/.test(r.j.fout), JSON.stringify(r.j).slice(0, 200));
-    r = await post('/smal/mailconcept', Object.assign({}, dm, { draad: '', nieuw: true, onderwerp: 'Proef nieuw', bijlagen: [{ naam: 'Contract proef.pdf', mime: 'application/pdf', inhoud_base64: pdf }] }));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { draad: '', nieuw: true, klus: 'a1b2c3d4e5f60718', wie: ' Aart\nX ', wat: 'boekstuk', onderwerp: 'Proef nieuw', bijlagen: [{ naam: 'Contract proef.pdf', mime: 'application/pdf', inhoud_base64: pdf }] }));
     const a1 = n8nAanroepen[n8nAanroepen.length - 1] || {};
     toets('doktersmaten: nieuw met bijlage gemaakt', r.st === 200 && r.j.gemaakt === true && r.j.bijlagen === 1 && r.j.thread_id === '19b2c3d4e5f6a7b8' && /nieuwe mail/.test(r.j.regel) && /1 bijlage/.test(r.j.regel), JSON.stringify(r.j));
     toets('doktersmaten: n8n kreeg nieuw, lege draad, bijlage en het pod-geheim', a1.nieuw === true && a1.thread_id === '' && a1.secret === 'proef' && a1.bijlagen && a1.bijlagen[0].naam === 'Contract proef.pdf' && a1.bijlagen[0].inhoud_base64 === pdf, JSON.stringify(Object.keys(a1)));
@@ -122,6 +122,7 @@ function post(pad, body) {
     const a2 = n8nAanroepen[n8nAanroepen.length - 1] || {};
     toets('doktersmaten: antwoord in draad met bijlage gemaakt', r.st === 200 && r.j.gemaakt === true && r.j.thread_id === 'aa11bb22cc33dd44' && a2.nieuw === undefined, JSON.stringify(r.j));
     const reg3 = (function () { try { return fs.readFileSync(path.join(d, 'vault', '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), 'utf8'); } catch (e) { return ''; } })();
+    toets('doktersmaten: registerregel met klus, wie en wat (wv4967)', /"klus":"a1b2c3d4e5f60718","wie":"Aart X","wat":"boekstuk"/.test(reg3), reg3.slice(-300));
     toets('doktersmaten: registerregel met bijlagennaam en nieuw', /"nieuw":true/.test(reg3) && /Contract proef\.pdf/.test(reg3) && reg3.indexOf(pdf) < 0, reg3.slice(0, 300));
     fs.writeFileSync(path.join(d, 'geen-register.json'), JSON.stringify({ rijen: [{ id: 'mailconcept-doktersmaten', status: 'aan', ruim: ['nieuw'] }] }));
     r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'b.pdf', inhoud_base64: pdf }] }));

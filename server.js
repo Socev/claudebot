@@ -6125,7 +6125,7 @@ async function mailVoorwerkLees(id) {
 const voorwerkOnderzoeksrunLeesluikVoorDeel = laadDeel('voorwerk-onderzoeksrun-leesluik-voor', { MAILMAN_DIR, PORT, VAULT, VV, account1Vangnet, account2Token, appAgendaApi, appYmdPlus, crypto, facturenOpen, facturenRoutes, fs, kiesAccount, logError, mailman, metOomEerst, path, readBody, schrijfLog, spawn, velden, get CR_CONTACTEN_WF() { return CR_CONTACTEN_WF; }, get HARVESTER_BIN() { return HARVESTER_BIN; }, get HARVESTER_ENV() { return HARVESTER_ENV; }, get HARVESTER_MODEL() { return HARVESTER_MODEL; }, get crPost() { return crPost; }, get nmbrsData() { return nmbrsData; }, get nmbrsKind() { return nmbrsKind; }, get nu() { return nu; }, require, podMap: __dirname });
 const { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkLuikRoute, voorwerkOnderzoek } = voorwerkOnderzoeksrunLeesluikVoorDeel;
 // ── mailconcept-chatroute: verhuisd naar server-delen/mailconcept-chatroute.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const mailconceptChatrouteDeel = laadDeel('mailconcept-chatroute', { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, path, potVzRegister, get conceptLeer() { return conceptLeer; }, get conceptVervangKaart() { return conceptVervangKaart; }, require, podMap: __dirname });
+const mailconceptChatrouteDeel = laadDeel('mailconcept-chatroute', { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, path, potVzRegister, get conceptLeer() { return conceptLeer; }, get conceptVervangKaart() { return conceptVervangKaart; }, require, podMap: __dirname });
 const { mailconceptSmal } = mailconceptChatrouteDeel;
 // ── wv4108 (besluitenpagina nr 448 = 3C148, David Ja 25-11-2026 21:47): mailconcept in een doktersmaten-draad ─────────────────────────────
 // WAAROM. Loopt een draad via het gedeelde doktersmaten-postvak, dan kreeg David tekst in de chat om over te plakken; een concept in zijn
@@ -6170,6 +6170,14 @@ function mcDmBijlagen(lijst) {
     uit.push({ naam: naam, mime: typeof b.mime === 'string' ? b.mime.slice(0, 120) : '', inhoud_base64: b64 });
   }
   return { lijst: uit, bytes: bytes };
+}
+// wv4967: welke klus het concept maakte, voor wie en wat eraan hangt (concepthulp.py: SOCEV_AGENT_RUN, --wie, --wat), voor 'Klaar: … + concept aan …' in de balk in Gmail
+function mcHerkomst(d) {
+  const uit = {}, t = function (x) { return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 40) : ''; };
+  if (/^[0-9a-f]{16}$/.test(String(d.klus || ''))) uit.klus = String(d.klus);
+  if (t(d.wie)) uit.wie = t(d.wie);
+  if (t(d.wat)) uit.wat = t(d.wat);
+  return uit;
 }
 async function mailconceptDoktersmaten(d, draad) {
   const st = mcDmStand();
@@ -6220,6 +6228,7 @@ async function mailconceptDoktersmaten(d, draad) {
     const regel = { aangemaakt: new Date().toISOString(), concept_id: String(j.concept_id), thread_id: draadUit, postvak: 'doktersmaten', aan: aan.slice(0, 500), onderwerp: onderwerp,
       hash: crypto.createHash('sha256').update(tekst).digest('hex'), tekens: tekst.length };
     if (nieuw) regel.nieuw = true;
+    Object.assign(regel, mcHerkomst(d));
     if (bijl.lijst.length) regel.bijlagen = bijl.lijst.map(function (b) { return b.naam.slice(0, 120); });
     let reg = true;
     try { potVzRegister(regel); } catch (e) { logError('mailconcept-doktersmaten-register', e); reg = false; }
@@ -6308,7 +6317,7 @@ if (mailVoorwerk && SERVER_ECHT) {
 const lerenDavidsAanpassingenVervangenDeel = laadDeel('leren-davids-aanpassingen-vervangen', { SERVER_ECHT, VAULT, VV, appSbRpc, appStaat, appWebhookUrl, fs, logError, mailGesprekLees, mcDmStand, path, potVzRegister, rolPrimair, schrijfLog, velden, get nu() { return nu; }, require, podMap: __dirname });
 const { CONCEPT_LEER_DIR, CONCEPT_LEER_REGISTER, conceptLeer, conceptLeerInfo, conceptVervangKaart } = lerenDavidsAanpassingenVervangenDeel;
 // ── gmail-labels: verhuisd naar server-delen/gmail-labels.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, gmailTeken, http, jobs, logError, mailVoorwerk, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
+const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, appBewaardVan, autoGrondwet, fs, gmailTeken, http, jobs, logError, mailVoorwerk, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
 const { gmailConceptRegel, gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtInfo } = gmailLabelsDeel;
 // ── ovis-mail-fase-davids: verhuisd naar server-delen/ovis-mail-fase-davids.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const ovisMailFaseDavidsDeel = laadDeel('ovis-mail-fase-davids', { appAgendaApi, datums, fs, logError, mailIntakeStukken, mailVoorwerk, mailman, mailmanIntakeOpen, path, get mailAppLuikBytes() { return mailAppLuikBytes; }, get mailAppPasMaak() { return mailAppPasMaak; }, get mailAppTodoist() { return mailAppTodoist; }, get mailAppToestemming() { return mailAppToestemming; }, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
