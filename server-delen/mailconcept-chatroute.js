@@ -77,7 +77,7 @@ async function mailconceptSmal(d) {
       loopt: 'Er loopt al een vervanging in deze draad; kijk met vervang-stand.', niet_gelukt: 'Vervangen lukte niet; het oude concept staat er nog (' + (k.fout || '?') + ').',
       onzeker: 'Niet vast te stellen of het concept vervangen is (' + (k.fout || '?') + '): probeer het niet opnieuw, lees de draad met het lees-luik en zeg David wat er staat.', onleesbaar: 'De draad was niet te lezen.', geen_concept: 'Er staat geen concept meer in de draad: zet het nieuwe gewoon met de webhook.' };
     if (k.ok && k.direct) return { status: 200, j: { ok: true, kaart: false, vervangen: true, bijlagen: k.bijlagen, regel: 'Vervangen: de nieuwe versie staat op de plek van je oude concept in de draad' + (k.bijlagen ? ', met ' + k.bijlagen + (k.bijlagen === 1 ? ' bijlage' : ' bijlagen') : ', zonder bijlage') + '. Zeg David in één regel dat je je eigen concept verving en dat hij alleen nog verstuurt; de registerregel is al geschreven.' } };
-    return { status: 200, j: k.ok ? { ok: true, kaart: true, regel: 'In Voor jou staat nu de knop "oude verwijderen en vervangen?". De nieuwe tekst ook in de chat zetten.' }
+    return { status: 200, j: k.ok ? { ok: true, kaart: true, bijlagen: Array.isArray(d.bijlagen) ? d.bijlagen.length : 0, regel: 'In Voor jou staat nu de knop "oude verwijderen en vervangen?". De nieuwe tekst ook in de chat zetten.' }
       : { ok: true, kaart: false, reden: k.reden, regel: (zin[k.reden] || 'Geen kaart (' + k.reden + ').') + (['bijlage_valt_weg', 'bijlage_fout', 'loopt', 'onzeker', 'geen_concept'].indexOf(k.reden) >= 0 ? '' : ' Zet de nieuwe tekst in de chat, zoals de skill zegt.') } };
   }
   if (d.opdracht === 'vervang-stand') {

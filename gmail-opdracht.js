@@ -107,16 +107,20 @@ const KNOP_INTRO = {
   zoek_uit: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Zoek uit": hij wil dat jij uitzoekt wat deze mail vraagt of waar hij over gaat, zodat hij hem snel kan afhandelen.',
   todo: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Todo": hij wil er een taak van in zijn Todoist.'
 };
+// wv4965 (David 22-12-2026 13:56: "jij hangt de PDF er aan … mij er bij te roepen alleen voor de laatste goedkeuring of voor dingen die jij niet kan"):
+// een concept is pas klaar als hij het alleen nog hoeft te versturen.
+const VERZENDKLAAR = 'Het concept is pas klaar als David het alleen nog hoeft te versturen. Hoort er een stuk bij, dan hang jij het eraan (nooit "bijlage toevoegen" aan David overlaten). Zoek zelf uit en vul zelf in wat je kunt vinden; laat geen regel tussen [ ] staan voor iets wat jij kunt. Verzin niets: blijft er iets over dat alleen David weet, zet dan alleen dáár [nog in te vullen: …] en stel in je rapport precies die ene concrete vraag.';
+const AL_CONCEPT = 'HTTP 409 = er staat al een concept in de draad: geen tweede en geen los concept. Vraag de pod om het te vervangen met concepthulp.py vervang (skill mailconcept-aanmaken, stap 3 van "Antwoord in een bestaande draad"; bijlagen gaan mee met --bijlage <pad>) en doe wat regel= zegt; lukt dat niet, zet je tekst dan in je rapport.';
 const TAAK = {
   antwoord: [
     'David plakte in zijn privé-Gmail het label "Socev/Antwoord" op een mailgesprek: hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet. Versturen doet hij zelf.',
     'Werkwijze, zoals je het in de chat zou doen:',
     '1. Lees het hele gesprek via het lees-luik (actie mail_gesprek met de thread_id hieronder; zo nodig mail_lezen per bericht of mail_bijlage).',
-    '2. Zoek op wat je nodig hebt om goed te antwoorden (Brain, agenda, Facturen, contacten, eerdere mail met deze persoon). Vul geen feiten in die je niet vond: zet daar [nog in te vullen: …].',
+    '2. Zoek op wat je nodig hebt om goed te antwoorden (Brain, agenda, Facturen, contacten, eerdere mail met deze persoon). ' + VERZENDKLAAR,
     '3. Schrijf in Davids eigen stem (skill mijn-mailstem).',
-    '4. Zet het concept met de skill mailconcept-aanmaken MET deze thread_id (ontvangers en onderwerp uit de draad via concepthulp.py ontvangers). HTTP 409 = er staat al een concept in de draad: dan geen tweede en geen los concept; zet je tekst in je rapport. Schrijf daarna de regel in het conceptregister zoals de skill voorschrijft (met de thread_id).',
+    '4. Zet het concept met de skill mailconcept-aanmaken MET deze thread_id (ontvangers en onderwerp uit de draad via concepthulp.py ontvangers). ' + AL_CONCEPT + ' Schrijf na een nieuw concept de regel in het conceptregister zoals de skill voorschrijft (met de thread_id).',
     '5. Nooit versturen, niets naar derden, geen tweede concept, geen labels wijzigen.',
-    'Je eindrapport is het bericht aan David: één of twee regels — welk gesprek, wat er klaarstaat en wat hij nog moet nakijken of aanvullen. Lukte het niet, zeg dan waarom.'
+    'Je eindrapport is het bericht aan David: één of twee regels — welk gesprek, wat er klaarstaat (met welke bijlage) en hooguit de ene vraag die alleen hij kan beantwoorden. Lukte het niet, zeg dan waarom.'
   ],
   zoek_uit: [
     'David plakte in zijn privé-Gmail het label "Socev/Zoek uit" op een mailgesprek: hij wil dat jij uitzoekt wat deze mail vraagt of waar hij over gaat, zodat hij hem snel kan afhandelen.',
@@ -137,14 +141,14 @@ const TAAK = {
     '2. Bepaal het ene voor de hand liggende: (a) een vraag aan David → zoek het uit (Brain, eerdere mail, zo nodig het web voor regels en wetten); staat het antwoord vast, dan een antwoordconcept in deze draad, anders je uitkomst als kort overzicht (bestand of in je rapport) zodat David kan beslissen; (b) een stuk waar David eerder steeds hetzelfde mee deed (zie je geheugen en eerdere mail, bv. een lijst die hij naar iemand laat sturen) → dat concept of bestand; (c) cijfers, een rapport, een advies of een keuze die aan David wordt voorgelegd → een korte samenvatting met de kern (bij een keuze de opties met voor en tegen) in je eindrapport, geen concept; de keuze zelf laat je bij David; (d) een betaalverzoek → nooit betalen, hooguit het concept volgens Davids vaste werkwijze.',
     '3. Niets gevraagd en niets om samen te vatten (een bedankje, een bevestiging, een doorgestuurde nieuwsbrief, notulen zonder actie voor David), of twijfel tussen handelingen: eindrapport exact NIETS. Liever niets dan een verkeerde gok.',
     '4. Concepten alleen met de skill mailconcept-aanmaken: als antwoord in deze draad (thread_id hieronder) of aan iemand uit dezelfde vaste kring; HTTP 409 = er staat al een concept: geen tweede. Bestanden in je OUTDIR.',
-    '5. Reken niets uit en verzin niets: elk bedrag, elke datum en elk rekeningnummer in een concept of bestand komt letterlijk uit een stuk; noem in je rapport per waarde de bron. Wat je niet vond: [nog in te vullen: …].',
+    '5. Reken niets uit en verzin niets: elk bedrag, elke datum en elk rekeningnummer in een concept of bestand komt letterlijk uit een stuk; noem in je rapport per waarde de bron. Wat je niet vond: [nog in te vullen: …], alleen voor iets wat enkel David weet; hoort er een stuk bij dat je hebt, hang het er dan zelf aan.',
     '6. Nooit: versturen, ondertekenen namens David, een keuze of toezegging namens hem, betalen, agenda, Todoist, labels wijzigen, iets naar derden.',
     'Je eindrapport is het bericht aan David: eerste regel "Mail van <wie> over <wat>: ik heb <wat> klaargezet." (of bij c: "Mail van <wie> over <wat>:" met de kern), daarna hooguit 3 korte regels met wat hij moet nakijken of aanvullen. Of exact NIETS.'
   ],
   vraag: [
     'David stelde in zijn privé-Gmail, in het Socev-paneel naast een geopend mailgesprek, jou een vraag over dat gesprek (VRAAG VAN DAVID hieronder).',
     'Werkwijze: lees het hele gesprek via het lees-luik (actie mail_gesprek met de thread_id hieronder; zo nodig mail_lezen of mail_bijlage) en beantwoord zijn vraag met je gewone bronnen (Brain, agenda, Facturen, contacten, eerdere mail, zo nodig het web).',
-    'Vraagt hij om een antwoordmail, zet die dan als CONCEPT in deze draad met de skill mailconcept-aanmaken (HTTP 409 = er staat er al een: geen tweede, zet je tekst in je rapport). Verder: niets versturen, niets naar derden, geen labels wijzigen.',
+    'Vraagt hij om een antwoordmail, zet die dan als CONCEPT in deze draad met de skill mailconcept-aanmaken. ' + VERZENDKLAAR + ' ' + AL_CONCEPT + ' Verder: niets versturen, niets naar derden, geen labels wijzigen.',
     'Je eindrapport is je antwoord aan David: kort en direct, eerst het antwoord in één zin; het verschijnt naast de mail in Gmail.'
   ]
 };
@@ -156,9 +160,9 @@ const TAAK_DM = {
   antwoord: [
     'David klikte in het gedeelde Gmail-postvak Doktersmaten bij een mailgesprek op de Socev-knop "Antwoord in mijn stem": hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet, in Doktersmaten. Versturen doet hij zelf.',
     'Werkwijze:', '1. ' + DM_LEES,
-    '2. Zoek op wat je nodig hebt om goed te antwoorden (Brain, agenda, Facturen, bank, contacten). Vul geen feiten in die je niet vond: zet daar [nog in te vullen: …].',
+    '2. Zoek op wat je nodig hebt om goed te antwoorden (Brain, agenda, Facturen, bank, contacten). ' + VERZENDKLAAR,
     '3. Schrijf in Davids eigen stem (skill mijn-mailstem); zijn antwoorden hier zijn meestal één of twee zinnen.',
-    '4. Zet het concept met concepthulp.py doktersmaten --draad <thread_id hieronder> (skill mailconcept-aanmaken, kop "Draad in doktersmaten"), nooit met de privé-webhook. Staat er al een concept, dan geen tweede: zet je tekst in je rapport.',
+    '4. Zet het concept met concepthulp.py doktersmaten --draad <thread_id hieronder> (skill mailconcept-aanmaken, kop "Draad in doktersmaten"), nooit met de privé-webhook; bijlagen met --bijlage <pad>. Staat er al een concept, dan geen tweede: zet je tekst in je rapport.',
     '5. ' + DM_SLOT,
     'Je eindrapport is het bericht aan David: één of twee regels — wat er klaarstaat en wat hij nog moet nakijken. Lukte het niet, zeg dan waarom en geef de tekst.'
   ],
@@ -177,7 +181,7 @@ const TAAK_DM = {
   vraag: [
     'David stelde in het gedeelde Gmail-postvak Doktersmaten, in het Socev-paneel naast een geopend mailgesprek, jou een vraag over dat gesprek (VRAAG VAN DAVID hieronder).',
     DM_LEES + ' Beantwoord zijn vraag met je gewone bronnen (Brain, agenda, Facturen, bank, contacten, zo nodig het web).',
-    'Vraagt hij om een antwoordmail, zet die dan als CONCEPT in deze draad met concepthulp.py doktersmaten --draad (skill mailconcept-aanmaken); staat er al een concept, zet je tekst dan in je rapport. ' + DM_SLOT,
+    'Vraagt hij om een antwoordmail, zet die dan als CONCEPT in deze draad met concepthulp.py doktersmaten --draad (skill mailconcept-aanmaken; bijlagen met --bijlage <pad>); staat er al een concept, zet je tekst dan in je rapport. ' + VERZENDKLAAR + ' ' + DM_SLOT,
     'Je eindrapport is je antwoord aan David: kort en direct, eerst het antwoord in één zin; het verschijnt naast de mail in Gmail.'
   ]
 };
