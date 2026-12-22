@@ -5,6 +5,7 @@
 # in de log), uitrol.sh en APP_IDS, en de lezer + overlap + pseudoniem + routes in test/pma.test.js (verzonnen exports, test/pma-maak.js).
 set -u
 cd "$(dirname "$0")/.." || exit 1
+export NODE_OPTIONS="${NODE_OPTIONS:-} --require $PWD/test/geen-fsync.js"   # wv4948: wegwerpdatabanken niet op de schijf laten wachten
 SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 f=0
 C=$(grep -vE '^\s*(\*|//)' pma.js)

@@ -5,6 +5,7 @@
 # invoer alleen in veiligeRegex. Raakt /opt/data niet. Gebruik: bash test/mailman.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+export NODE_OPTIONS="${NODE_OPTIONS:-} --require $PWD/test/geen-fsync.js"   # wv4948: wegwerpdatabanken niet op de schijf laten wachten
 SERVER_PLAT=$(mktemp); node -e "process.stdout.write(require('./test/server-bron.js').plat())" > "$SERVER_PLAT"; trap 'rm -f "$SERVER_PLAT"' EXIT   # wv4735: server.js met de delen teruggevouwen (server-delen/)
 C=$(grep -vE '^\s*(\*|//)' mailman.js)
 if echo "$C" | grep -nE "require\([\`'\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|cluster|vm|undici)[\`'\"]\)|\bfetch\s*\(|process\.(binding|dlopen)|import\(|console\.|\beval\("; then

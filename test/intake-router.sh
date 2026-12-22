@@ -6,6 +6,7 @@
 # facturen-migratie 8. Eerst dezelfde CI-poort als intake-ingang.js. Raakt /opt/data niet. Gebruik: bash test/intake-router.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+export NODE_OPTIONS="${NODE_OPTIONS:-} --require $PWD/test/geen-fsync.js"   # wv4948: wegwerpdatabanken niet op de schijf laten wachten
 C=$(grep -vE '^\s*(\*|//)' intake-router.js)
 if echo "$C" | grep -nE "require\([\`'\"](node:)?(http|https|net|tls|dgram|dns|child_process|worker_threads|cluster|vm|undici)[\`'\"]\)|\bfetch\s*\(|process\.(binding|dlopen)|import\(|console\.|\beval\("; then
   echo "ROOD  CI-poort: intake-router.js laadt een netwerk- of procesmodule, logt naar de console of gebruikt eval"; exit 1
