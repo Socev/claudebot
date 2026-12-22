@@ -41,6 +41,9 @@ function postJson(urlStr, payload, cb) {
 const AGENT_STIL_RE = /^NIETS\.?$/i;
 function agentStil(label, r, files) {
   if (!r || r.ok !== true || r.error || r.tussenstand) return false;
+  // wv4963 (less is more): het resultaat van een voorstel uit Gmail staat naast de mail zelf (Meer) en het concept in het gesprek; niet ook nog als bericht in de app. Mislukt of met
+  // bestanden: gewoon melden.
+  if (/^\s*socev: Voorstel uit Gmail\s*$/.test(String(label || ''))) return !(Array.isArray(files) && files.length) && typeof r.output === 'string' && r.output.trim() !== '';
   if (!/^\s*machinekamer\s*:/i.test(String(label || ''))) return false;
   if (Array.isArray(files) && files.length) return false;
   return typeof r.output === 'string' && AGENT_STIL_RE.test(r.output.trim());

@@ -29,6 +29,11 @@
  * gaat) en de patiëntpoort op het concept. Staat er een niet-bewezen waarde in het concept, dan één herschrijfronde zonder die waarde.
  * Plafonds: automatisch hooguit 6 onderzoeksruns en $ 5 lijsttarief per dag (Amsterdamse dag); op Davids tik 10 per uur (server.js).
  */
+/*
+ * VOORSTEL (wv4963, 22-12-2026, Socev in Gmail 0.4). Het automatische voorwerk (een heel concept vooraf) staat sinds 14-11 uit (voorwerk.json auto=false, wv3077). In plaats
+ * daarvan maakt deze module per mail één voorstel in één zin voor de knop in Gmail (mail-voorstel.js), voor beide postvakken, in dezelfde databank en dezelfde tik.
+ * Eigen schakelaar: voorwerk.json {"voorstel": false} = uit; ontbreekt = aan.
+ */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -407,10 +412,14 @@ function maak(io) {
     } finally { lopend.delete(sleutel); }
   }
 
+  // wv4963: het voorstel per mail voor de knop in Gmail; zelfde databank en modelaanroep. io.voorstel ontbreekt = module uit.
+  const voorstel = io.voorstel ? require('./mail-voorstel.js').maak(Object.assign({ db: open, nu, fout, log: function (r) { if (typeof io.log === 'function') io.log(r); }, claude: io.claude }, io.voorstel)) : null;
+
   // Elke 5 minuten (server.js, alleen de actieve kant): de nieuwste kandidaten, hooguit TIK_MAX, binnen 07–22 uur en DAG_MAX per dag
   async function tik(o) {
     o = isObj(o) ? o : {};
     if (bezig || !io.aan()) return { gedaan: 0, reden: bezig ? 'bezig' : 'uit' };
+    if (voorstel) { const u = amsUur(nu()); if (o.altijd || (u >= UUR_VAN && u < UUR_TOT)) { bezig = true; try { await voorstel.tik(); } catch (e) { fout('mail-voorstel', e); } finally { bezig = false; } } }   // wv4963
     if (typeof io.auto === 'function' && !io.auto()) return { gedaan: 0, reden: 'auto_uit' };   // wv3077: automatisch voorwerk apart uit (OVIS Mail fase 1, plan § 2.4); op Davids tik blijft het werken
     const uur = amsUur(nu());
     if (!o.altijd && (uur < UUR_VAN || uur >= UUR_TOT)) return { gedaan: 0, reden: 'buiten_uren' };
@@ -577,6 +586,7 @@ function maak(io) {
   }
   function opruim() {
     try {
+      if (voorstel) voorstel.opruim();
       telTabel();
       open().prepare('DELETE FROM onderzoek_tel WHERE tijd < ?').run(new Date(nu() - BEWAAR_MS).toISOString());
       return Number(open().prepare('DELETE FROM voorwerk WHERE gemaakt < ?').run(new Date(nu() - BEWAAR_MS).toISOString()).changes) || 0;
@@ -588,10 +598,10 @@ function maak(io) {
       const t = {}; for (const r of d.prepare('SELECT status, count(*) n FROM voorwerk WHERE bijgewerkt >= ? GROUP BY 1').all(grens)) t[r.status] = r.n;
       const g = d.prepare('SELECT count(*) n FROM voorwerk WHERE gmail_tijd >= ?').get(grens).n;
       const pl = plafond();
-      return { aan: io.aan(), versie: versie() === 2 ? VERSIE2 : VERSIE, u24: t, gmail_24u: g, vandaag_auto: vandaagAuto(), onderzoek_auto_vandaag: pl.runs, usd_auto_vandaag: pl.usd, plafond_ok: pl.ok };
+      return { aan: io.aan(), versie: versie() === 2 ? VERSIE2 : VERSIE, u24: t, gmail_24u: g, vandaag_auto: vandaagAuto(), onderzoek_auto_vandaag: pl.runs, usd_auto_vandaag: pl.usd, plafond_ok: pl.ok, voorstel: voorstel ? voorstel.health() : { aan: false } };
     } catch (e) { return { aan: io.aan(), fout: true }; }
   }
-  return { tik, toon, lijst, opVerzoek, gmail, conceptKlaar, opruim, health, _db: open };
+  return { tik, toon, lijst, opVerzoek, gmail, conceptKlaar, opruim, health, voorstel, _db: open };
 }
 
 module.exports = { maak, kandidaat, correctieRegels, schoon, schoonStap1, schoonStap3, conceptOnderwerp, gevoeligTekst, SCHEMA, SCHEMA_STAP1, SCHEMA_STAP3, SYSTEEM, SYSTEEM_STAP1, SYSTEEM_STAP2, VERSIE, VERSIE2, OPEN_RE,

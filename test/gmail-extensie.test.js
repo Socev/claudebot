@@ -268,7 +268,7 @@ test('wv4942: Doktersmaten is een eigen postvak: zelfde draad-id, eigen opdracht
   const x = { ext: kern }, id = await koppel(x, paar), DM = GE.DOKTERSMATEN;
   const d = await roep(x, paar, 'draad', { ext: id, account: DM, draad: DRAAD });
   assert.strictEqual(d.j.postvak, 'doktersmaten'); assert.strictEqual(d.j.socev, null, 'geen regel van een privé-draad met hetzelfde id'); assert.strictEqual(d.j.concept, false);
-  assert.deepStrictEqual(d.j.knoppen, ['antwoord', 'zoekuit', 'todo', 'vraag']); assert.strictEqual(d.j.geen_document, true); assert.strictEqual(d.j.exact.aantal, 3);
+  assert.deepStrictEqual(d.j.knoppen, ['antwoord', 'zoekuit', 'todo', 'vraag', 'voorstel']); assert.strictEqual(d.j.geen_document, true); assert.strictEqual(d.j.exact.aantal, 3);
   const p = await roep(x, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD });
   assert.strictEqual(p.j.postvak, 'prive'); assert.ok(p.j.socev); assert.strictEqual(p.j.exact, null); assert.strictEqual(p.j.geen_document, false);
   await roep(x, paar, 'doe', { ext: id, account: DM, draad: DRAAD, knop: 'todo' });

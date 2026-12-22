@@ -171,7 +171,7 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'reisstand Gambia bij', bron: 'server-delen/gambia.js rolPrimair' },
   { id: 'gmail-opdracht', klokken: ['server-delen/gmail-labels.js:rolPrimair'], naam: 'Socev-labels in Gmail (opdrachten uitvoeren)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 2 min',
     model: 'geen', hartslag: [], uitkomst: 'labels in Gmail zoals Socev ze zette', bron: 'server-delen/gmail-labels.js rolPrimair' },
-  { id: 'gmail-ronde', klokken: ['server-delen/gmail-extensie.js:gmailRondeTik', 'server-delen/gmail-extensie.js:gmailRondeStuurTik'], naam: 'Doktersmaten-ronde (facturen voor Exact klaarzetten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; versturen elke minuut (staat uit)',
+  { id: 'gmail-ronde', klokken: ['server-delen/gmail-extensie.js:gmailRondeTik', 'server-delen/gmail-extensie.js:gmailRondeStuurTik'], naam: 'Doktersmaten-ronde (facturen voor Exact klaarzetten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; versturen elke minuut (ook het getekende stuk uit Gmail, staat uit)',
     model: 'geen', hartslag: [], uitkomst: 'lijst in Socev in Gmail bij Doktersmaten', bron: 'server-delen/gmail-extensie.js gmailRondeTik' },
   { id: 'aix-ronde', klokken: ['server-delen/ideeenbeurs.js:rolPrimair'], naam: 'Ideeënbeurs → AIX (uur- en weekronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elk uur; weekronde zondag vanaf 11:00',
     model: 'geen', hartslag: [], uitkomst: 'AIX-ronde; box-rij', bron: 'server-delen/ideeenbeurs.js rolPrimair' },

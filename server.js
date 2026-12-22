@@ -6259,6 +6259,9 @@ function mailStemProfiel(adres) {
   const p = mailStemProfielCache.adressen[m[0]];
   return p && typeof p.tekst === 'string' ? p.tekst : '';
 }
+// ── gmail-voorstel: verhuisd naar server-delen/gmail-voorstel.js (wv4963: nieuw deel, Socev in Gmail 0.4: bron en lezen voor het voorstel per mail, en het tekenen) ──
+const gmailVoorstelDeel = laadDeel('gmail-voorstel', { MAILMAN_DIR, VAULT, appAgendaApi, facturenLuikBytes, fs, logError, mailGesprekLees, mailman, path, get gmailIsFactuur() { return gmailIsFactuur; }, require, podMap: __dirname });
+const { gmailTeken, gmailVoorstelIo } = gmailVoorstelDeel;
 const mailVoorwerk = (function () {
   const p = path.join(__dirname, 'mailvoorwerk.js');
   if (!fs.existsSync(p) || !mailman || typeof mailman.voorwerkBron !== 'function') return null;
@@ -6268,6 +6271,7 @@ const mailVoorwerk = (function () {
       lees: mailVoorwerkLees,
       poort: function (stuk) { return require(path.join(__dirname, 'intake', 'patientpoort.js')).beoordeel(stuk); },
       claude: harvesterClaude,
+      voorstel: gmailVoorstelIo || null,   // wv4963: het voorstel per mail (mail-voorstel.js); null = alleen het oude voorwerk op Davids tik
       stem: mailStemGids,
       gesprek: mailGesprekLees,   // wv4098 (nr 348): aan, cc en afzendadres uit de hele draad
       correcties: function () { return String(VV().lees(path.join(VAULT, '00_Systeem', 'Mailstem - correcties van David.md'), 'utf8', { max: 262144 }) || ''); },   // nr 318, wv4095: alleen de prompt, niet de poort
@@ -6304,8 +6308,8 @@ if (mailVoorwerk && SERVER_ECHT) {
 const lerenDavidsAanpassingenVervangenDeel = laadDeel('leren-davids-aanpassingen-vervangen', { SERVER_ECHT, VAULT, VV, appSbRpc, appStaat, appWebhookUrl, fs, logError, mailGesprekLees, mcDmStand, path, potVzRegister, rolPrimair, schrijfLog, velden, get nu() { return nu; }, require, podMap: __dirname });
 const { CONCEPT_LEER_DIR, CONCEPT_LEER_REGISTER, conceptLeer, conceptLeerInfo, conceptVervangKaart } = lerenDavidsAanpassingenVervangenDeel;
 // ── gmail-labels: verhuisd naar server-delen/gmail-labels.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, http, jobs, logError, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
-const { gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtInfo } = gmailLabelsDeel;
+const gmailLabelsDeel = laadDeel('gmail-labels', { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, autoGrondwet, fs, gmailTeken, http, jobs, logError, mailVoorwerk, mailman, path, rolPrimair, schrijfLog, get agentsReg() { return agentsReg; }, get nu() { return nu; }, require, podMap: __dirname });
+const { gmailConceptRegel, gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtInfo } = gmailLabelsDeel;
 // ── ovis-mail-fase-davids: verhuisd naar server-delen/ovis-mail-fase-davids.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const ovisMailFaseDavidsDeel = laadDeel('ovis-mail-fase-davids', { appAgendaApi, datums, fs, logError, mailIntakeStukken, mailVoorwerk, mailman, mailmanIntakeOpen, path, get mailAppLuikBytes() { return mailAppLuikBytes; }, get mailAppPasMaak() { return mailAppPasMaak; }, get mailAppTodoist() { return mailAppTodoist; }, get mailAppToestemming() { return mailAppToestemming; }, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
 const { mailApp } = ovisMailFaseDavidsDeel;
@@ -8682,8 +8686,8 @@ if (typeof betaalkaartStart === 'function') setTimeout(function () { try { betaa
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
-const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailOpdracht, intakeProces, logError, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
-const { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact } = gmailExtensieDeel;
+const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
+const { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),
 // Tibber read-only. Zonder homey.js werken uren en prijzen nog.

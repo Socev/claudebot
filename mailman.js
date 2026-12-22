@@ -1619,7 +1619,7 @@ function maak(o) {
       : db.prepare(kol + "z.laag = 'jij' AND z.afgehandeld IS NULL AND z.laatste >= ? ORDER BY z.laatste DESC LIMIT 200").all(p.id, String(d.sinds || iso()));
     return rijen.map(function (r) {
       return { draad: r.thread_id, laag: r.laag, reden: r.laag_reden, afgehandeld: r.afgehandeld || null, inbox: r.inbox, laatste: r.laatste, beantwoord: r.beantwoord || null,
-        besluit: r.bid || null, afzender: r.namen_weg ? null : r.afzender || null, naam: r.namen_weg ? null : r.van_naam || null, onderwerp: r.namen_weg ? null : r.onderwerp,
+        besluit: r.bid || null, gmail_id: r.gmail_id || null, afzender: r.namen_weg ? null : r.afzender || null, naam: r.namen_weg ? null : r.van_naam || null, onderwerp: r.namen_weg ? null : r.onderwerp,
         afmeld: !!r.afmeld, slot: r.laag_reden === 'slotje' || !!r.marker || r.marker_soorten === 'zorgmail' || r.breden === 'zorgmail', jev: ruwVan(r), stroom: r.stroom || null };
     });
   }
@@ -3716,7 +3716,8 @@ function maak(o) {
       const inj = Math.max(Number(j.injectie) || 0, Number(j.aan_ai) || 0);
       return { gmail_id: r.gmail_id, draad: r.thread_id, ontvangen: r.ontvangen || null, afzender: r.afzender ? String(r.afzender).toLowerCase() : null, naam: r.van_naam || null,
         aan: lijst(r.aan).map(function (a) { return a.toLowerCase(); }), onderwerp: r.onderwerp == null ? null : r.onderwerp, bijlagen: lijst(r.bijlagen), labels: lab, namen_weg: !!r.namen_weg,
-        uit: lab.includes('SENT'), concept: lab.includes('DRAFT'), stroom: r.stroom || null, reden: r.reden || null, injectie: inj };
+        uit: lab.includes('SENT'), concept: lab.includes('DRAFT'), stroom: r.stroom || null, reden: r.reden || null, injectie: inj,
+        actie: typeof j.actie_anders === 'number' ? j.actie_anders : typeof j.actie === 'number' ? j.actie : null, afmeld: !!r.afmeld };   // wv4963: voor mail-voorstel.js
     });
   }
   // wv3090 (OVIS Mail fase 1b): de label-ID's van de vaste lijst in Davids privé-Gmail (labelset2), voor de Mail-App. null = geen geldige set.
