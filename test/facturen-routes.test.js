@@ -2055,9 +2055,14 @@ test('wv2025 server.js: na een batch het concept op de achtergrond (luik gemockt
   assert.match(src, /pad === '\/app\/facturen\/sepa-specificatie' && d && d\.concept === true/);
   const t = opzet();
   const routes = F.maak({ fout: () => {} });
+  // wv4946: de klok van de toets loopt vanaf NU (de datum van de zaaddata), niet de echte: de batch staat op NU en de lijst toont 60 dagen,
+  // dus met de echte klok werd deze toets op 21-12-2026 12:30 UTC vanzelf rood
+  const begin = Date.now();
+  const klok = () => NU + (Date.now() - begin);
+  const ToetsDate = class extends Date { constructor(...a) { if (a.length) super(...a); else super(klok()); } static now() { return klok(); } };
   const draai = (fetchNep, env) => {
     const fouten = [], aanroepen = [];
-    const ctx = { require, path, __dirname: ROOT, process: { env: Object.assign({ N8N_WEBHOOK_MAILCONCEPT: 'proefgeheim' }, env || {}) }, Date, Buffer, JSON, String, Error, Object,
+    const ctx = { require, path, __dirname: ROOT, process: { env: Object.assign({ N8N_WEBHOOK_MAILCONCEPT: 'proefgeheim' }, env || {}) }, Date: ToetsDate, Buffer, JSON, String, Error, Object,
       AbortSignal, facturenRoutes: routes, rolPrimair: () => true, POT_AF_MAILWF: 'proefWf', logError: (w, e) => fouten.push(w + ': ' + (e && e.message)),
       appWebhookUrl: async () => 'https://n8n.voorbeeld.invalid/webhook/proef',
       fetch: async (url, o) => { aanroepen.push(JSON.parse(o.body)); return fetchNep(); } };
@@ -2066,7 +2071,9 @@ test('wv2025 server.js: na een batch het concept op de achtergrond (luik gemockt
     return { r, fouten, aanroepen };
   };
   const antwoord = (status, j) => ({ status, ok: status >= 200 && status < 300, json: async () => j, arrayBuffer: async () => new ArrayBuffer(0) });
-  const stand = (b) => t.call('GET', 'betalen', null, { nu: Date.now() }).j.sepa.batches.find((x) => x.id === b).specificatie;
+  const stand = (b) => t.call('GET', 'betalen', null, { nu: klok() }).j.sepa.batches.find((x) => x.id === b).specificatie;
+  // de grens zelf: na 60 dagen valt een batch uit de lijst
+  const inLijst = (b, nu) => t.call('GET', 'betalen', null, { nu }).j.sepa.batches.some((x) => x.id === b);
   const wacht = async (b, niet) => { for (let i = 0; i < 50 && stand(b).status === niet; i++) await new Promise((z) => setTimeout(z, 10)); };
   // gelukt: concept met één PDF-bijlage aan de boekhouder; het antwoord van de batch wachtte niet
   const x = specBatch(t);
@@ -2074,6 +2081,7 @@ test('wv2025 server.js: na een batch het concept op de achtergrond (luik gemockt
   assert.deepEqual(JSON.parse(JSON.stringify(ok.r.facturenSpecNaBatch(t.fdb, t.eig, x.batch))), { status: 'bezig' });
   await wacht(x.batch, 'bezig');
   assert.equal(stand(x.batch).status, 'klaar');
+  assert.deepEqual([inLijst(x.batch, NU + 59 * 86400000), inLijst(x.batch, NU + 61 * 86400000)], [true, false]);
   assert.equal(ok.aanroepen.length, 1);
   const body = ok.aanroepen[0];
   assert.deepEqual([body.secret, body.aan, body.bijlagen.length, body.bijlagen[0].mime], ['proefgeheim', 'afschrift-pot@acta.invalid', 1, 'application/pdf']);
