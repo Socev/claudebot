@@ -2802,10 +2802,16 @@ function appFoutmelderLees(tekst) {
   return { workflow: m ? m[1].trim() : '', knoop: m ? m[2].trim() : '', fout: schoon.slice(0, 200), executie: ex || (wf ? wf[2] : null), workflow_id: wf ? wf[1] : null };
 }
 // Stiltewachter-tekst: Aanvoer stil / <naam> is stil sinds <JJJJ-MM-DD UU:MM> - <x> effectieve uren, drempel <y>[, …].
+// wv4948: ook de andere drie vormen van de Stiltewachter (herhaling "nog steeds stil", geen Outlook-mails/Teams-berichten terwijl de lezer
+// leeft, en een uitgezette automatisering); drempel of uren leeg = niet genoemd.
 function appStilLees(tekst) {
   const uit = [];
   String(tekst || '').split('\n').forEach(function (l) {
-    const m = /^(.+?) is stil sinds (\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}) - (\d+(?:[.,]\d+)?) effectieve uren, drempel (\d+(?:[.,]\d+)?)/.exec(l.trim());
+    let b = /^(?:Nog steeds: er|Er) komen sinds (?:[a-z]{2} )?(\d{2})-(\d{2}) (\d{2}:\d{2}) geen (Teams-berichten|Outlook-mails) meer binnen.*?\((\d+) werkuren\)/i.exec(l.trim());
+    if (b) { uit.push({ naam: /^teams/i.test(b[4]) ? 'AI - Teams meelezen' : 'AI - Outlook meelezen', sinds: Number(b[1]) + '-' + Number(b[2]) + ' ' + b[3], uren: b[5], drempel: '' }); return; }
+    b = /^(.+?) staat op INACTIEF, .*?Laatste run (\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(l.trim());
+    if (b) { uit.push({ naam: b[1].trim(), sinds: Number(b[4]) + '-' + Number(b[3]) + ' ' + b[5], uren: '', drempel: '' }); return; }
+    const m = /^(.+?) is (?:nog steeds )?stil sinds (\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}) - (\d+(?:[.,]\d+)?) effectieve uren, drempel (\d+(?:[.,]\d+)?)/.exec(l.trim());
     if (m) uit.push({ naam: m[1].trim(), sinds: Number(m[4]) + '-' + Number(m[3]) + ' ' + m[5], uren: m[6].replace('.', ','), drempel: m[7].replace('.', ',') });
   });
   return uit;
@@ -2860,6 +2866,7 @@ async function appHerstelKaal(wfId, naExecutie) {
   return { stand: 'onbekend', op: x.startedAt || null, tekst: 'Laatste run: ' + appDagKlok(x.startedAt) + ' (' + String(x.status || 'onbekend').slice(0, 20) + ').' };
 }
 
+const APP_LEZER_KNOOP = 'melding van de lezer';   // gelijk aan LEZER_KNOOP in storingsdienst.js (toets: test/storing-gevolg.sh)
 async function appMeldingenVerzamel() {
   const fouten = [];
   const grens = Date.now() - APP_MELD_DAGEN * 86400000;
@@ -2906,6 +2913,8 @@ async function appMeldingenVerzamel() {
     if (g.geweigerd || nagekeken >= APP_MELD_HERSTEL_MAX) return Promise.resolve({ stand: 'onbekend', op: null, tekst: '' });
     nagekeken++;
     g.nagekeken = true;
+    // wv4948: een alarm van een meelezer is geen mislukte run (de runs slagen gewoon): of hij weer leest zegt de opvolging op de kaart (Ingehaald)
+    if (g.f.knoop === APP_LEZER_KNOOP) return Promise.resolve({ stand: 'onbekend', op: null, tekst: '' });
     return appHerstel(g.f.workflow_id, laatsteEx || null, Date.parse(g.laatste));
   }));
   const items = lijst.map(function (g, i) {
@@ -2935,8 +2944,8 @@ async function appMeldingenVerzamel() {
       else if (st && st.status === 'stil') h = { stand: 'nog-fout', op: st.laatste_executie || null, tekst: 'Nog steeds stil' + (st.laatste_executie ? ' (laatste aanvoer ' + appDagKlok(st.laatste_executie) + ').' : '.') };
       items.push({ id: 's' + x.id + '-' + appSha(s.naam).slice(0, 6), rij: Number(x.id) || 0, kaart: 's' + appSha(s.naam).slice(0, 12) + '-' + x.id, soort: 'stil', titel: appWfNaam(s.naam) + ' leverde niets meer aan',
         _pijplijn: st ? st.pijplijn_id || null : null,
-        uitleg: 'Sinds ' + s.sinds + ' kwam er niets binnen (' + s.uren + ' uur; normaal hooguit ' + s.drempel + '). Meestal ligt dat aan de bron (een pc of app die uit stond), soms aan de automatisering zelf.',
-        wanneer: x.createdAt, eerste: x.createdAt, aantal: 1, herstel: h, techniek: 'Stiltewachter · drempel ' + s.drempel + ' effectieve uren' });
+        uitleg: 'Sinds ' + s.sinds + ' kwam er niets binnen' + (s.uren ? ' (' + s.uren + ' uur' + (s.drempel ? '; normaal hooguit ' + s.drempel : '') + ')' : '') + '. Meestal ligt dat aan de bron (een pc of app die uit stond), soms aan de automatisering zelf.',
+        wanneer: x.createdAt, eerste: x.createdAt, aantal: 1, herstel: h, techniek: 'Stiltewachter' + (s.drempel ? ' · drempel ' + s.drempel + ' effectieve uren' : '') });
     });
   });
   // Nu stil maar (nog) niet in de buffer van de afgelopen 14 dagen.
@@ -5111,7 +5120,7 @@ const seintjesDirectGebundeldDeel = laadDeel('seintjes-direct-gebundeld', { APP_
 const { berichtBundelAf, berichtDavidBezig, berichtGezienDoorDavid, berichtGezienErgens, berichtNaElkaar, berichtPushNu, berichtPushPlan, berichtPushStaat, berichtTot7, berichtUur } = seintjesDirectGebundeldDeel;
 
 // ── agentrapport-rij-app-label: verhuisd naar server-delen/agentrapport-rij-app-label.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const agentrapportRijAppLabelDeel = laadDeel('agentrapport-rij-app-label', { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden, get BERICHT_KAART_MS() { return BERICHT_KAART_MS; }, get BERICHT_KAART_TOT_MS() { return BERICHT_KAART_TOT_MS; }, get BERICHT_T0() { return BERICHT_T0; }, get agentsReg() { return agentsReg; }, get appAgendaKnopNieuw() { return appAgendaKnopNieuw; }, get appAgendaKnoppen() { return appAgendaKnoppen; }, get appAgendaKnoppenBewaar() { return appAgendaKnoppenBewaar; }, get appAgendaUitBericht() { return appAgendaUitBericht; }, get appOpenKnip() { return appOpenKnip; }, get berichtKaartZin() { return berichtKaartZin; }, get berichtVraagKaartLees() { return berichtVraagKaartLees; }, get briefingAutovragenZet() { return briefingAutovragenZet; }, get klusArchiefKaart() { return klusArchiefKaart; }, get klusArchiefVangnet() { return klusArchiefVangnet; }, get managers() { return managers; }, get nu() { return nu; }, get smsWachtNeem() { return smsWachtNeem; }, get homeyWachtNeem() { return HOMEY_POD ? HOMEY_POD.homeyWachtNeem : null; }, require, podMap: __dirname });
+const agentrapportRijAppLabelDeel = laadDeel('agentrapport-rij-app-label', { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden, get BERICHT_KAART_MS() { return BERICHT_KAART_MS; }, get BERICHT_KAART_TOT_MS() { return BERICHT_KAART_TOT_MS; }, get BERICHT_T0() { return BERICHT_T0; }, get agentsReg() { return agentsReg; }, get appAgendaKnopNieuw() { return appAgendaKnopNieuw; }, get appAgendaKnoppen() { return appAgendaKnoppen; }, get appAgendaKnoppenBewaar() { return appAgendaKnoppenBewaar; }, get appAgendaUitBericht() { return appAgendaUitBericht; }, get appOpenKnip() { return appOpenKnip; }, get berichtKaartZin() { return berichtKaartZin; }, get berichtVraagKaartLees() { return berichtVraagKaartLees; }, get briefingAutovragenZet() { return briefingAutovragenZet; }, get klusArchiefKaart() { return klusArchiefKaart; }, get klusArchiefVangnet() { return klusArchiefVangnet; }, get managers() { return managers; }, get nu() { return nu; }, get smsWachtNeem() { return smsWachtNeem; }, get storingOpvang() { return storingOpvang; }, get homeyWachtNeem() { return HOMEY_POD ? HOMEY_POD.homeyWachtNeem : null; }, require, podMap: __dirname });
 const { berichtLogTijd, berichtNieuw } = agentrapportRijAppLabelDeel;
 
 // ── vraag-plek: verhuisd naar server-delen/vraag-plek.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -6950,8 +6959,8 @@ const { podKlok, podKlokInfo, weekinhaal, weekinhaalInfo } = inhaalGemisteWeekro
 const liveStartPodKlokDeel = laadDeel('live-start-pod-klok', { KLOKKEN_DIR, PORT, SECRET, berichtIntern, fs, logError, ovisBoxRij, path, podKlok, schrijfLog, velden, get PODKLOK_DOE() { return PODKLOK_DOE; }, get nu() { return nu; }, require, podMap: __dirname });
 const { PODKLOK_BEZIG, PODKLOK_N8N, podKlok2xx, podKlokBericht, podKlokMeetN8n, podKlokN8nActief, podKlokRoute, podKlokSlaap, podKlokStart } = liveStartPodKlokDeel;
 // ── klok-precies-n8n-keten: verhuisd naar server-delen/klok-precies-n8n-keten.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const klokPreciesN8nKetenDeel = laadDeel('klok-precies-n8n-keten', { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog, spawn, get nu() { return nu; }, get rol() { return rol; }, require, podMap: __dirname });
-const { PODKLOK_DOE, hartslagAlarmInfo, hbMomentStand, heartbeatMoment, meldOpnieuw, meldOpnieuwInfo, storingsdienst, storingsdienstInfo, storingsdienstVoorKaart } = klokPreciesN8nKetenDeel;
+const klokPreciesN8nKetenDeel = laadDeel('klok-precies-n8n-keten', { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog, get nu() { return nu; }, get rol() { return rol; }, require, podMap: __dirname });
+const { PODKLOK_DOE, hartslagAlarmInfo, hbMomentStand, heartbeatMoment, meldOpnieuw, meldOpnieuwInfo, storingOpvang, storingsdienst, storingsdienstInfo, storingsdienstVoorKaart } = klokPreciesN8nKetenDeel;
 // ── maandklok-herstelproef: verhuisd naar server-delen/maandklok-herstelproef.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const maandklokHerstelproefDeel = laadDeel('maandklok-herstelproef', { KLOKKEN_DIR, SB2_SRC, SERVER_ECHT, crypto, fs, logError, nachtketenInfo, onderhoud, ovis, ovisAms, ovisBoxRij, ovisLoopt, ovisStaatLees, ovisStaatZet, path, rolPrimair, schrijfLog, uitrolWacht, velden, get nu() { return nu; }, get ovisKaartenAan() { return ovisKaartenAan; }, require, podMap: __dirname });
 const { ovisInfo, ovisStartScript, sb2HerstelproefInfo } = maandklokHerstelproefDeel;

@@ -33,8 +33,13 @@ function wereld(o) {
     afloop: async function (a) { return a.soort === 'stil' ? { stilte: w.stilte[a.naam] || null } : { runs: w.runs[a.workflow_id] || [], inhaal: w.inhaal[a.executie] || null }; },
     rondom: async function () { return []; }, podFeiten: function () { return 'pod draait'; },
     claude: async function (sys, prompt, schema) { w.claude.push(prompt); const n = (prompt.match(/^## Alarm /mg) || []).length; return w.antwoord(n, prompt); },
-    meldAf: async function (k) { w.af.push(k); return true; }, voorJou: async function (k) { w.vj.push(k); return { sleutel: k.sleutel }; },
+    meldAf: async function (k) { if (w.af.indexOf(k) < 0) w.af.push(k); return true; }, voorJou: async function (k) { w.vj.push(k); return { sleutel: k.sleutel }; },
     box: function (t) { w.box.push(t); return true; }, bericht: async function (t, s) { w.bericht.push({ t: t, s: s }); return true; }, log: function () {} };
+  // wv4948: ochtend_buffer bijschrijven en de hartslag
+  w.zelf = []; w.hs = 0; w.bufferFout = false;
+  w.io.bufferZet = async function (bron, tekst) { if (w.bufferFout) throw new Error('n8n http 503'); const id = 1000 + w.zelf.length; w.zelf.push({ bron: bron, tekst: tekst }); w.rijen.push({ id: id, createdAt: new Date(w.t).toISOString(), bron: bron, tekst: tekst }); };
+  w.io.hartslag = async function () { w.hs++; };
+  w.u = function (ref) { return w.staat.uitkomsten[ref] || {}; };
   w.dienst = function () { return S.maak(w.io); };
   return w;
 }
@@ -53,64 +58,58 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   toets('1c na 16 min één onderzoek', w.claude.length === 1);
   toets('1d MOET 1: vrije fouttekst niet naar het model', !/Jansen|jan@/.test(w.claude[0]) && /vrije fouttekst weggelaten/.test(w.claude[0]));
   toets('2a ZELFHERSTEL + latere geslaagde run + niets gemist → opgelost en kaart af', w.af.length === 1 && w.af[0] === 'k-BIDXbs6nAN3vWLcJ|Label: +Processed|anders');
-  toets('2b één bericht met drie regels', w.bericht.length === 1 && /Oorzaak: /.test(w.bericht[0].t) && /Gevolg voor jou: Nieuwe mail komt later in je Second Brain/.test(w.bericht[0].t) && /Ingehaald: Ja, 10:20 — Liep om .* weer goed en die run nam/.test(w.bericht[0].t) && /Opgelost/.test(w.bericht[0].t));
+  toets('2b wv4948: geen bericht; de uitkomst staat op de kaart', w.bericht.length === 0 && /executie 77/.test(w.u('6').oorzaak) && /Nieuwe mail komt later/.test(w.u('6').gevolg_vast) && w.u('6').ingehaald.stand === 'ja' && /weer goed en die run nam/.test(w.u('6').afloop));
+  toets('2d opvolging dicht: hersteld', Object.keys(w.staat.volg).length === 0);
   let o = d.voorKaart('k-BIDXbs6nAN3vWLcJ|Label: +Processed|anders', 6);
   toets('2c kaart krijgt het onderzoek', o && o.oorzaak && o.afloop && o.uitkomst === 'opgelost');
   // 3 ruisregel: dezelfde storing 3 u later
   w.rijen.push(rij(7, w.t + 3 * 3600000, fmTekst('AI - Second Brain - Mail Processor', 'BIDXbs6nAN3vWLcJ', 'Label: +Processed', 'iets anders', 102)));
   w.t += 3 * 3600000 + 20 * MIN; await d.tik(); w.t += 20 * MIN; await d.tik();
-  toets('3a zelfde storing < 24 u: geen tweede onderzoek of bericht', w.claude.length === 1 && w.bericht.length === 1);
+  toets('3a zelfde storing < 24 u: geen tweede onderzoek of bericht', w.claude.length === 1 && w.bericht.length === 0);
   o = d.voorKaart('k-BIDXbs6nAN3vWLcJ|Label: +Processed|anders', 7);
   toets('3b kaart verwijst naar het eerdere onderzoek', o && o.zelfde_als && o.oorzaak);
   // herstart: staat door JSON, nieuwe dienst meldt niets opnieuw
   d = w.dienst(); w.t += 10 * MIN; await d.tik();
-  toets('3c herstart: niets opnieuw', w.claude.length === 1 && w.bericht.length === 1);
+  toets('3c herstart: niets opnieuw', w.claude.length === 1 && w.bericht.length === 0);
 
   // 4 MOET 2/3: geen ZELFHERSTEL, latere geslaagde run → open, afloop deterministisch
   w = wereld({ runs: { WFX0000001: [{ id: 201, status: 'success', startedAt: '2026-11-21T09:10:00Z' }] }, antwoord: function () { return { ok: true, data: { alarmen: [{ nr: 1, oorzaak: 'x', gevolg: 'y', mist_david: false, handeling_david: '' }] } }; } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - Agenda-Wachter', 'WFX0000001', 'Start run', 'Your request is invalid or could not be processed by the service', 200))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
   toets('4a geen bewijs: niet afgehandeld', w.af.length === 0 && w.vj.length === 0);
-  toets('4b afloop zegt niet vast te stellen', /niet vast te stellen/.test(w.bericht[0].t) && !/Opgelost/.test(w.bericht[0].t));
+  toets('4b afloop zegt niet vast te stellen', /niet vast te stellen/.test(w.u('1').afloop) && w.u('1').uitkomst === 'open');
   toets('4c standaardmelding wél naar het model', /Your request is invalid/.test(w.claude[0]));
   // 5 ingehaald → opgelost
   w = wereld({ inhaal: { 300: { status: 'ingehaald', op: '2026-11-21T09:12:00Z' } } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - Personeels-Wachter', 'WFY0000001', 'Start run', 'Service unavailable - try again later', 300))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('5 ingehaald → opgelost', w.af.length === 1 && /Ingehaald/.test(w.bericht[0].t));
+  toets('5 ingehaald → opgelost', w.af.length === 1 && /Ingehaald/.test(w.u('1').afloop) && w.u('1').uitkomst === 'opgelost');
   // 6 nog kapot met handeling → Voor jou; zonder → box
   w = wereld({ runs: { WFZ1: [{ id: 401, status: 'error', startedAt: '2026-11-21T09:10:00Z' }], WFZ2: [{ id: 402, status: 'error', startedAt: '2026-11-21T09:11:00Z' }] },
     antwoord: function () { return { ok: true, data: { alarmen: [{ nr: 1, oorzaak: 'Inlog verlopen.', gevolg: 'Geen mail verwerkt.', mist_david: true, handeling_david: 'Log opnieuw in bij Google in de app.' }, { nr: 2, oorzaak: 'Programmeerfout.', gevolg: 'Niets.', mist_david: false, handeling_david: '' }] } }; } });
   w.staat = { watermerk: 0 };
   w.rijen = [rij(1, w.t, fmTekst('AI - A', 'WFZ1', 'k1', 'Forbidden - perhaps check your credentials?', 400)), rij(2, w.t + MIN, fmTekst('AI - B', 'WFZ2', 'k2', 'zomaar iets', 400))];
   d = w.dienst(); await d.tik(); w.t += 17 * MIN; await d.tik();
-  toets('6a bundel: twee alarmen, één modelbeurt, één bericht', w.claude.length === 1 && w.bericht.length === 1 && (w.bericht[0].t.match(/Uitgezocht:/g) || []).length === 2);
+  toets('6a bundel: twee alarmen, één modelbeurt, geen bericht', w.claude.length === 1 && w.bericht.length === 0 && w.u('1').oorzaak && w.u('2').oorzaak);
   toets('6b kapot + handeling → Voor jou-kaart binnen de grenzen', w.vj.length === 1 && w.vj[0].titel.length <= 90 && w.vj[0].waarom.length <= 400 && w.vj[0].soort === 'doen' && /opnieuw in/.test(w.vj[0].stappen[0]));
   if (process.env.DBG) console.log(JSON.stringify(w.box), JSON.stringify(w.vj.map(k => k.titel)));
-  const kb = w.box.filter(function (b) { return /nog kapot/.test(b); });
-  toets('6c kapot zonder handeling → één box-rij', kb.length === 1 && /#storingsdienst/.test(kb[0]) && /AI - B/.test(kb[0]));
-  toets('6c2 wv4120: niet in de gevolgtabel → één box-rij voor beide', w.box.filter(function (b) { return /niet in de gevolgtabel/.test(b) && /WFZ1/.test(b) && /WFZ2/.test(b); }).length === 1);
-  // 6d golf: drie alarmen die David iets laten missen → één Voor jou-kaart
-  // wv4120: alleen automatiseringen die Davids dag raken (vaste tabel): de drie nachtwachters
-  const GW = ['2sGqWO46keLSzNQw', 's671dCP1OdjwzBGU', 'ExKOlDQ012gyJRuB'];
-  w = wereld({ runs: { '2sGqWO46keLSzNQw': [{ id: 9, status: 'success', startedAt: '2026-11-21T09:10:00Z' }], s671dCP1OdjwzBGU: [{ id: 9, status: 'success', startedAt: '2026-11-21T09:10:00Z' }], ExKOlDQ012gyJRuB: [{ id: 9, status: 'success', startedAt: '2026-11-21T09:10:00Z' }] },
-    antwoord: function (n) { const a = []; for (let i = 1; i <= n; i++) a.push({ nr: i, oorzaak: 'Pod even weg.', gevolg: 'Geen nachtcontrole ' + i + '.', mist_david: true, handeling_david: '' }); return { ok: true, data: { alarmen: a } }; } });
-  w.staat = { watermerk: 0 };
-  w.rijen = [1, 2, 3].map(function (i) { return rij(i, w.t, fmTekst('AI - W' + i, GW[i - 1], 'Start run', 'Timeout', 10 + i)); });
-  d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('6d golf: één Voor jou-kaart voor drie gemiste dingen', w.vj.length === 1 && w.vj[0].stappen.length === 4 && /Storingen \(3\)/.test(w.vj[0].titel) && w.vj[0].waarom.length <= 400);
+  toets('6c nog kapot zonder handeling: niet meteen de box in', w.box.filter(function (b) { return /nog niet hersteld/.test(b); }).length === 0);
+  toets('6c2 wv4120: niet in de gevolgtabel → box, één keer per automatisering', w.box.filter(function (b) { return /gevolgtabel/.test(b) && /WFZ1/.test(b); }).length === 1 && w.box.filter(function (b) { return /gevolgtabel/.test(b) && /WFZ2/.test(b); }).length === 1);
+  w.t += 6 * 3600000; await d.tik(); w.t += 15 * MIN; await d.tik();
+  let kb = w.box.filter(function (b) { return /nog niet hersteld/.test(b) && /AI - B/.test(b); });
+  toets('6c3 raakt zijn dag niet en na 6 u nog kapot → één box-rij, geen bericht', kb.length === 1 && /niets gestuurd/.test(kb[0]) && /Programmeerfout/.test(kb[0]) && w.bericht.length === 0);
   // 6e n8n-id's lopen niet gelijk met de tijd: een oudere run met een hoger id telt niet als 'erna'
   w = wereld({ runs: { H1: [{ id: 999, status: 'success', startedAt: '2026-11-20T09:10:00Z' }] } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - H', 'H1', 'k', 'Timeout', 500))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('6e oudere run met hoger id telt niet als herstel', /nog niet opnieuw gedraaid/.test(w.bericht[0].t));
+  toets('6e oudere run met hoger id telt niet als herstel', /nog niet opnieuw gedraaid/.test(w.u('1').afloop));
   // 7 model faalt → opnieuw, na 2× box
   w = wereld({ antwoord: function () { return { ok: false, fout: 'geen ruimte' }; } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - C', 'WFC1', 'k', 'Timeout', 500))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
   toets('7a mislukt: terug in de wacht', w.claude.length === 1 && w.staat.wacht.length === 1 && w.bericht.length === 0);
   w.t += 5 * MIN; await d.tik(); w.t += 5 * MIN; await d.tik();
-  toets('7b na 2 pogingen: box, geen bericht', w.claude.length === 2 && w.box.length === 1 && /niet onderzocht/.test(w.box[0]) && w.bericht.length === 0);
+  toets('7b na 2 pogingen: box, geen bericht', w.claude.length === 2 && w.box.filter(function (b) { return /niet onderzocht/.test(b); }).length === 1 && w.bericht.length === 0);
   // 8 06:xx meteen
   w = wereld({ t: Date.parse('2026-11-21T05:30:00Z') });   // 06:30 Amsterdam
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - D', 'WFD1', 'k', 'Timeout', 600))];
@@ -120,12 +119,12 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   w = wereld();
   w.staat = { watermerk: 0, dag: { datum: '2026-11-21', n: S.PER_DAG } }; w.rijen = [rij(1, w.t, fmTekst('AI - E', 'WFE1', 'k', 'Timeout', 700))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('9 plafond: geen onderzoek, één box-regel', w.claude.length === 0 && w.box.length === 1 && /plafond/.test(w.box[0]));
+  toets('9 plafond: geen onderzoek, één box-regel', w.claude.length === 0 && w.box.filter(function (b) { return /plafond/.test(b); }).length === 1);
   // 10 stiltemelding weer gezond → opgelost
   w = wereld({ stilte: { 'AI - Outlook': { status: 'gezond', laatste_executie: '2026-11-21T09:10:00Z' } } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, 'Aanvoer stil\n\nAI - Outlook is stil sinds 2026-11-21 08:00 - 3 effectieve uren, drempel 2', 'stiltewachter')];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('10 stil en weer gezond → opgelost', w.af.length === 1 && w.af[0] === 's-AI - Outlook-1' && /Levert weer aan/.test(w.bericht[0].t));
+  toets('10 stil en weer gezond → opgelost', w.af.length === 1 && w.af[0] === 's-AI - Outlook-1' && /Levert weer aan/.test(w.u('1-0').afloop) && w.bericht.length === 0);
 
   // 11 wv3760 stap 2: zelf opnieuw proberen, alleen bij een mislukte LEESknoop op de vaste lijst
   function opWereld(o) {
@@ -146,7 +145,7 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   w = opWereld(); d = await draai(w);
   toets('11a leesknoop + 503 → precies één retry', w.opnieuw.length === 1 && w.opnieuw[0] === '800');
   toets('11b poging vóór de aanroep in de staat vastgelegd', w.staatBijRetry && w.staatBijRetry.opnieuw && w.staatBijRetry.opnieuw['800']);
-  toets('11c retry gelukt → bewezen, kaart dicht, afloop zegt het', w.af.length === 1 && /zelf opnieuw geprobeerd vanaf de mislukte stap; dat lukte/.test(w.bericht[0].t));
+  toets('11c retry gelukt → bewezen, kaart dicht, afloop zegt het', w.af.length === 1 && /zelf opnieuw geprobeerd vanaf de mislukte stap; dat lukte/.test(w.u('1').afloop));
   w.staat.wacht = [Object.assign({}, w.staat.uitkomsten['1'], { niet_voor: 0, pogingen: 0, workflow_id: 'DVUqVkEIt8rKPR7L', knoop: 'Volglijst lezen (Intake)', standaard: 'Service unavailable - try again later', executie: '800', soort: 'storing' })];
   d = w.dienst(); w.t += 5 * MIN; await d.tik();
   toets('11d herstart/nieuw onderzoek van dezelfde executie: geen tweede retry', w.opnieuw.length === 1);
@@ -163,9 +162,9 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   w = opWereld({ run: { retrySuccessId: '801' } }); await draai(w);
   toets('11j al eerder met succes herhaald → geen retry', w.opnieuw.length === 0);
   w = opWereld({ retryStatus: 'error' }); await draai(w);
-  toets('11k retry faalt → nog kapot → box, geen kaart dicht', w.opnieuw.length === 1 && w.af.length === 0 && w.box.length === 1 && /ook dat mislukte/.test(w.bericht[0].t));
+  toets('11k retry faalt → nog kapot, geen kaart dicht', w.opnieuw.length === 1 && w.af.length === 0 && /ook dat mislukte/.test(w.u('1').afloop));
   w = opWereld({ retryFout: 'n8n retry http 500' }); await draai(w);
-  toets('11l retry-aanroep faalt → afloop onbekend, niet opgelost', w.opnieuw.length === 1 && w.af.length === 0 && /of dat liep, is nog niet bekend/.test(w.bericht[0].t));
+  toets('11l retry-aanroep faalt → afloop onbekend, niet opgelost', w.opnieuw.length === 1 && w.af.length === 0 && /of dat liep, is nog niet bekend/.test(w.u('1').afloop));
   w = opWereld({ staat: { dag: { datum: '2026-11-21', n: 0, opnieuw: S.OPNIEUW_PER_DAG } } }); await draai(w);
   toets('11m plafond per dag → geen retry', w.opnieuw.length === 0 && w.claude.length === 1);
   w = opWereld({ uit: true }); await draai(w);
@@ -182,7 +181,7 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   w = wereld({ runs: { R1: [{ id: 51, status: 'success', startedAt: '2026-11-21T09:10:00Z', retryOf: '50' }, { id: 50, status: 'error', startedAt: '2026-11-21T08:59:00Z' }] } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - R', 'R1', 'k', 'Timeout', 50))];
   await draai(w);
-  toets('12 latere retry van precies die run gelukt → opgelost', w.af.length === 1 && /opnieuw gedraaid vanaf de mislukte stap; dat lukte/.test(w.bericht[0].t));
+  toets('12 latere retry van precies die run gelukt → opgelost', w.af.length === 1 && /opnieuw gedraaid vanaf de mislukte stap; dat lukte/.test(w.u('1').afloop));
   // 13 verbruik telt de cache mee; /health onthoudt het laatste onderzoek na een herstart
   w = wereld({ antwoord: function () { return { ok: true, data: { alarmen: [{ nr: 1, oorzaak: 'x', gevolg: 'y', mist_david: false, handeling_david: '' }] }, verbruik: { in: 2, cache_lees: 3000, cache_schrijf: 1000, uit: 200, ms: 2000, kosten: 0.01 } }; } });
   w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, fmTekst('AI - V', 'V1', 'k', 'Timeout', 60))];
@@ -205,29 +204,19 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   w = wereld({ antwoord: mistAlles }); w.staat = { watermerk: 0 };
   w.rijen = [rij(1, w.t, fmTekst('AI - Onbekend', 'ONBEKEND1', 'k', 'Timeout', 600))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15a onbekende automatisering, model zegt "mist": geen let op', w.vj.length === 0 && /Gevolg voor jou: Je mist iets/.test(w.bericht[0].t));
+  toets('15a onbekende automatisering: geen kaart, geen bericht, wel een box-rij om de tabel aan te vullen', w.vj.length === 0 && w.bericht.length === 0 && w.u('1').gevolg === 'Je mist iets.' && w.box.length === 1);
   w = wereld({ antwoord: mistAlles }); w.staat = { watermerk: 0 };
   w.rijen = [rij(1, w.t, fmTekst('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'Start run', 'Timeout', 601))];
   d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15b nachtwachter (raakt dag) niet ingehaald → let op in Voor jou', w.vj.length === 1 && /^Let op: Agenda-Wachter — De nachtcontrole/.test(w.vj[0].titel) && w.vj[0].titel.length <= 90 && /Ingehaald: Nee/.test(w.vj[0].waarom));
-  toets('15c gevolg uit de tabel, niet van het model', /Gevolg voor jou: De nachtcontrole van je agenda/.test(w.bericht[0].t) && !/Je mist iets/.test(w.bericht[0].t));
-  const noModel = function (n) { const a = []; for (let i = 1; i <= n; i++) a.push({ nr: i, oorzaak: 'x', gevolg: 'Niets dat je merkt.', mist_david: false, handeling_david: '' }); return { ok: true, data: { alarmen: a, voorval_oorzaak: '' } }; };
-  w = wereld({ antwoord: noModel }); w.staat = { watermerk: 0 };
-  w.rijen = [rij(1, w.t, fmTekst('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'Start run', 'Timeout', 602))];
-  d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15d raakt dag: let op ook als het model "niets" zegt (deterministisch)', w.vj.length === 1);
-  w = wereld({ antwoord: mistAlles }); w.staat = { watermerk: 0 };
-  w.rijen = [rij(1, w.t, fmTekst('AI - Second Brain - Mail Processor', 'BIDXbs6nAN3vWLcJ', 'Gmail', 'Timeout', 603))];
-  d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15e raakt dag maar volgende run neemt het mee, nog niet kapot: geen let op', w.vj.length === 0 && /Ingehaald: Nee — nog niet; de volgende gewone run/.test(w.bericht[0].t));
-  w = wereld({ antwoord: mistAlles, runs: { BIDXbs6nAN3vWLcJ: [{ id: 700, status: 'error', startedAt: '2026-11-21T09:12:00Z' }] } }); w.staat = { watermerk: 0 };
-  w.rijen = [rij(1, w.t, fmTekst('AI - Second Brain - Mail Processor', 'BIDXbs6nAN3vWLcJ', 'Gmail', 'Timeout', 604))];
-  d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15f vanzelf maar volgende run ook mis (kapot): let op', w.vj.length === 1 && /^Let op:/.test(w.vj[0].titel));
-  w = wereld({ antwoord: mistAlles }); w.staat = { watermerk: 0 };
-  w.rijen = [rij(1, w.t, fmTekst('AI - WhatsApp Chats Zoeken (webhook)', '02Jga3TIAEigwgw0', 'k', 'Timeout', 605))];
-  d = w.dienst(); await d.tik(); w.t += 16 * MIN; await d.tik();
-  toets('15g losse vraag: Ingehaald hoeft niet, geen let op', w.vj.length === 0 && /Ingehaald: Hoeft niet/.test(w.bericht[0].t));
+  toets('15b nachtwachter (raakt dag) niet ingehaald: na het onderzoek nog niets naar David', w.vj.length === 0 && w.bericht.length === 0);
+  toets('15c gevolg uit de tabel, niet van het model', /^De nachtcontrole van je agenda/.test(w.u('1').gevolg_vast) && w.u('1').ingehaald.stand === 'nee');
+  w.t += 4 * 3600000; await d.tik(); await d.tik();
+  toets('15d na zijn geduld (4 u) niet ingehaald → één bericht in gewone taal, ook al zegt het model "niets"', w.bericht.length === 1 && /De nachtcontrole van je agenda/.test(w.bericht[0].t) && /Dat is zo sinds 10:00\./.test(w.bericht[0].t) && /Je hoeft niets te doen/.test(w.bericht[0].t) && !/Workflow|knoop|executie|AI - /.test(w.bericht[0].t));
+  toets('15e met één box-rij voor de machinekamer', w.box.length === 1 && /nog niet hersteld: AI - Agenda-Wachter/.test(w.box[0]) && /kreeg hierover .* één bericht/.test(w.box[0]));
+  w.t += 5 * 3600000; await d.tik(); w.t += 26 * 3600000; await d.tik();
+  toets('15f daarna nooit meer, ook niet na een dag', w.bericht.length === 1 && w.box.length === 1);
+  w.runs['2sGqWO46keLSzNQw'] = [{ id: 640, status: 'success', startedAt: new Date(w.t - 5 * MIN).toISOString() }]; w.t += 15 * MIN; await d.tik();
+  toets('15g weer goed → stil dicht, geen "is terug"', Object.keys(w.staat.volg).length === 0 && w.bericht.length === 1);
   // 16 Ingehaald (puur) en Codex MOET 1: stroom weer gezond bewijst niet dat de gemiste aanvoer binnen is
   const kl = function (iso) { return iso.slice(11, 16); };
   let ih = GV.ingehaald({ soort: 'stil', r: GV.regel('am4hmDfEmCGOwCHD'), onderzoek: { stand: 'bewezen', afloop: 'Levert weer aan.', afloop_op: '2026-11-21T10:00:00Z' }, herstel: null });
@@ -240,7 +229,6 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   toets('16d inhaalslag bewezen → ja', ih.stand === 'ja' && ih.op === '2026-11-21T09:30:00Z');
   ih = GV.ingehaald({ soort: 'storing', r: null, onderzoek: null, herstel: { stand: 'nog-fout', op: null, tekst: 'De laatste run liep ook mis.' } });
   toets('16e nog fout → nee', ih.stand === 'nee');
-  toets('16f let op: stroom stil maar weer gezond → nee', GV.letOp(true, GV.regel('am4hmDfEmCGOwCHD'), { stand: 'onbekend' }, 'bewezen', 'stil') === false && GV.letOp(true, GV.regel('am4hmDfEmCGOwCHD'), { stand: 'nee' }, 'kapot', 'stil') === true);
   // 17 voorvallen (puur)
   const A = function (ref, min, sl, fs) { return { ref: String(ref), t: Date.parse('2026-11-16T02:00:00Z') + min * MIN, sleutel: sl, foutsoort: fs || 'pod' }; };
   let vs = S.voorvallen([A(1, 0, 'a'), A(2, 10, 'b'), A(3, 20, 'c')]);
@@ -263,7 +251,7 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   toets('18a één onderzoek met het voorvalblok', w.claude.length === 1 && /## Voorval: 3 storingen/.test(w.claude[0]));
   const kop = d.voorKop(['1', '2', '3']);
   toets('18b oorzaak op de kop', kop && kop.stand === 'klaar' && /pod herstartte/i.test(kop.oorzaak));
-  toets('18c bericht begint met de voorvalkop', w.bericht.length === 1 && /^Voorval .* \(3 storingen\): De pod herstartte/.test(w.bericht[0].t));
+  toets('18c geen bericht', w.bericht.length === 0);
   w.t += 30 * MIN; await d.tik(); w.t += 30 * MIN; await d.tik();
   toets('18d geen tweede voorvalvraag', w.claude.length === 1);
   // 19 voorval ontstaat pas bij het derde alarm, dat ruis is (zelfde sleutel als eerder?) → nee: twee al uitgezocht, het derde is nieuw maar
@@ -281,7 +269,160 @@ function rij(id, t, tekst, bron) { return { id: id, createdAt: new Date(t).toISO
   toets('19c voorval ontstaat; alles al uitgezocht of ruis → nog niet meteen (15 min na het jongste)', Object.keys(w.staat.voorvallen).length === 1 && w.claude.length === 1);
   w.t += 10 * MIN; await d.tik();
   toets('19d los voorval-onderzoek: alleen het voorvalblok, met de al uitgezochte oorzaken', w.claude.length === 2 && /## Voorval/.test(w.claude[1]) && !/^## Alarm /m.test(w.claude[1]) && /al uitgezocht: Pod herstartte/.test(w.claude[1]));
-  toets('19e kop krijgt de oorzaak; bericht alleen de kop', /pod herstartte/i.test((d.voorKop(['1', '2', '4']) || {}).oorzaak) && /^Voorval /.test(w.bericht.slice(-1)[0].t) && !/Uitgezocht:/.test(w.bericht.slice(-1)[0].t));
+  toets('19e kop krijgt de oorzaak; geen bericht', /pod herstartte/i.test((d.voorKop(['1', '2', '4']) || {}).oorzaak) && w.bericht.length === 0);
+
+  // ── wv4948: opvang en opvolging ──
+  const FM = function (wf, wid, kn, ex, f) { return fmTekst(wf, wid, kn, f || 'Timeout', ex); };
+  const uur6 = function (iso) { return Date.parse(iso); };
+  async function loop(w, d, minuten) { for (let i = 0; i < minuten; i += 5) { w.t += 5 * MIN; await d.tik(); } }
+  // 20 opvang
+  toets('20a wat wel en niet opgevangen wordt', S.opvangSoort('foutmelder', 'dringend') && S.opvangSoort('stiltewachter', 'dringend') && S.opvangSoort('stiltewachter-david', 'dringend') && S.opvangSoort('meelezer', 'dringend', 'Signal-lezer: 500') &&
+    !S.opvangSoort('meelezer', 'normaal', 'Outlook is uitgelogd') && !S.opvangSoort('meelezer', 'dringend', '⚠️ Outlook-meelezen — [outlook/login] log in (seintje naar de app mislukt: x)') && !S.opvangSoort('quotumalarm', 'dringend') && !S.opvangSoort('script', 'dringend') && !S.opvangSoort('storing', 'normaal'));
+  w = wereld(); w.staat = { watermerk: 0 }; d = w.dienst(); await d.tik();
+  let op = d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Second Brain - Mail Processor', 'BIDXbs6nAN3vWLcJ', 'k', 950), sleutel: '11:Foutmelder:0', id: 'a1' });
+  toets('20b opgevangen en meteen op schijf', op && op.id === 'a1' && !op.dubbel && w.staat.opvang.length === 1);
+  op = d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'zelfde', sleutel: '11:Foutmelder:0', id: 'a2' });
+  toets('20c zelfde sleutel nog eens (herhaling van n8n) = dubbel, zelfde id', op && op.dubbel && op.id === 'a1' && w.staat.opvang.length === 1);
+  w.rijen.push(rij(20, w.t, FM('AI - Second Brain - Mail Processor', 'BIDXbs6nAN3vWLcJ', 'k', 950)));
+  await loop(w, d, 5);
+  toets('20d de rij van n8n staat er al → niets bijgeschreven, opvang leeg', w.zelf.length === 0 && w.staat.opvang.length === 0 && Object.keys(w.staat.volg).length === 1);
+  d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Personeels-Wachter', 'ExKOlDQ012gyJRuB', 'k', 951), sleutel: '12:F:0', id: 'a3' });
+  await loop(w, d, 10);
+  toets('20e insert van n8n mislukt → de pod schrijft de rij bij en volgt hem', w.zelf.length === 1 && /executie 951/.test(w.zelf[0].tekst) && !!w.staat.volg['w:ExKOlDQ012gyJRuB']);
+  const stilT = 'Aanvoer stil\n\nAI - Outlook is stil sinds 2026-11-21 08:00 - 3 effectieve uren, drempel 2';
+  w.io.leesStil = function (t) { return String(t).split('\n').map(function (l) { return /^(.+?) is stil sinds (\S+ \S+)/.exec(l.trim()); }).filter(Boolean).map(function (m) { return { naam: m[1], sinds: m[2], uren: '3', drempel: '2' }; }); };
+  w.stilte['AI - Outlook'] = { status: 'stil', laatste_executie: '2026-11-21T07:00:00Z', pijplijn_id: 'am4hmDfEmCGOwCHD', raakt_david: 'ja' };
+  d.opvang({ bron: 'stiltewachter', klasse: 'dringend', tekst: stilT + '\nAI - X is terug, na 3 uur stilte (stil sinds do 1-1 01:00).', sleutel: '13:a:0', id: 'a4' });
+  d.opvang({ bron: 'stiltewachter-david', klasse: 'dringend', tekst: stilT, sleutel: '13:b:0', id: 'a5' });
+  await loop(w, d, 10);
+  toets('20f stilte via twee berichten → één rij, "is terug" telt niet, geen box', w.zelf.length === 2 && w.zelf[1].bron === 'stiltewachter' && w.staat.opvang.length === 0 && w.box.length === 0);
+  toets('20g stilte en mislukte run van dezelfde automatisering = één item op workflow-id', !!w.staat.volg['w:am4hmDfEmCGOwCHD'] && w.staat.volg['w:am4hmDfEmCGOwCHD'].raakt === true && !w.staat.volg['s:AI - Outlook']);
+  d.opvang({ bron: 'stiltewachter', klasse: 'dringend', tekst: 'Niet vast te stellen: AI - Y. Geen alarm gegeven.', sleutel: '14:a:0', id: 'a6' });
+  await loop(w, d, 5);
+  toets('20h tekst die geen storing is → box, niet weg', w.box.length === 1 && /Niet vast te stellen: AI - Y/.test(w.box[0]) && w.staat.opvang.length === 0);
+  d.opvang({ bron: 'meelezer', klasse: 'dringend', tekst: 'Signal-lezer: 500 - {"error":"x"} — is de container er?', sleutel: '15:Alarm:0', id: 'a7' });
+  await loop(w, d, 10);
+  toets('20i alarm van een meelezer → rij in het foutmelder-formaat', w.zelf.length === 3 && /^AI - Signal meelezen - knoop: melding van de lezer$/m.test(w.zelf[2].tekst) && /executie 15$/m.test(w.zelf[2].tekst) && !!w.staat.volg['w:8swfS8Km2fhuJSdT']);
+  w.io.schrijfStaat = function () { throw new Error('schijf vol'); };
+  toets('20j niet op schijf te zetten → niet opgevangen (bericht gaat door)', d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'x', sleutel: '16:a:0', id: 'a8' }) === null);
+  w = wereld(); w.staat = { watermerk: 0, tik_ok: w.t - 31 * MIN }; d = w.dienst(); w.t += 21 * MIN;
+  toets('20k dienst > 30 min zonder geslaagde ronde → niet opgevangen', d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'x', sleutel: '17:a:0', id: 'a9' }) === null);
+  w.io.opvangUit = function () { return true; }; w.staat.tik_ok = w.t;
+  toets('20l noodrem', w.dienst().opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'x', sleutel: '18:a:0', id: 'b1' }) === null);
+  w = wereld(); w.staat = { watermerk: 0 }; d = w.dienst(); await d.tik(); w.bufferFout = true;
+  d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Actie-Bewaker', 'mYPR5ObQheQOcnyd', 'k', 960), sleutel: '19:a:0', id: 'b2' });
+  await loop(w, d, 60);
+  toets('20m bufferrij lukt nooit → na 45 min toch de opvolging in', w.staat.opvang.length === 0 && !!w.staat.volg['w:mYPR5ObQheQOcnyd']);
+  await loop(w, d, 4 * 60);
+  toets('20n en David krijgt zijn ene bericht', w.bericht.length === 1 && /open actiepunten/.test(w.bericht[0].t));
+  w = wereld(); w.staat = { watermerk: 0 }; d = w.dienst(); await d.tik(); w.io.bufferRijen = async function () { throw new Error('n8n weg'); };
+  d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Actie-Bewaker', 'mYPR5ObQheQOcnyd', 'k', 961), sleutel: '19:b:0', id: 'b3' });
+  w.io.afloop = async function () { return { leesfout: true }; };
+  await loop(w, d, 5 * 60);
+  toets('20o n8n helemaal niet te lezen: nog wachten', w.bericht.length === 0 && !!w.staat.volg['w:mYPR5ObQheQOcnyd']);
+  await loop(w, d, 3 * 60);
+  toets('20p na 3 u extra toch het bericht, eerlijk dat het niet na te gaan is', w.bericht.length === 1 && /kon ik niet nagaan/.test(w.bericht[0].t));
+  toets('20q en intussen neemt de dienst geen nieuwe meldingen meer aan', d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'x', sleutel: '19:c:0', id: 'b4' }) === null);
+  w = wereld(); w.rijen = [rij(1, w.t, FM('AI - Oud', 'AAAAAAAA1', 'k', 1))]; d = w.dienst();
+  toets('20r nog nooit een ronde gedaan → niet opgevangen (Codex MOET 1)', d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: 'x', sleutel: '21:a:0', id: 'c1' }) === null);
+  w = wereld({ t: Date.parse('2026-11-21T22:30:00Z') }); w.staat = { watermerk: 0 }; w.io.box = function () { return false; }; d = w.dienst(); await d.tik();
+  d.opvang({ bron: 'stiltewachter', klasse: 'dringend', tekst: 'Niet vast te stellen: AI - Z.', sleutel: '22:a:0', id: 'c2' });
+  await loop(w, d, 7 * 60);
+  toets('20s box dicht en nacht: het losse bericht wacht (Codex MOET 3)', w.bericht.length === 0 && w.staat.opvang.length === 1);
+  await loop(w, d, 60);
+  toets('20t na 07:00 alsnog', w.bericht.length === 1 && w.staat.opvang.length === 0);
+  w = wereld(); w.staat = { watermerk: 0 }; d = w.dienst(); await d.tik(); w.io.bufferRijen = async function () { throw new Error('n8n weg'); }; w.io.foutSoort = function () { return 'sleutel'; };
+  d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Actie-Bewaker', 'mYPR5ObQheQOcnyd', 'k', 962), sleutel: '23:a:0', id: 'c3' });
+  await loop(w, d, 60);
+  toets('20u geweigerde sleutel terwijl n8n weg is → toch gevolgd (Codex ronde 2)', !!w.staat.volg['w:mYPR5ObQheQOcnyd']);
+  w = wereld(); w.staat = { watermerk: 0 }; d = w.dienst(); await d.tik();
+  const z1 = d.opvang({ bron: 'meelezer', klasse: 'dringend', tekst: 'Parro-meelezen: x', id: 'd1' }), z2 = d.opvang({ bron: 'meelezer', klasse: 'dringend', tekst: 'Parro-meelezen: x', id: 'd2' });
+  toets('20v zonder sleutel nooit als dubbel weggezet (Codex ronde 4)', z1 && z2 && !z2.dubbel && w.staat.opvang.length === 2);
+  w = wereld({ runs: { '2sGqWO46keLSzNQw': [{ id: 995, status: 'error', startedAt: '2026-11-21T08:59:50Z' }, { id: 994, status: 'success', startedAt: '2026-11-21T08:59:30Z' }] } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'k', 995))]; d = w.dienst(); await d.tik(); await loop(w, d, 30);
+  toets('20w een goede run vlak vóór de mislukte telt niet als herstel (Codex ronde 4)', Object.keys(w.staat.volg).length === 1);
+  // 21 opvolging
+  w = wereld({ antwoord: function () { return { ok: false, fout: 'model weg' }; } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'Start run', 970))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 4 * 60 + 5);
+  toets('21a model uit en onderzoek vervallen: het bericht komt toch', w.bericht.length === 1 && /niet-onderzocht/.test(w.u('1').uitkomst));
+  w = wereld({ t: uur6('2026-11-21T00:30:00Z') }); w.staat = { watermerk: 0 };   // 01:30
+  w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'Start run', 971))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 5 * 60 + 25);   // tot 06:55
+  toets('21b stille uren: niets vóór 07:00', w.bericht.length === 0 && Object.keys(w.staat.volg).length === 1);
+  await loop(w, d, 10);
+  toets('21c om 07:00 nog kapot → bericht', w.bericht.length === 1);
+  w = wereld({ t: uur6('2026-11-21T00:30:00Z') }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'Start run', 972))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 5 * 60); w.inhaal[972] = { status: 'ingehaald', op: new Date(w.t).toISOString() }; await loop(w, d, 60);
+  toets('21d vóór 07:00 ingehaald → niets, kaart dicht', w.bericht.length === 0 && w.af.length === 1 && Object.keys(w.staat.volg).length === 0);
+  w = wereld({ t: uur6('2026-11-21T02:16:00Z') }); w.staat = { watermerk: 0 };   // golf 16-11: drie nachtwachters
+  w.rijen = [rij(1, w.t, FM('AI - Correspondentie-Wachter', 's671dCP1OdjwzBGU', 'k', 973)), rij(2, w.t + 20 * MIN, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'k', 974)), rij(3, w.t + 35 * MIN, FM('AI - Personeels-Wachter', 'ExKOlDQ012gyJRuB', 'k', 975))];
+  const alle3 = w.rijen; w.rijen = []; d = w.dienst(); w.staat = { watermerk: 0 };
+  for (let i = 0; i < 8 * 60; i += 5) { w.rijen = alle3.filter(function (x) { return Date.parse(x.createdAt) <= w.t; }); await d.tik(); w.t += 5 * MIN; }
+  toets('21e golf: één bericht met drie punten', w.bericht.length === 1 && (w.bericht[0].t.match(/^• /gm) || []).length === 3 && /^Er gingen 3 dingen mis/.test(w.bericht[0].t));
+  w = wereld({ runs: { ruUxLjRmYxgM8jzp: [{ id: 981, status: 'success', startedAt: '2026-11-21T09:10:00Z' }] } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - Mailconcept naar Gmail', 'ruUxLjRmYxgM8jzp', 'k', 980))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 70);
+  toets('21f los werk (mailconcept): een latere goede run bewijst niets → bericht met wat hij kan doen', w.bericht.length === 1 && /mailconcept/.test(w.bericht[0].t) && /Dat ging mis om 10:00/.test(w.bericht[0].t) && /vraag het dan hier opnieuw/.test(w.bericht[0].t) && !/Je hoeft niets/.test(w.bericht[0].t));
+  toets('21f2 los werk is na het bericht klaar', Object.keys(w.staat.volg).length === 0);
+  w.rijen.push(rij(2, w.t, FM('AI - Mailconcept naar Gmail', 'ruUxLjRmYxgM8jzp', 'k', 990))); await loop(w, d, 70);
+  { const w2 = wereld(); w2.staat = { watermerk: 0 }; w2.io.box = function () { return false; }; w2.rijen = [rij(1, w2.t, FM('AI - Mailconcept naar Gmail', 'ruUxLjRmYxgM8jzp', 'k', 1980))];
+    const d2 = w2.dienst(); await d2.tik(); await loop(w2, d2, 70); w2.rijen.push(rij(2, w2.t, FM('AI - Mailconcept naar Gmail', 'ruUxLjRmYxgM8jzp', 'k', 1990))); await loop(w2, d2, 70);
+    toets('21f5 ook als de box dicht is krijgt een volgend verloren concept zijn bericht (Codex ronde 5)', w2.bericht.length === 2); }
+  toets('21f3 een volgend verloren concept dezelfde dag: eigen bericht', w.bericht.length === 2);
+  w = wereld(); w.staat = { watermerk: 0 }; for (let i = 1; i <= 14; i++) { w.rijen.push(rij(i, w.t, FM('AI - Mailconcept naar Gmail', 'ruUxLjRmYxgM8jzp', 'k', 700 + i))); if (i > 2) w.inhaal[700 + i] = { status: 'ingehaald', op: new Date(w.t).toISOString() }; }
+  d = w.dienst(); await d.tik(); await loop(w, d, 70);
+  toets('21f4 meer dan 12 verloren runs, de laatste 12 ingehaald → toch bericht (Codex MOET 2)', w.bericht.length === 1);
+  w = wereld({ antwoord: function () { return { ok: true, data: { alarmen: [{ nr: 1, oorzaak: 'Inlog weg.', gevolg: 'x', mist_david: true, handeling_david: 'Log opnieuw in.' }] } }; } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'k', 982))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 5 * 60);
+  toets('21g er staat al een kaart in Voor jou → geen bericht ernaast', w.vj.length === 1 && w.bericht.length === 0 && /kaart in Voor jou/.test(w.box.join()));
+  w = wereld(); w.staat = { watermerk: 0 }; let hsOp = null; w.io.afloop = async function () { return { runs: [{ id: 999, status: 'success', startedAt: new Date(w.t - MIN).toISOString() }], hartslag: hsOp }; };
+  w.rijen = [rij(1, w.t, FM('AI - Signal meelezen', '8swfS8Km2fhuJSdT', S.LEZER_KNOOP, 983))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 60);
+  toets('21h meelezer: geslaagde runs zijn geen bewijs', Object.keys(w.staat.volg).length === 1);
+  hsOp = new Date(w.t).toISOString(); await loop(w, d, 20);
+  toets('21i verse hartslag wel → dicht, geen bericht', Object.keys(w.staat.volg).length === 0 && w.af.length === 1 && w.bericht.length === 0);
+  w = wereld({ stilte: { 'AI - Q': { status: 'stil', laatste_executie: '2026-11-21T06:00:00Z', pijplijn_id: 'hartslag-locatie', raakt_david: 'nee' } } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, 'Aanvoer stil\n\nAI - Q is stil sinds 2026-11-21 08:00 - 3 effectieve uren, drempel 2', 'stiltewachter')];
+  d = w.dienst(); await d.tik(); await loop(w, d, 7 * 60);
+  toets('21j stilte die zijn dag niet raakt → na 6 u box, nooit een bericht', w.bericht.length === 0 && w.box.filter(function (b) { return /nog niet hersteld/.test(b); }).length === 1);
+  w = wereld(); w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, FM('AI - Voorwerk (acties in porties)', '1e5YVrDUV5aOAJaf', 'Hartslag stempel (07:05)', 984))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 5 * 60);
+  toets('21k alleen de hartslagknoop faalde: het werk was gedaan, geen bericht', w.bericht.length === 0);
+  w = wereld(); w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, FM('AI - Personeels-Wachter', 'ExKOlDQ012gyJRuB', 'Hartslag stempel', 991))];
+  w.runs.ExKOlDQ012gyJRuB = [{ id: 992, status: 'error', startedAt: new Date(w.t + 10 * MIN).toISOString() }];
+  d = w.dienst(); await d.tik(); await loop(w, d, 7 * 60);
+  const boxVoor = w.box.length; w.rijen.push(rij(2, w.t, FM('AI - Personeels-Wachter', 'ExKOlDQ012gyJRuB', 'Start run', 993))); await loop(w, d, 20);
+  toets('21k2 stond al in de box (alleen de hartslag), daarna een echte fout → alsnog een bericht (Codex ronde 2)', boxVoor === 1 && w.bericht.length === 1);
+  w = wereld(); w.staat = { watermerk: 0 }; w.rijen = [rij(1, w.t, FM('AI - Agenda-Wachter', '2sGqWO46keLSzNQw', 'k', 985))];
+  let faal = true; const b0 = w.io.bericht; w.io.bericht = async function (t, s) { if (faal) return false; return b0(t, s); };
+  d = w.dienst(); await d.tik(); await loop(w, d, 5 * 60 + 15);
+  toets('21l bericht komt niet weg → na een uur in de box, en blijft proberen', w.box.filter(function (b) { return /bericht kwam niet weg/.test(b); }).length === 1 && !w.staat.volg['w:2sGqWO46keLSzNQw'].gemeld);
+  faal = false; await loop(w, d, 5);
+  toets('21m lukt het weer, dan alsnog één bericht', w.bericht.length === 1 && w.box.filter(function (b) { return /nog niet hersteld/.test(b); }).length === 1);
+  toets('21n hartslag na een geslaagde ronde, hooguit elk kwartier', w.hs > 10 && w.hs < 30);
+  w = wereld({ inhaal: { 997: { status: 'ingehaald', op: '2026-11-21T09:30:00Z' } } }); w.staat = { watermerk: 0 };
+  w.rijen = [rij(1, w.t, FM('AI - WhatsApp Nachtextractie', 'DVUqVkEIt8rKPR7L', 'knoop A', 996)), rij(2, w.t + MIN, FM('AI - WhatsApp Nachtextractie', 'DVUqVkEIt8rKPR7L', 'knoop B', 997))];
+  d = w.dienst(); await d.tik(); await loop(w, d, 45);
+  toets('21q ingehaald bewijst alleen die ene run: alleen zijn kaart dicht (Codex ronde 5)', w.af.length === 1 && /knoop B/.test(w.af[0]));
+  // MailMan bewaart alleen mislukte runs: elk uur een alarm → na zijn geduld één bericht; hield het op, dan niets (Codex ronde 3)
+  for (const stopt of [false, true]) {
+    w = wereld(); w.staat = { watermerk: 0 }; const fouten = []; const w1 = w;
+    w.io.afloop = async function () { return { alleen_fouten: true, runs: fouten.filter(function (r) { return Date.parse(r.startedAt) <= w1.t; }).slice(-10) }; };
+    d = w.dienst();
+    for (let i = 0; i < 6 * 60; i += 5) {
+      if (i % 15 === 0 && !(stopt && i > 60)) fouten.push({ id: 5000 + i, status: 'error', startedAt: new Date(w.t).toISOString() });
+      if (i % 65 === 0 && !(stopt && i > 60)) w.rijen.push(rij(50 + i, w.t, FM('AI - MailMan', 'a2uQmFJuV38kcwMJ', 'k', 5000 + i)));
+      await d.tik(); w.t += 5 * MIN;
+    }
+    toets('21p MailMan ' + (stopt ? 'hield op met falen → niets' : 'faalt uren door → één bericht'), stopt ? w.bericht.length === 0 && Object.keys(w.staat.volg).length === 0 : w.bericht.length === 1);
+  }
+  w = wereld(); w.staat = { watermerk: 0 }; w.bufferFout = true; d = w.dienst(); await d.tik();
+  d.opvang({ bron: 'foutmelder', klasse: 'dringend', tekst: FM('AI - Research-scout', 'OcLEvP7xgEd9khA3', 'k', 986), sleutel: '20:a:0', id: 'b9' });
+  await loop(w, d, 50 * 60);
+  toets('21o Codex MOET 1: zonder kaart en zonder bewijs na 48 u → box, niet stil weg', w.box.filter(function (b) { return /nog niet hersteld: AI - Research-scout/.test(b); }).length === 1);
   console.log(ok + ' goed, ' + fout + ' fout');
   process.exit(fout ? 1 : 0);
 })();

@@ -6337,6 +6337,19 @@ async function bewijs(o) {
         toets('23 wv589: bron dagsamenvatting -> 200 archief zonder seintje; zelfde sleutel dubbel', rDs.status === 200 && rDs.j.ok === true && rDs.j.soort === 'archief' && rDs.j.seintje === false
           && rDs2.status === 200 && rDs2.j.dubbel === true && rDs2.j.id === rDs.j.id, JSON.stringify([rDs.status, rDs.j, rDs2.j]));
       }
+      // wv4948: een storingsbericht gaat naar de storingsdienst en niet het gesprek in; neemt die het niet aan (null), dan gewoon het gesprek
+      {
+        const gezien = [], logMk = path.join(LOGDIR, 'machinekamer.jsonl');
+        const regels = () => fs.existsSync(logMk) ? fs.readFileSync(logMk, 'utf8') : '';
+        ctx.storingOpvang = (d) => { gezien.push(d); return d.bron === 'foutmelder' && !/nietgezond/.test(d.tekst) ? { id: 'ab'.repeat(8), dubbel: false } : null; };
+        const s1 = await bq('/bericht', B({ bron: 'foutmelder', kanaal: 'machinekamer', klasse: 'dringend', soort: undefined, tekst: 'Workflow mislukt wv4948a', sleutel: 'wv4948-1' }));
+        const s2 = await bq('/bericht', B({ bron: 'stiltewachter', kanaal: 'machinekamer', klasse: 'dringend', soort: undefined, tekst: 'Workflow mislukt wv4948b nietgezond', sleutel: 'wv4948-2' }));
+        const s3 = await bq('/bericht', B({ bron: 'storing', kanaal: 'machinekamer', klasse: 'normaal', soort: undefined, tekst: 'Er ging iets mis dat je vandaag kunt merken. wv4948c', sleutel: 'wv4948-3' }));
+        delete ctx.storingOpvang;
+        toets('23 wv4948: opgevangen storing -> 200 met id, geen seintje, niet in het gesprek', s1.status === 200 && s1.j.ok === true && s1.j.id === 'ab'.repeat(8) && s1.j.opgevangen === true && s1.j.seintje === false && !/wv4948a/.test(regels()) && gezien[0].sleutel === 'wv4948-1', JSON.stringify([s1, gezien[0]]));
+        toets('23 wv4948: niet opgevangen -> gewoon in het gesprek', s2.status === 200 && !s2.j.opgevangen && /wv4948b/.test(regels()), JSON.stringify(s2));
+        toets('23 wv4948: het ene bericht van de storingsdienst -> dag, met seintje', s3.status === 200 && s3.j.soort === 'dag' && s3.j.seintje === true && /wv4948c/.test(regels()), JSON.stringify(s3));
+      }
       r = await bq('/bericht', B({ tekst: 'x'.repeat(60001) }));
       toets('23 tekst > 60.000 -> 413 terugval', r.status === 413 && r.j.terugval === true, JSON.stringify(r.j));
       // wv452 (Fable KAN 3): bron actielijst leegt het geheugen van Vandaag (de rijen staan al open); een andere bron niet

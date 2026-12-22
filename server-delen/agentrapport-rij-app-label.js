@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, homeyWachtNeem
+  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
 // ── wv3316 (OVIS Code fase 3, bouwplan § 5d.4): een agentrapport van een rij met app-label landt in het app-gesprek ──
 // Alleen bron agentrapport in kanaal machinekamer met een agent_job uit het agentregister waarvan het label bij precies één app uit het
 // register past (code-apps.js appVanAgentLabel; geen of twee treffers = machinekamer). Een rapport met een VRAAG AAN DAVID blijft in de
@@ -108,6 +108,16 @@ async function berichtNieuw(res, d) {
   const al0 = dubbelVan(nu);
   if (al0) return stuurDubbel(al0);
   const id = crypto.randomBytes(8).toString('hex'), t = new Date(nu).toISOString();
+  // wv4948 (David 22-12-2026: foutmeldingen in het gesprek "werken erg verstorend"): een storingsbericht van n8n gaat naar de storingsdienst
+  // (tab Meldingen + opvolging) en niet het gesprek in. De afzender krijgt een gewoon 200 met id. Neemt de dienst hem niet aan (uit, niet
+  // gezond, niet op schijf te zetten), dan gaat het bericht hieronder door zoals altijd: een alarm verdwijnt nooit.
+  if (typeof S.storingOpvang === 'function') {
+    const op = S.storingOpvang({ bron: bron, klasse: klasse, tekst: tekst, sleutel: d.sleutel, id: id });
+    if (op) {
+      res._log = { bericht: op.id, opgevangen: bron, dubbel: op.dubbel || undefined };
+      return berichtStuur(res, 200, { ok: true, id: op.id, dubbel: op.dubbel || undefined, push: { gewenst: false, gestart: false }, uitgesteld: null, app_actief: berichtAppActief(), soort: 'archief', seintje: false, opgevangen: true });
+    }
+  }
   // Vraag eerst (anders staat er een bericht in de app waarvan de knoppen niet werken); dan het log; lukt dat niet, de vraag weg.
   // wv3931: ook bij knoppen:false (vroeger de schaduwfase) staan de knoppen in de app; de wissel naar Telegram is weg.
   // wv315: bij een agendaknop geen vraagregistratie, ook niet als de tekst een VRAAG AAN DAVID-regel heeft (de knop is ✅/❌)

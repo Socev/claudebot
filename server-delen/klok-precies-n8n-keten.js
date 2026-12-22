@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog, spawn } = S;
+  const { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): nu, rol
 // ── per klok: precies de n8n-keten (gelezen 5-12-2026 in de live workflows) ──
 async function podKlokQuotum(tick) {
@@ -224,8 +224,12 @@ async function hartslagAlarmTik() {
 if (SERVER_ECHT === true) { setTimeout(function () { hartslagAlarmTik(); }, 300000).unref(); setInterval(function () { hartslagAlarmTik(); }, 15 * 60000).unref(); }
 // wv3712 (21-11-2026, besluit nr 453 / 3C153 stap 1): storingsdienst. Elke 5 min (echte pod, rol primair, noodrem STORINGSDIENST=0):
 // nieuwe alarmen van de Foutmelder/Stiltewachter uit ochtend_buffer → na 15 min een klein onderzoek (Sonnet zonder gereedschap, feiten
-// door de pod verzameld, geen vrije fouttekst) → drie regels op de kaart in Meldingen en als bericht (bericht.py), opgelost alleen met
-// bewijs, Voor jou alleen als David iets mist of moet doen. Logica in storingsdienst.js; staat in klokken/storingsdienst.json.
+// door de pod verzameld, geen vrije fouttekst) → drie regels op de kaart in Meldingen, opgelost alleen met bewijs, Voor jou alleen als
+// David iets moet doen. wv4948 (22-12-2026): storingsberichten komen niet meer in het gesprek (opvang, aangeroepen door berichtNieuw);
+// de dienst volgt elke storing tot hij hersteld is en stuurt alleen één bericht (bron storing) als het zijn dag raakt en niet vanzelf
+// overging. Hartslag 'storingsdienst' na elke geslaagde ronde; de hartslag-wacht hierboven zet een box-rij als die uitblijft.
+// Logica in storingsdienst.js; staat in klokken/storingsdienst.json. Noodrem opvang: STORING_OPVANG=0 of het bestand
+// klokken/storing-opvang-uit (dan staan de meldingen weer gewoon in het gesprek).
 /* heartbeat-moment:begin */
 // wv3686 (21-11-2026, besluit nr 355 = 3C55 stap 1): herinneringen op Davids moment. Logica in heartbeat-moment.js (puur, met toets
 // test/heartbeat-moment.sh). Elk besluit 'sturen' komt als één metaregel (geen tekst) in klokken/heartbeat-moment.jsonl: daaruit
@@ -261,6 +265,14 @@ const storingsdienst = (function () {
     return require(p).maak({
       nu: function () { return Date.now(); },
       uit: function () { return process.env.STORINGSDIENST === '0'; },
+      opvangUit: function () { return process.env.STORING_OPVANG === '0' || fs.existsSync(path.join(KLOKKEN_DIR, 'storing-opvang-uit')); },
+      hartslag: function (n) { return appSbRpc('mk_hartslag_stempel', { p_component: 'storingsdienst', p_gemeten_rijen: n, p_bevindingen: 0 }, 10000); },
+      // wv4948: een alarm dat n8n niet in ochtend_buffer zette (stilte overdag, een meelezer) alsnog, zodat de tab Meldingen klopt
+      bufferZet: async function (bron, tekst) {
+        const r = await appN8nZend('POST', '/data-tables/' + APP_MELD_TABEL + '/rows', { data: [{ bron: bron, datum: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }), tekst: tekst }], returnType: 'count' });
+        appStaat.meld = null;
+        return r;
+      },
       leesStaat: function () {
         try { return JSON.parse(fs.readFileSync(STORINGSDIENST_PAD, 'utf8')); }
         catch (e) { if (e && e.code === 'ENOENT') return {}; throw e; }   // onleesbaar: niet leeg beginnen (watermerk weg = alles opnieuw)
@@ -290,6 +302,12 @@ const storingsdienst = (function () {
           const [runs, wf] = await Promise.all([
             appN8n('/executions?workflowId=' + encodeURIComponent(a.workflow_id) + '&limit=10').catch(function () { return null; }),
             appN8n('/workflows/' + encodeURIComponent(a.workflow_id)).catch(function () { return null; })]);
+          if (!runs || !Array.isArray(runs.data) || !wf) h.leesfout = true;   // wv4948: niet te lezen is geen "niet gedraaid"
+          const comp = (require(p).LEZERS[a.workflow_id] || {}).hartslag;
+          if (comp) {
+            try { const hs = (await appSbRpc('mk_hartslag_stand', {}, 10000) || []).find(function (x) { return x && x.component === comp; }); h.hartslag = hs && hs.laatste_ronde || null; }
+            catch (e) { h.leesfout = true; }
+          }
           h.runs = (Array.isArray(runs && runs.data) ? runs.data : []).map(function (x) { return { id: x.id, status: x.status, startedAt: x.startedAt, mode: x.mode, retryOf: x.retryOf || null }; });
           if (wf) {
             h.beschrijving = wf.description || null;
@@ -353,23 +371,18 @@ const storingsdienst = (function () {
       },
       voorJou: async function (kaart) { const r = await appSbRpc('mk_voor_jou_zet', { p: kaart }); appStaat.vjCache = null; if (!r || !r.sleutel) throw new Error('Voor jou-kaart niet gezet'); return r; },
       box: function (t) { return ovisBoxRij(t); },
-      bericht: function (tekst, sleutel) {
-        return new Promise(function (klaar, faal) {
-          let k;
-          try { k = spawn('python3', [process.env.STORINGSDIENST_BERICHT || '/opt/data/mk-scripts/bericht.py', '--klasse', 'normaal', '--sleutel', sleutel, '-'], { stdio: ['pipe', 'ignore', 'ignore'], env: process.env }); }
-          catch (e) { return faal(e); }
-          const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} }, 60000);
-          k.on('error', function (e) { clearTimeout(tm); faal(e); });
-          k.on('close', function (code) { clearTimeout(tm); code === 0 ? klaar(true) : faal(new Error('bericht.py exit ' + code)); });
-          k.stdin.on('error', function () {});
-          k.stdin.end(tekst);
-        });
-      },
+      // wv4948: het ene bericht dat David over een storing krijgt (kanaal machinekamer, soort dag = seintje); true = staat in de app
+      bericht: function (tekst, sleutel) { return podKlokBericht({ kanaal: 'machinekamer', bron: 'storing', klasse: 'normaal', tekst: tekst, sleutel: sleutel }, false); },
       log: function (r) { schrijfLog(S.nu() + ' ' + r); },
     });
   } catch (e) { logError('storingsdienst', e); return null; }
 })();
 function storingsdienstVoorKaart(kaart, rij) { try { return storingsdienst ? storingsdienst.voorKaart(kaart, rij) : null; } catch (e) { return null; } }
+// wv4948: voor berichtNieuw: { id, dubbel } = de storingsdienst heeft dit storingsbericht vastgelegd, null = gewoon in het gesprek zetten
+function storingOpvang(d) {
+  try { if (!storingsdienst || SERVER_ECHT !== true || !rolPrimair()) return null; return storingsdienst.opvang(d); }
+  catch (e) { logError('storing-opvang', e); return null; }
+}
 function storingsdienstInfo() { if (!storingsdienst) return { module: false }; try { return storingsdienst.health(); } catch (e) { return { fout: true }; } }
 async function storingsdienstTik() {
   if (!storingsdienst || SERVER_ECHT !== true || storingsdienstBezig) return;
@@ -435,5 +448,5 @@ async function meldOpnieuwTik() {
 }
 if (meldOpnieuw && SERVER_ECHT === true) setInterval(function () { meldOpnieuwTik(); }, 60000).unref();
 function meldOpnieuwInfo() { if (!meldOpnieuw) return { module: false }; try { return meldOpnieuw.health(); } catch (e) { return { fout: true }; } }
-  return { PODKLOK_DOE, hartslagAlarmInfo, hbMomentStand, heartbeatMoment, meldOpnieuw, meldOpnieuwInfo, storingsdienst, storingsdienstInfo, storingsdienstVoorKaart };
+  return { PODKLOK_DOE, hartslagAlarmInfo, hbMomentStand, heartbeatMoment, meldOpnieuw, meldOpnieuwInfo, storingOpvang, storingsdienst, storingsdienstInfo, storingsdienstVoorKaart };
 };

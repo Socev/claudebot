@@ -201,7 +201,7 @@ const POD = [
   { id: 'hartslag-alarm', klokken: ['server-delen/klok-precies-n8n-keten.js:hartslagAlarmTik'], naam: 'Hartslag-alarm (gemiste rondes)', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 15 min (eerste na 5 min)",
     model: 'geen', hartslag: [], uitkomst: "melding bij een gemiste hartslag", bron: "server-delen/klok-precies-n8n-keten.js hartslagAlarmTik" },
   { id: 'storingsdienst', klokken: ['server-delen/klok-precies-n8n-keten.js:storingsdienstTik'], naam: 'Storingsdienst', soort: 'wachter', trigger: 'pod-tijdklok', rooster: "elke 5 min (eerste na 4 min)",
-    model: 'geen', hartslag: [], uitkomst: "storing opgepakt; melding machinekamer", bron: "server-delen/klok-precies-n8n-keten.js storingsdienstTik" },
+    model: 'geen', hartslag: ['storingsdienst'], uitkomst: "storing op de kaart in Meldingen en gevolgd; één bericht (machinekamer) alleen als zijn dag geraakt wordt", bron: "server-delen/klok-precies-n8n-keten.js storingsdienstTik" },
   { id: 'meld-opnieuw', klokken: ['server-delen/klok-precies-n8n-keten.js:meldOpnieuwTik'], naam: 'Melding opnieuw (open meldingen nalopen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke minuut",
     model: 'geen', hartslag: [], uitkomst: "open melding opnieuw aangeboden", bron: "server-delen/klok-precies-n8n-keten.js meldOpnieuwTik" },
   { id: 'concept-leer', klokken: ['server-delen/leren-davids-aanpassingen-vervangen.js:toLocaleString'], naam: 'Leren van Davids aanpassingen (mailconcepten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elk uur 07–22 (rol primair)",

@@ -21,6 +21,8 @@ const ids = Object.keys(G.GEVOLG);
 const mis = ids.filter(function (id) { return !/^hartslag-/.test(id) && wk.indexOf('"' + id + '"') < 0; });
 toets('1a elke sleutel staat in werkers.js of is een hartslag-stroom' + (mis.length ? ' (mist: ' + mis.join(', ') + ')' : ''), mis.length === 0);
 toets('1b inhaal geldig, zin <= 140 tekens, raakt_dag boolean', ids.every(function (id) { const r = G.GEVOLG[id]; return ['vanzelf', 'hoeft-niet', 'nodig'].indexOf(r.inhaal) >= 0 && r.gevolg.length <= 140 && typeof r.raakt_dag === 'boolean'; }));
+toets('1d wv4948: geduld_uur 1–24, doe is een korte zin, los alleen bij inhaal nodig', ids.every(function (id) { const r = G.GEVOLG[id]; return (r.geduld_uur === undefined || (r.geduld_uur >= 1 && r.geduld_uur <= 24)) && (r.doe === undefined || (r.doe.length <= 120 && /\.$/.test(r.doe))) && (!r.los || r.inhaal === 'nodig'); }));
+toets('1e wv4948: knoopnaam van een meelezer-alarm gelijk in dienst en tab', fs.readFileSync(path.join(HIER, 'server.js'), 'utf8').indexOf("const APP_LEZER_KNOOP = '" + require(path.join(HIER, 'storingsdienst.js')).LEZER_KNOOP + "'") > 0);
 toets('1c ZELFHERSTEL-workflows staan op vanzelf', Object.keys(require(path.join(HIER, 'storingsdienst.js')).ZELFHERSTEL).every(function (id) { return G.GEVOLG[id] && G.GEVOLG[id].inhaal === 'vanzelf'; }));
 // 2 server-blok in een zandbak
 const src = require(path.join(HIER, 'test', 'server-bron.js')).plat(HIER);

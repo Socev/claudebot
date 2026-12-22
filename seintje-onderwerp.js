@@ -18,7 +18,7 @@ const NAMEN_MS = 10 * 60 * 1000;
 const GROEP = {
   briefing: 'Ochtendbericht', actielijst: 'Ochtendbericht', agenda: 'Agenda', pakjes: 'Pakje', aankomst: 'Aankomst',
   heartbeat: 'Heartbeat', 'apps-avond': 'Uit je Apps', nieuwsbrief: 'Nieuwsbrieven', 'weer-avond': 'Weer', dienstwaarschuwer: 'Diensten',
-  stiltewachter: 'Storing', 'stiltewachter-david': 'Storing', foutmelder: 'Storing', agentrapport: 'Machinekamer', script: 'Machinekamer',
+  storing: 'Storing', stiltewachter: 'Storing', 'stiltewachter-david': 'Storing', foutmelder: 'Storing', agentrapport: 'Machinekamer', script: 'Machinekamer',
   doorgeefluik: 'Machinekamer', nachtwerk: 'Machinekamer', dagsamenvatting: 'Dagsamenvatting', vergaderbriefing: 'Vergadering',
   vastgoed: 'Vastgoed', parro: 'Parro', waarnemingzoeker: 'Waarneming', 'socev-spreekt': 'Socev', nmbrs: 'Personeel', 'facturen-boekstuk': 'Facturen', facturen: 'Facturen', intake: 'Intake', dossier: 'Dossier',
 };
@@ -143,6 +143,7 @@ const SJABLONEN = [
   ['beleggen-week', re('^beleggen: deze week\\b'), function () { return 'Beleggen: weekoverzicht'; }],
   ['stiltewachter', re('^aanvoer stil$'), function () { return 'Aanvoer stil'; }],
   ['stiltewachter-david', re('^aanvoer stil$'), function () { return 'Aanvoer stil'; }],
+  ['storing', re('^er ging(en)? (iets|\\d{1,2} dingen) mis\\b'), function () { return 'Storing die je kunt merken'; }],
   ['foutmelder', re('^workflow mislukt$'), function () { return 'Workflow mislukt'; }],
 ];
 
