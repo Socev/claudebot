@@ -240,7 +240,7 @@ function maak(io) {
     // wv4965: bericht-id en bijlagenamen van het eigen concept; bijlagen van de nieuwe versie; auto = zonder kaart
     const kolom = function (tabel, naam, soort) { if (!db.prepare('PRAGMA table_info(' + tabel + ')').all().some(function (k) { return k.name === naam; })) db.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + naam + ' ' + soort); };
     kolom('concept', 'bericht_id', 'TEXT'); kolom('concept', 'bijlage_namen', 'TEXT');
-    kolom('vervang', 'bijlagen', 'TEXT'); kolom('vervang', 'auto', 'INTEGER NOT NULL DEFAULT 0');
+    kolom('vervang', 'bijlagen', 'TEXT'); kolom('vervang', 'auto', 'INTEGER NOT NULL DEFAULT 0'); kolom('vervang', 'oud_bericht', 'TEXT');
     return db;
   }
   function str(x, n) { return typeof x === 'string' ? x.replace(/\r\n?/g, '\n').slice(0, n) : ''; }
@@ -477,7 +477,9 @@ function maak(io) {
     const k = await vervangKan(draad);
     if (!k.kan) return { ok: false, reden: k.reden };
     // een bijlage van de vorige versie mag niet stil wegvallen
-    if (k.bijlagen.length && !bl.lijst.length && body.bijlagen_weg !== true) return { ok: false, reden: 'bijlage_valt_weg', fout: k.bijlagen.join(', ') };
+    const nieuwNamen = new Set(bl.lijst.map(function (x) { return x.naam.toLowerCase(); }));
+    const mist = k.bijlagen.filter(function (x) { return !nieuwNamen.has(x.normalize('NFC').toLowerCase()); });
+    if (mist.length && body.bijlagen_weg !== true) return { ok: false, reden: 'bijlage_valt_weg', fout: mist.join(', ') };
     const loopt = open().prepare("SELECT 1 FROM vervang WHERE draad = ? AND status = 'bezig' AND gezet >= ?").get(String(draad), new Date(nu() - 5 * 60000).toISOString());
     if (loopt) return { ok: false, reden: 'loopt' };
     const direct = ruim('zonder-vraag') && k.zeker;
@@ -491,9 +493,9 @@ function maak(io) {
       fs.mkdirSync(bijlDir(sleutel), { recursive: true, mode: 0o700 });
       bl.lijst.forEach(function (x, i) { fs.writeFileSync(path.join(bijlDir(sleutel), i + '.bin'), x.buf, { mode: 0o600 }); });
     }
-    open().prepare("INSERT OR REPLACE INTO vervang (sleutel, draad, oud_id, verwacht_sha, body, gezet, status, bijlagen, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    open().prepare("INSERT OR REPLACE INTO vervang (sleutel, draad, oud_id, verwacht_sha, body, gezet, status, bijlagen, auto, oud_bericht) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(sleutel, String(draad), k.concept_id, sha(plat(k.rij.tekst)), JSON.stringify(vrij), new Date(nu()).toISOString(), direct ? 'bezig' : 'open',
-        JSON.stringify(bl.lijst.map(function (x) { return { naam: x.naam, bytes: x.bytes, sha: x.sha }; })), direct ? 1 : 0);
+        JSON.stringify(bl.lijst.map(function (x) { return { naam: x.naam, bytes: x.bytes, sha: x.sha }; })), direct ? 1 : 0, k.bericht_id);
     if (direct) {
       const status = await vervangVoer(sleutel), st = vervangStand(draad);
       const gelukt = status === 'vervangen' || status === 'vervangen_los';
@@ -551,6 +553,8 @@ function maak(io) {
     // de pod toetst vlak vóór het weghalen opnieuw (bewerkt intussen?), n8n daarna nog eens op het concept-id zelf
     const k = await vervangKan(v.draad);
     if (!k.kan || k.concept_id !== v.oud_id) return klaar('niet_weg', k.kan ? 'ander concept' : k.reden);
+    // Codex wv4965 MOET 2: het concept-id blijft bij vervangen gelijk; een oudere kaart geldt alleen voor precies de versie waarvoor hij gemaakt is
+    if (!v.oud_bericht || v.oud_bericht !== k.bericht_id) return klaar('niet_weg', 'het concept is intussen een andere versie');
     if (v.auto && !(ruim('zonder-vraag') && k.zeker)) return klaar('niet_weg', 'niet zeker onbewerkt');
     const metas = jsonLijst(v.bijlagen), bijl = [];
     if (metas.length && !ruim('bijlagen')) return klaar('uit', 'bijlagen staan uit');
@@ -577,6 +581,9 @@ function maak(io) {
     if (isObj(j) && (j.onzeker === true || j.hersteld === false)) return klaar('onzeker', 'n8n: ' + String(j.fout || '').slice(0, 120));
     // het oude staat terug met een nieuw bericht-id: opnieuw vastleggen, anders vraagt de volgende poging onnodig om de kaart
     if (isObj(j) && j.hersteld === true && /^[0-9a-f]{12,24}$/.test(String(j.bericht_id || ''))) open().prepare('UPDATE concept SET bericht_id = ? WHERE concept_id = ? AND bericht_id = ?').run(j.bericht_id, v.oud_id, k.bericht_id);
+    // Codex wv4965 MOET 3: alleen een uitdrukkelijk nee van vóór de Gmail-stap (400/401/404/409) of 'hersteld' betekent dat het oude er nog staat
+    const zekerNiet = a && ([400, 401, 404, 409].indexOf(a.status) >= 0 || (isObj(j) && j.ok === false && j.hersteld === true));
+    if (!zekerNiet && (!a || a.status !== 200 || !isObj(j) || j.ok !== true || typeof j.concept_id !== 'string')) return klaar('onzeker', 'n8n: ' + (a ? a.status : 'geen antwoord'));
     if (!a || a.status !== 200 || !isObj(j) || j.ok !== true || typeof j.concept_id !== 'string') return klaar('niet_weg', 'n8n: ' + (a ? a.status + ' ' + String(j && j.fout || '').slice(0, 80) : 'geen antwoord'));
     if ((Number(j.bijlagen) || 0) !== bijl.length) return klaar('onzeker', 'aantal bijlagen klopt niet');
     const zelfde = j.concept_id === v.oud_id, namen = metas.map(function (x) { return x.naam; });
