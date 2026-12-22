@@ -103,5 +103,7 @@ function appGmailBeheer(req, res, a, s, route, d) {
 }
 function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}) : { aan: false }; }
 // ── einde wv4900 ──
-  return { appGmailBeheer, appGmailExt, gmailExtInfo };
+// wv4944: ging deze factuur al uit Doktersmaten naar Exact? Alleen lezen, voor het factuurdetail; een fout = niets tonen.
+function gmailHandNaarExact(v) { try { return gmailRonde ? gmailRonde.handNaarExact(v) : null; } catch (e) { logError('gmail-ronde', e); return null; } }
+  return { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact };
 };

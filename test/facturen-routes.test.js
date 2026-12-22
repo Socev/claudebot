@@ -38,7 +38,7 @@ function opzet(o) {
       methode, pad: '/app/facturen' + (rest ? '/' + rest : ''), d: d || {}, rol: x.rol === undefined ? eig : x.rol, primair: x.primair === undefined ? true : x.primair, nu: x.nu || NU,
       versOk: () => t.vers.ok, versVerbruik: () => { t.vers.verbruikt++; t.vers.ok = false; },
       uploadNeem: (beurt, n) => { const b = t.klaar[beurt] && t.klaar[beurt][n]; if (!b) return null; return { naam: b.naam, bytes: b.bytes, weg: () => { delete t.klaar[beurt][n]; } }; },
-      bankluisPad: x.bankluisPad, sepaDoor: x.sepaDoor,
+      bankluisPad: x.bankluisPad, sepaDoor: x.sepaDoor, handNaarExact: x.handNaarExact,
     });
   };
   t.pm = () => {
@@ -2973,4 +2973,28 @@ test('wv3912 storno: teruggeboekte incasso → weer te betalen + signaal Terugge
   assert.equal(tel3.vanzelf_gezien, 1);
   assert.deepEqual(Object.values(t.fdb.db.prepare('SELECT status, afhandeling FROM signaal WHERE id = ?').get(sig[0].id)), ['afgehandeld', 'vanzelf_gezien']);
   assert.equal(t.n("SELECT count(*) AS n FROM signaal WHERE soort IN ('dubbel_betaald','teruggeboekt') AND facturen LIKE ?", ['%' + id + '%']), 1);
+});
+
+// ───────────────────────────── wv4944: al uit Doktersmaten naar Exact ─────────────────────────────
+test('wv4944: hand_exact in het detail bij Groenhouten (tekst per status), alleen David in zijn app; verandert niets; andere entiteit of status = niets', () => {
+  const t = opzet(), vraag = [];
+  const hit = (via) => (v) => { vraag.push(v); return { tijd: '2026-10-21T18:22:26.000Z', via: via || 'nummer' }; };
+  const f = gewoon(t);
+  t.fdb.db.prepare("UPDATE factuur SET betaalwijze = 'zelf', betaalspoor = 'te_betalen', bevestigd_op = aangemaakt_op, bevestigd_door = 'david (proef)' WHERE id = ?").run(f.id);
+  const zet = (st, ent) => t.fdb.db.prepare('UPDATE factuur SET status = ?, entiteit = ? WHERE id = ?').run(st, ent, f.id);
+  const det = (x) => t.call('GET', 'factuur/' + f.id, {}, x).j;
+  zet('concept_klaar', 'groenhouten');
+  const voor = JSON.stringify(t.fdb.db.prepare('SELECT * FROM factuur WHERE id = ?').get(f.id)), audit = t.n('SELECT count(*) n FROM audit'), op = t.n('SELECT count(*) n FROM opdracht');
+  const d = det({ handNaarExact: hit() });
+  assert.equal(d.hand_exact.tekst, 'Op 21 oktober al uit Doktersmaten naar Exact gestuurd (zelfde nummer en bedrag). Verstuur het concept in Gmail niet meer; gooi het weg.');
+  assert.equal(vraag[0].nummer, f.nummer); assert.equal(vraag[0].incl, f.incl); assert.match(vraag[0].shas[0], /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(t.fdb.db.prepare('SELECT * FROM factuur WHERE id = ?').get(f.id)), voor, 'factuur ongewijzigd');
+  assert.equal(t.n('SELECT count(*) n FROM audit'), audit); assert.equal(t.n('SELECT count(*) n FROM opdracht'), op);
+  assert.equal(det({ handNaarExact: () => null }).hand_exact, null, 'geen treffer');
+  assert.equal(det({}).hand_exact, null, 'zonder de ronde');
+  zet('verstuurd', 'groenhouten'); assert.match(det({ handNaarExact: hit('stuk') }).hand_exact.tekst, /hetzelfde bestand.*waarschijnlijk dubbel in Exact/);
+  zet('te_beoordelen', null); assert.match(det({ handNaarExact: hit() }).hand_exact.tekst, /Stuur hem niet nog eens/);
+  zet('te_beoordelen', 'tolgaarde'); assert.equal(det({ handNaarExact: hit() }).hand_exact, null, 'het adres is van Groenhouten');
+  zet('met_de_hand', 'groenhouten'); assert.equal(det({ handNaarExact: hit() }).hand_exact, null);
+  zet('concept_klaar', 'groenhouten'); const pm = det({ rol: t.pm(), handNaarExact: hit() }); assert.equal(pm.hand_exact, undefined, 'niet via /fac');
 });

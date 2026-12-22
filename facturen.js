@@ -430,7 +430,24 @@ function redenenVers(redenen, ip) {
     return [ip.reden];
   });
 }
-function detail(fdb, r, id, nu, nogBetalen) {
+/*
+ * wv4944: stuurde David deze factuur zelf al uit Doktersmaten naar Exact-inkoop (Groenhouten)? De koerier leest alleen Davids privé-Gmail (stap 0c), dus een
+ * concept uit Facturen kon dan dubbel gaan (gemeten 22-12-2026: één keer). naarExact komt van gmail-ronde.js: zelfde bestand of zelfde nummer én bedrag.
+ * Alleen tonen: geen status, geen opdracht, geen melding. → { op, via, tekst } | null
+ */
+const HAND_EXACT = ['te_beoordelen', 'in_wachtrij', 'wordt_verstuurd', 'concept_klaar', 'verstuurd'];
+function handExact(fdb, f, naarExact) {
+  if (typeof naarExact !== 'function' || !HAND_EXACT.includes(f.status) || (f.entiteit && f.entiteit !== 'groenhouten')) return null;
+  const shas = [f.document_id, f.ubl_document_id].filter(Boolean).map((d) => (fdb.db.prepare('SELECT sha256 FROM document WHERE id = ?').get(d) || {}).sha256).filter(Boolean);
+  const x = naarExact({ shas, nummer: f.nummer, incl: f.incl });
+  if (!x || !x.tijd) return null;
+  const dag = new Date(x.tijd).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'long' });
+  const zelfde = x.via === 'stuk' ? 'hetzelfde bestand' : 'zelfde nummer en bedrag';
+  const wat = f.status === 'verstuurd' ? 'Hij ging ook via Facturen en staat dus waarschijnlijk dubbel in Exact.'
+    : f.status === 'concept_klaar' ? 'Verstuur het concept in Gmail niet meer; gooi het weg.' : 'Stuur hem niet nog eens, anders staat hij dubbel in Exact.';
+  return { op: x.tijd, via: x.via, tekst: 'Op ' + dag + ' al uit Doktersmaten naar Exact gestuurd (' + zelfde + '). ' + wat };
+}
+function detail(fdb, r, id, nu, nogBetalen, naarExact) {
   const f = factuurOf404(fdb, r, id);
   const ctx = kernCtx(fdb, nu);
   const poort = poortVoor(fdb, f, ctx);
@@ -471,6 +488,7 @@ function detail(fdb, r, id, nu, nogBetalen) {
     vorige: f.status === 'te_beoordelen' ? vorigBedrag(fdb, r, f) : undefined,   // wv3915 (2C95 c): "vorige keer € x" of "eerste keer"
     // wv3899 (2C23): roosteroordeel van de factuurtoets (tabel roosteroordeel, gevuld na de bankronde); alleen de eigenaar in zijn app, nooit via /fac
     rooster: isEig(r) && r.ingang === 'app' ? roosterOordeel(fdb, f.id) : undefined,
+    hand_exact: isEig(r) && r.ingang === 'app' ? handExact(fdb, f, naarExact) : undefined,   // wv4944
     afzender: isEig(r) ? afzenderVan(fdb, f) : undefined,   // wv1917: voor "Onthoud voor deze afzender"
     // wv1323: een feitkaart voor een rekening op deze factuur (alleen de eigenaar; de factuur moet nagebeld worden)
     feiten: ip.iban_nieuw && f.status === 'te_beoordelen' ? feitKaarten(fdb, r, nu).filter((k) => k.facturen.some((x) => x.id === f.id)) : [],
@@ -5237,7 +5255,7 @@ function maak(opties) {
         if (rest === '') return ok(overzicht(fdb, r, nu, v.nogBetalen));
         let m;
         if ((m = /^lijst\/([a-z]{3,12})$/.exec(rest))) return ok(lijst(fdb, r, m[1], nu));
-        if ((m = /^factuur\/([0-9a-f]{16})$/.exec(rest))) return ok(detail(fdb, r, m[1], nu, v.nogBetalen));
+        if ((m = /^factuur\/([0-9a-f]{16})$/.exec(rest))) return ok(detail(fdb, r, m[1], nu, v.nogBetalen, v.handNaarExact));
         if ((m = /^document\/([0-9a-f]{16})$/.exec(rest))) {
           if (v.primair === false) weiger(409, 'Facturen draait alleen op de primaire kant');   // inzage schrijft een auditrij
           return ok(document(fdb, r, m[1], { nu, teller, docPerUur }), 'document ' + m[1]);

@@ -29,6 +29,7 @@ function opzet(o) {
     bijlage: async function (b) {
       s.bijlageCalls++;
       if (s.luikStuk) throw new Error('lees-luik http 500');
+      if (s.stukFout && b.naam) return { json: { fout: 'tijdelijk' } };
       assert.strictEqual(b.account, 'doktersmaten');
       const l = s.stukken[b.id] || [];
       if (!b.naam) return { json: { bijlagen: l.map(function (x) { return { naam: x[0], mime: 'application/pdf' }; }) } };
@@ -430,4 +431,53 @@ test('geopende mail die nog niet gelezen is: de pod leest hem meteen; een stuk z
   // een stuk dat nog zonder 'bw' gelezen is wordt één keer opnieuw gelezen
   o.m._db().prepare("UPDATE bericht SET stukken = replace(stukken, ',\"bw\":\"\"', ''), lees_pogingen = 1 WHERE gmail_id = ?").run(id(1)); o.s.nu += 2 * 3600000; await o.m.tik();
   assert.match(o.m._db().prepare('SELECT stukken FROM bericht WHERE gmail_id = ?').get(id(1)).stukken, /"bw"/);
+});
+
+test('wv4944 handNaarExact: de eigen stukken van de doorsturing tellen; ander bedrag met zelfde nummer = geen treffer; verkoop telt niet', async function () {
+  const o = opzet(), sha = function (t) { return crypto.createHash('sha256').update(Buffer.from('%PDF-1.4 ' + t)).digest('hex'); };
+  // de leverancier stuurde alleen Word (staat dus niet in de ronde); David hing zelf een pdf aan de doorsturing
+  o.s.uit(2, id(1), 'inkoop', 'Fwd: Waarneming', 20); o.s.stukken[id(2)] = [['zelf.pdf', PDF_IN]];
+  o.s.uit(3, id(5), 'verkoop', 'Fwd: nota', 18); o.s.stukken[id(3)] = [['nota.pdf', PDF_IN.replace('0815', '0444')]];
+  o.s.uit(4, id(6), 'inkoop', 'Fwd: heel oud', 15 * 24); o.s.stukken[id(4)] = [['oud.pdf', PDF_IN.replace('0815', '0333')]];
+  o.s.uit(5, id(7), 'inkoop', 'Fwd: datumnummer', 3); o.s.stukken[id(5)] = [['d.pdf', PDF_IN.replace('LV-2026-0815', '20261220')]];
+  assert.strictEqual(o.m.handNaarExact({ shas: [], nummer: 'LV-2026-0815', incl: 12100 }), null, 'nog niet gelezen = niets');
+  await o.lees();
+  const t = function (nummer, incl, shas) { return o.m.handNaarExact({ shas: shas || [], nummer, incl }); };
+  assert.deepStrictEqual(t('LV-2026-0815', 12100), { tijd: uur(20), via: 'nummer' });
+  assert.deepStrictEqual(t('lv 2026 0815', 12100), { tijd: uur(20), via: 'nummer' }, 'schrijfwijze van het nummer');
+  assert.deepStrictEqual(t('20261220', 12100), { tijd: uur(3), via: 'nummer' }, 'een nummer dat op een datum lijkt telt samen met het bedrag');
+  assert.deepStrictEqual(t(null, null, [sha(PDF_IN)]), { tijd: uur(20), via: 'stuk' });
+  assert.strictEqual(t('LV-2026-0815', 12101), null, 'ander bedrag, zelfde nummer');
+  assert.strictEqual(t('LV-2026-0815', -12100), null, 'creditnota');
+  assert.strictEqual(t('LV-2026-0815', null), null, 'bedrag onbekend');
+  assert.strictEqual(t('LV-2026-0816', 12100), null, 'ander nummer, zelfde bedrag');
+  assert.strictEqual(t(null, 12100), null); assert.strictEqual(t('', 12100, ['x', null]), null);
+  assert.strictEqual(t('LV-2026-0444', 12100), null, 'verkoop');
+  assert.strictEqual(t('LV-2026-0333', 12100), null, 'ouder dan 14 dagen: niet gelezen');
+  const n = o.s.bijlageCalls; await o.m.tik(); assert.strictEqual(o.s.bijlageCalls, n, 'elke doorsturing één keer gelezen');
+  assert.strictEqual(o.s.calls.length, 0, 'niets verstuurd');
+});
+
+test('wv4944: luikstoring bij een doorsturing = geen treffer, een uur wachten, daarna alsnog; een databank van vóór wv4944 krijgt de kolommen', async function () {
+  const o = opzet();
+  o.s.uit(2, id(1), 'inkoop', 'Fwd: Factuur', 20); o.s.stukken[id(2)] = [['a.pdf', PDF_IN]];
+  o.s.luikStuk = true; await o.m.tik();
+  assert.strictEqual(o.m.handNaarExact({ shas: [], nummer: 'LV-2026-0815', incl: 12100 }), null);
+  const n = o.s.bijlageCalls; await o.m.tik(); assert.strictEqual(o.s.bijlageCalls, n, 'binnen het uur niet opnieuw');
+  o.s.luikStuk = false; o.s.nu += 61 * 60000; await o.m.tik();
+  assert.ok(o.m.handNaarExact({ shas: [], nummer: 'LV-2026-0815', incl: 12100 }));
+  // het luik geeft de lijst wel, het stuk zelf niet: niet als gelezen bewaren, een uur later opnieuw; na de laatste poging klaar
+  const p = opzet(), hit = function () { return p.m.handNaarExact({ shas: [], nummer: 'LV-2026-0815', incl: 12100 }); };
+  p.s.uit(2, id(1), 'inkoop', 'Fwd: Factuur', 20); p.s.stukken[id(2)] = [['a.pdf', PDF_IN]]; p.s.stukFout = true;
+  await p.m.tik(); assert.strictEqual(hit(), null); assert.strictEqual(p.m._db().prepare('SELECT stukken s FROM door').get().s, null);
+  p.s.stukFout = false; p.s.nu += 61 * 60000; await p.m.tik(); assert.ok(hit());
+  const q = opzet(); q.s.uit(2, id(1), 'inkoop', 'Fwd: Factuur', 20); q.s.stukken[id(2)] = [['a.pdf', PDF_IN]]; q.s.stukFout = true;
+  for (let i = 0; i < 10; i++) { await q.m.tik(); q.s.nu += 61 * 60000; }
+  assert.deepStrictEqual(Object.assign({}, q.m._db().prepare('SELECT lees_pogingen n, stukken IS NOT NULL k FROM door').get()), { n: 8, k: 1 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronde-')), oud = new DatabaseSync(path.join(dir, 'ronde.sqlite'));
+  oud.exec("CREATE TABLE door (gmail_id TEXT PRIMARY KEY, draad TEXT NOT NULL, tijd TEXT NOT NULL, doel TEXT NOT NULL, onderwerp TEXT, afzender TEXT, voor TEXT, bron TEXT NOT NULL); INSERT INTO door VALUES ('" + id(9) + "', '" + id(9) + "', '" + uur(5) + "', 'inkoop', 'x', NULL, NULL, 'set')");
+  oud.close();
+  const m = R.maak({ dir, nu: function () { return T0; }, io: {} });
+  assert.strictEqual(m.handNaarExact({ shas: [], nummer: 'LV-2026-0815', incl: 12100 }), null);
+  assert.strictEqual(m._db().prepare('SELECT lees_pogingen n, stukken s FROM door').get().n, 0);
 });

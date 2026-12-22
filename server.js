@@ -5865,6 +5865,7 @@ async function appFacturen(req, res, a, s, d, route) {
     uploadNeem: function (b, n) { return facturenUploadNeem(a, b, n); }, bankluisPad: FACTUREN_BANKLUIS, pdfTekst: facturenPdfTekst,   // wv2958
     sepaDoor: typeof sdModus === 'function' ? sdModus() : null,   // wv2465
     nogBetalen: typeof nbModus === 'function' && nbAan() ? nbModus() : null,   // wv3369: alleen 'auto' maakt een rij
+    handNaarExact: typeof gmailHandNaarExact === 'function' ? gmailHandNaarExact : null,   // wv4944
     ocrTekst: ocrTekst, modelKandidaat: modelKandidaat });   // wv3701, wv3738
   if (req.method === 'GET' && pad.indexOf('/app/facturen/document/') !== 0 && r.status === 200) res._app.stil = true;
   if (req.method !== 'GET' && r.status === 200) facturenKaartPlan(3000);   // wv1705: verzamelkaart bijwerken (bevestigen, terugdraaien, upload)
@@ -8682,7 +8683,7 @@ const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, 
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
 const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailOpdracht, intakeProces, logError, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
-const { appGmailBeheer, appGmailExt, gmailExtInfo } = gmailExtensieDeel;
+const { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),
 // Tibber read-only. Zonder homey.js werken uren en prijzen nog.

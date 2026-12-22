@@ -23,6 +23,10 @@
  * verlopen zet alles terug en de mail in de inbox. Alleen met 'labels' in het veld ruim van de registerrij. Hier gaan alleen sleutels rond; de labelnamen en
  * hun id's kent alleen de n8n-workflow. Er wordt nooit een label gemaakt en nooit iets verwijderd. Ontwerp + review: mk-scripts/wv4947.
  *
+ * WAT ER ECHT WEGGING (wv4944). Van elke doorsturing naar inkoop (hooguit DOOR_MS oud) leest de tik één keer de eigen pdf's (door.stukken): de mail waar hij bij
+ * hoort zegt dat niet zeker (21-12: de leverancier stuurde alleen Word, David hing zelf een pdf aan). handNaarExact() beantwoordt daarmee voor Facturen: ging deze
+ * factuur al uit Doktersmaten naar Exact? Alleen bij hetzelfde bestand (sha256) of hetzelfde nummer én bedrag; alleen tonen, het verandert niets.
+ *
  * PUUR: nummersIn, nummerInOnderwerp, stukKenmerken, doelVoor, koppelDoor, verwijstNaarBijlage, bedragenInTekst, betaaldUit.
  */
 const fs = require('fs');
@@ -37,7 +41,7 @@ const DAVID = ['d.schaap@gmail.com', 'dokterschaap@gmail.com'];
 const ONZE = ['doktersmaten@hapleusden.nl', 'doktersmaten@hpgroenhouten.nl', 'noreply@hapleusden.nl'];
 const ID_RE = /^[0-9a-f]{12,24}$/, HEX64 = /^[0-9a-f]{64}$/;
 const DAG = 86400000;
-const OOGST_MS = 13 * DAG, BEWAAR_MS = 400 * DAG, OUDER_MS = 14 * DAG, LIJST_MS = 60 * DAG, DISPUUT_MS = 120 * DAG;
+const OOGST_MS = 13 * DAG, BEWAAR_MS = 400 * DAG, OUDER_MS = 14 * DAG, DOOR_MS = 14 * DAG, LIJST_MS = 60 * DAG, DISPUUT_MS = 120 * DAG;
 const LEES_PER_TIK = 2, LEES_POGINGEN = 8, LEES_WACHT_MS = 60 * 60000, STUK_MAX = 8, STUK_BYTES = 8 * 1024 * 1024;
 const BEDENK_MS = 10 * 60000, DAG_MAX = 40, KLIK_MAX = 20, BEZIG_KWIJT_MS = 10 * 60000, STUUR_TOTAAL = 20 * 1024 * 1024;
 const LABEL_POGINGEN = 5, LABEL_WACHT_MS = 60000, LABEL_LAAT_MS = 15 * 60000, LABEL_TERUG_MS = 3 * DAG, LABEL_VERS_MS = 60000, LETOP_MS = 7 * DAG, HANDEL_DAG_MAX = 100;
@@ -265,6 +269,10 @@ function maak(o) {
       CREATE UNIQUE INDEX IF NOT EXISTS handeling_een ON handeling (gmail_id) WHERE status IN ('zetten','terug_zetten');
       CREATE INDEX IF NOT EXISTS handeling_verz ON handeling (verzending);`);
     if (!d.prepare('PRAGMA table_info(verzending)').all().some(function (k) { return k.name === 'gemeld'; })) d.exec('ALTER TABLE verzending ADD COLUMN gemeld TEXT');   // David zag dat deze niet (zeker) wegging
+    const dk = d.prepare('PRAGMA table_info(door)').all().map(function (k) { return k.name; });   // wv4944: de eigen stukken van een doorsturing
+    if (!dk.includes('stukken')) d.exec('ALTER TABLE door ADD COLUMN stukken TEXT');
+    if (!dk.includes('gelezen_tijd')) d.exec('ALTER TABLE door ADD COLUMN gelezen_tijd TEXT');
+    if (!dk.includes('lees_pogingen')) d.exec('ALTER TABLE door ADD COLUMN lees_pogingen INTEGER NOT NULL DEFAULT 0');
     db = d;
     return db;
   }
@@ -312,32 +320,38 @@ function maak(o) {
     } catch (e) { fout('gmail-ronde', e); }
     return uit;
   }
+  // De stukken van één mail uit Doktersmaten: lijst, dan elk stuk ophalen en lokaal lezen. Een fout van het luik gooit; een fout in één stuk staat bij dat stuk.
+  async function haalStukken(gmailId, onderwerp) {
+    const eigen = eigenKenmerken();
+    const l = await io.bijlage({ actie: 'mail_bijlage', id: gmailId, account: ACCOUNT });
+    if (!l || !l.json || !Array.isArray(l.json.bijlagen)) throw new Error('geen bijlagelijst');
+    const alle = l.json.bijlagen, uit = [], namen = new Set();
+    for (let i = 0; i < alle.length; i++) {
+      const naam = String(alle[i].naam || ''), mime = String(alle[i].mime || '').toLowerCase();
+      const soort = /\.pdf$/i.test(naam) || mime === 'application/pdf' ? 'pdf' : /\.xml$/i.test(naam) || /^(application|text)\/xml$/.test(mime) ? 'xml' : null;
+      if (!soort) continue;
+      const s = { naam: naam.slice(0, 200), mime: mime.slice(0, 80), soort };
+      uit.push(s);
+      // het luik kiest op naam: een tweede bijlage met dezelfde naam is zo niet te lezen en gaat dus nooit vanzelf mee
+      if (namen.has(naam) || uit.length > STUK_MAX) { s.fout = 'niet te lezen (dubbele naam of te veel stukken)'; continue; }
+      namen.add(naam);
+      const b = await io.bijlage({ actie: 'mail_bijlage', id: gmailId, account: ACCOUNT, naam });
+      if (!b || !b.bytes || !b.bytes.length) { s.fout = kort(b && b.json && b.json.fout || 'niet opgehaald', 80); continue; }
+      s.grootte = b.bytes.length; s.sha = sha(b.bytes); s.sha_b64 = sha(Buffer.from(b.bytes).toString('base64'));
+      if (b.bytes.length > STUK_BYTES) { s.fout = 'te groot'; continue; }
+      if (soort === 'xml') { try { const u = kern.leesUbl(b.bytes.toString('utf8')); if (u && (u.nummer || u.incl != null)) { s.factuur = true; s.nummer = u.nummer ? String(u.nummer).slice(0, 40) : null; s.incl = Number.isSafeInteger(u.incl) ? u.incl : null; } } catch (e) { /* geen e-factuur */ } continue; }
+      if (b.bytes.subarray(0, 1024).indexOf('%PDF-') < 0) { s.fout = 'geen pdf'; continue; }
+      const t = await io.tekst(b.bytes);
+      if (!t || typeof t.tekst !== 'string') { s.fout = 'tekst niet te lezen'; continue; }
+      Object.assign(s, stukKenmerken(t.tekst, eigen, onderwerp), t.ocr ? { ocr: true } : {}, { bw: betaalwijs(t.tekst) });
+    }
+    return uit;
+  }
   async function leesBericht(r) {
-    const d = open(), eigen = eigenKenmerken();
+    const d = open();
     d.prepare('UPDATE bericht SET lees_pogingen = lees_pogingen + 1 WHERE gmail_id = ?').run(r.gmail_id);
     try {
-      const l = await io.bijlage({ actie: 'mail_bijlage', id: r.gmail_id, account: ACCOUNT });
-      if (!l || !l.json || !Array.isArray(l.json.bijlagen)) throw new Error('geen bijlagelijst');
-      const alle = l.json.bijlagen, uit = [], namen = new Set();
-      for (let i = 0; i < alle.length; i++) {
-        const naam = String(alle[i].naam || ''), mime = String(alle[i].mime || '').toLowerCase();
-        const soort = /\.pdf$/i.test(naam) || mime === 'application/pdf' ? 'pdf' : /\.xml$/i.test(naam) || /^(application|text)\/xml$/.test(mime) ? 'xml' : null;
-        if (!soort) continue;
-        const s = { naam: naam.slice(0, 200), mime: mime.slice(0, 80), soort };
-        uit.push(s);
-        // het luik kiest op naam: een tweede bijlage met dezelfde naam is zo niet te lezen en gaat dus nooit vanzelf mee
-        if (namen.has(naam) || uit.length > STUK_MAX) { s.fout = 'niet te lezen (dubbele naam of te veel stukken)'; continue; }
-        namen.add(naam);
-        const b = await io.bijlage({ actie: 'mail_bijlage', id: r.gmail_id, account: ACCOUNT, naam });
-        if (!b || !b.bytes || !b.bytes.length) { s.fout = kort(b && b.json && b.json.fout || 'niet opgehaald', 80); continue; }
-        s.grootte = b.bytes.length; s.sha = sha(b.bytes); s.sha_b64 = sha(Buffer.from(b.bytes).toString('base64'));
-        if (b.bytes.length > STUK_BYTES) { s.fout = 'te groot'; continue; }
-        if (soort === 'xml') { try { const u = kern.leesUbl(b.bytes.toString('utf8')); if (u && (u.nummer || u.incl != null)) { s.factuur = true; s.nummer = u.nummer ? String(u.nummer).slice(0, 40) : null; s.incl = Number.isSafeInteger(u.incl) ? u.incl : null; } } catch (e) { /* geen e-factuur */ } continue; }
-        if (b.bytes.subarray(0, 1024).indexOf('%PDF-') < 0) { s.fout = 'geen pdf'; continue; }
-        const t = await io.tekst(b.bytes);
-        if (!t || typeof t.tekst !== 'string') { s.fout = 'tekst niet te lezen'; continue; }
-        Object.assign(s, stukKenmerken(t.tekst, eigen, r.onderwerp), t.ocr ? { ocr: true } : {}, { bw: betaalwijs(t.tekst) });
-      }
+      const uit = await haalStukken(r.gmail_id, r.onderwerp);
       d.prepare('UPDATE bericht SET stukken = ?, gelezen_tijd = ?, lees_fout = NULL WHERE gmail_id = ?').run(JSON.stringify(uit), iso(), r.gmail_id);
       staat.luik = 'ok';
       return true;
@@ -347,6 +361,36 @@ function maak(o) {
       d.prepare('UPDATE bericht SET lees_fout = ?, gelezen_tijd = ? WHERE gmail_id = ?').run(t, iso(), r.gmail_id);   // stukken blijft leeg: over een uur opnieuw
       return false;
     }
+  }
+  // wv4944: wat er in een doorsturing naar inkoop echt meeging
+  function teLezenDoor() {
+    return open().prepare("SELECT * FROM door WHERE doel = 'inkoop' AND stukken IS NULL AND lees_pogingen < ? AND tijd >= ? AND (gelezen_tijd IS NULL OR gelezen_tijd < ?) ORDER BY tijd DESC")
+      .all(LEES_POGINGEN, iso(nu() - DOOR_MS), iso(nu() - LEES_WACHT_MS));
+  }
+  async function leesDoor(x) {
+    const d = open();
+    d.prepare('UPDATE door SET lees_pogingen = lees_pogingen + 1, gelezen_tijd = ? WHERE gmail_id = ?').run(iso(), x.gmail_id);
+    try {
+      const uit = await haalStukken(x.gmail_id, x.onderwerp);
+      // een stuk dat niet op te halen of te lezen was: over een uur opnieuw, pas bij de laatste poging bewaren wat er wel is (Codex MOET 1)
+      if (x.lees_pogingen + 1 < LEES_POGINGEN && uit.some(function (s) { return s.fout && (s.fout === 'tekst niet te lezen' || (!s.sha && !/dubbele naam/.test(s.fout))); })) return true;
+      d.prepare('UPDATE door SET stukken = ?, gelezen_tijd = ? WHERE gmail_id = ?').run(JSON.stringify(uit), iso(), x.gmail_id);
+      staat.luik = 'ok';
+      return true;
+    } catch (e) { staat.luik = kort(e && e.message || e, 120); staat.fout = iso(); return false; }   // over een uur opnieuw
+  }
+  /*
+   * wv4944: ging deze factuur al uit Doktersmaten naar Exact-inkoop? v = { shas: [sha256], nummer, incl (centen) } → { tijd, via: 'stuk'|'nummer' } (de
+   * laatste keer) of null. Zelfde bestand, of zelfde nummer én zelfde bedrag; alleen het nummer of alleen het bedrag telt nooit.
+   */
+  function handNaarExact(v) {
+    const shas = new Set((v && v.shas || []).filter(function (x) { return HEX64.test(String(x)); })), nr = kern.normNummer(v && v.nummer), incl = v && Number.isSafeInteger(v.incl) ? v.incl : null;
+    let uit = null;
+    for (const x of open().prepare("SELECT tijd, stukken FROM door WHERE doel = 'inkoop' AND stukken IS NOT NULL ORDER BY tijd DESC").all()) for (const s of lijst(x.stukken)) {
+      if (s.sha && shas.has(s.sha)) return { tijd: x.tijd, via: 'stuk' };
+      if (!uit && nr && nr.length >= 3 && incl != null && s.factuur && s.incl === incl && kern.normNummer(s.nummer) === nr) uit = { tijd: x.tijd, via: 'nummer' };
+    }
+    return uit;
   }
   function teLezen() {
     return open().prepare(`SELECT * FROM bericht WHERE stukken IS NULL AND lees_pogingen < ? AND ontvangen >= ? AND (gelezen_tijd IS NULL OR gelezen_tijd < ?)
@@ -896,7 +940,9 @@ function maak(o) {
       oogst();
       let n = 0;
       const te = teLezen();
-      for (const r of (te.length ? te : herLezen()).slice(0, LEES_PER_TIK)) { if (!(await leesBericht(r))) break; n++; }
+      const door = te.length ? [] : teLezenDoor();   // eerst de lijst voor David, dan wat er al wegging, dan pas opnieuw lezen
+      if (door.length) for (const x of door.slice(0, LEES_PER_TIK)) { if (!(await leesDoor(x))) break; n++; }
+      else for (const r of (te.length ? te : herLezen()).slice(0, LEES_PER_TIK)) { if (!(await leesBericht(r))) break; n++; }
       return { ok: true, gelezen: n };
     } catch (e) { staat.fout = iso(); fout('gmail-ronde', e); return { ok: false }; }
     finally { bezig = false; }
@@ -906,10 +952,10 @@ function maak(o) {
       const d = open(), t = {};
       for (const r of d.prepare('SELECT status, count(*) n FROM verzending GROUP BY 1').all()) t[r.status] = Number(r.n);
       const h = {}; for (const r of d.prepare('SELECT status, count(*) n FROM handeling GROUP BY 1').all()) h[r.status] = Number(r.n);
-      return { versturen: stand().aan, labels: stand().labels, handeling: h, label_laatst: staat.label, open: aantal(), te_lezen: teLezen().length, verzending: t, laatste_tik: staat.tik, laatste_fout: staat.fout, luik: staat.luik };
+      return { versturen: stand().aan, labels: stand().labels, handeling: h, label_laatst: staat.label, open: aantal(), te_lezen: teLezen().length, te_lezen_door: teLezenDoor().length, verzending: t, laatste_tik: staat.tik, laatste_fout: staat.fout, luik: staat.luik };
     } catch (e) { return { fout: true }; }
   }
-  return { tik, oogst, ronde, aantal, draadRegel, overslaan, gezien, stuur, terug, verzendTik, labelTik, feiten, stand, health, _db: open, _leesBericht: leesBericht, _leesFeit: leesFeit };
+  return { handNaarExact, tik, oogst, ronde, aantal, draadRegel, overslaan, gezien, stuur, terug, verzendTik, labelTik, feiten, stand, health, _db: open, _leesBericht: leesBericht, _leesFeit: leesFeit };
 }
 
 module.exports = { maak, POSTVAK, ACCOUNT, REGISTER_RIJ, DOEL, BEDENK_MS, DAG_MAX, KLIK_MAX, bewijsNummer, nummerInOnderwerp, stukKenmerken, doelVoor, koppelDoor, eigenDeel, verwijstNaarBijlage, bedragenInTekst, woorden, betaaldUit, betaalwijs, wijzigVan, omkeer, HANDELING, SLEUTELS };
