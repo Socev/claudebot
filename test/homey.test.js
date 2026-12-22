@@ -232,7 +232,9 @@ test('lees: dongle + laadpaal per minuut, gat bij -32602, geen namen opgeslagen,
   // tweede ronde vloeit samen (zelfde minuten, geen dubbele tellingen)
   const r2 = await H.ronde(kindDeps(dir, kluis), 'lees');
   assert.strictEqual(r2.minuten, 0);
-  assert.strictEqual(H.metingLees(dir, '2026-11-20').standen.length, 2, 'mislukte ronde schrijft geen stand');
+  // wv4946: de stand komt op de dag van de ronde (echte klok van het kindproces), niet op 20-11: tel over alle dagbestanden
+  const standen = fs.readdirSync(path.join(dir, 'meting')).reduce(function (n, f) { return n + (H.metingLees(dir, f.replace(/\.json$/, '')).standen || []).length; }, 0);
+  assert.strictEqual(standen, 2, 'mislukte ronde schrijft geen stand');
   // wv3482: het gekozen dongle-id staat vast (alleen het id)
   assert.strictEqual(H.vastLees(dir), DONGLE);
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'dongle.json'), 'utf8'))).sort(), ['id', 'sinds']);
