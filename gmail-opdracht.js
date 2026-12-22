@@ -546,16 +546,17 @@ function maak(o) {
    * AF_MS). Alleen uit wat vaststaat: de regel in het conceptregister (conceptUit) en de bewaarde bestanden van de klus; nooit uit de tekst van het rapport.
    */
   function balkVan(r) {
-    if (r.bron !== 'knop' || (r.status !== 'klaar' && r.status !== 'concept') || !(nu() - Date.parse(r.klaar) < AF_MS) || r.stuk) return null;
+    if (r.bron !== 'knop' || (r.status !== 'klaar' && r.status !== 'concept') || !(nu() - Date.parse(r.klaar) < AF_MS)) return null;
     const c = json(r.af); let l = [];
     if (typeof io.bestanden === 'function') try { l = io.bestanden(r.job_id) || []; } catch (e) { fout('gmail-opdracht', e); }
     const b = l.length ? { id: r.job_id + '/' + l[0].n, naam: kort(l[0].naam, 120) } : null;
     if (c) {
       const hier = c.draad === r.thread_id && c.postvak === r.postvak, n = Number(c.bijlagen) || 0, wat = kort(c.wat, 40) || (n === 1 ? 'bijlage' : n > 1 ? n + ' bijlagen' : '');
+      if (hier && r.stuk) return null;   // 'Concept met het getekende stuk staat klaar' zegt het al; een concept aan een ander wel tonen (Codex MOET)
       if (hier && !n) return r.soort === 'vraag' ? { tekst: 'Klaar: concept in dit gesprek', concept: { hier: true, link: null }, bestand: null } : null;   // dan zegt de balk al dat er een concept staat
       return { tekst: 'Klaar: ' + (n ? wat + ' + ' : '') + 'concept ' + (hier ? 'in dit gesprek' : 'aan ' + (kort(c.wie, 40) || kort(c.aan, 80))), concept: { hier, link: hier ? null : conceptLink(c.postvak, c.draad) }, bestand: n ? null : b };
     }
-    if (b) return { tekst: 'Klaar: ' + b.naam + (l.length > 1 ? ' (+' + (l.length - 1) + ')' : ''), concept: null, bestand: b };
+    if (b && !r.stuk) return { tekst: 'Klaar: ' + b.naam + (l.length > 1 ? ' (+' + (l.length - 1) + ')' : ''), concept: null, bestand: b };
     return r.soort === 'vraag' ? { tekst: 'Klaar: antwoord op je vraag, zie Meer', concept: null, bestand: null } : null;
   }
   async function knop(x) {

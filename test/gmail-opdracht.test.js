@@ -285,6 +285,9 @@ function opzet(o) {
     wis(); klus('vraag', 'prive'); regel({ thread_id: D, postvak: 'doktersmaten' }); is('balk: concept uit het andere postvak telt niet', laatste('prive').balk.concept === null);
     wis(); klus('antwoord'); regel({ thread_id: D, postvak: 'doktersmaten' }); is('balk: gewoon antwoordconcept houdt de bestaande zin', !laatste(null, 'antwoord').balk && laatste(null, 'antwoord').status === 'concept');
     db.prepare('UPDATE opdracht SET soort = ?, status = ?, klaar = ?').run('vraag', 'klaar', new Date(Date.now() - 4 * 86400000).toISOString()); is('balk: na drie dagen weg', !laatste().balk);
+    wis(); j = klus('voorstel'); db.prepare('UPDATE opdracht SET stuk = ?, voorstel = ?').run('{"naam":"x.pdf","pagina":1}', '{"id":"0123456789abcdef","soort":"teken","zin":"Teken"}'); regel({ thread_id: N, postvak: 'doktersmaten', klus: j, wie: 'Aart', wat: 'contract', bijlagen: ['x.pdf'] });
+    is('balk: getekend stuk aan een ander krijgt ook zijn link', laatste(null, 'voorstel').balk.tekst === 'Klaar: contract + concept aan Aart');
+    wis(); j = klus('voorstel'); db.prepare('UPDATE opdracht SET stuk = ?').run('{"naam":"x.pdf","pagina":1}'); regel({ thread_id: D, postvak: 'doktersmaten', klus: j, bijlagen: ['x.pdf'] }); is('balk: getekend stuk in dit gesprek houdt zijn eigen zin', !laatste(null, 'voorstel').balk);
     wis(); j = klus('vraag'); agents[j] = { status: 'done', ok: false }; is('balk: mislukt = geen klaar', !laatste().balk && laatste().status === 'mislukt');
     delete process.env.GMAIL_OPDRACHT_DIR;
   }
