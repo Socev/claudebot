@@ -9,7 +9,7 @@
  * LET OP: ENIG SCHRIJFPAD NAAR BUNQ. De bunq-sleutel kan alles, ook overboeken. Dit bestand kent één schrijfverzoek:
  *   PUT /v1/user/{eigen id}/card/{kaart} met precies {card_limit: {value: "0.00".."100.00", currency: "EUR"}}
  * en alleen op de kaart die op dat moment (vers gelezen) (a) eindigt op de vier cijfers uit de kluis, (b) als enige rekening de
- * rekening "Socev betalen" heeft, (c) geen reserverekening heeft en (d) ACTIVE is. Al het andere weigert. Lezen gaat via bunq-lezer.js.
+ * rekening "Socev betalen" heeft, (c) geen reserverekening heeft en (d) bruikbaar is (zie bruikbaar()). Al het andere weigert. Lezen gaat via bunq-lezer.js.
  * De CI-build bewaakt dat (test/bunq-kaart-poort.sh).
  *
  * GEBRUIK (kindproces van server-delen/betaalkaart.js): node bunq-kaart.js <stand|limiet|posten>, invoer als JSON op stdin:
@@ -49,6 +49,11 @@ async function zetLimiet(ctx, kaart, bedrag) {
   if (!L.handtekeningOk(ctx, r.headers, ruw)) throw new KaartFout('handtekening', 'antwoord zonder geldige bunq-handtekening');
 }
 
+// Een digitale kaart (order_status VIRTUAL_DELIVERY) staat bij bunq altijd op DEACTIVATED: "ACTIVE" hoort bij het activeren van een
+// plastic kaart. Gemeten 22-12-2026 (wv4959): alle 9 lopende digitale kaarten DEACTIVATED, ook de net gemaakte (sinds het maken
+// ongewijzigd) en een die op 19-12 nog betaalde. Tijdelijk geblokkeerd in de app is zo niet te zien; dan weigert de bank de betaling.
+function bruikbaar(k) { return k.status === 'ACTIVE' || (k.status === 'DEACTIVATED' && k.order_status === 'VIRTUAL_DELIVERY'); }
+
 // De ene kaart en de ene rekening, vers uit bunq. problemen = in gewone taal wat er nog niet klopt (leeg = klaar voor gebruik).
 async function stand(ctx, laatste4) {
   if (!/^\d{4}$/.test(String(laatste4))) throw new KaartFout('weigering', 'laatste vier cijfers ontbreken');
@@ -64,7 +69,7 @@ async function stand(ctx, laatste4) {
   if (r && kn.length && !passend.length) problemen.push('de kaart hangt niet (alleen) aan de rekening "' + REKENING + '"');
   if (passend.length > 1) problemen.push('meer dan één kaart met deze cijfers op de rekening');
   if (k && k.reserve_rekening) problemen.push('de kaart heeft een reserverekening; die moet eraf, anders is het saldo geen grens');
-  if (k && k.status !== 'ACTIVE') problemen.push('de kaart is niet actief');
+  if (k && !bruikbaar(k)) problemen.push('de kaart is niet actief');
   return { rekening: r, kaart: k, problemen: problemen };
 }
 function toon(s) {

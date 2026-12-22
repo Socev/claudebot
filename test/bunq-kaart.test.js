@@ -64,12 +64,20 @@ test('verkeerde kaart: andere rekening, reserverekening, niet actief, twee reken
     () => { M.kaarten[0].CardDebit.pin_code_assignment = [{ monetary_account_id: 12 }]; },
     () => { M.kaarten[0].CardDebit.pin_code_assignment.push({ monetary_account_id: 12 }); },
     () => { M.kaarten[0].CardDebit.monetary_account_id_fallback = 12; },
-    () => { M.kaarten[0].CardDebit.status = 'DEACTIVATED'; },
+    () => { Object.assign(M.kaarten[0].CardDebit, { status: 'DEACTIVATED', order_status: 'SENT_FOR_PRODUCTION' }); },   // plastic, nog niet geactiveerd
+    () => { Object.assign(M.kaarten[0].CardDebit, { status: 'DEACTIVATED', order_status: 'DELIVERED_TO_CUSTOMER' }); },   // plastic, geblokkeerd
+    () => { M.kaarten[0].CardDebit.status = 'SUSPENDED'; },
+    () => { M.kaarten[0].CardDebit.status = 'PIN_TRIES_EXCEEDED'; },
     () => { M.rek.push(rek(13, 'socev betalen')); },
     () => { M.rek[0].MonetaryAccountBank.description = 'Iets anders'; },
     () => { M.kaarten[0].CardDebit.primary_account_numbers = [{ four_digit: '3333' }]; },
   ];
   for (const f of g) { begin(); f(); const s = await draai('stand'); assert.ok(s.problemen.length > 0, String(f)); const u = await draai('limiet', { bedrag: 10 }); assert.equal(u.ok, false); assert.equal(puts().length, 0, String(f)); }
+});
+test('digitale kaart: DEACTIVATED met VIRTUAL_DELIVERY is bij bunq de gewone stand, dus bruikbaar (wv4959)', async () => {
+  begin(); M.kaarten[0].CardDebit.status = 'DEACTIVATED';
+  assert.deepEqual((await draai('stand')).problemen, []);
+  assert.equal((await draai('limiet', { bedrag: 0 })).kaart.limiet, 0); assert.equal(puts().length, 1);
 });
 test('bunq weigert of zegt ja zonder het te doen: niet ok', async () => {
   begin(); M.weiger = (b) => b.card_limit.value === '0.00'; const u = await draai('limiet', { bedrag: 0 });
