@@ -31,10 +31,12 @@ vm.runInContext(src.slice(a, b) + '\n;globalThis.__d = { argvDetStart, argvDetIn
 const W = process.env.W;
 const namen = g.__d.argvDetSleutels(process.env).map(s => s.naam);
 g.__d.argvDetStart({ env: process.env, boxPad: path.join(W, 'box.md'), staatPad: path.join(W, 'staat.json'), intervalMs: 250 });
+fs.writeFileSync(path.join(W, 'klaar'), '');   // wv5004: pas nu mogen de lekkers starten
 setTimeout(() => { console.log(JSON.stringify({ namen, info: g.__d.argvDetInfo({ detail: true }), kort: g.__d.argvDetInfo(), log })); process.exit(0); }, 6500);
 JS
 DET=$!
-sleep 1
+# wv5004: niet vast 1 s wachten; op een drukke pod laadt de detector langer dan de lekkers leven (2 s) en zag hij er 0
+for _ in $(seq 1 300); do [ -e "$W/klaar" ] && break; kill -0 "$DET" 2>/dev/null || break; sleep 0.2; done
 env -u SOCEV_AGENT_RUN SOCEV_SESSIE=toets-sessie bash "$W/lekker.sh" "$NEP" &   # treffer 1 (perl) + 2 (bash met de waarde als $1)
 sleep 0.2
 bash "$W/lekker.sh" "$NEP" &          # zelfde proces/script/sleutel: geen nieuwe box-rij
