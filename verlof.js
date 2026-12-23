@@ -315,7 +315,7 @@ function ronde(db, d) {
     beginVerwerk(db, b.personen, d.nu);
     const n = nmbrsVerwerk(db, b.personen, { jaren: d.jaren }, groepen, d.vandaag, d.nu);
     const r = rechtVerwerk(db, b.personen, rechtJaren(d.vandaag), d.nu);
-    metaZet(db, 'stand', { op: d.nu, personen: b.personen });
+    metaZet(db, 'stand', { op: d.nu, personen: b.personen, punten: Array.isArray(d.config.punten) ? d.config.punten : [] });
     return { personen: b.personen.length, nmbrs: n, recht: r.geboekt, recht_onbekend: r.onbekend.length };
   });
 }
@@ -412,6 +412,7 @@ function scherm(db, jaar, vandaag, echt) {   // echt = de dag van nu, als vandaa
     periodes(rs, p, ['gevraagd'], () => true).forEach((x) => verzoeken.push(Object.assign({ persoon: p.sleutel, naam: p.naam, ids: rs.filter((r2) => r2.status === 'gevraagd' && r2.van === x.van && r2.tot === x.tot).map((r2) => r2.id) }, x)));
   });
   metaLees(db, 'nmbrs_punten', []).forEach((x) => punten.push({ persoon: x.persoon, naam: (stand.personen.find((p) => p.sleutel === x.persoon) || {}).naam || 'Nmbrs', soort: 'nmbrs', tekst: x.tekst }));
+  (stand.punten || []).forEach((x) => { if (!x.tot || vandaag <= x.tot) punten.push({ persoon: null, naam: x.naam || 'Iedereen', soort: 'let-op', tekst: x.tekst }); });   // algemeen punt uit personen.json, met einddatum
   if (ms(echt || vandaag) - ms(stand.op.slice(0, 10)) > 3 * 86400000) punten.unshift({ persoon: null, naam: 'Nmbrs', soort: 'oud', tekst: 'de laatste stand uit Nmbrs is van ' + nlDag(stand.op.slice(0, 10)) });
   const totaal = {};
   ['begin', 'recht', 'opgebouwd', 'opgenomen', 'gepland', 'correctie', 'over', 'plb', 'overuren'].forEach((k) => { totaal[k] = personen.reduce((n, x) => n + x[k], 0); });

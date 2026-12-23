@@ -178,6 +178,12 @@ test('open punten: meer uren dan het rooster, feestdag, buiten dienst; om-de-wee
   V.ronde(db2, wereld({ schedules: [{ employeeId: E1, schedules: [rooster('2022-01-01', 22.5, [0, 9, 9, 0, 9], [0, 9, 0, 0, 9])] }], jaren: { 2026: [], 2027: rq(vraag('2027-02-01', '2027-02-06', 27)), 2028: [] } }));
   assert.ok(!V.scherm(db2, 2027, '2027-03-01').punten.some((x) => x.soort === 'rooster'));
 });
+test('algemeen punt uit personen.json staat er tot zijn einddatum', () => {
+  const db = V.open(':memory:'), w = wereld(); w.config.punten = [{ tekst: 'proefpunt', tot: '2027-03-31' }];
+  V.ronde(db, w);
+  const n = (d) => V.scherm(db, 2027, d, '2027-03-01').punten.filter((x) => x.tekst === 'proefpunt').length;
+  assert.deepStrictEqual([n('2027-03-01'), n('2027-04-01')], [1, 0]);
+});
 test('Nmbrs kapot: geen medewerkers of geen groepen = niets veranderd', () => {
   const db = V.open(':memory:'); V.ronde(db, wereld()); const n = V.regels(db).length;
   assert.throws(() => V.ronde(db, wereld({ employments: [] })), /geen enkele medewerker/);
