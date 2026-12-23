@@ -73,13 +73,19 @@ test('haal: niets bekend (herstart) = lege lijst; kapotte staat = lege lijst', (
   assert.deepStrictEqual(M.haal({ per: { geheim: { op: 1, n: 1 } }, n: 1, jongste: 'geheim' }, 2), { soorten: [], herhaal: false });
 });
 
+test('wv5004: betalen gaat voor en overleeft latere seintjes', () => {
+  let st = M.noteer(undefined, 'betalen', 1000);
+  st = M.noteer(st, 'machinekamer', 1100);
+  assert.deepStrictEqual(M.haal(st, 1200), { soorten: ['betalen', 'machinekamer'], herhaal: false });
+});
+
 test('server.js: elke verzendplek geeft een soort mee (poets en proef niet), de stand geeft soorten', () => {
   const SRC = (process.env.TOETS_SERVER_JS ? fs.readFileSync(process.env.TOETS_SERVER_JS, 'utf8') : require(path.join(__dirname, 'server-bron.js')).plat());
   const stuur = SRC.split('\n').filter((r) => /appPushStuur\(/.test(r) && !/^\s*(async )?function /.test(r));
   for (const r of stuur) {
     if (/'poets'|'proef'|appPushStuur\(id, reden, null, extra\)/.test(r)) continue;
     if (/'later ' \+/.test(r)) { assert.match(r, /\{ soort: x\.soort, onderwerp: x\.ow/); continue; }   // wv4740: Later-herhaling houdt het soort van het eerste seintje
-    assert.match(r, /soort: '(storing|antwoord|vraag|machinekamer)'/, 'zonder soort: ' + r.trim());
+    assert.match(r, /soort: '(storing|antwoord|vraag|machinekamer|betalen)'/, 'zonder soort: ' + r.trim());
   }
   const alle = SRC.split('\n').filter((r) => /appPushAlle\(/.test(r) && !/^\s*(async )?function /.test(r));
   assert.ok(alle.length >= 3, 'drie appPushAlle-plekken');

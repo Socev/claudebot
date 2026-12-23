@@ -112,6 +112,12 @@ function appSeintjeStand(req, res, reg) {
     if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;
     // wv4793: het blok met de eerste drie punten (Davids eigen taken op zijn eigen scherm); een tik opent /nu
     else if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && vz.punten === true && Date.now() - vz.op < 6 * 3600 * 1000 && APP_VJ_PUNTEN_RE.test(vz.zin)) { uit.vj_zin = vz.zin; uit.vj_doel = 'nu'; }
+    // wv5004: "Keur nu goed in bunq" met bedrag en winkel, of (klaar) de afloop; ouder dan 25 min = niet meer noemen
+    if (uit.soorten && uit.soorten.indexOf('betalen') >= 0) {
+      const bs = appStaat.betaalSein;
+      if (bs && Date.now() - bs.op < 25 * 60000 && APP_VJ_PUNTEN_RE.test(bs.zin)) { uit.betaal_zin = bs.zin; if (bs.klaar) uit.betaal_klaar = true; }
+      else uit.soorten = uit.soorten.filter(function (x) { return x !== 'betalen'; });
+    }
     appStuur(res, 200, uit);
   }, function () { appWeiger(res, 409, 'passief', 'seintje-stand rol'); });
 }

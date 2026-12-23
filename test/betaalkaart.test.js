@@ -5,6 +5,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), { spawn } 
 const W = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-')), B = path.join(W, 'bank.json'), L = path.join(W, 'browser.log'), D = path.join(W, 'staat');
 const NR = '5555555555554444', KAART = '5555 5555 5555 4444 09/39 737';
 process.env.BETAAL_DIR = D; process.env.BETAAL_REGISTER = path.join(W, 'reg.json'); process.env.BETAAL_PEIL_S = '0.2,0.5,1,1.5,2,2.5,3,4,5'; process.env.BETAAL_KLAAR_MS = '2500'; process.env.BETAAL_MELD_MS = '300'; process.env.BETAAL_NIET_MS = '600';
+process.env.BETAAL_NAIJL_MS = '200'; process.env.BETAAL_NA_MS = '400'; process.env.BETAAL_SLUIT_MS = '3000'; process.env.BETAAL_SEIN_S = '0.4,0.8,1.2';
 process.env.BETAAL_BROWSER = path.join(W, 'browser.js'); process.env.BETAAL_KAART = path.join(W, 'bank.js');
 fs.writeFileSync(process.env.BETAAL_BROWSER, `const fs=require('fs');let b='';const log=(x)=>fs.appendFileSync(${JSON.stringify(L)},JSON.stringify(x)+'\\n');
 const cfg=()=>{try{return JSON.parse(fs.readFileSync(${JSON.stringify(B)},'utf8')).browser||{}}catch(e){return{}}};
@@ -21,7 +22,8 @@ uit({ok:true,problemen:s.problemen||[],kaart:{status:'ACTIVE',limiet:s.limiet,so
 const alles = [];   // elk antwoord, logregel en bericht: hier mag nooit een kaartnummer in staan
 const berichten = []; let berichtStatus = 200, logItems = [], primair = true, kluis = KAART;
 const jobs = {};
-const S = { appLogLees: async () => logItems, berichtFout: (r) => new Error('b ' + (r && r.status)), berichtIntern: async (d) => { alles.push(d); berichten.push(d); return { status: berichtStatus, j: {} }; }, crypto: require('crypto'), fs, jobs, path, spawn,
+const seintjes = [], appStaat = {}; let pushStuk = 0, pushTraag = 0;
+const S = { appStaat, appPushMag: (id) => id === 'pixel', appPushAlle: async (soort, reden, f, extra) => { assert.ok(f('pixel') && !f('pc')); const z = Object.assign({ soort, reden, extra }, appStaat.betaalSein); if (pushStuk) { pushStuk--; throw new Error('push weg'); } if (pushTraag && !z.klaar) await slaap(pushTraag); seintjes.push(z); return [{ ok: true }]; }, appLogLees: async () => logItems, berichtFout: (r) => new Error('b ' + (r && r.status)), berichtIntern: async (d) => { alles.push(d); berichten.push(d); return { status: berichtStatus, j: {} }; }, crypto: require('crypto'), fs, jobs, path, spawn,
   logError: (w, e) => alles.push(w + String(e && e.message)), rolPrimair: () => primair, sbBeheerKan: () => true, schrijfLog: (t) => alles.push(t), velden: (o) => JSON.stringify(o), nu: () => 'nu', podMap: path.join(__dirname, '..'), require: (x) => require(x.startsWith('./') ? path.join(__dirname, '..', x) : x),
   sbBeheerQuery: async () => ({ ok: true, json: async () => [{ name: 'bunq_api_key', w: 'k' }].concat(kluis ? [{ name: 'socev_betaalkaart', w: kluis }] : []) }),
   smalKind: (c, a, inv, ms, env) => new Promise((k) => { const p = spawn(c, a, { env, stdio: ['pipe', 'pipe', 'ignore'] }); let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', (code) => k({ code, stdout: o, stderr: '' })); p.stdin.end(inv); }) };
@@ -34,7 +36,7 @@ const doe = async (o, d, wie) => { const r = await M.betaalSmal(Object.assign({ 
 const slaap = (ms) => new Promise((k) => setTimeout(k, ms));
 const reg = (s) => fs.writeFileSync(process.env.BETAAL_REGISTER, JSON.stringify({ rijen: [{ id: 'socev-betaalkaart', status: s }] }));
 function begin(x) {
-  fs.rmSync(D, { recursive: true, force: true }); fs.rmSync(L, { force: true }); bank(x); reg('aan'); berichten.length = 0; berichtStatus = 200; logItems = []; primair = true; kluis = KAART;
+  fs.rmSync(D, { recursive: true, force: true }); fs.rmSync(L, { force: true }); bank(x); reg('aan'); berichten.length = 0; seintjes.length = 0; pushStuk = pushTraag = 0; berichtStatus = 200; logItems = []; primair = true; kluis = KAART;
   Object.keys(jobs).forEach((k) => delete jobs[k]);
   jobs.david01 = { status: 'running', created: Date.now(), app: { kanaal: 'hoofd', soort: 'bericht', tekst: 'Boek parkeren via winkel.nl voor zaterdag, betaal maar' } };
 }
@@ -133,6 +135,46 @@ test('niets op de bank en de winkel zei niet "geweigerd": onbekend, blijft telle
   for (let i = 0; i < 60 && staat().tickets[0].staat !== 'onbekend'; i++) await slaap(100);
   await slaap(300); assert.equal(staat().tickets[0].staat, 'onbekend'); assert.equal(bankLees().limiet, 0); assert.equal((await doe('stand')).j.maand_over, 207.5); assert.equal((await doe('open', OPEN)).status, 409);
   begin({ stuk: 1.5 }); const r = await doe('limiet-proef', {}, { mk: true }); assert.equal(r.status, 502); assert.equal(bankLees().limiet, 0); assert.equal(staat().kaart.rust_open, undefined); assert.match((await doe('open', OPEN)).j.ticket.staat, /nieuw/); assert.match((await doe('reken-af')).j.fout, /nog niet gemeten/);
+});
+const pagina = (p) => { const b = bankLees(); b.browser = { pagina: p }; bank(b); };
+test('wv5004: seintje na de klik, herhaald, stil bericht als het klaar is; niet als de winkel al "gelukt" zei', async () => {
+  begin(); await klaar(); pagina('onbekend'); await doe('open', OPEN); assert.equal(seintjes.length, 0); await doe('reken-af');
+  await slaap(1000); assert.equal(seintjes.length, 2, JSON.stringify(seintjes)); assert.deepEqual(seintjes[0].extra, { soort: 'betalen', rust: false }); assert.match(seintjes[0].zin, /^€ 42,50 bij winkel\.nl\. Open je bunq-app/); assert.equal(seintjes[0].klaar, false);
+  const b = bankLees(); b.posten = [post(81, -42.5)]; bank(b); await tot('bevestigd'); await slaap(900);
+  const l = seintjes[seintjes.length - 1]; assert.equal(l.klaar, true); assert.match(l.zin, /^Betaald: € 42,50 bij winkel\.nl$/); assert.equal(seintjes.filter((x) => x.klaar).length, 1); assert.ok(seintjes.length <= 4);
+  begin(); await klaar(); await doe('open', OPEN); await doe('reken-af'); await slaap(1500); assert.equal(seintjes.length, 0);
+});
+test('wv5004: een mislukte push stopt de herhaling niet; antwoordt de bank tijdens het versturen, dan komt de afloop er alsnog overheen (Codex)', async () => {
+  begin(); await klaar(); pagina('onbekend'); pushStuk = 1; await doe('open', OPEN); await doe('reken-af'); await slaap(1000); assert.equal(seintjes.length, 1);
+  begin(); await klaar(); pagina('onbekend'); pushTraag = 3500; await doe('open', OPEN); await doe('reken-af'); await slaap(500); const b = bankLees(); b.posten = [post(84, -42.5)]; bank(b);
+  await tot('bevestigd'); assert.equal(seintjes.length, 0); await slaap(3500); assert.deepEqual(seintjes.map((x) => x.klaar), [false, true]);
+});
+test('wv5004: David miste het → limiet dicht, verse lijst, meteen klaar voor een nieuwe poging; de bank wint altijd', async () => {
+  begin(); await klaar(); pagina('onbekend'); await doe('open', OPEN); await doe('reken-af'); let id = staat().tickets[0].id; assert.equal(bankLees().limiet, 42.5);
+  jobs.david01.app.tekst = 'Bestel bij winkel.nl'; assert.equal((await doe('opgelost', { id, betaald: false })).status, 409); assert.equal(bankLees().limiet, 42.5);   // David zei niets over missen
+  jobs.david01.app.tekst = 'Bestel opnieuw bij winkel.nl: weer heb ik de melding gemist op mijn telefoon'; assert.equal((await doe('opgelost', { id, betaald: true })).status, 409);
+  let r = await doe('opgelost', { id, betaald: false }); assert.equal(r.status, 200, JSON.stringify(r)); assert.equal(r.j.ticket.staat, 'niet_doorgegaan'); assert.equal(bankLees().limiet, 0); assert.ok(staat().tickets[0].dicht);
+  const n = seintjes.length; await slaap(700); assert.ok(seintjes.length <= n + 1); assert.equal(berichten.length, 1);
+  assert.equal((await doe('open', OPEN)).status, 200); await doe('reken-af'); id = staat().tickets[1].id;
+  const b = bankLees(); b.posten = [post(82, -42.5)]; bank(b); r = await doe('opgelost', { id, betaald: false }); assert.equal(r.status, 409); assert.equal(staat().tickets[1].staat, 'bevestigd');   // toch betaald
+});
+test('wv5004: gemist terwijl de bank of de limiet niet te lezen is, of er iets anders afging: niet gesloten, geen nieuw ticket', async () => {
+  for (const x of [{ dood: true }, { stuk: 0 }, { posten: 'vreemd' }]) {
+    begin(); await klaar(); pagina('onbekend'); await doe('open', OPEN); await doe('reken-af'); const id = staat().tickets[0].id, b = bankLees(); Object.assign(b, x, x.posten ? { posten: [post(83, -12)] } : {}); bank(b);
+    jobs.david01.app.tekst = 'winkel.nl: hij is verlopen'; const r = await doe('opgelost', { id, betaald: false }); assert.equal(r.status, 409, JSON.stringify([x, r])); assert.notEqual(staat().tickets[0].staat, 'niet_doorgegaan'); assert.equal((await doe('open', OPEN)).status, 409);
+    for (let i = 0; i < 80 && staat().tickets[0].staat !== 'onbekend'; i++) await slaap(100);
+    assert.equal(staat().tickets[0].staat, 'onbekend', JSON.stringify(x));
+    await slaap(500);   // de regel aan David over deze onbekende betaling komt nog; niet in de volgende toets laten vallen
+  }
+});
+test('wv5004: niemand zegt iets: tijd om, limiet dicht, nog eens gekeken, vanzelf niet doorgegaan met één regel', async () => {
+  begin(); await klaar(); pagina('onbekend'); await doe('open', OPEN); await doe('reken-af');
+  for (let i = 0; i < 80 && staat().tickets[0].staat !== 'niet_doorgegaan'; i++) await slaap(100);
+  await slaap(600); const t = staat().tickets[0]; assert.equal(t.staat, 'niet_doorgegaan'); assert.ok(t.sluit_op && t.dicht); assert.equal(bankLees().limiet, 0);
+  assert.equal(berichten.length, 2, JSON.stringify(berichten)); assert.match(berichten[1].tekst, /niet op tijd is goedgekeurd in bunq; er is niets afgeschreven/); assert.match(seintjes[seintjes.length - 1].zin, /^Niet doorgegaan: /);
+});
+test('wv5004: woorden', () => {
+  for (const [z, w] of [['Bestel de sensoren opnieuw: weer heb ik de melding gemist op mijn telefoon. Vervelend!', true], ['Hij ging mis, ik zag het nu pas: verlopen inderdaad', true], ['ik was te laat', true], ['ik heb hem niet goedgekeurd', true], ['ik heb hem niet gemist', false], ['heb ik hem gemist?', false], ['als hij verlopen is', false], ['bestel de sensoren', false], ['', false]]) assert.equal(M.betaalGemist(z), w, z);
 });
 test('Davids eigen oordeel', () => {
   for (const [z, w] of [['Die is betaald', true], ['ja hij is doorgegaan', true], ['die is niet betaald', false], ['hij is geweigerd', false], ['nee, niet meer doorgegaan', false], ['is die betaald of niet betaald?', null], ['Is die niet betaald?', null], ['is die niet betaald', null], ['geen idee', null], ['boek nog een hotel', null], ['misschien is hij betaald', null]]) assert.equal(M.betaalZei(z), w, z);

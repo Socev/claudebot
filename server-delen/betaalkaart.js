@@ -2,7 +2,7 @@
 // server-delen/betaalkaart.js — wv4877: Socev betaalt met een eigen bunq-kaart. Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appLogLees, berichtFout, berichtIntern, crypto, fs, jobs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, velden } = S;
+  const { appLogLees, appPushAlle, appPushMag, appStaat, berichtFout, berichtIntern, crypto, fs, jobs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, velden } = S;
 // ── wv4877 (David 16-12-2026 18:57, Ja met vingerafdruk 22-12 06:56): Socev rekent af met een eigen bunq-kaart ───────────────
 // WAAROM. Een boeking die geld kost bleef bij David liggen; hij vulde alles zelf in op zijn telefoon. Nu doet Socev het boeken en is
 // Davids handeling de goedkeuring in de bunq-app. Ontwerp: 01_Ontwikkeling/Socev betaalt met eigen bunq-kaart - ontwerp (16-12-2026).md;
@@ -13,7 +13,7 @@ module.exports = function maak(S) {
 //     kijk | klik {ref} | typ {ref, tekst, enter?} | kies {ref, waarde} | vink {ref, aan?} | ga {url} | terug
 //     reken-af {knop?}                       → nalopen, banklimiet zetten, kaart invullen, één regel aan David, één keer indienen
 //     stop                                   → ticket weg zolang er niets is ingediend
-//     opgelost {id, betaald}                 → David zegt zelf hoe een onbekende betaling afliep
+//     opgelost {id, betaald}                 → David zegt zelf hoe een betaling afliep; "gemist" of "verlopen" telt als niet betaald als de bank dat bevestigt
 //     kaart | limiet-proef                   → alleen machinekamer: kaart nalopen, meten of bunq de limiet via de API laat zetten
 // WIE. Een ticket kan alleen in een lopende hoofdkanaalbeurt die David zelf typte of insprak (geen agent, geen rapport-, knop- of
 // nachtbeurt), en alleen voor een site die David in de laatste 24 uur zelf noemde of die Socev noemde in het antwoord waar David nu
@@ -22,6 +22,11 @@ module.exports = function maak(S) {
 // € 100; (3) staat 'ingediend' op schijf vóór het invullen van de kaart (een kassa kan al bij het typen van de CVC indienen), dus ook vóór de klik; (4) de uitkomst komt van de bank (transactielijst), niet van de webpagina; (5) limiet
 // terug; zolang dat niet bevestigd is (kaart.rust_open, gezet vóór het verhogen) komt er geen nieuw ticket. Eén ticket tegelijk; 'ingediend' en 'onbekend' houden elk nieuw ticket tegen. Kan bunq de limiet niet zetten, dan geldt Davids eigen
 // kaartlimiet (die moet dan ≤ € 100 zijn).
+// GOEDKEUREN (wv5004, 23-12-2026). David miste twee keer het verzoek van bunq. Bunq laat een open of verlopen verzoek nergens in de API zien
+// (gemeten 23-12: alleen een geslaagde betaling staat er, met additional_authentication_status APPROVED_BY_USER). Daarom:
+// - na de klik op Betalen een eigen seintje op zijn telefoon, herhaald tot de bank of de winkel antwoordt (BETAAL_SEIN_S);
+// - sluiten (sluit_op): zegt David dat hij het miste, of is de tijd om, dan eerst de limiet bevestigd naar rust (dicht), daarna een verse
+//   transactielijst. Staat er niets, dan kan er ook niets meer af en is de uitkomst bekend: niet doorgegaan. Lukt een van die twee niet: onbekend.
 // GEHEIM. Kaartnummer, vervaldatum en CVC komen per betaling uit de kluis en gaan via stdin naar betaal-browser.js (uid claude); nooit naar
 // Socev, schijf of log. DEKT NIET: een ander proces van gebruiker claude (dat kan ook bij de kluis).
 const BETAAL_DIR = process.env.BETAAL_DIR || '/opt/data/betaalkaart';
@@ -33,6 +38,9 @@ const BETAAL_RIJ = 'socev-betaalkaart', BETAAL_KLUIS = 'socev_betaalkaart';
 const BETAAL_MAX = 100, BETAAL_MAAND = 250, BETAAL_TICKET_MS = 30 * 60000, BETAAL_KLAAR_MS = Number(process.env.BETAAL_KLAAR_MS) || 20 * 60000;
 const BETAAL_ETMAAL_MS = Number(process.env.BETAAL_ETMAAL_MS) || 24 * 3600000;
 const BETAAL_NIET_MS = Number(process.env.BETAAL_NIET_MS) || 3 * 60000;
+const BETAAL_NAIJL_MS = Number(process.env.BETAAL_NAIJL_MS) || 10000;       // zo lang na 'limiet in rust' pas de transactielijst lezen
+const BETAAL_NA_MS = Number(process.env.BETAAL_NA_MS) || 60000, BETAAL_SLUIT_MS = Number(process.env.BETAAL_SLUIT_MS) || 5 * 60000;
+const BETAAL_SEIN_S = (process.env.BETAAL_SEIN_S || '10,60,150,300').split(',').map(Number);   // seconden na de klik op Betalen
 const BETAAL_PEIL_S = (process.env.BETAAL_PEIL_S || '4,12,25,45,75,120,180,300,480,720,960,1230').split(',').map(Number);
 const BETAAL_OPEN = { nieuw: true, ingevuld: true, ingediend: true, onbekend: true };
 const BETAAL_NOOIT_RE = /cadeau ?(bon|kaart|card)|gift ?card|crypto|bitcoin|abonnement|subscription|overboek|overmak|tegoed ?kaart|waardebon/i;
@@ -41,7 +49,7 @@ try { BB = require('./betaal-browser.js'); } catch (e) { logError('betaalkaart-l
 let betaalKindNu = null;      // { id, proc, wacht: Map, n } van het lopende ticket
 let betaalSessie = null;      // bunq-sessie van dit deel, alleen in het geheugen
 let betaalBezig = false;      // één opdracht tegelijk die iets verandert
-let betaalPeilTimer = null, betaalLaatstePeil = 0, betaalRustTimer = null;
+let betaalSeinTimer = null, betaalPeilTimer = null, betaalLaatstePeil = 0, betaalRustTimer = null;
 let betaalLimietRij = Promise.resolve();   // limietwijzigingen strikt na elkaar: een oude 'terug naar rust' kan nooit na een verhoging landen
 
 function betaalNu() { return Date.now(); }
@@ -137,9 +145,13 @@ async function betaalRustNu() {
   let j; try { j = betaalLees(); } catch (e) { logError('betaalkaart', e); return false; }
   if (!j.kaart || j.kaart.limiet_kan !== true) return true;
   const loopt = betaalOpenTicket(j);
-  if (loopt && loopt.limiet && loopt.staat !== 'onbekend' && loopt.pagina !== 'niet_ingediend') return false;   // er wordt nu mee betaald
+  if (loopt && loopt.limiet && loopt.staat !== 'onbekend' && loopt.pagina !== 'niet_ingediend' && !loopt.sluit_op) return false;   // er wordt nu mee betaald
   const u = await betaalBunq('limiet', { bedrag: betaalRustBedrag(j.kaart) }).catch(function (e) { return { ok: false, fout: String(e && e.message || e) }; });
-  betaalWijzig(function (x) { if (!x.kaart) return; if (u.ok) { x.kaart.limiet = u.kaart.limiet; delete x.kaart.rust_open; } else x.kaart.rust_open = new Date(betaalNu()).toISOString(); });
+  betaalWijzig(function (x) { if (!x.kaart) return; if (u.ok) {
+    x.kaart.limiet = u.kaart.limiet; delete x.kaart.rust_open;
+    const lt = betaalOpenTicket(x);
+    if (lt && lt.sluit_op && !lt.dicht && u.kaart.limiet < lt.bedrag) lt.dicht = new Date(betaalNu()).toISOString();   // vanaf nu weigert de bank dit bedrag
+  } else x.kaart.rust_open = new Date(betaalNu()).toISOString(); });
   if (!u.ok) {
     schrijfLog(S.nu() + ' betaalkaart ' + velden({ rust: 'mislukt', reden: u.reden }));
     clearTimeout(betaalRustTimer); betaalRustTimer = setTimeout(betaalRust, 10 * 60000); betaalRustTimer.unref();
@@ -227,12 +239,44 @@ async function betaalBericht(tekst, sleutel, soort) {
   return false;
 }
 
+// ── seintje "Keur nu goed in bunq" (wv5004) ── buiten het gesprek om: geen extra bericht, alleen de telefoon. Stopt zodra de bank, de winkel of
+// David iets zegt; daarna vervangt één stil seintje het verzoek, zodat er geen "keur goed" blijft liggen voor iets dat al klaar is.
+function betaalSeinNodig(t) { return !!t && t.staat === 'ingediend' && !!t.gedrukt_op && !t.sluit_op && ['gelukt', 'geweigerd', 'niet_ingediend'].indexOf(t.pagina) < 0; }
+async function betaalSein(t, klaar) {
+  const wat = betaalEur(t.bedrag) + ' bij ' + t.site;
+  appStaat.betaalSein = { id: t.id, op: betaalNu(), zin: klaar ? klaar + ': ' + wat : wat + '. Open je bunq-app, het verzoek verloopt.', klaar: !!klaar };
+  const u = await appPushAlle('antwoord', 'betalen', function (id) { return appPushMag(id); }, { soort: 'betalen', rust: false });
+  const n = (u || []).filter(function (x) { return x && x.ok; }).length;
+  schrijfLog(S.nu() + ' betaalkaart ' + velden({ ticket: t.id, seintje: klaar ? 'klaar' : 'keur goed', verstuurd: n }));
+  if (klaar || !n) return;
+  const na = betaalWijzig(function (j) { const x = j.tickets.find(function (y) { return y.id === t.id; }); if (x) x.seintjes = (x.seintjes || 0) + 1; return x; });
+  if (na && na.staat !== 'ingediend') betaalSeinAf(na);   // de bank antwoordde terwijl dit seintje nog onderweg was
+}
+function betaalSeinPlan(id) {
+  clearTimeout(betaalSeinTimer);
+  const lees = function () { return betaalLees().tickets.find(function (x) { return x.id === id; }); }, t = lees();
+  if (!betaalSeinNodig(t)) return;
+  const s = (betaalNu() - Date.parse(t.gedrukt_op)) / 1000, n = BETAAL_SEIN_S.find(function (x) { return x > s; });
+  if (n === undefined) return;
+  betaalSeinTimer = setTimeout(async function () {
+    try { const x = lees(); if (betaalSeinNodig(x)) await betaalSein(x); } catch (e) { logError('betaalkaart-seintje', e); }
+    try { betaalSeinPlan(id); } catch (e) { logError('betaalkaart-seintje', e); }   // ook na een mislukte push het volgende seintje
+  }, (n - s) * 1000);
+  betaalSeinTimer.unref();
+}
+function betaalSeinAf(t) {
+  clearTimeout(betaalSeinTimer);
+  if (!t.seintjes || t.seintje_af) return;
+  try { betaalZet(t.id, { seintje_af: true }); } catch (e) { logError('betaalkaart-seintje', e); return; }
+  betaalSein(t, t.staat === 'bevestigd' ? 'Betaald' : t.staat === 'niet_doorgegaan' ? 'Niet doorgegaan' : 'Voorbij').catch(function (e) { logError('betaalkaart-seintje', e); });
+}
+
 // ── de uitkomst komt van de bank ──
 function betaalPast(t, p) { return p.valuta === 'EUR' && p.bedrag < 0 && Date.parse(p.tijd) >= Date.parse(t.ingediend_op) - 90000; }
 async function betaalPeil(id) {
   const t0 = betaalLees().tickets.find(function (x) { return x.id === id; });
   if (!t0 || (t0.staat !== 'ingediend' && t0.staat !== 'onbekend')) return t0;
-  betaalLaatstePeil = betaalNu();
+  const begin = betaalLaatstePeil = betaalNu(), dichtOk = !!t0.dicht && begin - Date.parse(t0.dicht) >= BETAAL_NAIJL_MS;   // deze lijst is gelezen nadat de limiet dicht was
   const dag = new Date(Date.parse(t0.ingediend_op) - 86400000).toISOString().slice(0, 10);
   const u = await betaalBunq('posten', { sinds: dag }).catch(function (e) { return { ok: false, fout: String(e && e.message || e) }; });
   const oud = betaalNu() - Date.parse(t0.ingediend_op) > BETAAL_KLAAR_MS;
@@ -247,18 +291,23 @@ async function betaalPeil(id) {
       if (p) { delete x.vreemd; x.staat = 'bevestigd'; x.bank = { id: p.id, bedrag: -p.bedrag, tijd: p.tijd, bij: p.bij }; }
       // Niets te zien: alleen vanzelf dicht als de winkel ook 'geweigerd' zei, of na een etmaal; anders is het onbekend en zegt David het
       else if (x.pagina === 'niet_ingediend' && !kand.length && !(j.kaart && j.kaart.rust_open) && betaalNu() - Date.parse(x.ingediend_op) > BETAAL_NIET_MS) x.staat = 'niet_doorgegaan';   // niet geklikt, limiet weer in rust en niets te zien
+      else if (x.sluit_op && dichtOk && !kand.length && !x.vreemd && !(j.kaart && j.kaart.rust_open)) x.staat = 'niet_doorgegaan';   // wv5004: limiet dicht, daarna verse lijst, niets te zien
       else if (oud && !x.vreemd && (x.pagina === 'geweigerd' || betaalNu() - Date.parse(x.ingediend_op) > BETAAL_ETMAAL_MS)) x.staat = 'niet_doorgegaan';
-      else if (oud) x.staat = 'onbekend';
+      // Tijd om en niets te zien: eerst de limiet dicht, dan nog eens kijken (de winkel die 'gelukt' zei blijft een vraag voor David)
+      else if (oud && x.staat === 'ingediend' && !x.sluit_op && !x.vreemd && x.pagina !== 'gelukt' && j.kaart && j.kaart.limiet_kan === true) x.sluit_op = new Date(betaalNu()).toISOString();
+      else if (oud && !(x.sluit_op && betaalNu() - Date.parse(x.sluit_op) < BETAAL_SLUIT_MS)) x.staat = 'onbekend';
     } else if (oud) x.staat = 'onbekend';
     if (x.staat !== 'ingediend' && x.staat !== 'onbekend') x.klaar_op = new Date(betaalNu()).toISOString();
     return x;
   });
+  if (t.staat !== 'ingediend') betaalSeinAf(t);
   if (t.staat === 'bevestigd' || t.staat === 'niet_doorgegaan') {
     schrijfLog(S.nu() + ' betaalkaart ' + velden({ ticket: id, staat: t.staat, pagina: t.pagina || undefined }));
     if (t.staat === 'niet_doorgegaan') betaalKindDood(betaalKindNu && betaalKindNu.id === id ? betaalKindNu : null);
     await betaalRust();
     if (t.staat === 'niet_doorgegaan') betaalNogMelden(id);
-  } else if (t.staat === 'onbekend' && !t.gemeld_onbekend) {
+  } else if (t.staat === 'ingediend' && t.sluit_op && !t.dicht) await betaalRust();
+  else if (t.staat === 'onbekend' && !t.gemeld_onbekend) {
     await betaalRust();   // na 20 minuten kan bunq hem niet meer goedkeuren; de limiet hoeft niet open te blijven
     if (await betaalBericht((t.vreemd ? 'Ik rekende ' + betaalEur(t.bedrag) + ' af bij ' + t.site + ', maar bunq laat een afschrijving van ' + betaalEur(t.vreemd.bedrag) + ' zien (' + betaalRegel(t.vreemd.bij, 60) + ').'
       : 'Ik kan bij bunq niet zien of de betaling van ' + betaalEur(t.bedrag) + ' bij ' + t.site + ' is doorgegaan.') + ' Ik betaal niets meer tot dat duidelijk is. Zie je hem in je bunq-app, zeg dan "die is betaald" of "die is niet betaald".', 'betaalkaart-onbekend-' + id)) betaalWijzig(function (j) { const x = j.tickets.find(function (y) { return y.id === id; }); x.gemeld_onbekend = true; if (x.vreemd) j.gemeld[x.vreemd.id] = new Date(betaalNu()).toISOString(); });
@@ -270,7 +319,7 @@ function betaalNogMelden(id) {
   setTimeout(function () {
     try { const t = betaalLees().tickets.find(function (x) { return x.id === id; }); if (!t || t.gezien || t.staat !== 'niet_doorgegaan') return;
       betaalZet(id, { gezien: true });
-      betaalBericht('De betaling van ' + betaalEur(t.bedrag) + ' bij ' + t.site + ' is niet doorgegaan; er is niets afgeschreven.', 'betaalkaart-niet-' + id).catch(function (e) { logError('betaalkaart', e); });
+      betaalBericht('De betaling van ' + betaalEur(t.bedrag) + ' bij ' + t.site + ' is niet doorgegaan' + (t.sluit_op ? ', waarschijnlijk omdat hij niet op tijd is goedgekeurd in bunq' : '') + '; er is niets afgeschreven.' + (t.sluit_op ? ' Zeg "probeer opnieuw" als ik het nog eens moet doen.' : ''), 'betaalkaart-niet-' + id).catch(function (e) { logError('betaalkaart', e); });
     } catch (e) { logError('betaalkaart', e); }
   }, Number(process.env.BETAAL_MELD_MS) || 120000).unref();
 }
@@ -281,7 +330,7 @@ function betaalPeilPlan(id, overMs) {
     try { t = await betaalPeil(id); } catch (e) { logError('betaalkaart', e); }
     if (t && t.staat !== 'ingediend') return;
     const s = t ? (betaalNu() - Date.parse(t.ingediend_op)) / 1000 : 0, volgende = BETAAL_PEIL_S.find(function (x) { return x > s; });
-    betaalPeilPlan(id, volgende ? (volgende - s) * 1000 + 50 : 60000);
+    betaalPeilPlan(id, volgende ? (volgende - s) * 1000 + 50 : BETAAL_NA_MS);
   }, overMs);
   betaalPeilTimer.unref();
 }
@@ -323,8 +372,9 @@ function betaalNee(st, fout, extra) { return { status: st, j: Object.assign({ ok
 function betaalToon(t) {
   if (!t) return null;
   const zin = { nieuw: 'bezig met de bestelling; er is nog niets betaald', ingevuld: 'bezig met afrekenen', ingediend: 'ingediend; wacht op Davids goedkeuring in de bunq-app of op de bank',
+    sluit: 'geen goedkeuring gezien; de kaart gaat dicht en de bank wordt nog één keer nagekeken',
     niet_gedrukt: 'niet op Betalen gedrukt; David hoeft niets goed te keuren. De bank wordt nog een paar minuten nagekeken',
-    onbekend: 'niet te zien of er betaald is; geen nieuwe betaling tot dat duidelijk is', bevestigd: 'betaald, bevestigd door de bank', niet_doorgegaan: 'niet doorgegaan; er is niets afgeschreven', gestopt: 'gestopt; er is niets betaald' }[t.staat === 'ingediend' && t.pagina === 'niet_ingediend' ? 'niet_gedrukt' : t.staat];
+    onbekend: 'niet te zien of er betaald is; geen nieuwe betaling tot dat duidelijk is', bevestigd: 'betaald, bevestigd door de bank', niet_doorgegaan: 'niet doorgegaan; er is niets afgeschreven', gestopt: 'gestopt; er is niets betaald' }[t.staat === 'ingediend' && t.pagina === 'niet_ingediend' ? 'niet_gedrukt' : t.staat === 'ingediend' && t.sluit_op ? 'sluit' : t.staat];
   return { id: t.id, site: t.site, omschrijving: t.omschrijving, max: t.max, bedrag: t.bedrag, staat: t.staat, uitleg: zin, winkel_zegt: t.pagina, afgeschreven: t.bank ? t.bank.bedrag : undefined, reden: t.reden };
 }
 // "die is betaald" → true, "die is niet betaald" → false, iets anders of allebei → null
@@ -335,6 +385,23 @@ function betaalZei(tekst) {
   const nee = new RegExp(' (niet|nooit|niks|niets) (\\S+ ){0,2}' + W + ' ').test(t) || / (geweigerd|mislukt) /.test(t), over = t.replace(new RegExp(' (niet|nooit|niks|niets) (\\S+ ){0,2}' + W + ' ', 'g'), ' ');
   const ja = new RegExp(' ' + W + ' ').test(over);
   return nee && ja ? null : nee ? false : ja ? true : null;
+}
+// "melding gemist", "verlopen", "ging mis", "te laat", "niet goedgekeurd" → true. Alleen aanleiding om te sluiten: de bank beslist (betaalSluit).
+function betaalGemist(tekst) {
+  const r = String(tekst || '');
+  if (/\?/.test(r) || /^\s*(is|zijn|was|werd|heb|heeft|kan|zou|wat|hoe|waarom|wanneer)\b/i.test(r)) return false;
+  const t = ' ' + r.toLowerCase().replace(/[^a-zà-ÿ]+/g, ' ') + ' ';
+  if (/ (of|weet niet|als) /.test(t) || / (niet|nooit|niks|niets) (\S+ ){0,2}(gemist|verlopen|mis|misgegaan|te laat) /.test(t)) return false;
+  return / (gemist|verlopen|misgegaan|te laat) /.test(t) || / (ging|gaat|is|liep) (\S+ ){0,2}mis /.test(t) || / (niet|nooit) (\S+ ){0,2}(goedgekeurd|goedkeuren|bevestigd) /.test(t);
+}
+// David zegt dat er niet betaald is: betaalbrowser weg, limiet bevestigd dicht, even wachten, dan een verse transactielijst. Geeft het ticket terug.
+async function betaalSluit(id) {
+  betaalZet(id, { sluit_op: new Date(betaalNu()).toISOString(), dicht: undefined });
+  clearTimeout(betaalSeinTimer);
+  if (betaalKindNu && betaalKindNu.id === id) betaalKindDood(betaalKindNu);
+  await betaalRust();
+  if (betaalLees().tickets.find(function (x) { return x.id === id; }).dicht) await new Promise(function (k) { setTimeout(k, BETAAL_NAIJL_MS + 50); });
+  return betaalPeil(id);
 }
 async function betaalSmal(d, wie) {
   const o = String(d.opdracht || '');
@@ -370,11 +437,18 @@ async function betaalSmal(d, wie) {
     if (o === 'open') return await betaalOpen(d, beurt, j);
     const t = betaalOpenTicket(j);
     if (o === 'opgelost') {
-      if (!t || t.id !== d.id || t.staat !== 'onbekend') return betaalNee(409, 'er staat geen onbekende betaling met dit nummer open');
+      if (!t || t.id !== d.id || (t.staat !== 'onbekend' && !(t.staat === 'ingediend' && d.betaald === false))) return betaalNee(409, 'er staat geen onbekende betaling met dit nummer open');
       if (typeof d.betaald !== 'boolean') return betaalNee(400, 'betaald: true of false');
       // Het oordeel is van David: zijn eigen woorden in dit bericht, niet wat Socev ervan maakt
-      const zei = betaalZei(beurt.app.tekst);
-      if (zei === null || zei !== d.betaald) return betaalNee(409, 'David zegt dat niet in dit bericht; vraag hem "is die betaald of niet betaald?" en gebruik zijn antwoord');
+      const zei = betaalZei(beurt.app.tekst), gemist = zei === null && d.betaald === false && betaalGemist(beurt.app.tekst);
+      if (!gemist && (zei === null || zei !== d.betaald)) return betaalNee(409, 'David zegt dat niet in dit bericht; vraag hem "is die betaald of niet betaald?" en gebruik zijn antwoord');
+      if (!d.betaald) {
+        const n = await betaalSluit(t.id);
+        if (n.staat === 'bevestigd') return betaalNee(409, 'de bank laat de betaling wél zien; hij is betaald. Bestel niet opnieuw', { ticket: betaalToon(n) });
+        if (n.staat === 'niet_doorgegaan') return { status: 200, j: { ok: true, ticket: betaalToon(betaalZet(t.id, { door: 'David', gezien: true })) } };
+        // De bank gaf geen uitsluitsel. Alleen een letterlijk "niet betaald" bij een onbekende betaling telt dan nog, zoals voorheen
+        if (gemist || n.staat !== 'onbekend') return betaalNee(409, 'ik kan bij de bank nu niet nakijken dat er niets is afgeschreven; vraag over een paar minuten de stand', { ticket: betaalToon(n) });
+      }
       const u = betaalZet(t.id, { staat: d.betaald ? 'bevestigd' : 'niet_doorgegaan', door: 'David', gezien: true, klaar_op: new Date(betaalNu()).toISOString() });
       await betaalRust();
       return { status: 200, j: { ok: true, ticket: betaalToon(u) } };
@@ -455,7 +529,7 @@ async function betaalRekenAf(t, k, d) {
   } else if (!p.kaart || p.kaart.limiet == null || p.kaart.limiet > BETAAL_MAX) return stop('de daglimiet van de kaart staat in bunq hoger dan ' + betaalEur(BETAAL_MAX));
   betaalZet(t.id, { staat: 'ingevuld', bedrag: bedrag });   // de bankgrens staat; de kaart nog niet op de pagina
   if (!betaalRijAan()) return stop('de toestemming staat uit');
-  if (!(await betaalBericht('Ik reken nu ' + betaalEur(bedrag) + ' af bij ' + t.site + ' (' + t.omschrijving + '). Vraagt bunq erom, keur hem dan goed in je bunq-app.', 'betaalkaart-' + t.id, 'archief'))) return stop('ik kon David de regel vooraf niet sturen');
+  if (!(await betaalBericht('Ik reken nu ' + betaalEur(bedrag) + ' af bij ' + t.site + ' (' + t.omschrijving + '). Pak je telefoon erbij: vraagt bunq om je goedkeuring, geef die dan meteen, want het verzoek verloopt. Je krijgt er ook van mij een seintje over.', 'betaalkaart-' + t.id, 'archief'))) return stop('ik kon David de regel vooraf niet sturen');
   // Vanaf hier telt alleen de bank: eerst op schijf, dan de kaart invullen, dan pas de klik
   betaalZet(t.id, { staat: 'ingediend', ingediend_op: new Date(betaalNu()).toISOString() });
   schrijfLog(S.nu() + ' betaalkaart ' + velden({ ticket: t.id, staat: 'ingediend', bedrag: bedrag }));
@@ -465,9 +539,11 @@ async function betaalRekenAf(t, k, d) {
     betaalKindDood(k); await betaalRust(); betaalPeilPlan(t.id, 2000);
     return betaalNee(409, 'niet op Betalen gedrukt: ' + (v.stop || 'invullen lukte niet') + '. De bank wordt nog een paar minuten nagekeken; vraag de stand tot die niet_doorgegaan of bevestigd is.', { ticket: betaalToon(betaalLees().tickets.find(function (x) { return x.id === t.id; })) });
   }
+  try { betaalZet(t.id, { gedrukt_op: new Date(betaalNu()).toISOString() }); } catch (e) { logError('betaalkaart-seintje', e); }   // alleen voor het seintje
   await betaalVraag(k, 'dien_in', {}, 20000);   // wat er ook terugkomt: vanaf nu telt alleen de bank
+  try { betaalSeinPlan(t.id); } catch (e) { logError('betaalkaart-seintje', e); }
   betaalPeilPlan(t.id, BETAAL_PEIL_S[0] * 1000);
-  return { status: 200, j: { ok: true, ingediend: true, bedrag: bedrag, ticket: betaalToon(betaalLees().tickets.find(function (x) { return x.id === t.id; })), uitleg: 'David kreeg de regel met het bedrag al. Vraag nu elke 15 seconden de stand tot de staat bevestigd of niet_doorgegaan is; dien nooit opnieuw in.' } };
+  return { status: 200, j: { ok: true, ingediend: true, bedrag: bedrag, ticket: betaalToon(betaalLees().tickets.find(function (x) { return x.id === t.id; })), uitleg: 'David kreeg de regel met het bedrag al en krijgt een seintje op zijn telefoon. Zegt hij dat hij het miste: opgelost met betaald nee. Vraag nu elke 15 seconden de stand tot de staat bevestigd of niet_doorgegaan is; dien nooit opnieuw in.' } };
 }
 // Meet één keer op de echte kaart of bunq de limiet via de API laat zetten, of 0 mag en of centen mogen. Nooit hoger dan € 1,50.
 async function betaalLimietProef(j) {
@@ -494,7 +570,7 @@ function betaalkaartStart() {
   let j; try { j = betaalLees(); } catch (e) { logError('betaalkaart', e); return; }
   const t = betaalOpenTicket(j);
   if (t && (t.staat === 'nieuw' || t.staat === 'ingevuld') && !betaalKindNu) { betaalKindWeg(t.id); betaalRust().catch(function (e) { logError('betaalkaart', e); }); }
-  else if (t && t.staat === 'ingediend') betaalPeilPlan(t.id, 1000);
+  else if (t && t.staat === 'ingediend') { betaalPeilPlan(t.id, 1000); betaalSeinPlan(t.id); }
   else if ((!t || t.staat === 'onbekend') && j.kaart && j.kaart.rust_open) betaalRust().catch(function (e) { logError('betaalkaart', e); });
 }
 function betaalkaartInfo() {
@@ -502,5 +578,5 @@ function betaalkaartInfo() {
     return { module: !!BB, rij_aan: betaalRijAan(), kaart: k ? { ok: !k.problemen.length, gemeten: k.gemeten, limiet_kan: k.limiet_kan, rust_open: k.rust_open } : null, ticket: t ? t.staat : null, betaald: j.tickets.filter(function (x) { return x.staat === 'bevestigd'; }).length }; }
   catch (e) { return { module: !!BB, fout: 'staat niet te lezen' }; }
 }
-  return { betaalSmal, betaalkaartInfo, betaalkaartNaBankRonde, betaalkaartStart, betaalKaartUit, betaalNoemt, betaalZei };
+  return { betaalSmal, betaalkaartInfo, betaalkaartNaBankRonde, betaalkaartStart, betaalKaartUit, betaalNoemt, betaalZei, betaalGemist };
 };

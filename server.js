@@ -8688,7 +8688,7 @@ const AIREPORT_POD = aireportMod && typeof aireportMod.pod === 'function' ? aire
 const energieDeel = laadDeel('energie', { HOMEY_DIR, HOMEY_POD, TIBBER_DIR, appStaat, appStuur, appTeller, appWeiger, fs, logError, path, rolPrimair, tibberUurDraai, tibberUurScript, get homeyMod() { return homeyMod; }, get tibberUurBezig() { return tibberUurBezig; }, require, podMap: __dirname });
 const { appEnergie } = energieDeel;
 // ── betaalkaart: verhuisd naar server-delen/betaalkaart.js (wv4877: nieuw deel, Socev betaalt met een eigen bunq-kaart; patroon zoals een geknipt deel). ──
-const betaalkaartDeel = laadDeel('betaalkaart', { appLogLees, berichtFout, berichtIntern, crypto, fs, jobs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, velden, get nu() { return nu; }, require, podMap: __dirname });
+const betaalkaartDeel = laadDeel('betaalkaart', { appLogLees, appPushAlle, appPushMag, appStaat, berichtFout, berichtIntern, crypto, fs, jobs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, smalKind, spawn, velden, get nu() { return nu; }, require, podMap: __dirname });
 const { betaalSmal, betaalkaartInfo, betaalkaartNaBankRonde, betaalkaartStart } = betaalkaartDeel;
 if (typeof betaalkaartStart === 'function') setTimeout(function () { try { betaalkaartStart(); } catch (e) { logError('betaalkaart', e); } }, 45000).unref();
 // ── plattegrond: verhuisd naar server-delen/plattegrond.js (wv4886: nieuw deel, OVIS Plattegrond; patroon zoals een geknipt deel). ──
