@@ -323,7 +323,8 @@ function betaalNee(st, fout, extra) { return { status: st, j: Object.assign({ ok
 function betaalToon(t) {
   if (!t) return null;
   const zin = { nieuw: 'bezig met de bestelling; er is nog niets betaald', ingevuld: 'bezig met afrekenen', ingediend: 'ingediend; wacht op Davids goedkeuring in de bunq-app of op de bank',
-    onbekend: 'niet te zien of er betaald is; geen nieuwe betaling tot dat duidelijk is', bevestigd: 'betaald, bevestigd door de bank', niet_doorgegaan: 'niet doorgegaan; er is niets afgeschreven', gestopt: 'gestopt; er is niets betaald' }[t.staat];
+    niet_gedrukt: 'niet op Betalen gedrukt; David hoeft niets goed te keuren. De bank wordt nog een paar minuten nagekeken',
+    onbekend: 'niet te zien of er betaald is; geen nieuwe betaling tot dat duidelijk is', bevestigd: 'betaald, bevestigd door de bank', niet_doorgegaan: 'niet doorgegaan; er is niets afgeschreven', gestopt: 'gestopt; er is niets betaald' }[t.staat === 'ingediend' && t.pagina === 'niet_ingediend' ? 'niet_gedrukt' : t.staat];
   return { id: t.id, site: t.site, omschrijving: t.omschrijving, max: t.max, bedrag: t.bedrag, staat: t.staat, uitleg: zin, winkel_zegt: t.pagina, afgeschreven: t.bank ? t.bank.bedrag : undefined, reden: t.reden };
 }
 // "die is betaald" → true, "die is niet betaald" → false, iets anders of allebei → null

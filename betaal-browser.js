@@ -334,14 +334,20 @@ function draai() {
     if (!(b.bedrag > 0) || b.bedrag > cfg.max + 1e-9) return nee('het totaal is € ' + b.bedrag.toFixed(2).replace('.', ',') + ', meer dan afgesproken', { hard: true, bedrag: b.bedrag });
     return { p, v, knop: kn.knop, bedrag: b.bedrag, betaalpagina: h };
   }
-  async function typ(x, t) { await x.h.click({ timeout: 5000 }); await x.h.fill('').catch(() => null); await x.h.type(t, { delay: 35 }); }
+  // Lukt de klik niet, dan het veld zelf de cursor geven. Een kaartframe met eigen witruimte (ACI in de IKEA-kassa: 16 px in 64 px hoog) laat de
+  // berekende klik naast het invoerveld vallen; de browser meldt dan "html intercepts pointer events" en er kwam geen cijfer in (wv4996, 23-12-2026).
+  // Nooit klikken met force: dat raakt wat er wél ligt. focus() gaat alleen naar het veld dat velden() in een toegestaan frame vond.
+  async function typ(x, t) { await x.h.click({ timeout: 2000 }).catch(() => x.h.focus()); await x.h.fill('').catch(() => null); await x.h.type(t, { delay: 35 }); }
+  let bij = '';   // welk veld aan de beurt is: gaat mee in de fout, uit een vaste lijst (nooit de Playwright-tekst)
   const cijfers = (x) => x.h.evaluate((e) => String(e.value || '').replace(/\D/g, '')).catch(() => null);
   async function vul(k) {
     const n = plan;
     if (!n) return { stop: 'eerst controleren' };
     const v = n.v, mm = k.maand, jj = k.jaar;
+    bij = ' bij het kaartnummer';
     await typ(v.nummer, k.nummer);
     if (await cijfers(v.nummer) !== k.nummer) return { stop: 'het kaartnummer kwam niet goed in het veld' };
+    bij = ' bij de vervaldatum';
     if (v.verval) {
       const lang = /yyyy|jjjj/i.test(v.verval.i.ph) || v.verval.i.ml === 7, wil = lang ? mm + '20' + jj : mm + jj;
       await typ(v.verval, wil);
@@ -356,8 +362,12 @@ function draai() {
         if (!ok) return { stop: 'de vervaldatum laat zich niet kiezen' };
       }
     }
+    bij = ' bij de beveiligingscode';
     await typ(v.cvc, k.cvc);
+    if (await cijfers(v.cvc) !== k.cvc) return { stop: 'de beveiligingscode kwam niet goed in het veld' };
+    bij = ' bij de naam op de kaart';
     if (v.naam && !(await v.naam.h.evaluate((e) => String(e.value || '').trim()).catch(() => ''))) { if (!k.naam) return { stop: 'de naam op de kaart ontbreekt' }; await typ(v.naam, k.naam); }
+    bij = ' bij het nalopen na het invullen';
     // Na het invullen nog één keer: zelfde pagina, zelfde bedrag, niets "bewaren" aangezet door de site
     if (!(await bewaarUit(n.p))) return { stop: '"kaart bewaren" laat zich niet uitzetten' };
     if (pagina() !== n.p || !frameMag(n.p.mainFrame())) return { stop: 'de pagina veranderde tijdens het invullen' };
@@ -407,7 +417,7 @@ function draai() {
     if (d.op === 'vul') {
       slot = true;
       try { const r = await vul(d.kaart || {}); if (r.gevuld) plan.gevuld = true; return r; }
-      catch (e) { return { stop: 'invullen lukte niet' }; }
+      catch (e) { return { stop: 'invullen lukte niet' + bij }; }
     }
     if (d.op === 'controleer') {
       const r = await loopNa(d.knop || null);

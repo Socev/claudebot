@@ -91,7 +91,7 @@ test('stopt zonder betaling: pagina klopt niet, bedrag te hoog, invullen faalt, 
     begin(); await klaar(); const b = bankLees(); Object.assign(b, x); bank(b); berichtStatus = x.bericht || 200;
     await doe('open', OPEN); const r = await doe('reken-af'); assert.equal(r.status, 409, JSON.stringify([x, r]));
     assert.ok(!browser().some((y) => y.op === 'dien_in'), JSON.stringify(x)); assert.equal(bankLees().limiet, 0);
-    if (x.browser && x.browser.vulfout) { assert.equal((await doe('open', OPEN)).status, 409); await tot('niet_doorgegaan'); } else await doe('stop');
+    if (x.browser && x.browser.vulfout) { assert.match((await doe('stand')).j.ticket.uitleg, /niet op Betalen gedrukt; David hoeft niets/); assert.equal((await doe('open', OPEN)).status, 409); await tot('niet_doorgegaan'); } else await doe('stop');
   }
 });
 test('niet afgeschreven → niet doorgegaan, limiet terug, één regel als Socev weg is; bank onbereikbaar → onbekend blokkeert tot David het zegt', async () => {

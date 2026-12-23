@@ -10,19 +10,22 @@ if (process.env.EIS_BROWSER === '1' && !kan) throw new Error('geen browser in di
 const NR = '5555555555554444', CVC = '737';
 const G = { velden: {}, betaald: [], klaar: false };
 const h = (t, b) => '<!doctype html><meta charset=utf-8><title>' + t + '</title>' + b;
+// kader: het kaartframe van ACI in de IKEA-kassa (wv4996, nagemeten in hun testomgeving): witruimte binnen het frame, dus een berekende klik valt naast het veld
+const KADER = 'height:64px;padding:16px 8px;border:1px solid #929292;box-sizing:border-box';
+const kader = (b) => b.replace(/height:44px;border:0/g, KADER).replace(/\/veld\?/g, '/veld?vol=1&');
 const veld = (n, ac, ph) => '<iframe style="width:300px;height:44px;border:0" src="http://VELD/veld?n=' + n + '&ac=' + ac + '&ph=' + encodeURIComponent(ph) + '"></iframe>';
 const srv = http.createServer(function (q, r) {
   const u = new URL(q.url, 'http://' + q.headers.host), v = u.searchParams.get('v') || '';
   const uit = (b, k) => { r.writeHead(200, Object.assign({ 'content-type': 'text/html; charset=utf-8' }, k)); r.end(b); };
   if (u.pathname === '/zet') { G.velden[u.searchParams.get('n')] = u.searchParams.get('w'); return uit('', { 'access-control-allow-origin': '*' }); }
-  if (u.pathname === '/veld') return uit(h('v', '<input name="' + u.searchParams.get('n') + '" autocomplete="' + u.searchParams.get('ac') + '" placeholder="' + u.searchParams.get('ph') + '" oninput="fetch(\'/zet?n=' + u.searchParams.get('n') + '&w=\'+encodeURIComponent(this.value))">'));
+  if (u.pathname === '/veld') return uit(h('v', (u.searchParams.get('vol') ? '<style>html,body,body *{box-sizing:border-box;height:100%;width:100%;margin:0;border:0}</style>' : '') + '<input name="' + u.searchParams.get('n') + '" autocomplete="' + u.searchParams.get('ac') + '" placeholder="' + u.searchParams.get('ph') + '" oninput="fetch(\'/zet?n=' + u.searchParams.get('n') + '&w=\'+encodeURIComponent(this.value))">'));
   if (q.headers.host === 'winkel.test') {
     if (u.pathname === '/bedankt') return uit(h('klaar', '<h1>Bedankt voor je bestelling</h1><p>Bestelnummer: WT-20418</p>'));
     if (u.pathname === '/kassa') return uit(h('kassa', '<p>Totaal € 42,50</p><label><input type=radio name=b value=klarna checked>Achteraf betalen met Klarna</label><label><input type=radio name=b value=cc>Creditcard</label>' +
       '<input id=kort placeholder="Kortingscode"><button onclick="location.href=\'http://pay.mollie.com/k?v=' + v + '\'">Bestelling plaatsen</button>'));
     // zoals IKEA (wv4987): nummer en CVV in een kaartframe van de verwerker, vervaldatum en naam in de winkelpagina zelf
     if (u.pathname === '/zelf') return uit(h('kassa', '<label><input type=radio name=b checked>Creditcard</label><label><input type=radio name=b>Voeg een cadeau- of tegoedkaart toe</label><p>Totale bestelling (incl. btw) € 42,50</p>' +
-      (veld('number', 'cc-number', 'Kaartnummer *') + veld('cvv', 'cc-csc', 'Beveiligingscode *')).replace(/VELD/g, v) +
+      kader(veld('number', 'cc-number', 'Kaartnummer *') + veld('cvv', 'cc-csc', 'Beveiligingscode *')).replace(/VELD/g, v) + (u.searchParams.get('weg') ? '<script>addEventListener("input",()=>document.querySelectorAll("iframe")[1].remove())</script>' : '') +
       '<input id=ex autocomplete=cc-exp placeholder="MM/YY" maxlength=5 oninput="this.value=this.value.replace(/\\D/g,\'\').replace(/^(..)(.+)/,\'$1/$2\')"><input id=nm autocomplete=cc-name>' +
       '<label><input type=checkbox required checked>Ik ga akkoord met de algemene voorwaarden</label>' +
       '<button onclick="fetch(\'http://' + v + '/zet?n=ex&w=\'+encodeURIComponent(ex.value+\'|\'+nm.value)).then(()=>{location.href=\'http://pay.mollie.com/betaal?v=\'})">Betaal € 42,50</button>'));
@@ -98,6 +101,13 @@ for (const vh of ['gateway.ixopay.com', 'eu-prod.oppwa.com']) test('kassa zoals 
   assert.equal((await x.op('vul', { kaart: KAART })).ok, true); await x.op('dien_in'); await x.eind;
   assert.equal(G.betaald.length, 1); assert.equal(G.betaald[0].number.replace(/\D/g, ''), NR); assert.equal(G.betaald[0].cvv, CVC); assert.equal(G.betaald[0].ex, '09/30|D PROEF');
   assert.deepEqual(x.ev, [{ ev: 'uitkomst', pagina: 'gelukt' }]); assert.doesNotMatch(x.ruw.replace(/\s/g, ''), new RegExp(NR + '|5555'));
+});
+test('valt een kaartveld weg tijdens het invullen: niets ingediend, de fout noemt het veld en geen kaartgegevens', { skip: !kan, timeout: 90000 }, async () => {
+  G.velden = {}; G.betaald = [];
+  const x = maak(); await x.start('', 'http://winkel.test/zelf?weg=1&v=eu-prod.oppwa.com'); assert.equal((await x.op('controleer', {})).ok, true);
+  const v = await x.op('vul', { kaart: KAART }); assert.equal(v.ok, false); assert.equal(v.stop, 'invullen lukte niet bij de beveiligingscode');
+  assert.match(String((await x.op('dien_in')).stop), /niets ingevuld/); x.p.stdin.end(); await x.eind;
+  assert.equal(G.betaald.length, 0); assert.doesNotMatch(x.ruw.replace(/\s/g, ''), new RegExp(NR + '|5555|' + CVC));
 });
 test('kassa zoals IKEA met een onbekend kaartframe: stopt en noemt het adres', { skip: !kan, timeout: 90000 }, async () => {
   G.velden = {}; G.betaald = [];
