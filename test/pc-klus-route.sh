@@ -29,7 +29,7 @@ function laad(script, primair) {
   const jobs = {}, agentsReg = {};
   const S = new Proxy({ jobs, agentsReg, nu: () => Date.now(), rolPrimair: () => primair, podMap: process.cwd(), require, path, crypto, logError: () => {}, smalKind },
     { get: (t, k) => (k in t ? t[k] : undefined) });
-  return { deel: maak(S), jobs, agentsReg };
+  return { deel: maak(S), S, jobs, agentsReg };
 }
 (async function () {
   const nep = path.join(W, 'nep.py'), log = nep + '.log';
@@ -65,6 +65,18 @@ function laad(script, primair) {
   r = await r0('pc-klus', goedeKlus, { mk: true });
   a = aanroepen();
   toets('4 machinekamer (API_SECRET) mag zonder beurt, door machinekamer', r.status === 200 && a.length === 3 && JSON.parse(a[2].stdin).door === 'machinekamer', r);
+  // wv5018: openen/groot + vanaf/tot (nep-script telt aanroepen: daarna de log terug naar drie)
+  const log3 = fs.readFileSync(log, 'utf8');
+  for (const [naam, body] of [['openen en opdracht samen', { opdracht: 'x', openen: 'a.docx' }], ['groot te lang', { groot: 'a'.repeat(401) }], ['vanaf geen tekst', { groot: 'a', vanaf: 5 }]]) {
+    r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, body), {});
+    toets('4b weigert ' + naam + ' (400), script niet aangeroepen', r.status === 400 && aanroepen().length === 3, r);
+  }
+  r = await r0('pc-klus', { beurt: 'hb0001', groot: 'x' }, {});
+  toets('4b groot vanuit een nachtronde: 403', r.status === 403 && aanroepen().length === 3, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', groot: 'VISITE', vanaf: '2026-12-24T06:00', tot: '2026-12-24T12:00', door: 'machinekamer' }, {});
+  a = JSON.parse(aanroepen()[3].stdin);
+  toets('4b groot met vanaf en tot gaat door, door = socev, geen opdracht', r.status === 200 && a.groot === 'VISITE' && a.vanaf === '2026-12-24T06:00' && a.tot === '2026-12-24T12:00' && a.door === 'socev' && !('opdracht' in a), a);
+  fs.writeFileSync(log, log3);
   r = await r0('pc-klus/stand', { id: 'k202612141000abcd' }, {});
   a = aanroepen();
   toets('5 stand zonder David-beurt mag (alleen lezen), met --id', r.status === 200 && a.length === 4 && a[3].args.join(' ') === 'stand --id k202612141000abcd', { r, a: a[3] });
@@ -86,6 +98,37 @@ function laad(script, primair) {
   const w = laad(path.join(W, 'weiger.py'), true); w.jobs.dv0001 = jobs.dv0001;
   r = await w.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
   toets('7 weigering van het script: zijn status (409) en fout, zonder status-veld', r.status === 409 && r.j.ok === false && /loopt al/.test(r.j.fout) && r.j.status === undefined, r);
+  // wv5018: pcKlusTik — uitslag één keer in de app, 's nachts geen mislukking
+  {
+    const kin = path.join(W, 'kin'), kreg = path.join(W, 'kreg'); fs.mkdirSync(kin); fs.mkdirSync(kreg);
+    process.env.PC_KLUS_IN = kin; process.env.PC_KLUS_REG = kreg;
+    const ms = path.join(W, 'meld.py');
+    fs.writeFileSync(ms, 'import json,sys,os\nreg=' + JSON.stringify(kreg) + '\nopen(sys.argv[0]+".log","a").write(" ".join(sys.argv[1:])+"\\n")\nif sys.argv[1]=="gemeld":\n    open(reg+"/"+sys.argv[3],"w").close(); print(json.dumps({"ok":True}))\nelse:\n    ks=[{"id":"k202612141000abcd","status":"klaar","samenvatting":"\\"X.docx\\" staat open","laatste_klik":""},{"id":"k202612141001abcd","status":"fout","samenvatting":"geen venster"}]\n    print(json.dumps({"ok":True,"open":0,"klussen":[k for k in ks if not os.path.exists(reg+"/"+k["id"])]}))\n');
+    const m = laad(ms, true), uit = []; let status = 500;
+    m.S.berichtIntern = async function (d) { uit.push(d); return { status: status, j: {} }; };
+    const kl = function () { return fs.existsSync(ms + '.log') ? fs.readFileSync(ms + '.log', 'utf8').trim().split('\n').length : 0; };
+    await m.deel.pcKlusTik(3);
+    toets('10 bericht mislukt: niet afgevinkt, volgende tik opnieuw', uit.length === 1 && !fs.readdirSync(kreg).length, uit);
+    status = 200; uit.length = 0;
+    await m.deel.pcKlusTik(3);
+    toets("10 nacht: gelukte klus stil (archief), mislukte nog niet", uit.length === 1 && uit[0].soort === 'archief' && uit[0].bron === 'pc-klus' && uit[0].kanaal === 'hoofd', uit);
+    await m.deel.pcKlusTik(7);
+    toets('10 om 07:00: de mislukte alsnog, als antwoord', uit.length === 2 && uit[1].soort === 'antwoord' && /niet gelukt. geen venster/.test(uit[1].tekst), uit);
+    await m.deel.pcKlusTik(12);   // één natik: het register veranderde door het afvinken
+    const n = kl(); await m.deel.pcKlusTik(12); await m.deel.pcKlusTik(12);
+    toets('10 niets open en niets veranderd: script draait niet', uit.length === 2 && kl() === n, { uit, n, nu: kl() });
+    fs.mkdirSync(path.join(W, 'uit')); await m.deel.pcKlusTik(12); await m.deel.pcKlusTik(12);
+    toets('10 iets nieuws in uit/ (late uitslag na onbekend): script draait weer', kl() === n + 1, kl());
+    const n2 = kl(), p2 = laad(ms, false); p2.S.berichtIntern = m.S.berichtIntern; await p2.deel.pcKlusTik(12);
+    toets('10 reservekant: niets', uit.length === 2 && kl() === n2);
+  }
+  {
+    const ms = path.join(W, 'meld2.py'), uit = [];
+    fs.writeFileSync(ms, 'import json,sys\nprint(json.dumps({"ok":True,"open":0,"klussen":[{"id":"k202612141002abcd","soort":"openen","status":"klaar","samenvatting":"open"},{"id":"k202612141003abcd","status":"klaar","samenvatting":"mail klaar","laatste_klik":"Verzenden"}] if sys.argv[1]=="meld" else []}))\n');
+    const m = laad(ms, true); m.S.berichtIntern = async function (d) { uit.push(d); return { status: 200, j: {} }; };
+    await m.deel.pcKlusTik(12);
+    toets('10 overdag: geopend document zonder seintje, schermklus als antwoord met de laatste klik', uit.length === 2 && uit[0].soort === 'archief' && uit[1].soort === 'antwoord' && /laatste klik doe jij: Verzenden/.test(uit[1].tekst), uit);
+  }
   const src = fs.readFileSync('server.js', 'utf8');
   toets('8 SMAL_GRENS: pc-klus 3/uur, stand 30/uur, stop 12/uur', /'pc-klus': 3, 'pc-klus\/stand': 30, 'pc-klus\/stop': 12/.test(src));
   // echt script (alleen op de pod)
@@ -99,7 +142,7 @@ function laad(script, primair) {
     const id = r.j && r.j.id;
     toets('9 echt script: klus in in/<id>.json', r.status === 200 && fs.existsSync(path.join(W, 'map', 'in', id + '.json')), r);
     r = await e2.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
-    toets('9 echt script: tweede klus terwijl de eerste wacht = 409', r.status === 409, r);
+    toets('9 echt script: tweede klus terwijl de eerste wacht: mag sinds wv5018 (409 = pc-klus.py van vóór wv5018)', r.status === 200 || r.status === 409, r);
     r = await e2.deel.smalPcKlus('pc-klus/stand', { id }, {});
     toets('9 echt script: stand = wacht', r.status === 200 && r.j.klussen[0].status === 'wacht', r);
     r = await e2.deel.smalPcKlus('pc-klus/stop', { id }, {});

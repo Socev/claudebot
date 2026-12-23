@@ -61,6 +61,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'vastgoed',             // wv4182 (2C49): één regel als de dagelijkse Vastgoed-ronde iets veranderd vond (openbare gegevens, stukken, kelderdossier); hoofdkanaal, soort dag
   'betaalkaart',          // wv4877: de regel vlak vóór Socev afrekent (bedrag, winkel) en een regel bij een afwijkende afschrijving; hoofdkanaal, soort dag
   'klusdag',              // wv4698: dagregel van de klusrapporten in het archief (07:10, machinekamer, archief = geen seintje)
+  'pc-klus',              // wv5018: uitslag van een klus op Davids werk-pc die hij in het gesprek vroeg (één per klus); hoofdkanaal, soort antwoord
   'pakjes']);             // wv4154 (2C58): seintje per pakje (tijdvak bekend, aangekomen), 07–22 u, hooguit twee per pakje; hoofdkanaal, soort dag
 // wv804 (één meldingenkanaal § 4.1, ontwerp § 1): soort per bericht. Bron -> standaardsoort; elke andere bron (ook een nieuwe
 // zonder regel) is archief. Alleen vraag (hoofd), antwoord en dag geven een seintje; archief staat in de app, zonder zoem.

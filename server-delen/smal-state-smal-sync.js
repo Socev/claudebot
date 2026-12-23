@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { BP, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  const { BP, SERVER_ECHT, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): berichtIntern, AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -451,9 +451,12 @@ async function smalPubliceer(actie, d, wie) {
 // /smal/pc-klus/stop {id}: zet in/<id>.stop; de pc breekt de klus af (stoppen mag altijd, ook zonder David-beurt).
 // Ontwerp: 01_Ontwikkeling/Socev-handen op de werk-pc - ontwerp (14-12-2026).md (Codex-review MOET 5). De wachtrij is de Syncthing-map
 // /opt/data/pc-klussen (0700, alleen uid claude, gedeeld met alleen de werk-pc); de pod schrijft via mk-scripts/pc-klus/pc-klus.py (één
-// uitvoering voor machinekamer en route; grenzen daar: 1 open klus, 3/uur, 10/dag). ZET alleen in een beurt die David zelf begon
+// uitvoering voor machinekamer en route; grenzen daar: 5 in de wacht, 3/uur, 10/dag). ZET alleen in een beurt die David zelf begon
 // (publiceerBeurtVanDavid, zoals publiceren) of door de machinekamer; nooit met een beurtpas, nooit vanaf de reservekant. Opdracht ≤ 4000
 // tekens wordt hier al geweigerd. STAND leest alleen.
+// wv5018 (David 23-12: "dat jij toch ook dingen kan doen als hij vergrendeld staat"): naast opdracht (scherm, wacht tot David ontgrendelt) ook
+// openen (vaultpad van een document/pdf/plaatje) of groot (tekst, wordt een Word-document met grote letters): dat kan achter het slotscherm.
+// vanaf/tot = ISO-tijd (hooguit 7 dagen). De uitslag zet pcKlusTik zelf in de app (één bericht per klus, in plaats van een wachtende agent).
 const PC_KLUS_SCRIPT = process.env.PC_KLUS_SCRIPT || '/opt/data/mk-scripts/pc-klus/pc-klus.py';
 const PC_KLUS_MAX = 4000;
 async function smalPcKlus(actie, d, wie) {
@@ -471,11 +474,13 @@ async function smalPcKlus(actie, d, wie) {
     args = [PC_KLUS_SCRIPT, 'stop', '--id', d.id, '--door', wie.mk ? 'machinekamer' : 'socev'];
   } else {
     if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een pc-klus kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN); nooit vanuit een nachtronde, mail of rapport' } };
-    if (typeof d.opdracht !== 'string' || !d.opdracht.trim()) return { status: 400, j: { ok: false, fout: 'opdracht ontbreekt' } };
-    if (d.opdracht.trim().length > PC_KLUS_MAX) return { status: 413, j: { ok: false, fout: 'opdracht te lang (max ' + PC_KLUS_MAX + ' tekens); zet lange tekst in een bijlage (vaultpad)' } };
+    const soorten = ['opdracht', 'openen', 'groot'].filter(function (x) { return typeof d[x] === 'string' && d[x].trim(); });
+    if (soorten.length !== 1) return { status: 400, j: { ok: false, fout: soorten.length ? 'kies één: opdracht, openen of groot' : 'opdracht ontbreekt (of openen = vaultpad, of groot = tekst)' } };
+    for (const x of ['openen', 'groot', 'vanaf', 'tot']) if (d[x] !== undefined && (typeof d[x] !== 'string' || d[x].length > 400)) return { status: 400, j: { ok: false, fout: x + ' = tekst van hooguit 400 tekens' } };
+    if (soorten[0] === 'opdracht' && d.opdracht.trim().length > PC_KLUS_MAX) return { status: 413, j: { ok: false, fout: 'opdracht te lang (max ' + PC_KLUS_MAX + ' tekens); zet lange tekst in een bijlage (vaultpad)' } };
     if (d.bijlage !== undefined && (typeof d.bijlage !== 'string' || d.bijlage.length > 400)) return { status: 400, j: { ok: false, fout: 'bijlage = één vaultpad' } };
     args = [PC_KLUS_SCRIPT, 'zet', '--json'];
-    invoer = JSON.stringify({ opdracht: d.opdracht, bijlage: d.bijlage || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
+    invoer = JSON.stringify({ [soorten[0]]: d[soorten[0]], bijlage: d.bijlage || undefined, vanaf: d.vanaf || undefined, tot: d.tot || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
   }
   const r = await smalKind('python3', args, invoer, 30000, env);
   let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
@@ -484,6 +489,50 @@ async function smalPcKlus(actie, d, wie) {
   if (!j.ok) delete j.status;
   return { status: st, j: j };
 }
+// wv5018: uitslag van een pc-klus van Socev naar David (hoofdkanaal), één keer per klus. Elke minuut, maar het script draait alleen als er een
+// klus open staat of het register veranderde. Een document dat openstaat (hij ziet het zelf)
+// en alles wat 's nachts (23–07) lukt: zonder seintje; niet gelukt 's nachts: wacht tot 07:00.
+const PC_KLUS_IN = process.env.PC_KLUS_IN || '/opt/data/pc-klussen/in';
+const PC_KLUS_REG = process.env.PC_KLUS_REG || '/opt/data/pc-klus-pod/klussen';
+const pcKlusStaat = { reg: null, over: false, bezig: false };
+function pcKlusTekst(k) {
+  const t = String(k.samenvatting || '').trim();
+  if (k.status === 'klaar') return (t || 'Je klus op de werk-pc is klaar.') + (k.laatste_klik ? '\n\nDe laatste klik doe jij: ' + k.laatste_klik : '');
+  return 'Je klus op de werk-pc is niet gelukt. ' + t;
+}
+async function pcKlusTik(uurNu) {
+  if (pcKlusStaat.bezig || !rolPrimair()) return 0;
+  const fs = require('fs');
+  let open = false, reg = null;
+  try { open = fs.readdirSync(PC_KLUS_IN).some(function (n) { return /\.json$/.test(n); }); } catch (e) {}
+  // ook uit/ volgen: een klus die als 'onbekend' afliep, kan later toch een uitslag krijgen (Codex wv5018 MOET 2)
+  const stempel = function () { let u = 0; try { u = fs.statSync(path.join(PC_KLUS_IN, '..', 'uit')).mtimeMs; } catch (e) {} return fs.statSync(PC_KLUS_REG).mtimeMs + '/' + u; };
+  try { reg = stempel(); } catch (e) { return 0; }
+  if (!open && !pcKlusStaat.over && reg === pcKlusStaat.reg) return 0;
+  pcKlusStaat.bezig = true;
+  let gemeld = 0;
+  try {
+    const env = { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'C.UTF-8' };
+    const r = await smalKind('python3', [PC_KLUS_SCRIPT, 'meld'], '', 30000, env);
+    let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
+    if (!j || !j.ok || !Array.isArray(j.klussen)) return 0;
+    const uur = uurNu === undefined ? Number(new Intl.DateTimeFormat('nl-NL', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date())) : uurNu;
+    const nacht = uur >= 23 || uur < 7;
+    pcKlusStaat.over = false;
+    for (const k of j.klussen) {
+      if (!/^k\d{12}[0-9a-f]{4}$/.test(String(k.id))) continue;
+      if (nacht && k.status !== 'klaar') { pcKlusStaat.over = true; continue; }
+      const b = await S.berichtIntern({ kanaal: 'hoofd', bron: 'pc-klus', klasse: 'normaal', soort: nacht || (k.status === 'klaar' && k.soort === 'openen') ? 'archief' : 'antwoord', tekst: pcKlusTekst(k), sleutel: 'pc-klus-' + k.id + '-' + k.status });
+      if (!b || b.status !== 200) { pcKlusStaat.over = true; logError('pc-klus-meld', new Error('bericht niet geplaatst (' + (b && b.status) + ')')); continue; }
+      const g = await smalKind('python3', [PC_KLUS_SCRIPT, 'gemeld', '--id', k.id], '', 30000, env);
+      if (g.code !== 0) pcKlusStaat.over = true;
+      gemeld++;
+    }
+    try { const na = stempel(); if (na === reg) pcKlusStaat.reg = na; } catch (e) {}
+  } finally { pcKlusStaat.bezig = false; }
+  return gemeld;
+}
+if (SERVER_ECHT === true) setInterval(function () { pcKlusTik().catch(function (e) { logError('pc-klus-meld', e); }); }, 60000).unref();
 function smalRoute(req, res) {
   const actie = reqPath(req).slice('/smal/'.length);
   res._log = { smal: actie };
@@ -504,5 +553,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus };
+  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
 };
