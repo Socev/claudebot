@@ -219,7 +219,7 @@ function appVjTijd(gesteld) { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/
 function appVjOpmaakWeg(t) { return String(t || '').replace(/\*\*|__|`/g, '').replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2'); }
 // Stap met een commando: tussen backticks, of na "Typ:" (tot een toelichting tussen haakjes) -> kopieerknop in de app
 function appVjStap(s) {
-  s = appKort(s, 400);
+  s = appKort(s, 2000);   // David 23-12-2026: een stap staat voluit op de kaart; 400 kapte een betaalopdracht af
   const bt = /`([^`]{2,300})`/.exec(s);
   if (bt) return { tekst: S.appVjGewoon(s.replace(/`/g, '')), commando: bt[1].trim() };   // wv646: commando ongemoeid
   const ty = /^(?:Typ|Voer uit|Commando)\s*:\s*(.+?)(?:\s+\([^)]*\))?\s*$/i.exec(s);

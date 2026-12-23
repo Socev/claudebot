@@ -39,3 +39,18 @@ test('server.js: wachtregel en seintje gebruiken het merk, route geeft toon_vana
   assert.match(src, /toon_vanaf: typeof d\.toon_vanaf === 'string' \? d\.toon_vanaf\.trim\(\)\.slice\(0, 10\) : ''/);
   assert.match(src, /zet: async function \(p\) \{ const r = await appSbRpc\('mk_voor_jou_zet', \{ p: p \}\); appStaat\.vjCache = null; return r; \}/);
 });
+
+test('David 23-12: wat hij moet doen staat voluit op de kaart, en maar een keer', function () {
+  const HK = require('../herinnering-kaart.js');
+  const wat = 'In de bank een tweede periodieke overboeking naar Voorbeeld Holding B.V. (NL00BANK0123456789): € 36,04 per maand op de 1e, eerste keer 1-1-2027, laatste 1-2-2054, '
+    + "omschrijving 'Afbetaling aanvullende lening voorbeeldstraat, zoals in het addendum'. De bestaande overboeking blijft daarnaast gewoon doorlopen; niet samenvoegen. Controleer op 1-1 of allebei zijn afgeschreven en EINDE.";
+  const titel = 'Holding — vaste opdracht € 36,04/mnd instellen voor de extra aflossing van de tweede lening';
+  const k = HK.kaart({ sleutel: '', datum: '2026-12-28', titel: titel, entiteit: 'Holding', actie: wat }, '2026-12-23', null);
+  assert.strictEqual(k.stappen[0], wat);
+  assert.ok(!k.stappen.join(' ').includes('…') && !k.waarom.includes('…'));
+  assert.ok(k.waarom.includes(titel) && !k.waarom.includes('periodieke overboeking') && k.waarom.length <= 400 && k.titel.length <= 90);
+  const zonder = HK.kaart({ sleutel: '', datum: '2026-12-28', titel: titel, entiteit: '', actie: '' }, '2026-12-23', null);
+  assert.strictEqual(zonder.stappen[0], titel);
+  const stap = new Function('appKort', 'appVjGewoon', knip('appVjStap') + '\nreturn appVjStap;')((s, n) => (s.length > n ? s.slice(0, n) + '…' : s), (s) => s);
+  assert.strictEqual(stap(wat).tekst, wat);
+});

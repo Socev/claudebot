@@ -94,7 +94,7 @@ function rijp(items, tekst, vandaag, vol) {
     if (d - sig > v || d < v - (feit ? 0 : TERUG_DAGEN)) continue;
     const actie = /^Actie: (.*)$/m.exec(String(i.omschrijving || ''));
     const it = { sleutel: i.sleutel, datum: i.datum, titel: weergave(i, c[2] || ''), entiteit: String(i.bron.entiteit || '').slice(0, 120),
-      signaleer: sig, actie: actie ? actie[1].slice(0, 300) : '' };
+      signaleer: sig, actie: actie ? actie[1].slice(0, 2000) : '' };   // voluit: hij komt op de kaart (David 23-12-2026)
     if (feit) it.agendafeit = true;
     if (VJ_MERK_RE.test(String(c[2] || ''))) it.voor_jou = true;   // wv3905: staat als herinneringskaart in Voor jou
     if (vol) { it.actie_cel = String(c[3] || '').slice(0, 2000); it.bron_cel = String(c[5] || '').slice(0, 500); }   // wv3711
@@ -163,7 +163,7 @@ function nakijkPunt(it, vandaag) {
   if (d === null || v === null) return null;
   const sinds = nkIso(Math.min(d - (Number.isInteger(it.signaleer) ? it.signaleer : 7), v));
   // de actie hoort bij het punt: houd_open (geld, termijn) kijkt ook daarnaar
-  return { punt: titel + (it.actie ? ' (' + kaal(it.actie) + ')' : ''), soort: 'anders', wie: wie, woorden: ws.join(' '), sinds: sinds };
+  return { punt: titel + (it.actie ? ' (' + kaal(it.actie).slice(0, 300) + ')' : ''), soort: 'anders', wie: wie, woorden: ws.join(' '), sinds: sinds };
 }
 // zoals kort(s, 200) in nakijk.py (die kort het punt in de uitvoer in; houd_open kijkt naar de volle tekst): tekens = code points
 function nkKort(s) { const c = Array.from(String(s || '').replace(/\s+/g, ' ').trim()); return c.length <= 200 ? c.join('') : c.slice(0, 199).join('') + '…'; }

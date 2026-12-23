@@ -93,16 +93,19 @@ function schoon(t, n) {
 function kaartSleutel(dl) { return 'herinnering-dl-' + String(dl).slice(3, 19); }
 function vrijSleutel(titel, datum) { return 'herinnering-v-' + crypto.createHash('sha256').update(DL.norm(titel) + '|' + datum).digest('hex').slice(0, 16); }
 
+// David 23-12-2026: "Omschrijving is niet te lezen, afgekapt". Wat hij moet doen staat voluit in stap 1 (rekeningnummer, omschrijving, bedrag) en
+// maar een keer; waarom draagt de datum en, als de titel is ingekort, de hele titel. ACTIE_MAX is alleen een rem op een ontspoorde tekst.
+const ACTIE_MAX = 2000;
 // De kaart. item = { sleutel (dl:… of leeg), datum, titel, entiteit, actie }; vandaag = JJJJ-MM-DD; toon = JJJJ-MM-DD (toonDag) of null.
 function kaart(item, vandaag, toon) {
   const vrij = !DL_RE.test(String(item.sleutel || ''));
   const wanneer = item.datum < vandaag ? 'was uiterlijk ' + dm(item.datum) : (item.datum === vandaag ? 'vandaag' : 'uiterlijk ' + dm(item.datum));
   const t = schoon(item.titel, 88 - wanneer.length - 3) || 'Herinnering';
-  const actie = schoon(item.actie, 240), ent = schoon(item.entiteit, 60);
+  const actie = schoon(item.actie, ACTIE_MAX).replace(/^David:\s*/i, ''), ent = schoon(item.entiteit, 60);
   const waarom = kort((vrij ? 'Herinnering' : 'Uit je deadlines') + ': uiterste datum ' + lang(item.datum) + (ent ? ' (' + ent + ')' : '') + '.'
-    + (actie && DL.norm(actie) !== DL.norm(t) ? ' ' + actie.replace(/^David:\s*/i, '') : ''), 400);
+    + (t.endsWith('…') ? ' ' + schoon(item.titel, 300) + '.' : ''), 400);
   const stappen = [
-    kort((actie ? actie.replace(/^David:\s*/i, '') : t), 200),
+    actie || schoon(item.titel, 300) || t,
     vrij ? 'Geregeld? Tik Gedaan.' : 'Geregeld? Tik Gedaan: hij gaat dan ook uit je deadlines en Socev begint er niet meer over.',
     'Nog niet? Later laat hem terugkomen op de dag die je kiest. Niet meer nodig haalt hem weg' + (vrij ? '.' : ', ook uit je deadlines.'),
   ];
@@ -188,7 +191,7 @@ function maak(o) {
       if (!echteDatum(v.datum) || String(v.titel || '').trim().length < 4) return { ok: false, fout: 'vrije herinnering vraagt titel en een bestaande datum (JJJJ-MM-DD)' };
       // Codex MOET 1: de datum komt van een taalmodel; alleen een bestaande kalenderdag, hooguit 14 dagen terug en een jaar vooruit
       if (dagNr(v.datum) < dagNr(vandaag) - 14 || dagNr(v.datum) > dagNr(vandaag) + 366) return { ok: false, fout: 'uiterste datum ligt te ver weg (14 dagen terug tot een jaar vooruit)' };
-      item = { sleutel: '', datum: v.datum, titel: String(v.titel).slice(0, 200), entiteit: String(v.entiteit || '').slice(0, 60), actie: String(v.wat || '').slice(0, 300), afspraak: v.afspraak === true };
+      item = { sleutel: '', datum: v.datum, titel: String(v.titel).slice(0, 200), entiteit: String(v.entiteit || '').slice(0, 60), actie: String(v.wat || ''), afspraak: v.afspraak === true };
     }
     const toon = toonDag(item, vandaag, v.toon_vanaf || null);
     const k = kaart(item, vandaag, toon);
