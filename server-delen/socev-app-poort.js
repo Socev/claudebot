@@ -160,6 +160,7 @@ APP_GLIJD_ROUTES.add('POST /app/zoek-snel/uitzoeken');   // wv3821: de tik op "Z
 ['controleer', 'inlees', 'intrek', 'code', 'koppel', 'rol', 'rooster', 'persoon'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/pma/' + r); });   // wv3037: OVIS PMA = David die werkt (wv3047: koppel, rol, rooster, persoon)   // wv2991: Personeelsscherm = David die werkt (wv3020: info, aanvraag)
 ['dossier', 'ververs', 'beelden', 'aanroepen', 'woz-lees', 'woz-bewaar', 'woz-bezwaar', 'gezien', 'kelder-pdf', 'project-concept'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/vastgoed/' + r); });   // wv3085: OVIS Vastgoed = David die werkt; wv3102: + WOZ-beschikking
 ['bewaar', 'terug'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/plattegrond/' + r); });   // wv4886: Plattegrond bewerken = David die werkt
+['model', 'a4'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/cijfer-meester/' + r); });   // wv5029: rekenen = David die werkt
 ['regel', 'status', 'cao', 'a4'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/verlof/' + r); });   // wv5027: Verlof bijwerken = David die werkt
 APP_GLIJD_ROUTES.add('POST /app/nza/stuk');
 APP_GLIJD_ROUTES.add('POST /app/nza/zittingsmap');   // (wv4224)
@@ -206,7 +207,7 @@ const APP_VERZOEKEN_PER_UUR = 1200;            // alles onder /app/
 // elk elke 3 s = 40 per minuut; zo was 'alles' (1200/uur) in 25 minuten op en weigerde de pod ook het openen (status). Zo kan langdurig
 // volgen de rest van de app niet meer dichtzetten en omgekeerd; beide blijven begrensd (misbruik: samen hooguit 1200 + 6000 per uur).
 const APP_LICHT_PER_UUR = 6000;
-const APP_LICHTE_ROUTES = new Set(['POST /app/uitslag', 'GET /app/status', 'GET /app/draden', 'GET /app/code/apps', 'GET /app/nieuw', 'GET /app/vast', 'GET /app/apparaat/aanvraag', 'POST /app/aanwezig', 'POST /app/gmail/ext/stand', 'POST /app/gmail/ext/draad', 'POST /app/gmail/ext/merkjes']);   // wv4900: het Gmail-paneel ververst bij elke geopende mail
+const APP_LICHTE_ROUTES = new Set(['POST /app/uitslag', 'GET /app/status', 'GET /app/draden', 'GET /app/code/apps', 'GET /app/nieuw', 'GET /app/vast', 'GET /app/apparaat/aanvraag', 'POST /app/aanwezig', 'POST /app/gmail/ext/stand', 'POST /app/gmail/ext/draad', 'POST /app/gmail/ext/merkjes', 'POST /app/cijfer-meester/model']);   // wv5029: een schuif in de Cijfer-Meester vraagt telkens een nieuwe uitkomst   // wv4900: het Gmail-paneel ververst bij elke geopende mail
 const APP_AUDIT_MAX = 5 * 1024 * 1024;
 const APP_ROUTE_RE = /^\/app\/[a-z0-9/-]{1,64}$/;
 // wv200 (bouwplan § 4.9c): kanaal cijfer-meester -> eigen sessie 'cijfer-meester', NIET de gedeelde 'cijfermeester' van

@@ -4985,6 +4985,7 @@ function handleApp(req, res) {
         if (route === 'POST /app/dagplan/veeg' || route === 'POST /app/dagplan/weg' || route === 'POST /app/dagplan/erbij') return appDagplanRoute(req, res, a, route, d);   // wv3906
         if (route === 'GET /app/praktijken') return appPraktijkenRoute(req, res, a);
         if (route === 'GET /app/cijfer-meester/rapporten' || route === 'POST /app/cijfer-meester/rapport') return appCmRapportRoute(req, res, a, route, d);   // wv3729: Cijfer-Meester › Rapporten
+        if (route === 'POST /app/cijfer-meester/model' || route === 'POST /app/cijfer-meester/a4') return typeof appCmModel === 'function' ? appCmModel(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'cm model');   // wv5029: Cijfer-Meester › Rekenen
         if (route === 'GET /app/projecten') return appProjectenRoute(req, res, a);   // wv373
         if (route === 'POST /app/actie') return appActieRoute(req, res, a, d);
         if (route === 'GET /app/voor-jou') return appVoorJouRoute(req, res, a);   // wv335
@@ -8699,6 +8700,9 @@ const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
 const verlofDeel = laadDeel('verlof', { appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, rolPrimair, schrijfLog, velden, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appVerlof, verlofRonde, verlofSmal } = verlofDeel;
+// ── cijfer-meester-model: verhuisd naar server-delen/cijfer-meester-model.js (wv5029: nieuw deel, Cijfer-Meester › Rekenen; patroon zoals een geknipt deel). ──
+const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, get omzetter() { return omzetter; }, require, podMap: __dirname });
+const { appCmModel } = cijferMeesterModelDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
 const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur } = gmailExtensieDeel;
