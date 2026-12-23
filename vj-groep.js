@@ -42,6 +42,7 @@ const MODULE = {
   'personeels-wachter': 'personeel', personeel: 'personeel', nmbrs: 'personeel', personeelsscherm: 'onderhoud',
   kalender: 'agenda', agenda: 'agenda',
   plattegrond: 'onderhoud',
+  verlof: 'personeel',
 };
 
 function herkomstVan(p) { return p && p.herkomst && typeof p.herkomst === 'object' && !Array.isArray(p.herkomst) ? p.herkomst : {}; }

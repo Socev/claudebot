@@ -27,7 +27,7 @@ const d = new DatabaseSync(path.join(DIR, 'nmbrs.sqlite'));
 d.exec('create table bedrijf (id text primary key, debiteur text, data text not null, periode_soort text, periode_jaar integer, periode integer, gezien text not null);' +
   'create table medewerker (id text primary key, bedrijf text not null, data text not null, gezien text not null);' +
   'create table historie (soort text not null, medewerker text not null, bedrijf text not null, sub text not null, data text not null, primary key (soort, medewerker, sub)) without rowid;');
-d.prepare('insert into bedrijf values (?,?,?,?,?,?,?)').run(C1, null, JSON.stringify({ companyId: C1, number: '9', name: 'Proefpraktijk B.V.' }), 'month', 2026, 11, 'x');
+d.prepare('insert into bedrijf values (?,?,?,?,?,?,?)').run(C1, null, JSON.stringify({ companyId: C1, number: '9', name: 'Proefpraktijk B.V.', verlofgroepen: [{ leaveGroupId: 'g2', group: '1', description: 'Wettelijke vakantie-uren' }, { leaveGroupId: 'g1', group: '3', description: 'PLB uren' }] }), 'month', 2026, 11, 'x');
 const mw = (id, nr, voor, achter) => d.prepare('insert into medewerker values (?,?,?,?)').run(id, C1, JSON.stringify({ employeeNumber: nr, firstName: voor, prefix: null, lastName: achter }), 'x');
 let sub = 0;
 const h = (soort, id, data) => d.prepare('insert into historie values (?,?,?,?,?)').run(soort, id, C1, String(++sub), JSON.stringify(data));
@@ -82,7 +82,7 @@ const BEDRAG = /1234|2345|1\.234|2\.345|1234,56|€/;
     const blok = (naam) => ((k.dossiers || []).find((x) => x.pad.indexOf(naam) >= 0) || {}).blok || '';
     const a = blok('Anna Proef');
     toets('Anna: schaal/trede, uren, contract onbepaald, begin administratie, verlof', /schaal 5, trede 11, sinds 1-1-2024/.test(a) && /28 u, 4 dagen, parttime 73,68 %, sinds 1-1-2024/.test(a) &&
-      /1-9-2022 onbepaalde tijd/.test(a) && /begin van de Nmbrs-administratie/.test(a) && /12,5 · −3/.test(a) && /Proefassistente/.test(a), a);
+      /1-9-2022 onbepaalde tijd/.test(a) && /begin van de Nmbrs-administratie/.test(a) && /Verlofsaldo in Nmbrs \(uren\) \| wettelijke vakantie-uren −3 · PLB uren 12,5 \|/.test(a) && /Proefassistente/.test(a), a);
     toets('Anna: historietabel met twee ingangen', /\| 1-1-2022 \| 24 \| 3 \| 63,16 % \| 5\/10 \|/.test(a) && /\| 1-1-2024 \| 28 \| 4 \| 73,68 % \| 5\/11 \|/.test(a), a);
     toets('geen bedrag in een enkel blok (salariswaarden 1234.56/2345.67)', !(k.dossiers || []).concat(k.verloop || []).some((x) => BEDRAG.test(x.blok)));
     toets('Bert: uit dienst per 30-6-2023', /uit dienst per 30-6-2023/.test(blok('Bert Toets')));

@@ -160,6 +160,7 @@ APP_GLIJD_ROUTES.add('POST /app/zoek-snel/uitzoeken');   // wv3821: de tik op "Z
 ['controleer', 'inlees', 'intrek', 'code', 'koppel', 'rol', 'rooster', 'persoon'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/pma/' + r); });   // wv3037: OVIS PMA = David die werkt (wv3047: koppel, rol, rooster, persoon)   // wv2991: Personeelsscherm = David die werkt (wv3020: info, aanvraag)
 ['dossier', 'ververs', 'beelden', 'aanroepen', 'woz-lees', 'woz-bewaar', 'woz-bezwaar', 'gezien', 'kelder-pdf', 'project-concept'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/vastgoed/' + r); });   // wv3085: OVIS Vastgoed = David die werkt; wv3102: + WOZ-beschikking
 ['bewaar', 'terug'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/plattegrond/' + r); });   // wv4886: Plattegrond bewerken = David die werkt
+['regel', 'status', 'cao', 'a4'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/verlof/' + r); });   // wv5027: Verlof bijwerken = David die werkt
 APP_GLIJD_ROUTES.add('POST /app/nza/stuk');
 APP_GLIJD_ROUTES.add('POST /app/nza/zittingsmap');   // (wv4224)
 APP_GLIJD_ROUTES.add('POST /app/nza/rechter');   // wv4376: de zaak naspelen = David die werkt

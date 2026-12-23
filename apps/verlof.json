@@ -1,0 +1,47 @@
+{
+  "id": "verlof",
+  "naam": "Verlof",
+  "opmerking": "wv5027 (David 23-12-2026, Broedstoof idee 50): OVIS Verlof. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
+  "code_apps": {
+    "groep": "app",
+    "wat": "Verlofuren van de medewerkers van Tolgaarde: recht uit cao en rooster, opnames uit Nmbrs, saldo als som van een grootboek, en één A4 per maand",
+    "waar": "app › Apps (tab verlof); data pod `/opt/data/verlof` (verlof.sqlite, personen.json)",
+    "adressen": [],
+    "inlog": false,
+    "repos": [
+      "socev-app",
+      "claudebot"
+    ],
+    "pages": [],
+    "workers": [],
+    "code": "`verlof.js`, `server-delen/verlof.js`",
+    "voorvoegsels": [
+      "verlof",
+      "ovis-verlof"
+    ],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "verlof"
+  },
+  "app_ids": true,
+  "release": [
+    "verlof.js"
+  ],
+  "uitleg_release": {
+    "verlof.js": "wv5027: kern van Apps › Verlof (grootboek, recht, Nmbrs-verwerking, A4); ontbreekt hij, dan geeft /app/verlof 404 (de rest van de pod werkt)."
+  },
+  "vj_groep": "personeel",
+  "app": {
+    "tegel": "verlof",
+    "plek": "apps",
+    "kort": "Verlof",
+    "uitleg": "De verlofuren van Tolgaarde: per medewerker recht, opgenomen, gepland en over, met de bron per regel. Hier keur je een verzoek goed en maak je het A4 van de maand.",
+    "icoon": [
+      "M5 5h14v15H5z",
+      "M5 10h14",
+      "M9 3v4",
+      "M15 3v4",
+      "M9 15l2 2 4-4"
+    ]
+  }
+}

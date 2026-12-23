@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { BP, SERVER_ECHT, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): berichtIntern, AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
+  // via S.<naam> (verandert of bestaat pas later in server.js): berichtIntern, AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, verlofSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
@@ -344,6 +344,13 @@ async function smalActie(actie, d, wie) {
     if (typeof S.plattegrondSmal !== 'function') return { status: 404, j: { ok: false, fout: 'de plattegrond zit niet in deze release' } };
     const u = await S.plattegrondSmal(d, Date.now());
     schrijfLog(S.nu() + ' plattegrond-lezen ' + velden({ opdracht: String(d.opdracht || 'kamers').slice(0, 20), status: u.status, wie: wie.mk ? 'mk' : 'socev' }));
+    return u;
+  }
+  if (actie === 'verlof') {
+    // wv5027: Socev leest Apps › Verlof mee (verlofuren Tolgaarde). Alleen lezen; logica in server-delen/verlof.js. Leeslog zonder naam.
+    if (typeof S.verlofSmal !== 'function') return { status: 404, j: { ok: false, fout: 'Verlof zit niet in deze release' } };
+    const u = await S.verlofSmal(d, wie);
+    schrijfLog(S.nu() + ' verlof-lezen ' + velden({ opdracht: String(d.opdracht || 'stand').slice(0, 20), status: u.status, wie: wie.mk ? 'mk' : 'socev' }));
     return u;
   }
   if (actie === 'nu') {

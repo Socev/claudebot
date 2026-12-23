@@ -79,6 +79,7 @@ const PADEN_GET = [
   ['^/api/companies/' + G + '/runs/' + G + '/employees$', Q_LIJST.concat(['year'])],   // wv3208: wie zit er in de run (alleen id + nummer)
   ['^/api/companies/' + G + '/employees$', Q_LIJST],
   ['^/api/companies/' + G + '/employees/(employments|contracts|schedules|functions|departments|salaries|leaveBalances)$', Q_LIJST],
+  ['^/api/companies/' + G + '/leaveGroups$', Q_LIJST],   // wv5027: namen van de verlofgroepen bij de saldi
   ['^/api/companies/' + G + '/hourcodes$', Q_LIJST], ['^/api/employees/' + G + '/(fixedhours|variablehours)$', Q_LIJST.concat(['year', 'period'])],
 ].map(function (x) { return { re: new RegExp(x[0]), q: x[1] }; });
 const DOC_PAD = PADEN_GET.findIndex(function (r) { return r.re.test('/api/documents/x'); });   // index van /api/documents (wv3232: berekend)
@@ -375,6 +376,7 @@ function kies(o, velden) {
 }
 const V = {
   bedrijf: ['companyId', 'number', 'name', 'debtorId'],
+  verlofgroep: ['leaveGroupId', 'group', 'description'],   // wv5027
   debiteur: ['debtorId', 'number', 'name'],
   medewerker: ['employeeNumber', 'firstName', 'prefix', 'lastName'],
   employments: ['employmentId', 'startDate', 'endDate', 'seniorityDate', 'creationDate', 'changedDate'],
@@ -876,6 +878,7 @@ async function kindLees(invoer, dir, peil) {
     const lijsten = {};
     lijsten.employees = await L.alle('/api/companies/' + cid + '/employees');
     for (const h of HIST) lijsten[h[0]] = await L.alle('/api/companies/' + cid + '/employees/' + h[0]);
+    const vGroepen = ((await L.alle('/api/companies/' + cid + '/leaveGroups')) || []).slice(0, 20).map(function (x) { return kies(x, V.verlofgroep); }).filter(function (x) { return idVan(x.leaveGroupId); });   // wv5027
     // salaristabellen (schaal en trede; geen persoonsgegevens): per tabel de laatste geldige versie
     // wv2798: de lijst per bedrijf gaf 9-11-2026 alleen 'DGA loon'; de CAO-tabel waar de salarissen naar verwijzen (salaryTable.tableId)
     // ontbrak, waardoor S1 nooit rekende. Daarom ook de tabellen ophalen waar de salarissen van dit bedrijf naar verwijzen.
@@ -908,7 +911,7 @@ async function kindLees(invoer, dir, peil) {
     try {
       d.prepare('insert into bedrijf (id, debiteur, data, periode_soort, periode_jaar, periode, gezien) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set debiteur = excluded.debiteur, ' +
         'data = excluded.data, periode_soort = excluded.periode_soort, periode_jaar = excluded.periode_jaar, periode = excluded.periode, gezien = excluded.gezien')
-        .run(cid, idVan(b.debtorId), JSON.stringify(kies(b, V.bedrijf)), pv.soort || null, pv.jaar || null, pv.periode || null, nu);
+        .run(cid, idVan(b.debtorId), JSON.stringify(Object.assign(kies(b, V.bedrijf), vGroepen.length ? { verlofgroepen: vGroepen } : {})), pv.soort || null, pv.jaar || null, pv.periode || null, nu);
       if (lijsten.employees) {
         d.prepare('delete from medewerker where bedrijf = ?').run(cid);
         const zet = d.prepare('insert or replace into medewerker (id, bedrijf, data, gezien) values (?, ?, ?, ?)');
@@ -1026,7 +1029,7 @@ function naamVan(m) { return [m.firstName, m.prefix, m.lastName].filter(Boolean)
 function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
 function laad(d) {
   const bedrijven = {}, mw = {};
-  lid(d, 'select b.id, b.data, b.periode_soort, e.entiteit from bedrijf b left join bedrijf_entiteit e on e.bedrijf = b.id').forEach(function (b) { bedrijven[b.id] = { naam: JSON.parse(b.data).name, soort: b.periode_soort || 'month', entiteit: b.entiteit || null }; });
+  lid(d, 'select b.id, b.data, b.periode_soort, e.entiteit from bedrijf b left join bedrijf_entiteit e on e.bedrijf = b.id').forEach(function (b) { const bd = JSON.parse(b.data); bedrijven[b.id] = { naam: bd.name, soort: b.periode_soort || 'month', entiteit: b.entiteit || null, verlofgroepen: bd.verlofgroepen || [] }; });
   lid(d, 'select id, bedrijf, data from medewerker').forEach(function (m) { mw[m.id] = { id: m.id, bedrijf: m.bedrijf, info: JSON.parse(m.data), h: {} }; });
   lid(d, 'select soort, medewerker, data from historie').forEach(function (h) { const m = mw[h.medewerker]; if (m) (m.h[h.soort] || (m.h[h.soort] = [])).push(JSON.parse(h.data)); });
   return { bedrijven: bedrijven, mw: mw };
@@ -1412,9 +1415,12 @@ function dossierDeel(m, b, adminStart, nu) {
   r.push('| Uren per week | ' + (rNu ? (urenVan(rNu) == null ? 'geen vaste uren (oproep/stage)' : getal(urenVan(rNu)) + ' u') + (rNu.daysPerWeek != null ? ', ' + getal(rNu.daysPerWeek) + (Number(rNu.daysPerWeek) === 1 ? ' dag' : ' dagen') : '') +
     (rNu.parttimePercentage != null ? ', parttime ' + getal(rNu.parttimePercentage) + ' %' : '') + ', ' + sinds(rNu) : 'geen rooster') + ' |');
   r.push('| Salaristabel | ' + (sNu ? schaalTekst(sNu) + ', ' + sinds(sNu) : 'geen') + ' |');
-  const vl = (m.h.verlofsaldo || []).slice().sort(function (a, b2) { return String(a.leaveGroupId || '').localeCompare(String(b2.leaveGroupId || '')); })
-    .map(function (v) { return getal(v.leaveBalance); });
-  if (vl.length) r.push('| Verlofsaldo (uren per verlofgroep) | ' + vl.join(' · ') + ' (Nmbrs geeft de namen van de groepen niet mee) |');
+  // wv5027: met de naam van de groep (leaveGroups), in de volgorde van Nmbrs (1 wettelijk, 2 bovenwettelijk, 3 PLB, 4 overuren); onbekende groep = groep ?
+  const vg = {}; ((b && b.verlofgroepen) || []).forEach(function (g) { vg[g.leaveGroupId] = g; });
+  const vlNr = function (v) { const g = vg[v.leaveGroupId]; return g && Number(g.group) > 0 ? Number(g.group) : 99; };
+  const vl = (m.h.verlofsaldo || []).slice().sort(function (a, b2) { return vlNr(a) - vlNr(b2) || String(a.leaveGroupId || '').localeCompare(String(b2.leaveGroupId || '')); })
+    .map(function (v) { const g = vg[v.leaveGroupId], n = g ? veilig(g.description, 40) : ''; return (n ? (/^[A-Z][a-z]/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : n) : 'groep ?') + ' ' + getal(v.leaveBalance); });
+  if (vl.length) r.push('| Verlofsaldo in Nmbrs (uren) | ' + vl.join(' · ') + ' |');
   // historie: elke ingang van een rooster of salarisregel, met wat er op die dag gold
   const data = [];
   rst.concat(sal).forEach(function (x) { const t = datum(x.startDate); if (t != null && data.indexOf(t) < 0) data.push(t); });
