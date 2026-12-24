@@ -333,7 +333,6 @@ const OVERIG = [
 // klokken-handwerk.txt (van vóór 9-12, mag alleen krimpen). Toets: node tools/klokken.js --toets (CI + snelle kern). Een klok die op een
 // tijdstip of rooster iets doet voor David of het systeem is een werker, geen huishouden.
 const KLOK_INTERN = {
-  'server-delen/gmail-extensie.js:rolPrimair': 'meten of het Socev-lint in Gmail stond op een dag met gebruik (elke 10 min, hooguit één box-rij per dag); wv5075, geregistreerd in wv5067 omdat de poort erop stond',
   'server-delen/smal-state-smal-sync.js:pcKlusTik': 'uitslag van een klaargezette werk-pc-klus één keer in de app zetten; plant zelf niets (wv5018, geregistreerd in wv5027)',
   'server-delen/kanaalwachtrij-wees.js:account2MeetRonde': 'verbruik van abonnement 2 meten voor /health en de tank (elke 10 min)',   // wv4744: was handwerk
   'server-delen/voor-jou-tabel.js:VJ_KNOPLINK_MOD.tik': 'verlopen Voor jou-knoplinks van schijf opruimen (elk uur)',   // wv4744: was handwerk
