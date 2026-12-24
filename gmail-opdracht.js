@@ -638,7 +638,7 @@ function maak(o) {
     if (soort === 'vraag' && vandaag('vraag') >= VRAAG_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + VRAAG_DAG_MAX + ' vragen gesteld; morgen weer' } };
     const zelfde = r && (eigen || r.gmail_id === gid);
     if (alWacht) { /* bestaande rij */ }
-    else if (zelfde && r.status === 'mislukt' && r.concept && conceptWeg(true) && conceptWeg(true).hervat(r)) return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } };   // wv5083: de tekst was al af, alleen het klaarzetten nog eens
+    else if (zelfde && r.status === 'mislukt' && r.concept && conceptWeg(true) && conceptWeg(true).hervat(r, x.ziet)) return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } };   // wv5083: de tekst was al af, alleen het klaarzetten nog eens
     else if (zelfde) {
       // mislukt of opgegeven: opnieuw proberen op dezelfde rij (de unieke sleutel blijft)
       if (Number(r.keer) >= KEER_MAX) return { status: 409, j: { ok: false, fout: 'dit lukte al ' + KEER_MAX + ' keer niet; vraag het Socev in de app', opdracht: knopUit(r) } };
@@ -668,7 +668,7 @@ function maak(o) {
     if (soort !== 'vraag' && d.prepare("SELECT 1 FROM opdracht WHERE postvak = ? AND thread_id = ? AND status = 'loopt' AND soort NOT IN ('vraag', 'boekhouder') LIMIT 1").get(postvak, draad))
       return { status: 200, j: { ok: true, wacht: 'Socev is nog bezig met een andere knop in dit gesprek; deze start daarna', opdracht: knopUit(r) } };
     if (!claim(d, r.id, waarschuw)) { r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id); return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } }; }
-    if (cw) { cw.start(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id), { aanvulling: r.vraag }); log('gmail-opdracht start soort=' + soort + ' lezer bron=knop' + (waarschuw ? ' waarschuw=1' : '')); return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } }; }   // wv5083
+    if (cw) { cw.start(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id), { aanvulling: r.vraag, ziet: x.ziet }); log('gmail-opdracht start soort=' + soort + ' lezer bron=knop' + (waarschuw ? ' waarschuw=1' : '')); return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } }; }   // wv5083
     const br = await bereid(d, r);   // wv4963: eerst tekenen (met beeld), dan pas de agent
     if (!br) { r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id); return { status: 200, j: { ok: false, fout: r.uitkomst || 'tekenen lukte niet', opdracht: knopUit(r) } }; }
     if (br !== r) { r = br; tekst = maakTekst(r); }

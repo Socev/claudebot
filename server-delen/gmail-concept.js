@@ -28,10 +28,10 @@ const gmailConcept = (function () {
     };
     // Het gesprek, oud naar nieuw, zonder concepten; slot = alleen wat er voor dat moment was (meting)
     async function gesprek(pv, draad, slot) {
-      const voor = slot ? Date.parse(slot.tot) : Infinity; let l;
-      if (pv === 'prive') l = (await mailGesprekLees(draad)).berichten.filter(function (b) { return !(b.labels || []).includes('DRAFT'); }).map(function (b) { return { id: b.id, thread_id: draad, van: b.van, aan: b.aan, cc: b.cc, datum: b.datum, onderwerp: b.onderwerp, tekst: b.tekst || '', labels: b.labels || [], bijlagen: (b.bijlagen || []).filter(function (x) { return x && x.naam && !x.inline; }).map(function (x) { return x.naam; }) }; });
-      else { l = []; for (const b of mailman.postvakBerichten({ postvak: postvakLog[pv], draad: draad }).filter(function (x) { return !x.concept && Date.parse(x.ontvangen) < voor; }).slice(-6)) { const m = await mailLees(pv, b.gmail_id); if (m) l.push(Object.assign(m, { thread_id: draad, labels: b.uit ? ['SENT'] : [], bijlagen: b.bijlagen.length ? await namen(pv, b.gmail_id) : [] })); } }
-      return { berichten: l.filter(function (b) { return Date.parse(b.datum) < voor; }).sort(function (a, b) { return Date.parse(a.datum) - Date.parse(b.datum); }) };
+      const voor = slot ? Date.parse(slot.tot) : Infinity; let l, con = [];
+      if (pv === 'prive') { const alle = (await mailGesprekLees(draad)).berichten; con = alle.filter(function (b) { return (b.labels || []).includes('DRAFT'); }).map(function (b) { return b.id; }); l = alle.filter(function (b) { return !con.includes(b.id); }).map(function (b) { return { id: b.id, thread_id: draad, van: b.van, aan: b.aan, cc: b.cc, datum: b.datum, onderwerp: b.onderwerp, tekst: b.tekst || '', labels: b.labels || [], bijlagen: (b.bijlagen || []).filter(function (x) { return x && x.naam && !x.inline; }).map(function (x) { return x.naam; }) }; }); }
+      else { l = []; const log = mailman.postvakBerichten({ postvak: postvakLog[pv], draad: draad }); con = log.filter(function (b) { return b.concept; }).map(function (b) { return b.gmail_id; }); for (const b of log.filter(function (x) { return !x.concept && Date.parse(x.ontvangen) < voor; }).slice(-6)) { const m = await mailLees(pv, b.gmail_id); if (m) l.push(Object.assign(m, { thread_id: draad, labels: b.uit ? ['SENT'] : [], bijlagen: b.bijlagen.length ? await namen(pv, b.gmail_id) : [] })); } }
+      return { berichten: l.filter(function (b) { return Date.parse(b.datum) < voor; }).sort(function (a, b) { return Date.parse(a.datum) - Date.parse(b.datum); }), concepten: con };
     }
     const luikIo = { nu: Date.now, eigenAdres, mailLees, bijlagen: namen,
       bijlageTekst: async function (pv, id, naam) { const b = await haal(pv, id, naam); return b ? alsTekst(naam, b) : ''; },

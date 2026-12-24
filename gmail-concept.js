@@ -19,7 +19,7 @@
  * let_op, gelezen, ms, kosten }. Er wordt nooit iets verstuurd.
  * PUUR: schoon, bewijs, keurBesluiten, kaart, vulIn, knipZinnen.
  *
- * io = { db(), nu(), fout(soort, e), log(regel), aan() → bool, gesprek(pv, draad, slot) → { berichten } (oud → nieuw, zonder concepten: [{ id, thread_id, van, aan, cc, datum, onderwerp, tekst, labels,
+ * io = { db(), nu(), fout(soort, e), log(regel), aan() → bool, gesprek(pv, draad, slot) → { berichten, concepten: [id] } (berichten oud → nieuw, zonder concepten: [{ id, thread_id, van, aan, cc, datum, onderwerp, tekst, labels,
  *   bijlagen }]), luik(slot) → maakLuik-object, onderzoek({ systeem, prompt, schema, luik }) → { ok, data, fout, verbruik }, claude(systeem, prompt, schema, o) → { ok, data, verbruik },
  *   stem(adres) → tekstblok, feiten(concept, teksten) → [waarde zonder bron], zet({ pv, draad, tekst, bijlagen, berichten }) → { ok, zin?, bijlagen, wie }, nieuwer(pv, draad, laatste_id) → bool|null,
  *   bijlage(stuk) → { naam, mime, inhoud_base64 }, jev(pv, draad) → bool }
@@ -27,7 +27,7 @@
 const crypto = require('crypto');
 const { eigenDeel, adres } = require('./gmail-concept-luik.js');
 const OPEN = '{{OPEN}}', OPEN_RE = /\{\{\s*OPEN\s*\}\}/g;
-const TEKST_MAX = 6000, MAIL_MAX = 9000, KWIJT_MS = 11 * 60000, ROND_LEES = 4, ROND_LIJST = 12, HERSTART_MAX = 1;
+const ID = /^[0-9a-f]{12,24}$/, TEKST_MAX = 6000, MAIL_MAX = 9000, KWIJT_MS = 11 * 60000, ROND_LEES = 4, ROND_LIJST = 12, HERSTART_MAX = 1;
 const SOORTEN = ['ja', 'nee', 'akkoord', 'keuze', 'afspraak', 'toezegging', 'mening', 'stand'];
 const isObj = function (x) { return !!x && typeof x === 'object' && !Array.isArray(x); };
 const kort = function (s, n) { s = String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -134,6 +134,12 @@ function knipZinnen(t, zinnen) {
   }
   return { tekst: eenOpen(uit.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n')).trim(), los: los };
 }
+// De hele zin om een waarde heen (voor een bedrag of datum waar geen bron voor is)
+function zinRond(t, waarde) {
+  const i = t.indexOf(waarde); if (i < 0) return null; const voor = t.slice(0, i), na = t.slice(i + waarde.length);
+  const a = Math.max(voor.lastIndexOf('\n') + 1, (function () { const m = Array.from(voor.matchAll(/[.!?]\s+/g)).pop(); return m ? m.index + m[0].length : 0; })(), voor.lastIndexOf(OPEN) < 0 ? 0 : voor.lastIndexOf(OPEN) + OPEN.length), m = /[.!?](?=\s|$)|\n|\{\{OPEN\}\}/.exec(na);
+  return t.slice(a, i + waarde.length + (m ? m.index + (/[.!?]/.test(m[0]) ? 1 : 0) : na.length)).trim();
+}
 function vulIn(tekst, invul) { return tekst.split(OPEN).join(invul).replace(/([.!?])\s*\1(?=\s|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim(); }
 // Waar het concept op steunt, uit wat de lezer echt opende (nooit uit zijn verhaal); het gesprek zelf niet, dat heeft David voor zich
 function bronnenVan(stukken, draad) {
@@ -198,7 +204,7 @@ function maak(io) {
     // Nakijken. De zinnen die niet bewezen zijn gaan één keer terug om er een open plek van te maken; blijft er dan nog een staan, dan haalt code hem weg.
     const bw = keurBesluiten(w.besluiten, L.stukken), datumNl = function (d) { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
     const teksten = Array.from(L.stukken.values()).map(function (s) { return s.tekst + '\n' + datumNl(s.datum); }).concat(r0.lijst, r0.datums.map(datumNl), [datumNl(nuMs)]);   // de datum van een stuk staat er vaak alleen in cijfers
-    let k = kaart(w.concept, w.vraag), c = null, los = [];
+    let k = kaart(w.concept, w.vraag), c = null, los = []; const weg = [];
     toets.besluiten = w.besluiten.length; toets.bewezen = bw.length; basis.bewijzen = bw;
     for (let i = 0; i < 2; i++) {
       c = await controle(k, bw, ber, telK); if (!c) c = await controle(k, bw, ber, telK);
@@ -215,14 +221,21 @@ function maak(io) {
     if (los.length) return { ok: false, zin: 'Socev kon niet uitsluiten dat hij iets voor je besliste en zet daarom niets klaar.', toets: toets, fout: 'ongedekt' };   // een zin die niet weg te halen is, gaat nooit mee
     const bij = w.bijlagen.map(function (id) { return L.stukken.get(id); }).filter(function (s) { return s && (s.pad || s.bijlage); }).map(function (s) { return { naam: s.bijlage || s.pad.split('/').pop(), pad: s.pad || null, mail: s.bijlage ? s.id_mail : null, postvak: s.postvak || null }; });
     if (!bij.length && k.vraag) k = { tekst: k.tekst, vraag: { zin: k.vraag.zin, keuzes: k.vraag.keuzes.filter(function (y) { return !ZEGT_BIJLAGE.test(y.tekst); }) } };   // een knop mag geen bijlage beloven die er niet is
-    const f2 = io.feiten(feitTekst(k), teksten), let_op = [w.let_op, !bij.length && ZEGT_BIJLAGE.test(k.tekst) ? 'In de tekst staat dat er iets bij zit, maar er hangt niets aan.' : '', f2.length ? 'Kijk na, hier vond Socev geen bron voor: ' + f2.slice(0, 4).join(', ') + '.' : ''].filter(Boolean);
+    // Een bedrag, datum of nummer zonder bron gaat nooit mee, ook niet met een waarschuwing (Codex MOET 1): die zin wordt de open plek
+    for (let i = 0; i < 6; i++) {
+      const w1 = io.feiten(k.tekst, teksten)[0]; if (!w1) break;
+      const z = zinRond(k.tekst, w1), kn = z ? knipZinnen(k.tekst, [z]) : { los: [w1] }; if (kn.los.length) return { ok: false, zin: 'Socev vond geen bron voor ' + kort(w1, 40) + ' en zet daarom niets klaar.', toets: toets, fout: 'waarde' };
+      toets.waarde_weg = (toets.waarde_weg || 0) + 1; weg.push(w1); k = kaart(kn.tekst, { zin: k.vraag ? k.vraag.zin : 'Socev vond geen bron voor ' + kort(w1, 40) + '. Wat moet hier staan?', keuzes: [] });
+    }
+    if (k.vraag) k = { tekst: k.tekst, vraag: { zin: k.vraag.zin, keuzes: k.vraag.keuzes.filter(function (y) { return !io.feiten(y.tekst, teksten).length; }) } };
+    const let_op = [w.let_op, !bij.length && ZEGT_BIJLAGE.test(k.tekst) ? 'In de tekst staat dat er iets bij zit, maar er hangt niets aan.' : '', weg.length ? 'Weggelaten, want zonder bron: ' + weg.slice(0, 4).join(', ') + '.' : ''].filter(Boolean);
     toets.ms = nu() - t0;
     return Object.assign(basis, { nodig: true, tekst: k.tekst, vraag: k.vraag, let_op: let_op, bijlagen: bij });
   }
 
   // ── De klus bij een druk ──
   function start(r, x) {   // r = de rij, al op 'loopt'; geeft meteen terug
-    const c = { fase: 'lezen', pogingen: x && x.pogingen || 0, aanvulling: x && x.aanvulling || null };
+    const c = { fase: 'lezen', pogingen: x && x.pogingen || 0, aanvulling: x && x.aanvulling || null, ziet: x && x.ziet || null };
     zet(r.id, 'loopt', c); lopend.set(r.id, nu());
     const p = werk(r, c, x || {}).catch(function (e) { io.fout('gmail-concept', e); zet(r.id, 'mislukt', Object.assign(c, { fase: null }), { reden: 'fout', uitkomst: 'Dat lukte niet. Er is niets veranderd.' }); }).finally(function () { lopend.delete(r.id); });
     return p;
@@ -244,8 +257,10 @@ function maak(io) {
     let g = null; try { g = await io.gesprek(r.postvak, r.thread_id, null); } catch (e) { io.fout('gmail-concept', e); }
     const l = g && g.berichten || [], n = l[l.length - 1]; let nw = null;
     if (!n) return mis('lezen', 'Gmail gaf het gesprek niet terug; er staat nog niets klaar.');
-    if (c.laatste && n.id !== c.laatste) nw = true; else try { nw = await io.nieuwer(r.postvak, r.thread_id, n.id); } catch (e) { nw = null; }
+    const ziet = c.ziet && ID.test(c.ziet) && !(g.concepten || []).includes(c.ziet) ? c.ziet : null;   // het laatste bericht dat David in Gmail voor zich had toen hij drukte
+    if ((c.laatste && n.id !== c.laatste) || (ziet && !l.some(function (b) { return b.id === ziet; }))) nw = true; else try { nw = await io.nieuwer(r.postvak, r.thread_id, n.id); } catch (e) { nw = null; }
     if (nw) { c.af = null; return mis('nieuwer', io.eigenAdres(adres(n.van)) ? 'Er ging intussen al een antwoord uit dit gesprek; Socev zette niets klaar.' : 'Er kwam intussen een nieuwer bericht; druk nog eens, dan leest Socev dat mee.'); }
+    if (nw !== false && ziet !== n.id) return mis('lezen', 'Socev kon niet nagaan of dit nog het nieuwste bericht is; er staat nog niets klaar.');   // Codex MOET 4: niet zeker = niet klaarzetten
     const bij = [];
     for (const b of c.bijlagen || []) { let y = null; try { y = await io.bijlage(b); } catch (e) { io.fout('gmail-concept', e); } if (!y) return mis('bijlage', '"' + kort(b.naam, 60) + '" kon niet mee; er staat nog niets klaar.'); bij.push(y); }
     const u = await io.zet({ pv: r.postvak, draad: r.thread_id, tekst: c.af, bijlagen: bij, berichten: l });
@@ -256,36 +271,46 @@ function maak(io) {
   const laterZetten = function (r, c) { lopend.set(r.id, nu()); c.fase = 'zetten'; zet(r.id, 'loopt', c); return neerzetten(r, c).catch(function (e) { io.fout('gmail-concept', e); zet(r.id, 'mislukt', Object.assign(c, { fase: null }), { reden: 'fout', uitkomst: 'Onzeker of het concept er staat; kijk onder deze mail.' }); }).finally(function () { lopend.delete(r.id); }); };
   const open = function (pv, draad, nr) { const r = nr ? rij(Number(nr) || 0) : db().prepare("SELECT * FROM opdracht WHERE postvak = ? AND thread_id = ? AND status = 'vraag' ORDER BY id DESC LIMIT 1").get(pv, draad); return r && r.postvak === pv && r.thread_id === draad && r.status === 'vraag' ? r : null; };
   // David drukte op een antwoordknop (keuze = 0..2) of op Zet zo klaar (keuze = 'zo')
-  function kies(pv, draad, nr, keuze) {
+  function kies(pv, draad, nr, keuze, ziet) {
     const r = open(pv, draad, nr), c = r && lees(r); if (!c || !c.vraag) return { status: 409, j: { ok: false, fout: 'deze vraag staat niet meer open' } };
     if (lopend.has(r.id)) return { status: 409, j: { ok: false, fout: 'Socev verwerkt al wat je typte' } };
     const k = keuze === 'zo' ? { tekst: '[nog in te vullen: ' + c.vraag.zin.replace(/[\[\]]/g, '') + ']' } : c.vraag.keuzes[Number.isInteger(keuze) ? keuze : -1];
     if (!k) return { status: 400, j: { ok: false, fout: 'onbekende keuze' } };
-    c.af = vulIn(c.tekst, k.tekst); c.antwoord = keuze === 'zo' ? 'zo' : 'knop'; c.gat = keuze === 'zo';
+    c.af = vulIn(c.tekst, k.tekst); c.antwoord = keuze === 'zo' ? 'zo' : 'knop'; c.gat = keuze === 'zo'; c.ziet = ziet || null;
     return { status: 200, j: { ok: true }, _klaar: laterZetten(r, c) };
   }
   // David typte iets in het vak terwijl er een vraag openstond → { past: false } (dan is het een gewone zin voor het vak), of { status, j }
-  async function typ(pv, draad, woorden) {
-    const r = open(pv, draad, null), c = r && lees(r), t = tekstVan(woorden, 1000); if (!c || !c.vraag || !t || lopend.has(r.id)) return { past: false };
+  async function typ(pv, draad, woorden, ziet) {
+    const r = open(pv, draad, null), c = r && lees(r), t = tekstVan(woorden, 1000); if (!c || !c.vraag || !t) return { past: false };
+    if (lopend.has(r.id)) return { status: 409, j: { ok: false, fout: 'Socev verwerkt al wat je typte' } };   // Codex MOET 3: nooit een tweede weg voor hetzelfde gesprek
     lopend.set(r.id, nu());
     try {
       const telK = function (y) { const v = y && y.verbruik && Number(y.verbruik.kosten); if (Number.isFinite(v)) c.toets = Object.assign({}, c.toets, { kosten: Math.round(((c.toets && c.toets.kosten || 0) + v) * 10000) / 10000 }); };
       const p = 'CONCEPT\n' + BRON(c.tekst) + '\n\nJOUW VRAAG: ' + c.vraag.zin + (c.vraag.keuzes.length ? ' (knoppen: ' + c.vraag.keuzes.map(function (k) { return k.knop; }).join(' / ') + ')' : '') + '\n\nDAVID TYPTE: ' + t;
-      const d = await vraagModel(AFMAAK_SYSTEEM, p, AFMAAK_SCHEMA, telK, { timeoutMs: 60000 }); if (!d) return { status: 502, j: { ok: false, fout: 'dat lukte nu niet; probeer het nog eens' } };
-      const af = tekstVan(d.concept, TEKST_MAX); if (d.past !== true) return { past: false };
-      if (af.length < 10 || af.includes(OPEN)) return { status: 200, j: { ok: false, fout: 'Socev kreeg dat niet in de mail; zeg het iets anders' } };
+      // Ook deze tekst wordt nagekeken (Codex MOET 2): wat er nieuw in staat moet uit zijn eigen woorden komen; de rest was al nagekeken
+      const bron = [c.tekst, c.vraag.zin, t].concat(c.vraag.keuzes.map(function (k) { return k.tekst + ' ' + k.knop; })), stond = glad(c.tekst); let af = '', extra = '';
+      for (let i = 0; i < 2; i++) {
+        const d = await vraagModel(AFMAAK_SYSTEEM, p + extra, AFMAAK_SCHEMA, telK, { timeoutMs: 60000 }); if (!d) return { status: 502, j: { ok: false, fout: 'dat lukte nu niet; probeer het nog eens' } };
+        if (d.past !== true) return { past: false };
+        const y = tekstVan(d.concept, TEKST_MAX); if (y.length < 10 || y.includes(OPEN)) continue;
+        const q = await controle({ tekst: y, vraag: null }, [{ soort: 'keuze', citaat: 'Op de vraag "' + c.vraag.zin + '" typte David: ' + t, bron: 'hij typte het net', eigen: true, datum: '' }], [{ van: '', datum: '', tekst: '(niet meegegeven)' }], telK);
+        const nieuw = q && q.kwaad.filter(function (z) { return !stond.includes(glad(z).replace(/[.!?]$/, '')); }).concat(io.feiten(y, bron));
+        if (nieuw && !nieuw.length) { af = y; break; }
+        if (nieuw) extra = '\n\nDIT STOND ER DE VORIGE KEER IN EN ZEI DAVID NIET, dus laat het weg: ' + nieuw.join(' | ');
+      }
+      if (!af) return { status: 200, j: { ok: false, fout: 'Socev kreeg dat niet in de mail zonder er iets bij te verzinnen; zeg het iets anders, of kies Zet zo klaar' } };
       if (!open(pv, draad, r.id)) return { status: 409, j: { ok: false, fout: 'deze vraag staat niet meer open' } };
-      c.af = af; c.antwoord = 'getypt'; c.gat = false;
+      c.af = af; c.antwoord = 'getypt'; c.gat = false; c.ziet = ziet || null;
     } finally { lopend.delete(r.id); }
     return { status: 200, j: { ok: true }, _klaar: laterZetten(r, c) };
   }
   // Opnieuw na een fout bij het klaarzetten: de tekst was al af, dus niet nog eens lezen. → true als hij dat doet
-  function hervat(r) { const c = lees(r); if (!c || !c.af || !['zetten', 'bijlage', 'bestaand', 'lezen'].includes(r.reden)) return false; laterZetten(r, c); return true; }
+  function hervat(r, ziet) { const c = lees(r); if (!c || !c.af || !['zetten', 'bijlage', 'bestaand', 'lezen'].includes(r.reden)) return false; c.ziet = ziet || null; laterZetten(r, c); return true; }
   // Loopt deze rij echt nog? Herstartte de pod, dan begint het lezen één keer opnieuw; midden in het klaarzetten raden we niet.
   function stand(r) {
     const c = lees(r); if (!c || r.status !== 'loopt' || lopend.has(r.id)) return r;
     if (nu() - Date.parse(r.gestart || r.gezien) > KWIJT_MS || c.pogingen >= HERSTART_MAX || c.fase !== 'lezen') { const z = c.fase === 'zetten'; zet(r.id, 'mislukt', Object.assign(c, { fase: null }), { reden: 'herstart', uitkomst: z ? 'Onzeker of het concept er staat; kijk onder deze mail.' : 'Socev werd onderbroken. Er is niets veranderd.' }); }
-    else start(r, { pogingen: c.pogingen + 1, aanvulling: c.aanvulling });
+    else start(r, { pogingen: c.pogingen + 1, aanvulling: c.aanvulling, ziet: c.ziet });
     return rij(r.id);
   }
   // Wat de extensie bij de mail laat zien; tekst alleen bij een open vraag (het concept zelf staat anders in Gmail)
@@ -299,4 +324,4 @@ function maak(io) {
   async function proef(x) { const u = await schrijf({ pv: x.pv, draad: x.draad, slot: { tot: x.tot, draad: x.draad } }); return u; }
   return { aan, start, kies, typ, hervat, stand, toon, proef, schrijf, lees, _db: db };
 }
-module.exports = { maak, SYSTEEM, SCHEMA, KEUR_SYSTEEM, KEUR_SCHEMA, HERSCHRIJF_SYSTEEM, HERSCHRIJF_SCHEMA, AFMAAK_SYSTEEM, AFMAAK_SCHEMA, REGELS, OPEN, schoon, schoonVraag, kaart, bewijs, eigenDeel, keurBesluiten, knipZinnen, vulIn, bronnenVan, glad, versie: crypto.createHash('sha256').update(SYSTEEM + KEUR_SYSTEEM + HERSCHRIJF_SYSTEEM + AFMAAK_SYSTEEM).digest('hex').slice(0, 8) };
+module.exports = { maak, SYSTEEM, SCHEMA, KEUR_SYSTEEM, KEUR_SCHEMA, HERSCHRIJF_SYSTEEM, HERSCHRIJF_SCHEMA, AFMAAK_SYSTEEM, AFMAAK_SCHEMA, REGELS, OPEN, schoon, schoonVraag, kaart, zinRond, bewijs, eigenDeel, keurBesluiten, knipZinnen, vulIn, bronnenVan, glad, versie: crypto.createHash('sha256').update(SYSTEEM + KEUR_SYSTEEM + HERSCHRIJF_SYSTEEM + AFMAAK_SYSTEEM).digest('hex').slice(0, 8) };

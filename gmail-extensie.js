@@ -356,7 +356,7 @@ function maak(o) {
   }
   async function doe(d, draad, id, pv) {
     if (d.knop === 'keuze') {   // wv5083
-      let k; try { k = io.concept ? io.concept.kies(pv, draad, d.nr, d.keuze) : { status: 404, j: { ok: false, fout: 'dit zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-concept', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext keuze fout'); }
+      let k; try { k = io.concept ? io.concept.kies(pv, draad, d.nr, d.keuze, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null) : { status: 404, j: { ok: false, fout: 'dit zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-concept', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext keuze fout'); }
       if (io.lijst) io.lijst.vergeet(pv);
       return { status: k.status, j: Object.assign({}, k.j, { draad: draadStand(draad, pv, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null) }), apparaat: id, reden: 'gmail-ext doe keuze' + (k.status >= 300 ? ' ' + k.status : '') };
     }
@@ -381,7 +381,7 @@ function maak(o) {
     }
     let weging = null, vakZegt = null;
     if (knop === 'vraag' && io.concept && String(d.vraag || '').trim()) {   // wv5083: staat er een vraag open, dan is wat hij typt daar meestal het antwoord op
-      let a = { past: false }; try { a = await io.concept.typ(pv, draad, d.vraag); } catch (e) { fout('gmail-concept', e); }
+      let a = { past: false }; try { a = await io.concept.typ(pv, draad, d.vraag, ber); } catch (e) { fout('gmail-concept', e); }
       if (a.past !== false) { if (io.lijst) io.lijst.vergeet(pv); return { status: a.status, j: Object.assign({}, a.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext doe antwoord op vraag' + (a.status >= 300 ? ' ' + a.status : '') }; }
     }
     if (knop === 'vraag' && io.vak && String(d.vraag || '').trim()) {   // wv5076: het open vak. Alleen uitzoeken en klaarzetten gaat door; de rest doet David zelf, en dat zegt het vak
@@ -398,7 +398,7 @@ function maak(o) {
       let gid = null, c = false;
       try { gid = io.laatste(draad, pv); } catch (e) { gid = null; }
       try { c = conceptIn(draad, pv); } catch (e) { c = false; }
-      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
+      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, ziet: ber, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
       catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext knop fout'); }
     }
     if (io.lijst) io.lijst.vergeet(pv);
