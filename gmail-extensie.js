@@ -116,7 +116,7 @@ function meetSchoon(m) {
  * o = { dir, ronde (gmail-ronde.js maak(), of null), prive (adres van Davids privé-Gmail), nu(), rnd(n) → bytes, io: {
  *   sleutel(jwk) → {x, y}|null, check(req, sessieAchtig, lichaam) → {u, r}, gelijk(a, b), beschrijf(req) → 'Chrome op Windows',
  *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar / naarTerug({draad, naar, postvak, bericht}) → {status, j},
- *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets,
+ *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets, wacht (gmail-lintwacht.js: tel) of niets,
  *   voorstel (mail-voorstel.js: toon, vind) of null, rij(postvak, draad, nr) → voorstelrij|null, beeld(nr) → Buffer|null, post (mail-post.js) of null,
  *   knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
  */
@@ -216,14 +216,16 @@ function maak(o) {
     const account = schoonAccount(d.account);
     const pv = account && Object.prototype.hasOwnProperty.call(postvakken, account) ? postvakken[account] : null;
     if (!pv) return { status: 200, j: { ok: true, bekend: false, melding: account ? 'Deze mailbox kent Socev (nog) niet; het Socev-paneel werkt in ' + Object.keys(postvakken).join(' en ') + '.' : 'Socev kan niet zien welke mailbox dit is; herlaad Gmail.' }, stil: soort !== 'doe', apparaat: id, reden: 'gmail-ext ' + soort + ' andere mailbox' };
-    if (soort === 'merkjes') return merkjes(d, id, pv);
-    if (soort === 'lijst') return lijst(id, pv);
+    const tel = function (ms) { if (io.wacht) try { io.wacht.tel(id.slice(0, 6), pv, soort, e.versie || null, ms); } catch (x) { fout('gmail-lintwacht', x); } };   // wv5075: alleen aantallen, voor de vraag of het lint er nog staat
+    if (soort === 'merkjes') { tel(); return merkjes(d, id, pv); }
+    if (soort === 'lijst') { const t0 = Date.now(), u = await lijst(id, pv); tel(Date.now() - t0); return u; }
     if (soort === 'meting') { try { return meting(d, id, pv); } catch (x) { fout('gmail-ext', x); return weiger(500, 'fout op de pod', 'gmail-ext meting fout'); } }
     if (RONDE_SOORTEN.includes(soort)) return rondeRoute(soort, d, id, pv);
     if (soort === 'deed') return deed(d, id, pv);
     const draad = String(d.draad || '');
     if (!ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
     const ber = ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null;
+    if (soort === 'draad') tel();
     if (soort === 'draad') return { status: 200, j: draadStand(draad, pv, ber), apparaat: id, reden: 'gmail-ext draad' };
     if (soort === 'beeld') return beeld(d, draad, id, pv);
     if (soort === 'post' || soort === 'postterug') return post(soort, d, draad, id, pv, ber);

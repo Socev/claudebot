@@ -340,3 +340,13 @@ test('elke route die de extensie gebruikt staat in de poort van server.js (0.4: 
   const uur = /GMAIL_EXT_UUR = \{([^}]+)\}/.exec(fs.readFileSync(path.join(ROOT, 'server-delen', 'gmail-extensie.js'), 'utf8'))[1].match(/[a-z]+(?=:)/g).sort();
   assert.deepStrictEqual(poort, uur);
 });
+test('lintwacht (wv5075): telt alleen lijst, merkjes en draad van een bekend postvak; een fout daarin raakt het antwoord niet', async function () {
+  const o = opzet(), p = await sleutelpaar(), id = await koppel(o, p), geteld = [];
+  o.io.wacht = { tel: function (ext, pv, soort, versie, ms) { geteld.push([ext, pv, soort, versie, typeof ms].join(' ')); throw new Error('stuk'); } }; o.io.lijst = { stand: async function () { return { lijsten: [] }; } };
+  await roep(o, p, 'stand', { ext: id, versie: '0.7.0', paneel: true });
+  assert.strictEqual((await roep(o, p, 'lijst', { ext: id, account: PRIVE })).status, 200);
+  assert.strictEqual((await roep(o, p, 'merkjes', { ext: id, account: GE.DOKTERSMATEN, draden: [DRAAD] })).status, 200);
+  assert.strictEqual((await roep(o, p, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).status, 200);
+  await roep(o, p, 'merkjes', { ext: id, account: 'iemand@elders.example', draden: [DRAAD] }); await roep(o, p, 'draad', { ext: id, account: PRIVE, draad: 'x' });
+  const e = id.slice(0, 6); assert.deepStrictEqual(geteld, [e + ' prive lijst 0.7.0 number', e + ' doktersmaten merkjes 0.7.0 undefined', e + ' prive draad 0.7.0 undefined']);
+});
