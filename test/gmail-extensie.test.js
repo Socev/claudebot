@@ -311,7 +311,7 @@ test('meting: alleen vaste woorden en getallen; de nieuwste per soort lijst; and
   const o = opzet(), p = await sleutelpaar(), id = await koppel(o, p), plek = { wat: 'plek', soort: 'inbox', leeg: false, balk: true, dicht: 40, hoog: 900, breed: 1920, blijft: true, uit: [{ plek: 'boven-main', reden: 'ok', breed: 1600, schuift: 48, onderbalk: 0, tekst: 'Beste David' }], onderwerp: 'geheim' };
   const m = function (meting, account) { return roep(o, p, 'meting', { ext: id, account: account || PRIVE, meting }); };
   assert.strictEqual((await m(plek)).j.ok, true);
-  assert.strictEqual((await m(Object.assign({}, plek, { blijft: false }))).j.ok, true);
+  assert.strictEqual((await m(Object.assign({}, plek, { blijft: false, weg: 'gescrold' }))).j.ok, true);
   assert.strictEqual((await m({ wat: 'selectie', rijen: 50, met_id: 50, vinkjes: 50, gekozen: 3, gekozen_id: 3, uniek: 3 })).status, 200);
   assert.strictEqual((await m({ wat: 'klik', goed: true }, GE.DOKTERSMATEN)).status, 200);
   for (const fout of [null, {}, { wat: 'plek', soort: 'geheim zoekwoord', uit: plek.uit }, Object.assign({}, plek, { uit: [{ plek: 'boven-main', reden: 'Beste David' }] }), { wat: 'selectie', rijen: 'veel' }, { wat: 'klik', goed: 'ja' }]) assert.strictEqual((await m(fout)).status, 400);
@@ -319,6 +319,8 @@ test('meting: alleen vaste woorden en getallen; de nieuwste per soort lijst; and
   const dir = path.dirname(fs.readdirSync(tmp, { recursive: true }).map(String).filter(function (x) { return /lint-meting\.json$/.test(x); }).map(function (x) { return path.join(tmp, x); }).sort(function (a, b) { return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs; })[0]);
   const t = fs.readFileSync(path.join(dir, 'lint-meting.json'), 'utf8'), j = JSON.parse(t);
   assert.strictEqual(j.metingen.length, 3); assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).blijft, false);
+  assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).weg, 'gescrold');
+  assert.strictEqual(GE.meetSchoon(Object.assign({}, plek, { weg: 'Beste David' })).weg, null);
   assert.ok(!/Beste|geheim|onderwerp/.test(t));
 });
 test('deed (wv5071): deze mail en vandaag, alleen lezen; het getal reist mee met draad en lijst; een fout is een eerlijke fout', async function () {

@@ -46,6 +46,7 @@ const RONDE_SOORTEN = ['ronde', 'overslaan', 'stuur', 'terug'];
 const VERSIE_RE = /^\d{1,5}(\.\d{1,5}){1,3}$/, ZELF_VANAF = [0, 5, 0];   // vanaf 0.5.0 werkt de extensie zichzelf bij
 const BIJ_STAND = ['gelijk', 'half', 'stuk', 'vast', 'onderweg', 'bezig', 'slaapt'];   // lib/bijwerken.js in de extensie
 const MEET_SOORT = ['inbox', 'label', 'zoeken', 'tabblad', 'overig'], MEET_PLEK = ['boven-main', 'in-main', 'boven-lijst', 'na-balk'];
+const MEET_WEG = ['gescrold', 'opgegeven', 'onzichtbaar', 'weggehaald'];   // wv5071: waarom het lint na een minuut niet meer stond
 const MEET_REDEN = ['ok', 'onzichtbaar', 'hoogte', 'smal', 'buiten-beeld', 'over-de-balk', 'te-laag', 'balk-schuift', 'bedekt', 'lijst-smaller', 'lijst-schuift-anders', 'duwt-onderaan', 'fout', 'komt-niet-terug'];
 const KNOPPEN = { antwoord: 'antwoord', zoekuit: 'zoek_uit', todo: 'todo', vraag: 'vraag', facturen: 'facturen', brain: 'brain', voorstel: 'voorstel' };
 
@@ -108,7 +109,7 @@ function meetSchoon(m) {
     if (!isObj(x) || !MEET_PLEK.includes(x.plek) || !MEET_REDEN.includes(x.reden)) return null;
     l.push({ plek: x.plek, reden: x.reden, breed: getal(x.breed), schuift: getal(x.schuift), onderbalk: getal(x.onderbalk) });
   }
-  return { wat: 'plek', soort: m.soort, leeg: m.leeg === true, balk: m.balk === true, dicht: getal(m.dicht), hoog: getal(m.hoog), breed: getal(m.breed), blijft: typeof m.blijft === 'boolean' ? m.blijft : null, uit: l };
+  return { wat: 'plek', soort: m.soort, leeg: m.leeg === true, balk: m.balk === true, dicht: getal(m.dicht), hoog: getal(m.hoog), breed: getal(m.breed), blijft: typeof m.blijft === 'boolean' ? m.blijft : null, weg: MEET_WEG.includes(m.weg) ? m.weg : null, uit: l };
 }
 
 /*

@@ -126,6 +126,12 @@ test('Facturen: wat verstuurd is staat erbij, geen factuur is doorgestreept, uit
   assert.deepEqual(plat(a), ['NOG BETALEN naar Cynthia gestuurd', 'Factuur naar Exact gestuurd ~', 'Uit je inbox, staat in Facturen ~', 'Naar Facturen ~']);
   assert.match(a[3].uitleg, /^Op gelezen gezet\. Staat in Facturen/); assert.deepEqual(a[3].link, { tekst: 'Open Facturen', factuur: 'f1' }); assert.equal(h.d.toon('prive', G(2)).mail[0].weg, 'geen factuur');
 });
+test('een drukke dag: tachtig mails staan er allemaal, en boven de grens staat hoeveel er ontbreken', function () {
+  const h = opzet(); for (let n = 1; n <= 90; n++) { h.besluit(n); h.label(n, n % 2 ? 'OVERIG' : 'INTAKE', { keus: 'route' }); }
+  const u = h.d.toon('prive', null); assert.deepEqual([u.n, u.vandaag.length, u.vandaag.find(function (r) { return r.leden; }).leden.length, u.meer_vandaag], [46, 46, 45, 0]);
+  for (let n = 91; n <= 500; n++) { h.besluit(n); h.label(n, 'INTAKE', { keus: 'route' }); }
+  const w = h.d.toon('prive', null); assert.deepEqual([w.n, w.vandaag.length + w.meer_vandaag], [456, 456]); assert.equal(w.meer_vandaag, 56);
+});
 test('één gesprek: zes berichten op één dag is één regel; vandaag laat de open mail weg', function () {
   const h = opzet();
   for (const n of [1, 2, 3]) { h.besluit(n, { thread_id: G(1) }); h.label(n, 'OVERIG', { thread_id: G(1) }); }

@@ -11,13 +11,14 @@
  *   intake.sqlite en facturen.sqlite   waar de mail daarna bleef, en wat Facturen ermee verstuurde
  * Per regel: tijd, wat in gewone taal, welke mail, vanzelf of op zijn druk, kan het terug (en langs welke bestaande route), en zo niet: waarom, met de weg die er wel is.
  * Teruggedraaid of niet bewaard blijft staan (weg = de reden, doorgestreept in Gmail). Gewone labels staan per soort op één regel met de mails erachter: volledig, maar geen lijst van veertig.
+ * De grenzen (400 regels per dag, 400 mails per regel, 200 regels per gesprek) liggen ver boven wat er op een dag binnenkomt (± 60 mails); komt hij er toch overheen, dan zegt meer hoeveel er ontbreken.
  * n = precies het aantal regels dat nog geldt. Is een logboek niet te lezen, dan staat dat in mist: nooit een stille lege lijst.
  *
  * io = { nu, fout(soort, e), db(naam) → DatabaseSync of null (mailman | ronde | opdracht | intake | facturen), register() → regels van het conceptregister, ochtend() → Set concept-id's die het
  *   voorwerk van de ochtend zelf maakte, naarStand({ draad, postvak }) → { terug: { brain, facturen } }, conceptNog(pv, draad, na) → true | false | null (null = niet bekend) }
  */
 const PV = { prive: 'gmail:david', doktersmaten: 'gmail:groenhouten' }, ID_RE = /^[0-9a-f]{12,24}$/;
-const VANDAAG_MAX = 80, MAIL_MAX = 40, LEDEN_MAX = 60, EXACT_TERUG_MS = 10 * 60000;
+const VANDAAG_MAX = 400, MAIL_MAX = 200, LEDEN_MAX = 400, EXACT_TERUG_MS = 10 * 60000;
 const HOOFD = { INTAKE: 'brain', FACTUUR: 'facturen' }, NAAR_WAT = { brain: 'Naar Brain', facturen: 'Naar Facturen' }, JUIST = { intake: 'brain', factuur: 'facturen' };
 const PLEK = { TG: 'Tolgaarde', GH: 'Groenhouten', HAGRO: 'HAGRO', POT: 'POT', HOLD: 'Holding', PHBV: 'Praktijkhouders', SEL: 'SEL', DBH: 'DBH', GHAWA: 'GHAWA', PRIVE: 'Privé' };
 const UIT = {
@@ -259,6 +260,7 @@ function maak(io) {
     }
     for (const g of per.values()) if (g.leden.length > 1) {
       g.r.n = g.leden.length; g.r.wie = ''; g.r.titel = '';
+      if (g.leden.length > LEDEN_MAX) g.r.meer = g.leden.length - LEDEN_MAX;
       g.r.leden = g.leden.slice(0, LEDEN_MAX).map(function (x) { return { t: x.t, draad: x.draad, wie: x.wie, titel: x.titel }; });
     }
     return uit;
@@ -283,7 +285,7 @@ function maak(io) {
     const van = dagStart(nu(), 0), alles = haal(pv, { sinds: new Date(dagStart(nu(), 1)).toISOString() }), m = draad ? haal(pv, { draad: String(draad) }) : null;
     const rest = alles.l.filter(function (x) { return x.draad !== draad; }), v = bundel(rest.filter(function (x) { return Date.parse(x.t) >= van; })), g = bundel(rest.filter(function (x) { return Date.parse(x.t) < van && !x.bezig; }));
     const mail = m ? perMail(m.l) : null;
-    return { n: telt(mail || v), loopt: lopend(pv, draad), mail: mail && nummer(mail.slice(0, MAIL_MAX), 'm'), meer: (mail && mail.length > MAIL_MAX ? mail.length - MAIL_MAX : 0), vandaag: nummer(v.slice(0, VANDAAG_MAX), 'v'), gisteren: nummer(g.slice(0, VANDAAG_MAX), 'g'),
+    return { n: telt(mail || v), loopt: lopend(pv, draad), mail: mail && nummer(mail.slice(0, MAIL_MAX), 'm'), meer: (mail && mail.length > MAIL_MAX ? mail.length - MAIL_MAX : 0), vandaag: nummer(v.slice(0, VANDAAG_MAX), 'v'), gisteren: nummer(g.slice(0, VANDAAG_MAX), 'g'), meer_vandaag: Math.max(0, v.length - VANDAAG_MAX), meer_gisteren: Math.max(0, g.length - VANDAAG_MAX),
       mist: Array.from(new Set(alles.mist.concat(m ? m.mist : []))) };
   }
   // Alleen het getal op de knop, voor bij de andere antwoorden (draad, lijst)
