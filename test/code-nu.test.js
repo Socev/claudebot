@@ -1,0 +1,65 @@
+'use strict';
+// Toets wv5055: code-nu.js (het nieuwe OVIS Code). Verzonnen klussen; geen netwerk. node test/code-nu.test.js
+const assert = require('assert'), path = require('path');
+const N = require(path.join(__dirname, '..', 'code-nu.js')), C = require(path.join(__dirname, '..', 'code-apps.js'));
+let n = 0; const t = (naam, f) => { try { f(); n++; console.log('GROEN ' + naam); } catch (e) { console.log('ROOD  ' + naam + '  ' + e.message.split('\n')[0]); process.exitCode = 1; } };
+const nu = Date.parse('2026-12-24T09:00:00Z');
+const rij = (id, o) => Object.assign({ id, label: 'machinekamer:mail-proef-' + id, status: 'klaar', samenvatting: 'Proefklus ' + id, job_id: 'j' + id, klaar_op: '2026-12-24T08:00:00Z', bron: null, herkomst: 'david', ouder_id: null, aangemaakt: '2026-12-24T07:00:00Z' }, o);
+const rap = (o) => Object.assign({ uitkomst: null, merkzin: null, slot: null, merk: null, open: null, stukken: [], bewaard: true }, o);
+const M = (rijen, r, x) => N.maak(Object.assign({ rijen, reg: {}, appVan: C.appVanLabel, rapport: (j) => (r || {})[j] || null, nu, liveMs: Date.parse('2026-12-24T08:30:00Z') }, x));
+
+t('één regel per verzoek per dag, de klus die het meest zegt wint', () => {
+  const m = M([rij(1), rij(2, { ouder_id: 1, klaar_op: '2026-12-24T08:10:00Z' }), rij(3, { klaar_op: '2026-12-23T08:00:00Z', ouder_id: 1 })],
+    { j1: rap({ uitkomst: 'Je ziet nu een knop vooraan in je mail.', merk: 'probeer' }), j2: rap({ uitkomst: 'De kaart staat klaar in Voor jou voor je.', merk: 'wacht', slot: 'Wacht: zijn kaart' }), j3: rap({ uitkomst: 'Het ontwerp voor de knop is klaar nu.' }) });
+  const v = m.veranderd();
+  assert.deepStrictEqual(v.map((x) => x.wv), [1, 3]); assert.strictEqual(v[0].zin, 'Je ziet nu een knop vooraan in je mail'); assert.strictEqual(v[0].meer, 1);
+});
+t('Merkbaar gaat voor de uitkomst', () => assert.strictEqual(M([rij(1)], { j1: rap({ uitkomst: 'De route is gebouwd en uitgerold.', merkzin: 'Vooraan in je mail staat een knop' }) }).veranderd()[0].zin, 'Vooraan in je mail staat een knop'));
+t('nakijkwerk, vaste ronde zonder uitkomst en "niets veranderd" zijn geen wijziging', () => {
+  assert.strictEqual(M([rij(1, { soort: 'nacontrole' }), rij(2, { samenvatting: 'Controleren of het live staat' }), rij(3, { label: 'machinekamer:leusdocs-fto-2026-12-24' }), rij(4)], { j4: rap({ uitkomst: 'Niets veranderd: het stond al goed zo.' }) }).veranderd().length, 0);
+});
+t('loopt = de agent draait nog; een rij die achterloopt telt als klaar', () => {
+  const r = [rij(1, { status: 'gestart', klaar_op: null, gestart_op: '2026-12-24T08:00:00Z' })];
+  assert.strictEqual(M(r, {}, { reg: { j1: { status: 'running' } } }).bezig().length, 1);
+  const m = M(r, { j1: rap({ uitkomst: 'De lijst staat nu op je scherm klaar.' }) }, { reg: { j1: { status: 'done', ended: Date.parse('2026-12-24T08:20:00Z') } } });
+  assert.strictEqual(m.bezig().length, 0); assert.strictEqual(m.veranderd().length, 1);
+});
+t('nog niet live alleen zolang er geen nieuwe versie draait; daarna valt "staat nog uit" weg', () => {
+  const r = { j1: rap({ merkzin: 'Vooraan staat een knop; staat nog uit', merk: 'wacht', slot: 'Wacht: uitrol' }) };
+  assert.strictEqual(M([rij(1)], r, { liveMs: Date.parse('2026-12-24T07:00:00Z') }).veranderd()[0].niet_live, true);
+  const v = M([rij(1)], r).veranderd()[0]; assert.strictEqual(v.niet_live, undefined); assert.strictEqual(v.zin, 'Vooraan staat een knop');
+});
+t('gewone taal: geen klusnummers, commits, paden of besluitnummers', () => {
+  const z = N.gewoon('wv4965: de knop (wv4966, besluitenpagina nr 444) staat in `Mail` onder /opt/data/x commit abcdef1 voor David', 200);
+  assert.ok(!/wv|444|\/opt|abcdef|David|`/.test(z), z);
+});
+t('een versienummer breekt de eerste zin niet af', () => assert.strictEqual(N.eersteZin('Tabula 0.18.0 is er en opent sneller. Daarna meer.'), 'Tabula 0.18.0 is er en opent sneller'));
+t('knop: alleen https, een plek in de app of een bekende App; nooit javascript of inloggegevens', () => {
+  const mods = [{ id: 'vastgoed', naam: 'Vastgoed' }];
+  assert.deepStrictEqual(N.openUit('Apps › Vastgoed › Waarde', '', mods), { tekst: 'Open Vastgoed', link: '/?app=vastgoed' });
+  assert.deepStrictEqual(N.openUit('https://ovis.tolgaarde.nl/companion/.', '', mods), { tekst: 'Open ovis.tolgaarde.nl', link: 'https://ovis.tolgaarde.nl/companion/' });
+  assert.strictEqual(N.openUit('https://u:p@x.nl/', '', mods), null); assert.strictEqual(N.openUit('javascript:alert(1)', '', mods), null); assert.strictEqual(N.openUit('Apps › Bestaatniet', '', mods), null);
+});
+const ber = [{ t: Date.parse('2026-12-24T06:58:00Z'), soort: 'bericht', tekst: 'De Mail-app mag weg, die verwart alleen maar en ik werk er nooit in eigenlijk. Werk dat concept verder uit, maak er desnoods een takenlint van.' },
+  { t: Date.parse('2026-12-17T16:50:00Z'), soort: 'knop', tekst: '✓ Ja — op de vraag: Zal ik Shopper de spullen laten zoeken, met prijs?' }];
+const W = N.maakWoorden({ berichten: ber, besluitVraag: (x) => (x === 5 ? 'Wil je een knop in Mail?' : null) });
+t('zijn woorden: het hele bericht, vanaf de zin die de bron aanhaalt', () => {
+  const w = W('David app 24-12 07:53 "Werk dat concept verder uit, maak er desnoods een takenlint van"', '2026-12-24T07:00:00Z', 'takenlint');
+  assert.strictEqual(w.soort, 'vraag'); assert.ok(w.tekst.startsWith('… Werk dat concept verder uit'), w.tekst);
+});
+t('zijn woorden: een knopdruk op dezelfde minuut over iets anders telt niet', () => {
+  assert.strictEqual(W('David app-knop 17-12 17:50 Ja c47de1d1', '2026-12-17T17:00:00Z', 'Socev kan zeggen hoe vaak Spoed bezocht is'), null);
+  assert.strictEqual(W('David app-knop 17-12 17:50 Ja c47de1d1', '2026-12-17T17:00:00Z', 'Shopper zoekt de spullen').soort, 'ja');
+});
+t('zijn woorden: een Ja op de besluitenpagina geeft de vraag', () => assert.deepStrictEqual(W('David 25-11 22:10: besluitenpagina nr 5', null, ''), { soort: 'ja', tekst: 'Wil je een knop in Mail?', op: null }));
+t('klus: Socev begon zelf is alleen waar bij herkomst eigen; anders zwijgen we', () => {
+  const k = (h) => M([rij(1, { herkomst: h })]).klus(1, { woorden: () => null, kaarten: {} }).waarom.soort;
+  assert.strictEqual(k('eigen'), 'zelf'); assert.strictEqual(k('david'), 'onbekend');
+});
+t('klus: de kaart hangt aan zijn stap en een onbekende klus is null', () => {
+  const m = M([rij(1), rij(2, { ouder_id: 1, status: 'geblokkeerd', geblokkeerd_door: 'David: Ja', klaar_op: null })]);
+  const k = m.klus(2, { woorden: () => null, kaarten: { 2: 77 } });
+  assert.strictEqual(k.stappen.find((s) => s.wv === 2).kaart, 77); assert.strictEqual(m.klus(99, { woorden: () => null, kaarten: {} }), null);
+});
+t('demo: een html-demo in de stukken is de knop', () => assert.deepStrictEqual(M([rij(1)], { j1: rap({ uitkomst: 'De demo van het lint is klaar voor je.', stukken: [{ n: 2, naam: 'Lint - demo.html' }] }) }).veranderd()[0].open, { tekst: 'Open de demo', link: '/?app=bestanden&bestand=j1/2' }));
+console.log(n + ' groen');

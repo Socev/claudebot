@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appLabelGewoon, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, telDoenKaart, telVoorstelKort, wachterKaarten
+  // via S.<naam> (verandert of bestaat pas later in server.js): CODE_APPS, appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, telDoenKaart, telVoorstelKort, wachterKaarten
 // ── wv1018: afgeleide koppeling besluitkaart <-> chatvraag (Fable wv1004 #5/#6, ontwerp mk-scripts/wv1018/ontwerp.md) ──
 // David zag dezelfde vraag als kaart én als chatvraag met knoppen; een Ja op de kaart liet de knoppen in het gesprek actief (21-10:
 // kaart Ja, drie minuten later Anders in het gesprek). Zonder herkomst.vraag koppelt de pod een besluitkaart aan een chatvraag als:
@@ -203,6 +203,11 @@ async function appVjKnopVormDb(p, k) {
   else if (v.kan && await S.doorbouwKaartKan(p, k)) v.doorbouw = true;
   return v;
 }
+// wv5055: hoort deze klus bij een app uit OVIS Code, dan {app, wv}; anders niets
+function codeKlusVan(w, n) {
+  try { const id = w && S.CODE_APPS && typeof S.CODE_APPS.appVanLabel === 'function' ? S.CODE_APPS.appVanLabel(w.label) : null; return id ? { app: id, wv: Number(n) } : undefined; }
+  catch (e) { return undefined; }
+}
 async function appVoorJouDetail(req, res, a, idTekst) {
   res._app.stil = true;
   if (!/^[1-9]\d{0,8}$/.test(idTekst)) return appWeiger(res, 404, 'onbekend', 'voor-jou id');
@@ -224,7 +229,8 @@ async function appVoorJouDetail(req, res, a, idTekst) {
       const stand = !w ? (items ? 'afgerond' : null) : w.status === 'geblokkeerd' && /^\s*david/i.test(String(w.geblokkeerd_door || '')) ? 'wacht op jou' : w.status === 'gestart' ? 'loopt' : w.status === 'open' ? 'in de rij' : String(w.status || '');
       const wat = w ? appSleutelMasker(w.samenvatting ? String(w.samenvatting) : appLabelGewoon(w.label)) : '';
       // wv646: geen nummer; David kent de werkvoorraad niet ("Geen idee wat dat laatste betekend", 19-10)
-      herkomst.push({ soort: 'werkvoorraad', tekst: 'Klus van Socev' + (wat ? ': ' + appKort(appVjGewoon(wat), 200) : '') + (stand ? ' (' + stand + ')' : '') });
+      herkomst.push({ soort: 'werkvoorraad', tekst: 'Klus van Socev' + (wat ? ': ' + appKort(appVjGewoon(wat), 200) : '') + (stand ? ' (' + stand + ')' : ''),
+        klus: codeKlusVan(w, n) });   // wv5055: tikbaar, opent die klus in OVIS Code
     });
   }
   // register: de vraag zoals hij gesteld is; bij een besluit ook het voorstel (wv404: helper, ook voor de kaartknop)

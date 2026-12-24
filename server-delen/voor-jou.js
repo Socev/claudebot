@@ -188,11 +188,10 @@ function appVjDoel(p, a) {
   const d = h.doel && typeof h.doel === 'object' && !Array.isArray(h.doel) ? h.doel : null;
   const scherm = d && typeof d.scherm === 'string' && APP_VJ_MODULE_RE.test(d.scherm) ? d.scherm : null;
   const focus = scherm && typeof d.focus === 'string' && APP_VJ_FOCUS_RE.test(d.focus) ? d.focus : null;
-  // wv4949 (David 22-12-2026, schermafdruk): "Open in OVIS Code" was de grote knop op een kaart waarvoor hij in VECOZO moest zijn. Dat doel zet
-  // werkvoorraad.py vanzelf uit het app-label van de klus (kaart_met_app_doel); op een doe-kaart is het geen plek waar David iets doet, tenzij de
-  // kaart zelf OVIS Code noemt. Het doel blijft in de herkomst staan (groep, dubbele zaken); alleen de knop vervalt.
-  if (scherm === 'code' && p && p.soort === 'doen' && h.auto === 'wv'
-    && !/OVIS Code/.test([p.titel, p.waarom].concat(Array.isArray(p.stappen) ? p.stappen : []).filter(function (x) { return typeof x === 'string'; }).join(' '))) return { module: m, doel: null };
+  // wv5055 (David 24-12-2026: "De kaart in Voor Jou linkt dus helemaal niet naar wat ik nodig heb"): OVIS Code is nooit de knop van een kaart
+  // (gemeten: 72 kaarten in 30 dagen, 0 keer stond daar wat hij zocht; wv4949 deed dit al voor doe-kaarten). De klus zelf staat als kleine
+  // regel onderaan (appVoorJouDetail, klus). Het doel blijft in de herkomst staan (groep, dubbele zaken).
+  if (scherm === 'code') return { module: m, doel: null };
   return { module: m, doel: scherm ? { scherm: scherm, focus: focus } : null };
 }
 async function appVjPunten() {

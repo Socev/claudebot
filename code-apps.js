@@ -541,6 +541,121 @@ function pod(S) {
     res._app.reden = (open ? 'draad heropend ' : 'draad gesloten ') + id + '-' + dd;
     S.appStuur(res, 200, { ok: true });
   }
+  // ── wv5055 (24-12-2026): het nieuwe OVIS Code ──
+  // GET /app/code/nu = wat er veranderde, wat nu loopt, wat op David wacht en wat straks komt, van alle apps in één antwoord;
+  // GET /app/code/klus/<wv> = één klus met zijn hele verzoek (Davids eigen woorden, stappen, stukken). Alles afgeleid (code-nu.js), alleen lezen.
+  const CODE_NU_DAGEN = 30, CODE_NU_MS = 20000, CODE_RAP_MAX = 262144;
+  let codeNuCache = null, codeWoordCache = null, codeMerkCache = null;
+  const codeRapCache = new Map();
+  function codeNuMod() { return require(path.join(S.__dirname, 'code-nu.js')); }
+  // Uitkomst, merkbaar-regel, slotregel en stukken van een klus; een bewaard rapport verandert niet meer, dus één keer lezen
+  function codeRapport(jobId) {
+    const j = String(jobId);
+    if (codeRapCache.has(j)) return codeRapCache.get(j);
+    const m = S.appBewaardVan(j);
+    if (!m) return null;   // nog niet bewaard: niet onthouden
+    let t = '';
+    if (m.rapport) {
+      let fd = null;
+      try {
+        fd = fs.openSync(path.join(S.APP_BESTANDEN_DIR, m.dag, j, 'rapport.md'), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+        const b = Buffer.alloc(CODE_RAP_MAX), n = fs.readSync(fd, b, 0, b.length, 0);
+        t = b.slice(0, n).toString('utf8');
+      } catch (e) { t = ''; } finally { if (fd !== null) fs.closeSync(fd); }
+    }
+    const N = codeNuMod(), AF = require(path.join(S.__dirname, 'agents-af.js')), TL = require(path.join(S.__dirname, 'te-lezen.js')), KA = require(path.join(S.__dirname, 'klusarchief.js'));
+    const u = AF.uitkomstUitRapport(t), sl = TL.slotregel(t), um = /^[ \t]*(?:\*\*)?Uitkomst(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(\S.*)$/im.exec(t), mm = /^[ \t]*(?:\*\*)?Merkbaar(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(\S.*)$/im.exec(t);
+    const mods = S.CODE_APPS.APPS.filter(function (x) { return x.scherm; }).map(function (x) { return { id: x.scherm, naam: x.naam.replace(/ \(.*$/, '') }; });
+    const uit = { uitkomst: um ? um[1].replace(/\*\*/g, '') : u ? u.zin : null, merkzin: mm ? mm[1].replace(/\*\*/g, '') : null, slot: KA.slotTekst(t), merk: sl ? sl.merk : null,
+      open: sl && sl.merk === 'probeer' ? N.openUit(String(KA.slotTekst(t) || '').replace(/^probeer(?:\s+het)?\s*[:：—–-]\s*/i, ''), um ? um[1] : '', mods) : null, bewaard: !!m.rapport,
+      stukken: (Array.isArray(m.bestanden) ? m.bestanden : []).filter(function (b) { return b && Number.isInteger(b.n) && typeof b.naam === 'string'; }).map(function (b) { return { n: b.n, naam: b.naam }; }) };
+    if (codeRapCache.size > 3000) codeRapCache.clear();
+    codeRapCache.set(j, uit);
+    return uit;
+  }
+  // Davids berichten en knopdrukken uit het app-log, voor zijn eigen woorden bij een klus; opnieuw als een log veranderde, hooguit 1× per minuut
+  function codeWoorden() {
+    if (codeWoordCache && Date.now() - codeWoordCache.op < 60000) return codeWoordCache.f;
+    let namen = [], sig = '';
+    try { namen = fs.readdirSync(S.APP_LOG_DIR).filter(function (n) { return /^[a-z0-9-]+\.jsonl$/.test(n); }).sort(); } catch (e) { namen = []; }
+    namen.forEach(function (n) { try { const st = fs.statSync(path.join(S.APP_LOG_DIR, n)); sig += n + st.size + ';'; } catch (e) {} });
+    if (codeWoordCache && codeWoordCache.sig === sig) { codeWoordCache.op = Date.now(); return codeWoordCache.f; }
+    const l = [];
+    namen.forEach(function (n) {
+      let t = '';
+      try { t = fs.readFileSync(path.join(S.APP_LOG_DIR, n), 'utf8'); } catch (e) { return; }
+      t.split('\n').forEach(function (r) {
+        if (r.indexOf('"soort":"bericht"') < 0 && r.indexOf('"soort":"knop"') < 0) return;
+        try { const o = JSON.parse(r), op = Date.parse(o.t); if (Number.isFinite(op) && typeof o.tekst === 'string') l.push({ t: op, soort: o.soort, tekst: o.tekst }); } catch (e) { /* kapotte regel */ }
+      });
+    });
+    let vragen = null;
+    const besluitVraag = function (nr) {
+      if (!vragen) { vragen = {}; try { JSON.parse(fs.readFileSync(path.join(S.BESLUITEN_DIR, 'voorstellen.json'), 'utf8')).voorstellen.forEach(function (v) { vragen[v.nr] = v.vraag || v.titel; }); } catch (e) { vragen = {}; } }
+      return vragen[nr] || null;
+    };
+    codeWoordCache = { op: Date.now(), sig: sig, f: codeNuMod().maakWoorden({ berichten: l, besluitVraag: besluitVraag }) };
+    return codeWoordCache.f;
+  }
+  // Korte zinnen bij klussen van vóór de regel "Merkbaar:" (24-12-2026 eenmalig geschreven; vervalt vanzelf na 30 dagen)
+  function codeMerk() {
+    const p = path.join(S.OVIS_CODE_DIR, 'merkzinnen.json');
+    try {
+      const st = fs.statSync(p);
+      if (!codeMerkCache || codeMerkCache.m !== st.mtimeMs) codeMerkCache = { m: st.mtimeMs, d: JSON.parse(fs.readFileSync(p, 'utf8')) };
+      return codeMerkCache.d && typeof codeMerkCache.d === 'object' ? codeMerkCache.d : {};
+    } catch (e) { return {}; }
+  }
+  async function codeNuModel() {
+    if (codeNuCache && Date.now() - codeNuCache.op < CODE_NU_MS) return codeNuCache.m;
+    const d = await S.appSbRpc('mk_code_klussen', { p_dagen: CODE_NU_DAGEN });
+    if (!d || !Array.isArray(d.items)) throw new Error('mk_code_klussen zonder items');
+    const m = codeNuMod().maak({ rijen: d.items, reg: S.appAgentsReg(), appVan: S.CODE_APPS.appVanLabel, rapport: codeRapport, merk: codeMerk(), nu: Date.now(),
+      liveMs: Date.now() - Math.round(process.uptime() * 1000) });
+    codeNuCache = { op: Date.now(), m: m };
+    return m;
+  }
+  // Open kaarten in Voor jou bij klussen van een app: dezelfde kaart, hier alleen de titel en het nummer
+  async function codeKaarten(m) {
+    const punten = await S.appVjPunten(), nu_ = Date.now(), uit = [], per = {};
+    punten.forEach(function (p) {
+      if (p.status !== 'open' || Date.parse(p.toon_vanaf || '') > nu_) return;
+      const wvs = p.herkomst && Array.isArray(p.herkomst.wv) ? p.herkomst.wv.map(Number) : [];
+      wvs.forEach(function (w) { per[w] = p.id; });
+      const wv = wvs.find(function (w) { return m.appVanWv(w); });
+      if (wv) uit.push({ kaart: p.id, wv: wv, app: m.appVanWv(wv), zin: codeNuMod().gewoon(String(p.titel || '').replace(/\s*\((?:zo in het )?toestemmingenregister\)/i, ''), 160), soort: p.soort, sinds: p.aangemaakt || null });
+    });
+    return { lijst: uit, per: per };
+  }
+  async function appCodeNu(req, res) {
+    res._app.stil = true;   // ververst zolang het scherm open is
+    let m, k = { lijst: [], per: {} };
+    try { m = await codeNuModel(); } catch (e) { S.logError('app-code-nu', e); return S.appWeiger(res, 503, 'de klussen zijn nu niet te lezen', 'code nu lezen'); }
+    let kaartFout = false;
+    try { k = await codeKaarten(m); } catch (e) { kaartFout = true; }
+    // een vraag in het gesprek van een app die nog op antwoord wacht en geen kaart van een klus is
+    try {
+      const v = S.appVragen(), nu_ = Date.now();
+      Object.keys(v).forEach(function (sl) {
+        const r = v[sl], id = r && S.codeIdVanKanaal(r.kanaal);
+        if (id && !r.antwoord && nu_ - Date.parse(r.t || 0) < S.APP_VRAAG_GELDIG_MS) k.lijst.push({ kaart: null, wv: null, app: id, zin: codeNuMod().gewoon(r.vraag || 'De Engineer heeft een vraag', 160), soort: 'vraag', sinds: r.t || null });
+      });
+    } catch (e) { S.logError('app-code-nu-vraag', e); }
+    const ouder = {};
+    try { const g = S.CODE_WERK.gewijzigdLees(); Object.keys(g || {}).forEach(function (id) { const x = g[id]; if (x && x.op) ouder[id] = { op: x.op, zin: codeNuMod().gewoon(codeNuMod().eersteZin(x.uitkomst || x.titel || ''), 150) }; }); } catch (e) { /* zonder: geen laatste wijziging */ }
+    S.appStuur(res, 200, { ok: true, op: new Date().toISOString(), wacht: k.lijst, kaart_fout: kaartFout || undefined, bezig: m.bezig(), veranderd: m.veranderd(), straks: m.straks(), ouder: ouder,
+      apps: S.CODE_APPS.APPS.map(function (a) { return { id: a.id, naam: a.naam }; }) });
+  }
+  async function appCodeKlus(req, res, a, idTekst) {
+    res._app.stil = true;
+    if (!/^[1-9]\d{0,8}$/.test(idTekst)) return S.appWeiger(res, 404, 'onbekend', 'code klus id');
+    let m, per = {};
+    try { m = await codeNuModel(); } catch (e) { S.logError('app-code-klus', e); return S.appWeiger(res, 503, 'de klus is nu niet te lezen', 'code klus lezen'); }
+    try { per = (await codeKaarten(m)).per; } catch (e) { per = {}; }
+    const k = m.klus(Number(idTekst), { woorden: codeWoorden(), kaarten: per });
+    if (!k) return S.appWeiger(res, 404, 'deze klus is ouder dan ' + CODE_NU_DAGEN + ' dagen of hoort bij geen app', 'code klus ' + idTekst);
+    S.appStuur(res, 200, Object.assign({ ok: true, app_naam: S.CODE_APPS.app(k.app).naam }, k));
+  }
   // Leeskopie per app in de vault (§ 5c): 01_Ontwikkeling/OVIS Code/<App>.md, alleen door de pod; nooit invoer voor een OVIS Code-sessie
   // (geen kop of skill leest hem). Alleen schrijven als de tekst veranderde; de map moet bestaan (de pod maakt hem niet: geen mkdir in de vault).
   function codeVaultMap() { return path.join(S.VAULT, '01_Ontwikkeling', 'OVIS Code'); }   // wv3883: lui, pod() leest bij het bouwen niets uit S
@@ -699,7 +814,7 @@ function pod(S) {
     res._app.reden = 'code cijfer ' + id + (z.bestond ? ' (bestond)' : '');
     return S.appStuur(res, 200, { ok: true, bestond: !!z.bestond });
   }
-  return { CODE_WERK_TEKST, CODE_MAX_TEGELIJK, CODE_MAX_DRADEN, codeWerkToets, codePlekNeem, codePlekLos, appCodeKlussen, codeUitkomstVan, appCodeApps, codeDraadAan, codeDraadUit, codeKanaalBezig, codeVraagKanalen, codeLogOp, codeDradenStand, codeOverzicht, codeDraadBlok, codeKopMet, codeDraadBezig, codeDraadPoort, appCodeDraad, appCodeDraadSluit, codeVaultNaam, codeVaultTekst, codeVaultKopie, codeVaultKopieLater, codeDradenTik, codeDradenTelling, appCodeNieuw, codeStandTik, codeStandInfo, appCodeCijfer };
+  return { appCodeNu, appCodeKlus, CODE_WERK_TEKST, CODE_MAX_TEGELIJK, CODE_MAX_DRADEN, codeWerkToets, codePlekNeem, codePlekLos, appCodeKlussen, codeUitkomstVan, appCodeApps, codeDraadAan, codeDraadUit, codeKanaalBezig, codeVraagKanalen, codeLogOp, codeDradenStand, codeOverzicht, codeDraadBlok, codeKopMet, codeDraadBezig, codeDraadPoort, appCodeDraad, appCodeDraadSluit, codeVaultNaam, codeVaultTekst, codeVaultKopie, codeVaultKopieLater, codeDradenTik, codeDradenTelling, appCodeNieuw, codeStandTik, codeStandInfo, appCodeCijfer };
 }
 module.exports.pod = pod;
 

@@ -46,8 +46,10 @@ const AGENT_EINDREGEL = '[Systeem, eindregel: eindig je beurt nooit met een wach
   'standaard 10 min, max 2 uur) en je krijgt het resultaat; verwerk dat in je eindrapport. Na 20 min zonder enig teken van leven stopt de pod de hele run. ' +
   // wv3732 (besluitenpagina nr 374 = 3C74): de app toont per afgeronde klus deze ene zin (Agents › Wat is er af, Wat ik vroeg, OVIS Code)
   'Begin je eindrapport met één regel "Uitkomst: …": één zin in gewone taal over wat er nu af of anders is, of wat je vond; lukte het niet, zeg dat in die zin. ' +
+  // wv5055 (David 24-12-2026: OVIS Code moet zeggen "wat de wijzigingen zijn"): de regel die hij in OVIS Code onder Veranderd leest (code-nu.js)
+  'Merkt David er iets van in een app of op een scherm, zet dan op de regel eronder "Merkbaar: …": hooguit 90 tekens over wat hij nu anders ziet of kan, zonder klusnummer, versienummer of vakwoord. ' +
   // wv4175 (besluitenpagina nr 375 = 3C75): de app maakt van deze slotregel een merkje in Te lezen (te-lezen.js slotregel); Mislukt en Probeer het staan bovenaan
-  'Eindig je eindrapport met één regel "Voor David: …" met precies één van: "Niets doen", "Probeer het: <App › plek>", "Wacht: <waarop, bv. uitrol of zijn kaart>" of "Mislukt: <wat>".]';
+  'Eindig je eindrapport met één regel "Voor David: …" met precies één van: "Niets doen", "Probeer het: <App › plek, met de link als die er is>", "Wacht: <waarop, bv. uitrol of zijn kaart>" of "Mislukt: <wat>".]';
 
 function eindSlaap(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
