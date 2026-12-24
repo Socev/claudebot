@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_PUSH_TTL_S, APP_SEINTJE_EXTRA_DOEL, APP_UIT, SS, VAULT, VV, appApparaat, appAudit, appGevoelig, appPushEndpointOk, appPushLees, appPushWijzig, appRegister, appRolOk, appSeintjeSoortNoteer, appSha, appStaat, appStuur, appTeller, appVapid, appVapidJwt, appVraagHandeling, appWeiger, crypto, fs, logError, mlToonAan, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appLaatsteInvoer, appPushVerlopenMeld, appSeintjeRust, berichtGezienDoorDavid, berichtTot7
+  const { APP_PUSH_TTL_S, APP_SEINTJE_EXTRA_DOEL, APP_UIT, SS, VAULT, VV, appApparaat, appAudit, appGevoelig, appPushEndpointOk, appPushLees, appPushWijzig, appRegister, appRolOk, appSeintjeSoortNoteer, appSeintjeSoortTerug, appSha, appStaat, appStuur, appTeller, appVapid, appVapidJwt, appVraagHandeling, appWeiger, crypto, fs, logError, mlToonAan, path } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): appLaatsteInvoer, appPushVerlopenMeld, appSeintjeItemStand, appSeintjeRust, berichtGezienDoorDavid, berichtTot7
 // ── wv4740 (systeemreview K4, David Ja 9-12-2026): onderwerp en Later-knop bij een seintje uit zichzelf (seintje-onderwerp.js). ──
 // Terug zonder uitrol: bestand /opt/data/seintje-onderwerp-uit = geen onderwerp en geen Later (het seintje zoals voor K4).
 let SEINTJE_ONDERWERP_MOD;
@@ -44,7 +44,7 @@ function appSeintjeLaterToken(apparaat, info) {
   const nu = Date.now();
   Object.keys(st).forEach(function (k) { if (nu - st[k].op > APP_SEINTJE_LATER_GELDIG_MS) delete st[k]; });
   const t = crypto.randomBytes(16).toString('hex');
-  st[t] = { apparaat: apparaat, op: nu, kanaal: info.kanaal || null, soort: info.soort, ow: info.ow, doel: info.doel || undefined };
+  st[t] = { apparaat: apparaat, op: nu, kanaal: info.kanaal || null, soort: info.soort, ow: info.ow, doel: info.doel || undefined, items: info.items || undefined };
   return t;
 }
 function appSeintjeLaterTijd(nu) {
@@ -73,8 +73,9 @@ function appSeintjeLater(req, res, reg, d) {
     if (fs.existsSync(APP_UIT)) return;
     let gezien = S.appLaatsteInvoer() > nu;
     if (!gezien && x.kanaal) { try { gezien = S.berichtGezienDoorDavid(x.kanaal, nu); } catch (e) {} }
+    if (!gezien && x.items) { try { gezien = !x.items.some(function (it) { return S.appSeintjeItemStand(a.id, x.soort, Object.assign({ op: x.op }, it), true) === 'leeft'; }); } catch (e) { logError('seintje-soort', e); } }   // wv5086: intussen beantwoord of gezien
     if (gezien) { appAudit({ route: 'push-stil', m: 'POST', status: 0, apparaat: a.id, reden: 'later gezien' }); return; }
-    appPushStuur(a.id, 'later ' + String(x.kanaal || x.soort || '').slice(0, 30), null, { soort: x.soort, onderwerp: x.ow, later: { kanaal: x.kanaal }, doel: x.doel })
+    appPushStuur(a.id, 'later ' + String(x.kanaal || x.soort || '').slice(0, 30), null, { soort: x.soort, onderwerp: x.ow, later: { kanaal: x.kanaal }, doel: x.doel, items: x.items })
       .catch(function (e) { logError('app-push', e); });
   }, Math.max(1000, om - nu));
   if (tm && tm.unref) tm.unref();
@@ -84,6 +85,8 @@ function appSeintjeLater(req, res, reg, d) {
 // Eén seintje naar één apparaat. Alleen naar een actief apparaat uit het register, nooit tijdens een noodstop.
 // wv804 (ontwerp § 5): poets = {voor: iso}: een lege push (TTL 600, Urgency low, Topic socev) die een nog niet bezorgd echt seintje
 // bij de pushdienst vervangt; de SW vraagt de stand en vervangt de melding. Schrijft laatst/laatst_per niet, wel s.poets.
+// wv5086: een poets haalt nu ook één soort weg terwijl er nog iets anders openstaat. Hij kan dus een echt seintje vervangen dat nog niet
+// bezorgd is (poets.onbezorgd): daarom dezelfde TTL als een echt seintje, en dan ook dezelfde urgentie.
 // wv3680: extra = { doel } (alleen een vaste naam uit APP_SEINTJE_EXTRA_DOEL): waar een tik op dit seintje landt, naast het kanaal in reden.
 // wv4121: extra.soort (vraag|antwoord|machinekamer|storing): wat het vergrendelscherm noemt; de push zelf blijft leeg.
 async function appPushStuur(id, reden, poets, extra) {
@@ -113,19 +116,24 @@ async function appPushStuur(id, reden, poets, extra) {
   if (!poets) po[id] = (po[id] || 0) + 1;
   const soort = !poets && extra && SS() && SS().geldig(extra.soort) ? extra.soort : undefined;   // wv4121
   // wv4740 (K4): onderwerp en Later-token alleen bij een seintje uit zichzelf (extra.onderwerp); een antwoord op Davids vraag noteert zonder
+  let genoteerd = 0;
+  if (reden === 'proef') { try { appPushWijzig(function (p) { const x = p.apparaten[id]; if (x) x.proef = Date.now(); }); } catch (e) { logError('app-push', e); } }   // wv5086: het proefseintje zegt dat het een proef is
+  // wv5086: waar het over gaat (job of bericht, vraag, reden, doel): zo kan precies dit seintje weer weg, en weet een tik waar hij heen moet
+  const items = (extra && Array.isArray(extra.items) && extra.items.length ? extra.items : [{}]).map(function (x) { return { id: x.id, v: x.v, r: String(reden || '').slice(0, 60), d: extra && extra.doel || undefined }; });
   if (soort) {
     const ow = SOW() && extra && typeof extra.onderwerp === 'string' && extra.onderwerp ? extra.onderwerp.slice(0, 41) : null;
-    appSeintjeSoortNoteer(id, soort, ow ? { ow: ow, later: extra.later ? appSeintjeLaterToken(id, { kanaal: extra.later.kanaal, soort: soort, ow: ow, doel: extra.doel }) : undefined } : null);
+    genoteerd = appSeintjeSoortNoteer(id, soort, ow ? { ow: ow, later: extra.later ? appSeintjeLaterToken(id, { kanaal: extra.later.kanaal, soort: soort, ow: ow, doel: extra.doel, items: extra.items }) : undefined, items: items } : { items: items });
   }
   try {
     // meldingen: kort houdbaar en niet dringend, zodat een telefoon die offline was niet na 22:00 alsnog zoemt (K6)
     const meld = reden === 'meldingen';
     const r = await fetch(sub.endpoint, { method: 'POST', body: '', redirect: 'manual', signal: AbortSignal.timeout(10000),
-      headers: { TTL: String(poets ? 600 : meld ? 3600 : APP_PUSH_TTL_S), Urgency: poets ? 'low' : meld ? 'normal' : 'high', Topic: 'socev', Authorization: 'vapid t=' + appVapidJwt(v, new URL(sub.endpoint).origin) + ', k=' + v.publiek } });
+      headers: { TTL: String(meld ? 3600 : APP_PUSH_TTL_S), Urgency: poets && !poets.onbezorgd ? 'normal' : meld ? 'normal' : 'high', Topic: 'socev', Authorization: 'vapid t=' + appVapidJwt(v, new URL(sub.endpoint).origin) + ', k=' + v.publiek } });
     status = r.status;
     try { await r.text(); } catch (e) {}
   } catch (e) { logError('app-push', { name: e && e.name, code: e && e.cause && e.cause.code }); }
   const ok = status >= 200 && status < 300;
+  if (genoteerd && status >= 400) appSeintjeSoortTerug(id, soort, genoteerd);   // wv5086
   const kanaalVan = /^antwoord ([a-z-]+)$/.exec(String(reden || ''));
   // 404/410: het abonnement bestaat niet meer bij de pushdienst (browser opnieuw ingesteld, rechten ingetrokken, of de
   // pushdienst liet het verlopen: Pixel 9-10, wv282). wv414: niet meer spoorloos weghalen maar als verlopen bewaren (zonder
@@ -146,7 +154,7 @@ async function appPushStuur(id, reden, poets, extra) {
     });
   } catch (e) { logError('app-push', e); }
   if (!poets) { if (--po[id] <= 0) delete po[id]; }
-  appAudit({ route: 'push', m: 'POST', status: status, apparaat: id, reden: (poets ? 'poets' : String(reden || '').slice(0, 40)) + (weg ? ' (abonnement verlopen, bewaard)' : ''), soort: soort });   // wv4121: soort = verzendlog per soort
+  appAudit({ route: 'push', m: 'POST', status: status, apparaat: id, reden: (poets ? 'poets' : String(reden || '').slice(0, 40)) + (weg ? ' (abonnement verlopen, bewaard)' : ''), soort: poets ? poets.soorten : soort });   // wv4121: soort = verzendlog per soort
   return { ok: ok, status: status, reden: ok ? 'verstuurd' : weg ? 'abonnement verlopen' : status ? 'pushdienst gaf ' + status : 'pushdienst niet bereikbaar' };
 }
 async function appPushAlle(soort, reden, filter, extra) {

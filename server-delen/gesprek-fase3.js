@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BEURTEN, APP_CM_KOP, APP_DATA, APP_IO, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_LOG_MS, APP_NZA_KOP, APP_OMLIJSTING, APP_UIT, APP_UPLOAD_DIR, APP_VRAGEN, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, MK_TEKST, appAudit, appLeesStreng, appSchrijfJson, appStaat, appStuur, appVraagVan, appWeiger, codeDraadVanKanaal, codeIdVanKanaal, crypto, enqueue, fs, jobs, logError, path, processJob, resolveKeuze, rolPrimair, sessionKey } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPoetsPlan, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld
 // ── fase 3: gesprek (bouwplan § 4.5, § 4.7, § 4.8) ──
 function appOmlijsting() {
   // wv4708 (systeemreview B2): de vaste omlijsting komt uit de release (mk-tekst.js OMLIJSTING: geen debug-bot, geen "hoort op het
@@ -286,6 +286,7 @@ function appVragenSchrijf(v) {
   const nu = Date.now();
   Object.keys(v).forEach(function (k) { if (!v[k] || nu - Date.parse(v[k].t || 0) > APP_LOG_MS) delete v[k]; });
   appSchrijfJson(APP_VRAGEN, v);
+  if (typeof S.appPoetsPlan === 'function') S.appPoetsPlan();   // wv5086: een vraag beantwoord = precies dat seintje van de telefoon
 }
 
 // Geschiedenis: asynchroon en fail-open. Een schrijffout raakt nooit de beurt of Telegram (bouwplan § 4.7, review #8).

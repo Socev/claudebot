@@ -54,7 +54,7 @@ test('server.js: rust in appPushAlle, wachtlus in appPushNaBeurt, eigen antwoord
   assert.match(alle, /if \(appSeintjeRust\(p\.apparaten\[id\], extra\)\) \{ rust\+\+; appAudit\(\{ route: 'push-stil'/);
   assert.match(alle, /continue; \}\n    uit\.push\(await appPushStuur\(id, reden, null, extra\)\);/);
   const na = src.slice(src.indexOf('function appPushNaBeurt('), src.indexOf('// ── wv804: één meldingenkanaal fase 3'));
-  assert.match(na, /\{ soort: soort, rust: false \} : \{ rust: false \}/);
+  assert.match(na, /\{ soort: soort, rust: false, items: items \} : \{ rust: false \}/);
   assert.match(na, /if \(!bezig\) return stuur\(\);/);
   assert.match(na, /appPushWachtlus\(jobId, Date\.now\(\), vast, stuur\);/);
   assert.match(na, /va\.soort === 'vast'/);

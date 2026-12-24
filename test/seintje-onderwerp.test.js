@@ -92,7 +92,7 @@ test('koppeling in de pod: alleen seintjes uit zichzelf, stand geeft onderwerp/l
   const a = src.indexOf('function appPushNaBeurt('), nb = src.slice(a, src.indexOf('\n}\n', a) + 3);
   assert.ok(nb.length > 100 && !/onderwerp/.test(nb), 'appPushNaBeurt zonder onderwerp');
   assert.ok(/route === 'POST \/app\/seintje-later'\) return appSeintjeLater\(req, res, reg, d\)/.test(src));
-  assert.ok(/if \(h\.onderwerpen\) uit\.onderwerpen = h\.onderwerpen; if \(h\.later\) uit\.later = h\.later;/.test(src));
+  assert.ok(/if \(h\.onderwerpen\) uit\.onderwerpen = h\.onderwerpen;\s+if \(h\.later\) uit\.later = h\.later;/.test(src));
   assert.ok(/idx\[id\]\.ow = sow\.ow/.test(src) && /extra\.onderwerp = ow/.test(src));
   assert.ok(/const SEINTJE_ONDERWERP_UIT = '\/opt\/data\/seintje-onderwerp-uit'/.test(src));
 });

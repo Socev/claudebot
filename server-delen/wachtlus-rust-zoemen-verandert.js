@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_PUSH_WACHT_MS, SS, appAudit, appGoedkeurder, appPushAlle, appRegister, appStaat, fs, jobs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appPushMag, berichtDavidBezig, berichtGezienDoorDavid, berichtNieuwLaatst
+  // via S.<naam> (verandert of bestaat pas later in server.js): appPushMag, appSeintjeVraagStand, appUitvoer, berichtDavidBezig, berichtGezienDoorDavid, berichtNieuwLaatst
 // ── wv4702 (systeemreview 8-12, bouwlijst A4): wachtlus en rust (seintje-rust.js). Alleen het zoemen verandert; alles staat in de app. ──
 let SEINTJE_RUST_MOD;
 const SEINTJE_RUST_UIT = '/opt/data/seintje-rust-uit';   // terug zonder uitrol: dit bestand = oud gedrag (geen wachtlus, geen rust)
@@ -42,6 +42,7 @@ function appPushWachtlus(jobId, start, vragerVast, stuur) {
     const nu = Date.now(), gz = k.app.gezien || {};
     let gezien = Object.keys(gz).length > 0;
     if (!gezien) try { gezien = S.berichtGezienDoorDavid(k.app.kanaal, Number(k.done_at) || start); } catch (e) {}
+    if (!gezien) gezien = appVraagDicht(jobId, k.app.vraag);   // wv5086: een vraag die hij intussen beantwoordde
     let b;
     try { b = SR.wachtBeslis({ start: start, nu: nu, gezien: gezien, laatsteInvoer: appLaatsteInvoer(), vragerVast: vragerVast, bezigNu: !!S.berichtDavidBezig(nu) }); }
     catch (e) { logError('seintje-rust', e); b = 'stuur'; }
@@ -61,6 +62,11 @@ function appGezienDoor(jobId, apparaatId) {
   if (!j || !j.app) return;
   (j.app.gezien = j.app.gezien || {})[apparaatId] = Date.now();
 }
+// wv5086: is de vraag in dit antwoord al beantwoord (of niet meer te beantwoorden), dan nooit meer als vraag melden.
+function appVraagDicht(jobId, vraag) {
+  if (!vraag || !vraag.hash) return false;
+  try { return S.appSeintjeVraagStand(jobId, vraag.hash) === 'dicht'; } catch (e) { logError('seintje-soort', e); return false; }
+}
 // Keek niemand: alle apparaten. Keek een ander apparaat (laptop thuis open) maar de vrager niet: alleen de vrager.
 // Keek de vrager zelf: niemand (Fable-review wv100 B1).
 function appPushNaBeurt(jobId) {
@@ -73,10 +79,17 @@ function appPushNaBeurt(jobId) {
     if (iemand && gz[vrager]) return;
     // wv804 (ontwerp § 3): alleen wie mag (de Pixel, of zoem aan); een pc-vrager zonder zoem krijgt niets (de Pixel zag het = David zag het)
     const ss = SS(), soort = ss ? ss.soortVanBeurt(k.app.kanaal, !!k.app.vraag) : undefined;   // wv4121
+    // wv5086 (David 24-12): een antwoord op een knopdruk van David zelf zoemt niet, tenzij er een nieuwe vraag in staat of er iets misging
+    if (ss && ss.knopStil({ soort: k.app.soort, vraag: k.app.vraag, ok: (k.result || {}).ok, uitvoer: S.appUitvoer(k) })) {
+      appAudit({ route: 'push-stil', m: 'POST', status: 0, reden: 'knop antwoord ' + String(k.app.kanaal || '').slice(0, 24) });
+      return;
+    }
     // wv4702 (A4, Codex MOET 1): een antwoord op Davids eigen vraag valt nooit onder de rust (rust: false)
     const stuur = function () {
+      if (appVraagDicht(jobId, k.app.vraag)) { appAudit({ route: 'push-stil', m: 'POST', status: 0, reden: 'vraag al beantwoord ' + String(k.app.kanaal || '').slice(0, 24) }); return; }   // wv5086
+      const items = [{ id: jobId, v: k.app.vraag && k.app.vraag.hash || undefined }];
       const k2 = jobs[jobId] || k, gz2 = k2.app.gezien || {}, iemand2 = Object.keys(gz2).length > 0;
-      appPushAlle('antwoord', 'antwoord ' + k2.app.kanaal, function (id) { return (!iemand2 || id === vrager) && S.appPushMag(id); }, soort ? { soort: soort, rust: false } : { rust: false }).catch(function (e) { logError('app-push', e); });
+      appPushAlle('antwoord', 'antwoord ' + k2.app.kanaal, function (id) { return (!iemand2 || id === vrager) && S.appPushMag(id); }, soort ? { soort: soort, rust: false, items: items } : { rust: false }).catch(function (e) { logError('app-push', e); });
     };
     // wv4702 (A4): David bezig (telefoon-app zichtbaar, of invoer elders < 2 min) = niet meteen zoemen maar de wachtlus
     let bezig = 0;

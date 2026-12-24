@@ -43,8 +43,9 @@ function appVapidJwt(v, aud) {
   const i = Buffer.from(JSON.stringify({ aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: appConfig().herkomst })).toString('base64url');
   return k + '.' + i + '.' + crypto.sign('sha256', Buffer.from(k + '.' + i), { key: v.key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
 }
-// wv4121 (nr 316 = 3C16, David Ja 25-11): welk soort seintje (vraag, antwoord, machinekamer, storing) per apparaat; alleen in het
-// geheugen (een herstart = de zin van vroeger, restrisico). Ontbreekt seintje-soort.js, dan gewoon zonder soort.
+// wv4121 (nr 316 = 3C16, David Ja 25-11): welk soort seintje (vraag, antwoord, machinekamer, storing) per apparaat. Sinds wv5086 in push.json
+// (veld seintje bij het apparaat) in plaats van alleen in het geheugen: na een herstart weet de pod nog wat er op de telefoon staat (geen lege
+// zin meer) en kan hij het opruimen. Ontbreekt seintje-soort.js, dan gewoon zonder soort.
 let SEINTJE_SOORT_MOD;
 function SS() {
   if (SEINTJE_SOORT_MOD === undefined) { try { SEINTJE_SOORT_MOD = require(path.join(__dirname, 'seintje-soort.js')); } catch (e) { logError('seintje-soort', e); SEINTJE_SOORT_MOD = null; } }
@@ -53,14 +54,29 @@ function SS() {
 function appSeintjeSoortNoteer(id, soort, info) {
   const m = SS();
   if (!m || !m.geldig(soort)) return;
-  const st = appStaat.seintjeSoort || (appStaat.seintjeSoort = {});
-  st[id] = m.noteer(st[id], soort, Date.now(), info || undefined);   // wv4740: info = { ow, later }
+  let n = 0;
+  try { appPushWijzig(function (p) { const x = p.apparaten[id]; if (x) { x.seintje = m.noteer(x.seintje, soort, Date.now(), info || undefined); n = x.seintje.n; } }); }   // wv4740: info = { ow, later }; wv5086: + items
+  catch (e) { logError('seintje-soort', e); }
+  return n;   // het volgnummer van deze verzending
 }
-function appSeintjeSoortHaal(id) {
+// wv5086: de pushdienst weigerde het: dit seintje staat niet op de telefoon
+function appSeintjeSoortTerug(id, soort, n) {
   const m = SS();
-  const st = appStaat.seintjeSoort || {};
-  if (!m || !st[id]) return null;
-  return m.haal(st[id], Date.now());
+  if (!m || !n) return;
+  try { appPushWijzig(function (p) { const x = p.apparaten[id]; if (x && x.seintje) m.terug(x.seintje, soort, n); }); } catch (e) { logError('seintje-soort', e); }
 }
-  return { SS, appPushEndpointOk, appPushLees, appPushWijzig, appSeintjeSoortHaal, appSeintjeSoortNoteer, appVapid, appVapidJwt };
+function appSeintjeSoortHaal(id, toestand) {
+  const m = SS();
+  if (!m) return null;
+  return appPushWijzig(function (p) {
+    const x = p.apparaten[id];
+    if (!x || !x.seintje) return null;
+    const h = m.haal(x.seintje, Date.now(), toestand);
+    // een Later-token van vóór een herstart kent de pod niet meer: dan geen Later-knop
+    const lt = appStaat.seintjeLater || {};
+    if (h.later) { Object.keys(h.later).forEach(function (s) { if (!Object.hasOwn(lt, h.later[s])) delete h.later[s]; }); if (!Object.keys(h.later).length) delete h.later; }
+    return h;
+  });
+}
+  return { SS, appPushEndpointOk, appPushLees, appPushWijzig, appSeintjeSoortHaal, appSeintjeSoortNoteer, appSeintjeSoortTerug, appVapid, appVapidJwt };
 };

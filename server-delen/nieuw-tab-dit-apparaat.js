@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_KANAAL_VAN_CHAT, APP_KNOP_KANALEN, APP_NIEUW_MAX_MS, APP_UIT, DEFAULT_WS, appBestandenIndex, appBestandenZichtbaar, appBusLees, appGezien, appLeesStreng, appLogLees, appLogPad, appMeldAfLees, appMeldGrens, appMeldNieuw, appMeldTelt, appMeldingen, appRegister, appSchrijfJson, appStaat, appStuur, appVraagLeeg, appWeiger, codeIdVanKanaal, fs, jobs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_GEZIEN_PUNT_RE, APP_GEZIEN_WACHT_MS, appAutoItems, appDoorDavidMag, appGezienDavid, appGezienDavidZet, appMeldMetSeintjes, appPushLees, appVjTelling, berichtNieuwGezien, intakeRouterHaal, klusArchiefAan
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_GEZIEN_PUNT_RE, APP_GEZIEN_WACHT_MS, appAutoItems, appDoorDavidMag, appGezienDavid, appGezienDavidZet, appMeldMetSeintjes, appPushLees, appSeintjeRaak, appVjTelling, berichtNieuwGezien, intakeRouterHaal, klusArchiefAan
 // ── Nieuw per tab (wv137, bouwplan § 4.9a): wat er op DIT apparaat nog niet gezien is ──
 // gezien.json: per apparaat per tab een tijdstip (broedstoof: het hoogste ideenummer); alleen tijden en getallen, geen
 // inhoud. Een tab die een apparaat nog nooit zag, begint op "nu" (geen stapel oude dingen als nieuw). Meldingen houdt zijn
@@ -73,11 +73,29 @@ const APP_SEINTJE_DOEL = { hoofd: 'hoofd', machinekamer: 'machinekamer', 'cijfer
 // wv3680 (3C02): een seintje dat alleen over het actielijstje ging, opent het paneel Vandaag te doen (doel.scherm 'tedoen'; tab blijft
 // het kanaal, dus een app van vóór wv3680 opent zoals vroeger het hoofdgesprek). Alleen namen uit deze tabel komen in s.laatst.doel.
 const APP_SEINTJE_EXTRA_DOEL = { tedoen: { kanaal: 'hoofd', bronnen: ['actielijst'] } };
+// wv5086: per soort (de service worker zegt op welke melding David tikte) en met bericht = het bericht in dat gesprek, zodat de app daarheen
+// springt. Het id gaat alleen in dit antwoord mee (na de vingerafdruk), nooit in de push of de stand.
+function appSeintjeTabs(id) {
+  const uit = {}, r = S.appSeintjeRaak(id);
+  Object.keys(r).forEach(function (soort) {
+    const it = r[soort];
+    if (soort === 'voorjou') { uit.voorjou = { tab: 'vandaag', doel: { scherm: 'vandaag' }, op: new Date(it.op).toISOString() }; return; }
+    const t = appSeintjeDoelVan(String(it.r || '').replace(/^later /, 'antwoord '), it.d, new Date(it.op).toISOString());
+    if (!t) return;
+    if (/^[a-f0-9]{16}$/.test(String(it.id || '')) && APP_NIEUW_TABS.indexOf(t.tab) >= 0) t.bericht = it.id;
+    uit[soort] = t;
+  });
+  return uit;
+}
 function appSeintjeTab(id) {
   let s = null;
   try { s = S.appPushLees().apparaten[id] || null; } catch (e) { return null; }
   const l = s && s.laatst;
   if (!l || !(l.status >= 200 && l.status < 300) || !(Date.now() - Date.parse(l.op) < APP_SEINTJE_TAB_MS)) return null;
+  return appSeintjeDoelVan(l.reden, l.doel, l.op);
+}
+function appSeintjeDoelVan(reden, doel, op) {
+  const l = { reden: reden, doel: doel, op: op };
   const m = /^antwoord (hoofd|machinekamer|cijfer-meester|ovis-nza|code-[a-z0-9-]{2,30}(?:-d[0-9a-f]{8})?)$/.exec(String(l.reden || ''));   // wv3243: ook een draad
   const tab = m ? m[1] : l.reden === 'meldingen' ? 'meldingen' : null;
   const cid = tab ? codeIdVanKanaal(tab) : null;   // wv3227: OVIS Code → plek code met de app als focus; onbekend id = geen doel
@@ -142,7 +160,7 @@ async function appNieuwRoute(req, res, a) {
     try { const x = await appLogTijden(k, true); if (x.length) telegram[k] = new Date(Math.max.apply(null, x)).toISOString(); } catch (e) {}
   }
   const gd = S.appGezienDavid();   // wv804 (ontwerp § 2): door David gezien, voor fase 4 (nu informatief)
-  appStuur(res, 200, { ok: true, nu: new Date(nu).toISOString(), tabs: tabs, laatst: laatst, gezien: gezien, seintje: appSeintjeTab(a.id), fouten: fouten, telegram: telegram,
+  appStuur(res, 200, { ok: true, nu: new Date(nu).toISOString(), tabs: tabs, laatst: laatst, gezien: gezien, seintje: appSeintjeTab(a.id), seintjes: appSeintjeTabs(a.id), fouten: fouten, telegram: telegram,
     telegram_bezig: appTelegramBezig(), david: gd ? { tabs: gd.tabs, punten_n: Object.keys(gd.punten).length } : null, zacht: zacht, intake_wacht: appIntakeWacht() });
 }
 // wv4205 (besluitenpagina nr 498 / 3C198, David Ja 25-11 21:55): wacht er in Intake iets op David (twijfel of vastgehouden)? Alleen ja/nee

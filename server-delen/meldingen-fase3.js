@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, APP_MELD_DAGEN, APP_PUSH_MELD_MS, APP_PUSH_MELD_TIK_MS, APP_PUSH_PER_UUR, APP_PUSH_PROEF_PER_UUR, APP_SEINTJE_TAB_MS, APP_UIT, appApparaat, appDagKlok, appGoedkeurder, appLeesStreng, appMeldKaartenOpen, appMeldingen, appNoodApparaat, appPushEndpointOk, appPushLees, appPushStuur, appPushWijzig, appRegister, appRolOk, appSchrijfJson, appSeintjeSoortHaal, appSha, appSlot, appStaat, appStuur, appTeller, appVapid, appWeiger, fs, logError, path, vjGroep } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): berichtGezienDoorDavid, berichtNieuwLaatst
+  const { APP_DATA, APP_MELD_DAGEN, APP_PUSH_MELD_MS, APP_PUSH_MELD_TIK_MS, APP_PUSH_PER_UUR, APP_PUSH_PROEF_PER_UUR, APP_UIT, appApparaat, appDagKlok, appGoedkeurder, appLeesStreng, appMeldKaartenOpen, appMeldingen, appNoodApparaat, appPushEndpointOk, appPushLees, appPushStuur, appPushWijzig, appRegister, appRolOk, appSchrijfJson, appSeintjeSoortHaal, appSha, appSlot, appStaat, appStuur, appTeller, appVapid, appWeiger, fs, logError, path, vjGroep } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_VRAAG_GELDIG_MS, SS, appAgendaKnoppen, appAntwoord, appGezien, appVragen, berichtGezienDoorDavid, berichtNieuwLaatst, jobs
 // ── wv804: één meldingenkanaal fase 3 (bouwplan § 4.2–4.4, ontwerp § 2–5, Fable-review § 11) ──
 // Alleen-Pixel (ontwerp § 3): een antwoord-seintje gaat naar de goedkeurder, of naar een apparaat met soort zoem in push.json.
 function appPushMag(id, reg, s) {
@@ -46,7 +46,8 @@ function appGezienDavidZet(a, tab, t, punten) {
   const punt = {}; pk.forEach(function (k) { punt[k] = g.punten[k]; }); g.punten = punt;
   try { appSchrijfJson(APP_GEZIEN_DAVID, g); } catch (e) { logError('gezien-david', e); return false; }
   // poets-push (ontwerp § 5): alleen na een door_david-gezien vanaf een ander apparaat dan de Pixel
-  if (tab !== 'vandaag') { try { const px = appGoedkeurder(appRegister()); if (px && px.id !== a.id) appPoetsPlan(); } catch (e) {} }
+  // wv5086: ook Voor jou en Te lezen (tab vandaag): anders bleef "Nieuw in Voor jou" op de telefoon staan
+  { try { const px = appGoedkeurder(appRegister()); if (px && px.id !== a.id) appPoetsPlan(); } catch (e) {} }
   return true;
 }
 // Fable M6: door_david server-side. Goedkeurder altijd; ander apparaat alleen met aanwezig < 130 s (vaste plek: alleen met open slot,
@@ -66,25 +67,56 @@ function appGezienWachtAf(a) {
   delete appStaat.gezienWacht[a.id];
   if (Date.now() - w.op < APP_GEZIEN_WACHT_MS) w.lijst.forEach(function (x) { appGezienDavidZet(a, x.tab, x.t, x.punten); });
 }
-// toon (ontwerp § 4 + Fable B1/M2/K2): tonen als er iets onderweg is, als er geen gegevens zijn, als het laatste seintje geen
-// antwoord-seintje was (meldingen, proef, onbekend), of als een kanaal een bezorgd seintje heeft (< 24 u) dat David nog niet zag.
-function appSeintjeToon(id, s) {
-  if ((appStaat.pushOnderweg || {})[id]) return true;
-  if (!s || !s.laatst) return true;
-  if (!s.laatst.status) return true;   // diffreview #1: geen antwoord van de pushdienst (time-out) kan toch bezorgd zijn; 4xx/5xx = niet bezorgd
-  if (!/^antwoord [a-z-]+$/.test(String(s.laatst.reden || ''))) return true;
-  const lp = s.laatst_per || {}, ks = Object.keys(lp);
-  if (!ks.length) return true;
-  return ks.some(function (k) {
-    const op = Date.parse((lp[k] || {}).op);
-    if (!isFinite(op)) return true;   // diffreview #5: kapotte tijd = tonen
-    return Date.now() - op < APP_SEINTJE_TAB_MS && !S.berichtGezienDoorDavid(k, op);
-  });
+// wv5086 (David 24-12-2026: "er staat 'er is een vraag voor je', maar er is nergens een vraag te vinden"): elk seintje op de telefoon hoort bij
+// een of meer stukken (seintje-soort.js, veld seintje in push.json). Van elk stuk weet de pod of het nog openstaat; staat er van een soort
+// niets meer open, dan gaat precies die melding van de telefoon, ook als er elders nog iets ongelezen is (tot wv5086 was het alles of niets).
+// Is een vraag nog te beantwoorden? 'dicht' = beantwoord (of ouder dan 72 u: geen knoppen meer), 'open', of 'onbekend' (geen register).
+function appSeintjeVraagStand(id, hash) {
+  if (hash) {
+    const r = S.appVragen()[id + ':' + hash];
+    if (!r) return 'onbekend';
+    if (S.appAntwoord(r)) return 'dicht';
+    return Date.now() - Date.parse(r.t || 0) < S.APP_VRAAG_GELDIG_MS ? 'open' : 'dicht';
+  }
+  const e = S.appAgendaKnoppen()[id], k = e && e.knoppen ? Object.keys(e.knoppen).map(function (n) { return e.knoppen[n]; }).filter(Boolean) : [];
+  if (!k.length) return 'onbekend';
+  return k.every(function (x) { return x.stand === 'klaar' || (Number(x.verloopt) > 0 && Date.now() > Number(x.verloopt)); }) ? 'dicht' : 'open';
 }
+const APP_SEINTJE_POLL_MS = 30 * 1000;   // de app op de telefoon ruimt bij elke telling (1 min, alleen zichtbaar) zijn meldingen op; marge voor een seintje dat onderweg was
+// 'leeft' = er ligt nog iets, 'klaar' = beantwoord of door David gezien (waar dan ook), 'weg' = de app op dit apparaat ruimde de melding zelf al op.
+// Bij twijfel (bron niet te lezen, onbekend soort) 'leeft': nooit een seintje weghalen over iets dat hij nog niet zag.
+function appSeintjeItemStand(apparaat, soort, it, zonderPoll) {
+  try {
+    if (!it || !(it.op > 0)) return 'leeft';
+    if (!zonderPoll && (S.berichtNieuwLaatst()[apparaat] || 0) > it.op + APP_SEINTJE_POLL_MS) return 'weg';
+    if (soort === 'vraag' && it.id && appSeintjeVraagStand(it.id, it.v) === 'dicht') return 'klaar';
+    if (Date.now() - it.op > 72 * 3600 * 1000) return 'klaar';
+    const gd = appGezienDavid();
+    if (soort === 'voorjou') {
+      if (gd && Date.parse(gd.laatst || '') >= it.op) return 'klaar';
+      const v = S.appVragen();   // een knop op een kaart na het seintje = hij was in Voor jou
+      return Object.keys(v).some(function (k) { const x = v[k]; return x && x.soort === 'voorjou' && x.antwoord && Date.parse(x.antwoord.t) >= it.op; }) ? 'klaar' : 'leeft';
+    }
+    if (it.r === 'meldingen') { const g = S.appGezien(); return Object.keys(g).some(function (id) { return Date.parse(g[id]) >= it.op; }) ? 'klaar' : 'leeft'; }
+    if (it.id && gd && gd.punten['t:' + it.id]) return 'klaar';   // Te lezen
+    const m = /^(?:antwoord|later) ([a-z0-9-]+)$/.exec(String(it.r || '')), k = m ? m[1] : null;
+    if (!k) return 'leeft';   // Studio, Imagine: pas weg als de app op de telefoon opengaat
+    if (S.berichtGezienDoorDavid(k, it.op)) return 'klaar';
+    // hij typte daarna zelf in dat gesprek; OVIS Code heeft geen gezien-tijd per gesprek, daar telt ook dat de app het antwoord in beeld ophaalde
+    const jobs = S.jobs, code = /^code-/.test(k);
+    if (code && it.id && jobs[it.id] && jobs[it.id].app && Object.keys(jobs[it.id].app.gezien || {}).length) return 'klaar';
+    return Object.keys(jobs).some(function (id) { const j = jobs[id]; return j && j.app && j.app.kanaal === k && j.app.soort === 'bericht' && Number(j.created) > it.op; }) ? 'klaar' : 'leeft';
+  } catch (e) { logError('seintje-soort', e); return 'leeft'; }
+}
+function appSeintjeToestand(id, zonderPoll) { return function (soort, it) { return appSeintjeItemStand(id, soort, it, zonderPoll); }; }
 // wv4793: de zin met punten (vj-tabel appVjSeintPuntenZin): letters, cijfers, leestekens en spaties, geen stuurtekens of < >, hooguit 240
 const APP_VJ_PUNTEN_RE = /^[^\u0000-\u001f\u007f<>]{1,240}$/u;
-// GET /app/seintje-stand (proef 3a, ontwerp § 4): alleen het apparaatcookie (de SW heeft geen sessie); antwoord alleen {ok, toon}.
-// Noodstop: 503 in handleApp (Fable K1); passieve kant 409 (Fable M4: de SW toont dan gewoon). Stil in audit; eigen teller.
+// GET /app/seintje-stand (proef 3a, ontwerp § 4): alleen het apparaatcookie (de SW heeft geen sessie). Noodstop: 503 in handleApp (Fable K1);
+// passieve kant 409 (Fable M4: de SW toont dan gewoon). Stil in audit; eigen teller.
+// wv5086: de service worker van nu stuurt de kop X-App-Seintje "2.<16 hex>" (het nummer van deze push) en krijgt leven: welke soorten mogen
+// blijven staan; de rest haalt hij weg. Vraagt hij hetzelfde nummer nog eens (antwoord onderweg kwijt), dan krijgt hij hetzelfde antwoord.
+// Zonder kop = een oudere service worker: toon false haalt alles weg, dus alleen als er niets meer openstaat.
+const APP_SEINTJE_KOP_RE = /^2\.([a-f0-9]{16})$/;
 function appSeintjeStand(req, res, reg) {
   res._app.stil = true;
   const a = appApparaat(req, reg);
@@ -95,34 +127,55 @@ function appSeintjeStand(req, res, reg) {
   const tl = 'seintje-stand:' + a.id;
   if (!appStaat.tellers[tl]) appStaat.tellers[tl] = [];   // Fable K6: lazy init
   if (!appTeller(tl, APP_SEINTJE_STAND_PER_UUR, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens seintje-stand');
+  const kop = APP_SEINTJE_KOP_RE.exec(String((req.headers || {})['x-app-seintje'] || '')), nr = kop ? kop[1] : null;
   return appRolOk().then(function (actief) {
     if (!actief) return appWeiger(res, 409, 'passief', 'seintje-stand passief');
-    let s = null;
+    const vorig = (appStaat.seintjeStandVorig || (appStaat.seintjeStandVorig = {}))[a.id];
+    if (nr && vorig && vorig.nr === nr && Date.now() - vorig.op < 5 * 60000) return appStuur(res, 200, vorig.uit);
+    let h = null, proef = false;
     try {
-      s = appPushLees().apparaten[a.id] || null;
-      // Fable M3: dit apparaat draait de nieuwe SW; pas dan mag er een poets-push heen
-      if (s && !s.sw_vraagt) appPushWijzig(function (p) { const x = p.apparaten[a.id]; if (x && !x.sw_vraagt) x.sw_vraagt = new Date().toISOString(); });
-    } catch (e) { logError('app-push', e); return appStuur(res, 200, { ok: true, toon: true }); }
-    const uit = { ok: true, toon: appSeintjeToon(a.id, s) };
-    // wv4121: welke soorten sinds de vorige vraag van deze service worker (alleen vaste woorden; de tekst staat in sw.js)
-    // wv4740 (K4): bij een seintje uit zichzelf ook het onderwerp (≤ 40, vast sjabloon) en het eenmalige Later-token per soort
-    try { const h = appSeintjeSoortHaal(a.id); if (h) { uit.soorten = h.soorten; if (h.herhaal) uit.herhaal = true; if (h.onderwerpen) uit.onderwerpen = h.onderwerpen; if (h.later) uit.later = h.later; } } catch (e) { logError('seintje-soort', e); }
+      const s = appPushLees().apparaten[a.id] || null;
+      // Fable M3: dit apparaat draait een SW die de stand vraagt; pas dan mag er een poets-push heen. sw_v 2: hij kan één soort weghalen
+      if (s && (!s.sw_vraagt || (nr && s.sw_v !== 2) || s.proef)) appPushWijzig(function (p) {
+        const x = p.apparaten[a.id];
+        if (!x) return;
+        if (!x.sw_vraagt) x.sw_vraagt = new Date().toISOString();
+        if (nr) x.sw_v = 2;
+        if (x.proef) { proef = Date.now() - x.proef < 10 * 60000; delete x.proef; }
+      });
+      h = appSeintjeSoortHaal(a.id, appSeintjeToestand(a.id));
+    } catch (e) { logError('seintje-soort', e); return appStuur(res, 200, { ok: true, toon: true }); }
+    const uit = { ok: true, toon: true };
+    if (h) {
+      // nieuw = echt iets nieuws; een herhaling (niets nieuws, er staat nog wel iets open) gaat alleen naar een oude service worker mee
+      uit.soorten = nr && h.herhaal ? [] : h.soorten;
+      if (h.herhaal && !nr) uit.herhaal = true;
+      uit.toon = proef || uit.soorten.length > 0;
+      if (nr) uit.leven = h.leven;
+      if (h.onderwerpen) uit.onderwerpen = h.onderwerpen;
+      if (h.later) uit.later = h.later;
+    }
+    if (proef) { uit.proef = true; if (nr && !uit.leven) { uit.leven = []; uit.soorten = []; } }
     // wv4471: de zin van het Voor jou-seintje (alleen groepsnamen en aantallen; vj-groep.ZIN_RE), hooguit 6 uur oud
+    const vj = uit.soorten && (uit.soorten.indexOf('voorjou') >= 0 || (uit.leven || []).indexOf('voorjou') >= 0);
     const vz = appStaat.vjSeintZin;
-    if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;
+    if (vj && vz && Date.now() - vz.op < 6 * 3600 * 1000 && vjGroep && vjGroep.ZIN_RE.test(vz.zin)) uit.vj_zin = vz.zin;
     // wv4793: het blok met de eerste drie punten (Davids eigen taken op zijn eigen scherm); een tik opent /nu
-    else if (uit.soorten && uit.soorten.indexOf('voorjou') >= 0 && vz && vz.punten === true && Date.now() - vz.op < 6 * 3600 * 1000 && APP_VJ_PUNTEN_RE.test(vz.zin)) { uit.vj_zin = vz.zin; uit.vj_doel = 'nu'; }
+    else if (vj && vz && vz.punten === true && Date.now() - vz.op < 6 * 3600 * 1000 && APP_VJ_PUNTEN_RE.test(vz.zin)) { uit.vj_zin = vz.zin; uit.vj_doel = 'nu'; }
     // wv5004: "Keur nu goed in bunq" met bedrag en winkel, of (klaar) de afloop; ouder dan 25 min = niet meer noemen
     if (uit.soorten && uit.soorten.indexOf('betalen') >= 0) {
       const bs = appStaat.betaalSein;
       if (bs && Date.now() - bs.op < 25 * 60000 && APP_VJ_PUNTEN_RE.test(bs.zin)) { uit.betaal_zin = bs.zin; if (bs.klaar) uit.betaal_klaar = true; }
-      else uit.soorten = uit.soorten.filter(function (x) { return x !== 'betalen'; });
+      else { uit.soorten = uit.soorten.filter(function (x) { return x !== 'betalen'; }); if (nr) uit.toon = proef || uit.soorten.length > 0; }
     }
+    if (nr) appStaat.seintjeStandVorig[a.id] = { nr: nr, op: Date.now(), uit: uit };
     appStuur(res, 200, uit);
   }, function () { appWeiger(res, 409, 'passief', 'seintje-stand rol'); });
 }
-// Poets-push (ontwerp § 5 + Fable B1/M3): naar de Pixel als die de nieuwe SW draait (sw_vraagt), een bezorgd kanaalseintje kreeg ná
-// zijn laatste poll en er nu niets meer ongezien is; één per seintje; hooguit één per 2 min (daarbinnen één timer die opnieuw beslist).
+// Poets-push (ontwerp § 5 + Fable B1/M3): een stille push naar de Pixel die de service worker de stand laat ophalen en zo weghaalt wat niet
+// meer openstaat. Sinds wv5086 per soort (seintje-soort.opruim): één per seintje, hooguit één per 2 min (daarbinnen één timer die opnieuw
+// beslist). Aanleiding: iets gezien op een ander apparaat, een vraag beantwoord (appVragenSchrijf) en als vangnet elke 5 min.
+// Een oudere service worker kan alleen alles tegelijk weghalen: die krijgt hem pas als er niets meer openstaat.
 // Niet tijdens een noodstop, alleen op de actieve kant.
 function appPoetsPlan() {
   const ps = appStaat.poets || (appStaat.poets = { laatst: 0, timer: null });
@@ -133,20 +186,27 @@ function appPoetsPlan() {
 }
 async function appPoetsBeslis() {
   if (fs.existsSync(APP_UIT)) return;
-  const ps = appStaat.poets;
+  const ps = appStaat.poets, m = S.SS();
   const px = appGoedkeurder(appRegister());
-  if (!px) return;
+  if (!px || !m || (appStaat.pushOnderweg || {})[px.id]) return;   // er gaat net een echt seintje heen: de volgende aanleiding of het vangnet
   const s = appPushLees().apparaten[px.id];
-  if (!s || s.verlopen || !s.endpoint || !s.sw_vraagt) return;
-  const lp = s.laatst_per || {};
-  const jongste = Math.max.apply(null, [0].concat(Object.keys(lp).map(function (k) { return Date.parse((lp[k] || {}).op) || 0; })));
-  if (!(jongste > (S.berichtNieuwLaatst()[px.id] || 0))) return;
-  const voor = new Date(jongste).toISOString();
-  if (s.poets && s.poets.voor === voor) return;
-  if (appSeintjeToon(px.id, s)) return;
+  if (!s || s.verlopen || !s.endpoint || !s.sw_vraagt || !s.seintje) return;
+  const o = m.opruim(s.seintje, appSeintjeToestand(px.id));
+  if (!o.dood.length || (s.sw_v !== 2 && o.levend.length)) return;
   if (Date.now() - ps.laatst < APP_POETS_MS) return;
   ps.laatst = Date.now();
-  await appPushStuur(px.id, 'poets', { voor: voor });
+  const r = await appPushStuur(px.id, 'poets', { voor: new Date().toISOString(), soorten: o.dood.join(','), onbezorgd: o.onbezorgd });
+  if (r.ok) appPushWijzig(function (p) { const x = p.apparaten[px.id]; if (x && x.seintje) m.opgeruimd(x.seintje, o.nrs); });
+}
+// wv5086: waar een tik op elk soort landt (GET /app/nieuw → seintjes): het jongste stuk dat nog openstaat
+function appSeintjeRaak(id) {
+  const uit = {};
+  try {
+    const m = S.SS(), s = m && appPushLees().apparaten[id], st = s && s.seintje;
+    if (!st || !st.per) return uit;
+    m.SOORTEN.forEach(function (soort) { const it = m.raak(st, soort, appSeintjeToestand(id, true)); if (it) uit[soort] = it; });
+  } catch (e) { logError('seintje-soort', e); }
+  return uit;
 }
 // Elke 5 min: nieuwe storing of stilgevallen aanvoer -> seintje, alleen voor apparaten die dat aanzetten, 07-22 u, ≤ 1/uur.
 // Seintje alleen bij een NIEUWE kaart (een storing die nog misgaat of een stroom die stilviel), niet elk uur opnieuw voor
@@ -189,7 +249,7 @@ async function appPushMeldTik() {
     if (r.ok) appPushWijzig(function (q) { const x = q.apparaten[id]; if (x) { x.meld_kaarten = open.slice(0, 200); x.meld_laatst = Date.now(); } });
   }
 }
-setInterval(function () { appPushMeldTik().catch(function (e) { logError('app-push', e); }); }, APP_PUSH_MELD_TIK_MS).unref();
+setInterval(function () { appPushMeldTik().catch(function (e) { logError('app-push', e); }); appPoetsPlan(); }, APP_PUSH_MELD_TIK_MS).unref();   // wv5086: + het vangnet van het opruimen
 
 // wv414: kaart in Meldingen bij een verlopen abonnement, hooguit één per apparaat per dag (Amsterdamse dag), 14 dagen bewaard.
 // Staat in push.json (verlopen_meld), dus binnen dezelfde schrijfstap als het abonnement zelf; geen endpoint, alleen id + naam.
@@ -261,7 +321,8 @@ async function appPushAbonneer(req, res, a, d) {
       Object.keys(p.apparaten).forEach(function (id) { if (id !== a.id && p.apparaten[id].endpoint === ep) delete p.apparaten[id]; });
       const oud = p.apparaten[a.id] || {};
       p.apparaten[a.id] = { endpoint: ep, sinds: new Date().toISOString(), soorten: Array.isArray(oud.soorten) && oud.soorten.length ? oud.soorten : ['antwoord'],
-        meld_kaarten: Array.isArray(oud.meld_kaarten) ? oud.meld_kaarten : null, meld_laatst: oud.meld_laatst || 0, laatst: null, sleutel: appSha(v.publiek).slice(0, 16) };
+        meld_kaarten: Array.isArray(oud.meld_kaarten) ? oud.meld_kaarten : null, meld_laatst: oud.meld_laatst || 0, laatst: null, sleutel: appSha(v.publiek).slice(0, 16),
+        seintje: oud.seintje, sw_v: oud.sw_v };   // wv5086: zelfde telefoon, dezelfde meldingen
       appPushVerlopenAf(p, a.id, 'hersteld');   // wv414: kaart in Meldingen op opgelost
       return p.apparaten[a.id].soorten;
     });
@@ -322,5 +383,5 @@ function appPushInfo() {
   const v = appStaat.vapid;
   return { abonnementen: n, met_meldingen: meld, verlopen: verlopen, sleutel: v && v.key ? 'geladen' : v && v.fout ? 'fout: ' + v.fout : 'nog niet gelezen', laatst: laatst };
 }
-  return { APP_GEZIEN_DAVID, APP_GEZIEN_PUNT_RE, APP_GEZIEN_WACHT_MS, appDoorDavidMag, appGezienDavid, appGezienDavidZet, appGezienWachtAf, appMeldMetSeintjes, appPushAbonneer, appPushInfo, appPushMag, appPushOpzeggen, appPushProef, appPushSoorten, appPushStand, appPushVerlopenMeld, appSeintjeStand };
+  return { APP_GEZIEN_DAVID, APP_GEZIEN_PUNT_RE, APP_GEZIEN_WACHT_MS, appDoorDavidMag, appGezienDavid, appGezienDavidZet, appGezienWachtAf, appMeldMetSeintjes, appPushAbonneer, appPushInfo, appPushMag, appPushOpzeggen, appPushProef, appPushSoorten, appPushStand, appPushVerlopenMeld, appPoetsPlan, appSeintjeItemStand, appSeintjeRaak, appSeintjeStand, appSeintjeVraagStand };
 };

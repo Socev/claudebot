@@ -5,6 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_GEZIEN, APP_SEINTJE_EXTRA_DOEL, APP_UIT, BERICHT_BEZIG_MAX, BERICHT_BUNDEL_MS, BERICHT_HERPLAN_MS, BERICHT_INVOER_MS, BERICHT_KANALEN, BERICHT_KIJKT_MARGE_MS, BERICHT_KIJKT_MS, SOW, SS, appGezienDavid, appGoedkeurder, appLeesStreng, appPushAlle, appPushMag, appRegister, appStaat, berichtIndex, berichtIndexBewaar, berichtNieuwLaatst, berichtPushGewenst, fs, logError } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): appSeintjeVraagStand
 // ── seintjes: direct, gebundeld (1 per kanaal per 10 min) of om 07:00 (machinekamer 23–07) ──
 function berichtUur() { return Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' })); }
 function berichtStilleUren(kanaal) { if (kanaal !== 'machinekamer') return false; const u = berichtUur(); return u >= 23 || u < 7; }
@@ -41,12 +42,19 @@ function berichtPushDoel(kanaal, ids) {
 async function berichtPushNu(kanaal, ids) {
   // wv292 (Fable wv263 #10): noodstop tussen aankomst en seintje: geen seintje naar een app die uit staat
   if (fs.existsSync(APP_UIT)) return berichtPushZet(ids, { klaar: true, verstuurd: 0, noodstop: true });
+  // wv5086: een vraag die intussen beantwoord is, nooit meer melden; blijft er niets over, dan geen seintje
+  const open = (ids || []).filter(function (id) { try { const r = berichtIndex()[id]; return !(r && r.soort === 'vraag' && S.appSeintjeVraagStand(id, r.vraag_hash) === 'dicht'); } catch (e) { logError('seintje-soort', e); return true; } });
+  if (ids && ids.length && !open.length) return berichtPushZet(ids, { klaar: true, verstuurd: 0, overbodig: true, reden: 'beantwoord' });
+  const alleIds = ids;
+  ids = open;
   let uit = [];
   let gooide = false;
   const doel = berichtPushDoel(kanaal, ids);   // wv3680
   let soort;   // wv4121: vraag gaat voor; dringend zonder vraag = storing (zie seintje-soort.js)
   try { const ss = SS(), idx = berichtIndex(); soort = ss ? ss.soortVanBerichten(kanaal, (ids || []).map(function (id) { return idx[id]; })) : undefined; } catch (e) { logError('seintje-soort', e); }
-  const extra = doel || soort ? { doel: doel || undefined, soort: soort } : undefined;
+  let items;
+  try { const idx = berichtIndex(); items = (ids || []).filter(function (id) { return soort !== 'vraag' || (idx[id] || {}).soort === 'vraag'; }).map(function (id) { return { id: id, v: (idx[id] || {}).vraag_hash }; }); } catch (e) {}
+  const extra = doel || soort ? { doel: doel || undefined, soort: soort, items: items } : undefined;
   // wv4740 (K4): onderwerp (vast sjabloon per bron, ≤ 40) en Later alleen als elk bericht in de bundel Later toestaat
   try {
     const O = SOW(), idx = berichtIndex(), rijen = (ids || []).map(function (id) { return idx[id]; }).filter(Boolean);
@@ -59,7 +67,7 @@ async function berichtPushNu(kanaal, ids) {
   const verstuurd = uit.filter(function (r) { return r && r.ok; }).length;
   // wv292 (Fable wv263 #7): faalden alle pushdiensten, dan het volgende bericht niet bundelen (n8n ziet het dan na 1 min)
   berichtPushStaat(kanaal).mislukt = verstuurd === 0 && (uit.length > 0 || (gooide && berichtPushGewenst() > 0));   // Fable wv292 #6
-  berichtPushZet(ids, Object.assign({ klaar: true, verstuurd: verstuurd, pogingen: uit.length }, uit.rust ? { rust: uit.rust } : {}));   // wv4702: rust = niet gezoemd (vorig seintje lag er nog)
+  berichtPushZet(alleIds, Object.assign({ klaar: true, verstuurd: verstuurd, pogingen: uit.length }, uit.rust ? { rust: uit.rust } : {}));   // wv4702: rust = niet gezoemd (vorig seintje lag er nog)
 }
 function berichtPlanTimer(kanaal, tot) {
   const k = berichtPushStaat(kanaal);

@@ -8,9 +8,10 @@ const assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 const M = require(path.join(__dirname, '..', 'seintje-soort.js'));
 
-test('soortVanBeurt: machinekamer en OVIS Code = machinekamer; vraag alleen in hoofd; rest antwoord', () => {
+test('soortVanBeurt: machinekamer en OVIS Code = machinekamer; een vraag = vraag (wv5086: ook in de machinekamer); rest antwoord', () => {
   assert.strictEqual(M.soortVanBeurt('machinekamer', false), 'machinekamer');
-  assert.strictEqual(M.soortVanBeurt('machinekamer', true), 'machinekamer');
+  assert.strictEqual(M.soortVanBeurt('machinekamer', true), 'vraag');
+  assert.strictEqual(M.soortVanBeurt('code-facturen', true), 'vraag');
   assert.strictEqual(M.soortVanBeurt('code-facturen', false), 'machinekamer');
   assert.strictEqual(M.soortVanBeurt('hoofd', true), 'vraag');
   assert.strictEqual(M.soortVanBeurt('hoofd', false), 'antwoord');
@@ -90,6 +91,6 @@ test('server.js: elke verzendplek geeft een soort mee (poets en proef niet), de 
   const alle = SRC.split('\n').filter((r) => /appPushAlle\(/.test(r) && !/^\s*(async )?function /.test(r));
   assert.ok(alle.length >= 3, 'drie appPushAlle-plekken');
   for (const r of alle) assert.match(r, /soort|extra\)/, 'appPushAlle zonder soort: ' + r.trim());
-  assert.match(SRC, /uit\.soorten = h\.soorten/);
-  assert.match(SRC, /if \(soort\) \{\n[^\n]*\n\s*appSeintjeSoortNoteer\(id, soort, ow \?[^\n]*\n\s*\}\n\s*try \{\n\s*\/\/ meldingen/);   // vóór de fetch (wv4740: met onderwerp/Later)
+  assert.match(SRC, /uit\.soorten = nr && h\.herhaal \? \[\] : h\.soorten/);
+  assert.match(SRC, /if \(soort\) \{\n[^\n]*\n\s*genoteerd = appSeintjeSoortNoteer\(id, soort, ow \?[^\n]*\n\s*\}\n\s*try \{\n\s*\/\/ meldingen/);   // vóór de fetch (wv4740: met onderwerp/Later)
 });

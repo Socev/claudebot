@@ -534,7 +534,7 @@ const ctxGlobals = (o) => Object.assign({ require, fs, path, crypto, Buffer, con
   reqPath: (req) => { const u = req.url || ''; const i = u.indexOf('?'); return i === -1 ? u : u.slice(0, i); } }, o || {});
 const ctx = vm.createContext(ctxGlobals());
 const CTX_LOG0 = { schrijfLog: ctx.schrijfLog, nu: ctx.nu, velden: ctx.velden };   // wv4320: secties die ze tijdelijk vervangen, zetten deze terug (niet delete)
-vm.runInContext(blok + '\n;globalThis.__h = { berichtVraagOpKaart, appSeintjeSoortNoteer, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appMoetCodeKanalen, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
+vm.runInContext(blok + '\n;globalThis.__h = { berichtNieuwLaatst, berichtIndex, appVragen, appVragenSchrijf, berichtPushNu, berichtVraagOpKaart, appSeintjeSoortNoteer, handleApp, appIsPad, appInfo, appInklapRapport, appStaat, appNoodstop, appAan, appStartBeurt, appBewaar, appBestandenOpruim, appRoute, appLabelGewoon, appUploadOpruim, appIoOpruim, appSchoneNaam, appUniekeNaam, appBestandenPrompt, appPushMeldTik, appPushStuur, appPushEndpointOk, appFoutmelderLees, appFoutUitleg, appStilLees, appElfproef, appBsnAchtig, appInfo2: appInfo, appGevoelig, appOntmasker, appHerstelVervaltTik, appHerstelNorm, appAutoNoteer, appAutoItems, appVandaagRoute, appConceptRoute, appConceptOpruim, appSpreektekst, appVoorleesDelen, appPraktijkenRoute, appNaastDag, appNaastTik, appNaastGrenzen, appDagdeelEinde, appSessieTot, appGlijd, appSessiesLaad, appSessiesBewaar, berichtRoute, berichtIsPad, berichtHerplan, berichtBundelAf, appBindingModus, appBindingInfo, appBindingTelBewaar, appSleutelLees, appVoorJouRoute, appVoorJouDetail, appVoorJouKeuze, appVoorJouKnop, appVjStatusTijd, appVandaagActieDetail, appSleutelMasker, appInvoerRoute, appVjStap, appVouw, appZoekBel, appVraagUit, appVraagRij, appProjectenRoute, appFinancien, appPotAfschriften, appPotMaak, appPotBestand, appPotConcept, appKnopBevestiging, appVastJaDicht, appMeldPiek, appMeldKaartenOpen, appYmd, appBroedWacht, appBriefingVorm, appBriefingVoor, appMoetIetsUit, appMoetCodeKanalen, appDradenUit, appVjAfleidUit, appVjAfleidWoorden, appVjGekoppeld, berichtBronJob, berichtNorm, appVjDoel, appVjModuleKaart, appVjBron, appVjVoorwaardeMeet, appVjVoorwaardeRonde, appVjControleIo, appAnders, appAntwoordSeintjeKomt, VJU };', ctx, { filename: 'server.js#app' });
 { const a2 = src.indexOf('// ── Sleutelportaal'), b2 = src.indexOf('// ── einde sleutelportaal');
   if (a2 < 0 || b2 < 0) { console.log('ROOD: sleutelportaalblok niet gevonden'); process.exit(1); }
   vm.runInContext(src.slice(a2, b2) + '\n;globalThis.__sp = { spSchrijfTaak, spStaat };', ctx, { filename: 'server.js#sleutelportaal' }); }
@@ -7183,9 +7183,10 @@ async function bewijs(o) {
         const GDP = path.join(DATA, 'gezien-david.json');
         const GD = () => JSON.parse(fs.readFileSync(GDP, 'utf8'));
         const stand = (jar) => vraag('GET', '/app/seintje-stand', undefined, jar ? { pot: jar } : {});
-        const pix = () => pushes.filter((x) => /\/p23$/.test(x.url) && x.h.Urgency !== 'low');
-        const poetsen = () => pushes.filter((x) => /\/p23$/.test(x.url) && x.h.Urgency === 'low');
+        const pix = () => pushes.filter((x) => /\/p23$/.test(x.url) && x.h.Urgency !== 'normal');   // wv5086: een opruim-push is 'normal' (was 'low')
+        const poetsen = () => pushes.filter((x) => /\/p23$/.test(x.url) && x.h.Urgency === 'normal');
         const lap = () => pushes.filter((x) => /\/l804$/.test(x.url));
+        vm.runInContext('SEINTJE_SOORT_MOD = undefined; SEINTJE_ONDERWERP_MOD = undefined;', ctx);   // wv5086: het opruimen per soort zit in seintje-soort.js
         const rust = async () => { await slaap(BUNDEL23 + 50); H.appStaat.berichtPush = null; H.appStaat.aanwezig = {}; };
         const LTID = 'e804e804e804e804', VPID = 'e805e805e805e805';
         const LT = { koppel: '', apparaat: LTID + '.' + 'f'.repeat(64), sessie: '1'.repeat(64) };
@@ -7275,7 +7276,7 @@ async function bewijs(o) {
         rolStub.primair = false; r = await stand(P.jar); rolStub.primair = true;
         toets('23d wv804 M4 passieve kant -> 409 (niet toon false)', r.status === 409, JSON.stringify(r));
         H.appStaat.tellers['seintje-stand:' + LTID] = undefined;
-        zetPJ((p) => { delete p.apparaten[LTID].laatst; delete p.apparaten[LTID].laatst_per; });   // M2: geen gegevens
+        zetPJ((p) => { delete p.apparaten[LTID].laatst; delete p.apparaten[LTID].laatst_per; delete p.apparaten[LTID].seintje; });   // M2: geen gegevens
         const alles4 = H.appStaat.tellers.alles.length;
         let n200 = 0, tLT = null;
         for (let i = 0; i < 60; i++) { const q = await stand(LT); if (q.status === 200) { n200++; tLT = q.j.toon; } }
@@ -7313,8 +7314,8 @@ async function bewijs(o) {
         const jongE = new Date(Math.max.apply(null, Object.keys(lpE).map((k) => Date.parse(lpE[k].op)))).toISOString();
         const audE = fs.readFileSync(path.join(DATA, 'audit.jsonl'), 'utf8');
         const pe = poetsen();
-        toets('23d wv804 e poets-push naar de Pixel: leeg, TTL 600, Urgency low, Topic socev; laatst ongewijzigd; poets.voor = jongste seintje; audit reden poets', rDD.j.door_david === true && pe.length === 1 && pushes.length === 1 && pe[0].body === '' && pe[0].h.TTL === '600' && pe[0].h.Topic === 'socev' &&
-          JSON.stringify(pjE.laatst) === laatstVoor && pjE.poets && pjE.poets.voor === jongE && pjE.poets.status === 201 && /"route":"push"[^\n]*"reden":"poets"/.test(audE), JSON.stringify([rDD.j, pushes.map((x) => x.h.Urgency), pjE.poets, jongE]));
+        toets('23d wv804 e poets-push naar de Pixel: leeg, TTL 6 u (wv5086), Urgency normal, Topic socev; laatst ongewijzigd; audit reden poets', rDD.j.door_david === true && pe.length === 1 && pushes.length === 1 && pe[0].body === '' && pe[0].h.TTL === '21600' && pe[0].h.Topic === 'socev' &&
+          JSON.stringify(pjE.laatst) === laatstVoor && pjE.poets && Date.parse(pjE.poets.voor) >= Date.parse(jongE) && pjE.poets.status === 201 && /"route":"push"[^\n]*"reden":"poets"/.test(audE), JSON.stringify([rDD.j, pushes.map((x) => x.h.Urgency), pjE.poets, jongE]));
         r = await stand(P.jar);
         toets('23d wv804 e daarna seintje-stand van de Pixel -> toon false', r.j.toon === false, JSON.stringify(r.j));
         // tweede poets binnen 2 min niet; de timer beslist daarna opnieuw
@@ -7325,7 +7326,7 @@ async function bewijs(o) {
         await slaap(120);
         const pe2 = poetsen().length;
         await slaap(1300);
-        toets('23d wv804 e tweede poets binnen 2 min niet; daarna beslist de timer opnieuw: één poets voor het nieuwe seintje', rDD.j.door_david === true && pe2 === 0 && poetsen().length === 1 && PJ().apparaten[pId].poets.voor === PJ().apparaten[pId].laatst_per.hoofd.op, JSON.stringify([pe2, poetsen().length, PJ().apparaten[pId].poets]));
+        toets('23d wv804 e tweede poets binnen 2 min niet; daarna beslist de timer opnieuw: één poets voor het nieuwe seintje', rDD.j.door_david === true && pe2 === 0 && poetsen().length === 1 && PJ().apparaten[pId].poets.voor >= PJ().apparaten[pId].laatst_per.hoofd.op, JSON.stringify([pe2, poetsen().length, PJ().apparaten[pId].poets]));
         await vraag('GET', '/app/nieuw', undefined, { pot: P.jar });
         r = await vraag('GET', '/app/nieuw', undefined, { pot: LT });
         toets('23d wv804 e gezien-david.json bestaat na een minuutpoll nog; /app/nieuw geeft david {tabs, punten_n}', fs.existsSync(GDP) && !!GD().tabs.hoofd && r.j.david && r.j.david.tabs.hoofd === GD().tabs.hoofd && typeof r.j.david.punten_n === 'number', JSON.stringify(r.j.david));
@@ -7345,7 +7346,7 @@ async function bewijs(o) {
           toets('23k4 wv4740 modules laadbaar in de toets', vm.runInContext('!!SS() && !!SOW()', ctx), logs.filter((l) => /seintje/.test(l)).join(' | '));
           zetPJ((p) => { p.apparaten[pId].sw_vraagt = new Date().toISOString(); });
           H.appStaat.tellers['seintje-stand:' + pId] = undefined;
-          H.appStaat.seintjeSoort = {};
+          zetPJ((p) => { delete p.apparaten[pId].seintje; });
           const later = (jar, t) => vraag('POST', '/app/seintje-later', { t: t }, { pot: jar });
           const GEEN = /Pietje|Puk|Jansma|€|12,50|25,-|190/;
           await rust(); await slaap(350); pushes.length = 0;
@@ -7400,9 +7401,71 @@ async function bewijs(o) {
             await bq('/bericht', B({ kanaal: 'hoofd', bron: 'pakjes', tekst: 'Pakje van bol is bezorgd.' }));
             await slaap(BUNDEL23 + 300);
             const r10 = await stand(P.jar); fs.unlinkSync(SOWUIT);
-            toets('23k4 wv4740 schakelbestand seintje-onderwerp-uit -> geen onderwerp, geen Later', !r10.j.onderwerpen && !r10.j.later, JSON.stringify(r10.j));
+            toets('23k4 wv4740 schakelbestand seintje-onderwerp-uit -> geen onderwerp, geen Later', !(r10.j.onderwerpen || {}).antwoord && !(r10.j.later || {}).antwoord, JSON.stringify(r10.j));
           }
           H.appStaat.tellers['seintje-stand:' + pId] = undefined;
+        }
+
+        // ── wv5086 (David 24-12-2026): elk seintje hoort bij iets dat nog openstaat; precies dat seintje gaat weg, ook als er elders nog iets ligt ──
+        {
+          const nr = () => crypto.randomBytes(8).toString('hex');
+          const stand2 = (n) => vraag('GET', '/app/seintje-stand', undefined, { pot: P.jar, kop: { 'x-app-seintje': '2.' + n } });
+          const st5 = () => PJ().apparaten[pId].seintje;
+          zetPJ((p) => { delete p.apparaten[pId].seintje; delete p.apparaten[pId].sw_v; p.apparaten[pId].sw_vraagt = new Date().toISOString(); });
+          H.appStaat.poets = null; H.appStaat.seintjeStandVorig = {}; H.berichtNieuwLaatst()[pId] = 0;
+          await rust(); await slaap(350); pushes.length = 0;
+          const tV = Date.now();
+          let q = await bq('/bericht', HB('x\n\nVRAAG AAN DAVID: Zal ik de proef 5086 opruimen?', { knoppen: true }));
+          const vId = q.j.id;
+          await slaap(150);
+          let s2 = await stand2(nr());
+          toets('23e wv5086 echte open vraag: zoemt, soort vraag, leven vraag; sw_v 2; staat in push.json (overleeft een herstart)', pix().length === 1 && (s2.j.soorten || []).join() === 'vraag' && (s2.j.leven || []).join() === 'vraag' && s2.j.toon === true && PJ().apparaten[pId].sw_v === 2 && st5().per.vraag.items[0].id === vId, JSON.stringify([pix().length, s2.j, st5()]));
+          await rust();
+          await bq('/bericht', B({ kanaal: 'machinekamer', tekst: 'klus klaar (wv5086)' }));
+          await slaap(150);
+          const n1 = nr(); s2 = await stand2(n1); const s3 = await stand2(n1);
+          toets('23e wv5086 daarna een ander seintje: beide blijven staan; hetzelfde nummer geeft hetzelfde antwoord (antwoord onderweg kwijt)', (s2.j.soorten || []).join() === 'machinekamer' && s2.j.leven.join() === 'vraag,machinekamer' && JSON.stringify(s2.j.soorten) === JSON.stringify(s3.j.soorten), JSON.stringify([s2.j, s3.j]));
+          r = await vraag('GET', '/app/nieuw', undefined, { pot: P.jar });
+          H.berichtNieuwLaatst()[pId] = 0;   // de telefoon-app telt hier niet als open
+          toets('23e wv5086 tik op de vraag: /app/nieuw geeft het gesprek en precies dat bericht', r.j.seintjes && r.j.seintjes.vraag && r.j.seintjes.vraag.tab === 'hoofd' && r.j.seintjes.vraag.bericht === vId && r.j.seintjes.machinekamer.tab === 'machinekamer', JSON.stringify(r.j.seintjes));
+          // de vraag wordt op de pc beantwoord; de machinekamer is nog ongelezen: toch gaat de vraag van de telefoon
+          pushes.length = 0; H.appStaat.poets = null;
+          const hv = H.berichtIndex()[vId].vraag_hash, vr = H.appVragen();
+          vr[vId + ':' + hv].antwoord = { job: 'a'.repeat(16), gestart: true, keuze: 'ja', t: new Date().toISOString(), apparaat: LTID };
+          H.appVragenSchrijf(vr);
+          await slaap(200);
+          const pv = poetsen();
+          s2 = await stand2(nr());
+          toets('23e wv5086 vraag beantwoord op de pc terwijl de machinekamer ongelezen is: één opruim-push, vraag weg, machinekamer blijft, niets zoemt opnieuw', pv.length === 1 && s2.j.leven.join() === 'machinekamer' && s2.j.soorten.length === 0 && s2.j.toon === false, JSON.stringify([pv.length, s2.j]));
+          await slaap(1300); H.appVragenSchrijf(H.appVragen()); await slaap(200);
+          toets('23e wv5086 daarna geen tweede opruim-push voor dezelfde vraag', poetsen().length === 1, poetsen().length);
+          // een beantwoorde vraag die nog op een bundel wachtte: nooit meer melden
+          pushes.length = 0;
+          await H.berichtPushNu('hoofd', [vId]);
+          toets('23e wv5086 beantwoorde vraag alsnog aan de beurt: geen seintje, overbodig (beantwoord)', pushes.length === 0 && H.berichtIndex()[vId].push.reden === 'beantwoord', JSON.stringify([pushes.length, H.berichtIndex()[vId].push]));
+          // Voor jou gezien op de laptop
+          H.appStaat.poets = null; pushes.length = 0;
+          await H.appPushStuur(pId, 'voor jou 11:30', null, { soort: 'voorjou' });
+          await aanwezig(LT);
+          await vraag('POST', '/app/gezien', { tab: 'vandaag', door_david: true, punten: ['v:5086'] }, { pot: LT });
+          await slaap(150);
+          s2 = await stand2(nr());
+          toets('23e wv5086 Voor jou op de laptop gezien: dat seintje weg', poetsen().length === 1 && s2.j.leven.indexOf('voorjou') < 0 && s2.j.soorten.indexOf('voorjou') < 0, JSON.stringify([poetsen().length, s2.j]));
+          // betalen blijft met rust, wat er verder ook gebeurt
+          await H.appPushStuur(pId, 'betalen', null, { soort: 'betalen' });
+          await gezienDD(P.jar, 'hoofd'); await gezienDD(P.jar, 'machinekamer');
+          s2 = await stand2(nr());
+          toets('23e wv5086 betaalseintje blijft in leven', s2.j.leven.join() === 'betalen', JSON.stringify(s2.j));
+          // de pushdienst weigert: niet op de telefoon, dus ook niet in de boeken
+          pushStaat.status = 500; await H.appPushStuur(pId, 'antwoord hoofd', null, { soort: 'antwoord', items: [{ id: 'b'.repeat(16) }] }); pushStaat.status = 201;
+          toets('23e wv5086 geweigerde push telt niet als seintje op de telefoon', !(st5().per.antwoord && st5().per.antwoord.items.some((x) => x.id === 'b'.repeat(16))), JSON.stringify(st5().per.antwoord));
+          // proefseintje zegt dat het een proef is; een vreemde kop telt als oude service worker
+          await H.appPushStuur(pId, 'proef');
+          s2 = await stand2(nr());
+          const s4x = await vraag('GET', '/app/seintje-stand', undefined, { pot: P.jar, kop: { 'x-app-seintje': '2.<script>' } });
+          toets('23e wv5086 proef gemeld als proef (één keer); ongeldig nummer = oude service worker (geen leven)', s2.j.proef === true && s4x.j.leven === undefined && s4x.j.proef === undefined, JSON.stringify([s2.j, s4x.j]));
+          H.appStaat.tellers['seintje-stand:' + pId] = undefined; H.appStaat.poets = null;
+          zetPJ((p) => { delete p.apparaten[pId].seintje; delete p.apparaten[pId].sw_v; });
         }
 
         // M1: David typt op de laptop maar ziet hoofd niet -> uitstel (hooguit 3×), daarna toch het seintje
