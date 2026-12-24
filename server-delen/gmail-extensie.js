@@ -125,13 +125,14 @@ const gmailLijst = (function () {
 // (mailconceptDoktersmaten: registerrij, één concept per gesprek, conceptregister). Het adres komt uit de instellingen van Facturen.
 const gmailBoekhouder = (function () {
   try {
-    if (!gmailOpdracht || !gmailEntiteiten || !mailman || typeof mailman.postvakBerichten !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-boekhouder.js'))) return null;
+    if (!gmailOpdracht || !gmailVoorstelIo || !gmailEntiteiten || !mailman || typeof mailman.postvakBerichten !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-boekhouder.js'))) return null;
     const dm = { account: 'doktersmaten' };
     return require(path.join(__dirname, 'gmail-boekhouder.js')).maak({ db: gmailOpdracht._db, fout: logError, entiteiten: gmailEntiteiten,
       log: function (draad) { return mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }); },
       lijst: async function (id) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id }, dm)), l = r && r.json && r.json.bijlagen; if (!Array.isArray(l)) throw new Error('lees-luik: geen bijlagenlijst'); return l.filter(function (b) { return b && !b.inline; }).map(function (b) { return b.naam; }); },
       haal: async function (id, naam) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id, naam: naam }, dm)); return r && r.bytes || null; },
       mail: async function (id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, dm), { timeoutMs: 30000 }); if (!m || String(m.id || '') !== id) throw new Error('lees-luik gaf de mail niet'); return { van: m.van, datum: m.datum_lokaal || m.datum, onderwerp: m.onderwerp, tekst: m.tekst || '' }; },
+      nieuwer: function (draad, id) { return gmailVoorstelIo.nieuwerBericht('doktersmaten', draad, id); },
       ging: function (draad, na) { const v = mailVoorwerk && mailVoorwerk.voorstel; return v && typeof v.ging === 'function' ? v.ging('doktersmaten', draad, na) : null; },
       concept: function (d, draad) { return mailconceptDoktersmaten(d, draad); },
       conceptNog: function (draad, na) { return gmailLijst ? gmailLijst.conceptNog('doktersmaten', draad, na) : null; } });

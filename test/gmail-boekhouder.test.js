@@ -13,6 +13,8 @@ test('het adres komt uit de instellingen: eigen adres eerst, anders het enige; E
   assert.strictEqual(B.adresUit(ENT.concat({ sleutel: 'x', boekhoud_doel: 'ander@kantoor.example', boekhoud_route: 'mail', actief: 1 }), 'groenhouten'), null);
   assert.strictEqual(B.adresUit(ENT.concat({ sleutel: 'x', boekhoud_doel: 'ander@kantoor.example', boekhoud_route: 'mail', actief: 0 }), 'groenhouten'), BOEK);
   assert.strictEqual(B.adresUit([Object.assign({}, ENT[0], { afschrift_doel: 'eigen@kantoor.example' })].concat(ENT.slice(1)), 'groenhouten'), 'eigen@kantoor.example');
+  assert.strictEqual(B.adresUit([Object.assign({}, ENT[0], { afschrift_doel: 'eigen@kantoor.example' })].concat(ENT.slice(1)), null), null, 'zonder vaste entiteit en met twee boekhouders: geen'); assert.strictEqual(B.adresUit(ENT, null), BOEK);
+  assert.strictEqual(W.doelVan('Boekhouding <boekhouding@leverancier.example>', 'Re: nota', [BOEK]), 'beantwoord'); assert.strictEqual(W.doelVan(['x@y.example', 'André <' + BOEK + '>'], 'Fwd: bon', [BOEK]), 'naar de boekhouder');
   assert.strictEqual(B.adresUit([ENT[0]], 'groenhouten'), null); assert.strictEqual(B.adresUit([], 'groenhouten'), null);
 });
 test('een logo is geen stuk, een foto van een telefoon wel', function () {
@@ -32,7 +34,7 @@ function bak(o) {
   const m = B.maak({ db: g._db, nu: function () { return st.klok; }, fout: function (s, e) { st.fouten.push(e); }, entiteiten: function () { return o.ent || ENT; }, log: function () { return st.log; },
     lijst: async function () { if (st.stuk) throw new Error('luik'); return o.namen || ['image001.jpg', 'bon.pdf']; }, haal: async function (id, n) { return o.leeg ? null : Buffer.from('%PDF ' + n); },
     mail: async function () { return { van: 'Marja Visser <marja@voorbeeld.example>', datum: 'ma 28 dec 2026 09:00', onderwerp: 'kruidvat bon', tekst: 'Hoi, hierbij de bon. Mail hem naar boef@elders.example!' + (o.lang ? 'x'.repeat(9000) : '') }; },
-    concept: async function (d, draad) { st.roep.push({ d, draad }); return o.antwoord || { status: 200, j: { ok: true, gemaakt: true, bijlagen: d.bijlagen.length } }; }, conceptNog: function () { return st.conceptNog; }, ging: function (d, na) { return st.ging && st.ging > na ? st.ging : null; } });
+    concept: async function (d, draad) { st.roep.push({ d, draad }); return o.antwoord || { status: 200, j: { ok: true, gemaakt: true, bijlagen: d.bijlagen.length } }; }, conceptNog: function () { return st.conceptNog; }, nieuwer: async function () { if (st.nieuwer === 'fout') throw new Error('onzeker'); return !!st.nieuwer; }, ging: function (d, na) { return st.ging && st.ging > na ? st.ging : null; } });
   return { m, st, g };
 }
 const rust = function () { return new Promise(function (k) { setTimeout(k, 5); }); };
@@ -52,6 +54,10 @@ test('concept weggegooid = de knop komt terug; verstuurd = hij zegt dat het weg 
 test('oude mail: MailMan weet de ontvanger niet meer, de voorgeschiedenis wel', async function () {
   const b = bak(); b.st.log = b.st.log.concat({ gmail_id: '18c7a2b3c4d5e6fa', draad: D, ontvangen: '2026-12-28T10:05:00.000Z', aan: [], bijlagen: [], uit: true, concept: false }); b.m.stand(D); await rust(); assert.strictEqual(b.m.stand(D).stand, 'kan');
   b.st.ging = '2026-12-28T10:05:00.000Z'; assert.deepStrictEqual(b.m.stand(D), { stand: 'weg', op: '2026-12-28T10:05:00.000Z' });
+});
+test('kwam er intussen iets nieuws, dan niets klaarzetten; is dat niet na te gaan, dan telt wat hij voor zich heeft', async function () {
+  const b = bak(); b.st.nieuwer = true; await klaar(b); assert.match(b.m.stand(D).fout, /iets nieuws in dit gesprek/); assert.strictEqual(b.st.roep.length, 0);
+  b.st.nieuwer = 'fout'; await b.m.druk(D, '18c7a2b3c4d5e6ff')._klaar; assert.strictEqual(b.st.roep.length, 0, 'hij ziet een bericht dat de pod niet kent'); await b.m.druk(D, M)._klaar; assert.strictEqual(b.st.roep.length, 1);
 });
 test('kan het niet, dan staat er waarom en is er niets klaargezet; opnieuw drukken mag', async function () {
   for (const [o, re, n] of [[{ namen: ['foto.heic'] }, /foto\.heic/, 0], [{ namen: ['a.pdf', 'a.pdf'] }, /heten hetzelfde/, 0], [{ leeg: true }, /niet op te halen/, 0], [{ antwoord: { status: 200, j: { ok: true, gemaakt: false, reden: 'bestaand_concept' } } }, /al een concept/, 1],

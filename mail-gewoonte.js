@@ -25,7 +25,7 @@ function sleutelVan(van) {
 function doelVan(aan, onderwerp, boekhouders) {
   const a = (Array.isArray(aan) ? aan.join(' ') : String(aan || '')).toLowerCase();
   if (a.includes('exactonline')) return a.includes('inkoop') ? 'naar Exact (inkoop)' : 'naar Exact (verkoop)';
-  if ((boekhouders || []).some(function (x) { return x && a.includes(String(x).toLowerCase()); }) || /accountant|boekhoud/.test(a)) return 'naar de boekhouder';
+  if ((boekhouders || []).some(function (x) { return x && (a.match(/[\w.+'-]+@[\w.-]+/g) || []).includes(String(x).toLowerCase()); })) return 'naar de boekhouder';   // alleen een adres uit de instellingen: boekhouding@leverancier is de boekhouder niet
   return /^\s*(?:fwd?|doorge\w*|doorst\w*)\s*:/i.test(String(onderwerp || '')) ? 'doorgestuurd' : 'beantwoord';
 }
 

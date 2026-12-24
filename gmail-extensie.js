@@ -333,7 +333,7 @@ function maak(o) {
       if (v.soort === 'brain') { if (!n || !n.brain) tip('brain'); return; }
       if (v.soort === 'facturen') { if (pv === 'prive' && (!n || !n.facturen)) tip('facturen'); return; }
       if (v.soort === 'boekhouder' && pv === 'doktersmaten') { if (bh && bh.stand === 'kan') tip('boekhouder'); return; }
-      if (v.soort === 'boekhouder' && !(io.boekhouder && io.boekhouder.adres())) return;
+      if (v.soort === 'boekhouder' && !(io.boekhouder && io.boekhouder.adres(true))) return;
       if (v.soort === 'antwoord' && (concept || st.some(function (y) { return y.soort === 'antwoord' && loopt(y); }))) return;
       if ((v.soort === 'taak' || v.soort === 'herinner') && st.some(function (y) { return y.soort === 'todo' && y.status !== 'mislukt'; })) return;
       if (v.soort === 'uitzoeken' && st.some(function (y) { return y.soort === 'zoek_uit' && y.status !== 'mislukt'; })) return;
@@ -365,7 +365,7 @@ function maak(o) {
     }
     if (v) {   // rechtstreeks in Gmail: is dit nog het nieuwste bericht?
       const nu_ = await io.voorstel.vers(pv, draad, v);
-      if (v.soort === 'boekhouder') { v.adres = io.boekhouder ? io.boekhouder.adres() : null; if (!v.adres) return { status: 409, j: { ok: false, fout: 'er staat geen vast adres van de boekhouder in Facturen', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext voorstel geen adres' }; }   // uit de instellingen, nooit uit de mail
+      if (v.soort === 'boekhouder') { v.adres = io.boekhouder ? io.boekhouder.adres(pv === 'prive') : null; if (!v.adres) return { status: 409, j: { ok: false, fout: 'er staat geen vast adres van de boekhouder in Facturen', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext voorstel geen adres' }; }   // uit de instellingen, nooit uit de mail
       if (!nu_.ok) return { status: 409, j: { ok: false, fout: nu_.fout, draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext voorstel ' + (nu_.verouderd ? 'verouderd' : 'niet te lezen') };
     }
     if (v && v.soort === 'facturen') {   // de bestaande weg naar Facturen; een agent alleen als David er iets bij typte
@@ -380,7 +380,7 @@ function maak(o) {
       if (!weging.doen.length) return { status: 200, j: { ok: true, vak: vakZegt, wacht: vakZegt.zeg + '.', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext vak zelf ' + (weging.zelf.join('+') || 'niets') };   // wacht: voor een extensie van voor 0.8
     }
     if (knop === 'boekhouder') {   // wv5078: de pod haalt het stuk op en zet het concept klaar; het antwoord komt meteen, de stand volgt
-      try { r = io.boekhouder ? io.boekhouder.druk(draad) : { status: 404, j: { ok: false, fout: 'Naar boekhouder zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-boekhouder', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext boekhouder fout'); }
+      try { r = io.boekhouder ? io.boekhouder.druk(draad, ber) : { status: 404, j: { ok: false, fout: 'Naar boekhouder zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-boekhouder', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext boekhouder fout'); }
     } else if (knop === 'facturen' || knop === 'brain') {   // wv5065: beide postvakken, en terug tot het label staat
       try { r = (d.terug === true ? io.naarTerug : io.naar)({ draad, naar: knop, postvak: pv, bericht: ber }); } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext naar fout'); }
     } else {

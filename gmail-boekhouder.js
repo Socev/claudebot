@@ -12,7 +12,7 @@
  * PUUR: adresUit, echteNaam, kopregel, tekst, onderwerp.
  * io = { db() → opdracht.sqlite, nu(), fout(soort, e), entiteiten() → [{ sleutel, boekhoud_doel, boekhoud_route, afschrift_doel, actief }], log(draad) → berichten uit MailMan (oud → nieuw),
  *   lijst(gmail_id) → Promise<[naam]>, haal(gmail_id, naam) → Promise<Buffer>, mail(gmail_id) → Promise<{ van, datum, onderwerp, tekst }>, concept(d, draad) → Promise<{ status, j }>,
- *   ging(draad, na) → ISO of null (stuurde David na dat moment al iets uit dit gesprek naar de boekhouder; mail-gewoonte.js weet dat ook als MailMan de namen al wiste), conceptNog(draad, na) → true | false | null }
+ *   nieuwer(draad, gmail_id) → Promise<bool> (staat er in Gmail zelf een later bericht van een ander? gooit als dat niet zeker is), ging(draad, na) → ISO of null (stuurde David na dat moment al iets uit dit gesprek naar de boekhouder; mail-gewoonte.js weet dat ook als MailMan de namen al wiste), conceptNog(draad, na) → true | false | null }
  */
 const ID = /^[0-9a-f]{12,24}$/, ADRES = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i;
 const MAX_BYTES = 11 * 1024 * 1024, MAX_STUKS = 10, TEKST_MAX = 4000, KWIJT_MS = 5 * 60000, LEES_WEER_MS = 5 * 60000, DAG = 86400000;
@@ -50,7 +50,8 @@ function maak(io) {
   const leest = new Map(), bezig = new Set();
   let klaar = null;
   function db() { const d = io.db(); if (klaar !== d) { d.exec('CREATE TABLE IF NOT EXISTS boek_stuk (gmail_id TEXT PRIMARY KEY, namen TEXT NOT NULL, tijd TEXT NOT NULL)'); d.prepare('DELETE FROM boek_stuk WHERE tijd < ?').run(iso(nu() - 120 * DAG)); klaar = d; } return d; }
-  function adres() { try { return adresUit(io.entiteiten(), 'groenhouten'); } catch (e) { io.fout('gmail-boekhouder', e); return null; } }
+  // Doktersmaten is van Groenhouten; in privé kan het om elke entiteit gaan: dan alleen als er maar één boekhouder is (Codex MOET 3)
+  function adres(prive) { try { return adresUit(io.entiteiten(), prive ? null : 'groenhouten'); } catch (e) { io.fout('gmail-boekhouder', e); return null; } }
   // Het nieuwste binnengekomen bericht met een stuk, uit het MailMan-logboek (soorten bestand); null = geen, of MailMan kent de mail nog niet
   const bron = function (l) { return l.filter(function (b) { return !b.uit && !b.concept && (b.bijlagen || []).some(function (m) { return !/^text\/(?!csv|xml)|calendar|pkcs7|pgp/i.test(m); }); }).pop() || null; };
   // Namen van de echte stukken; onbekend = nu ophalen (null), zo weten we of een plaatje een bonnetje of een logo is
@@ -90,7 +91,7 @@ function maak(io) {
     return n.length ? { stand: 'kan', n: n.length, fout: r && r.status === 'mislukt' && nu() - Date.parse(r.klaar) < DAG ? r.uitkomst : null } : null;
   }
   // David drukte. De rij staat er meteen (de knop zegt bezig); ophalen en klaarzetten loopt door, ook als hij verder klikt.
-  function druk(draad) {
+  function druk(draad, ziet) {   // ziet = het laatste bericht dat hij in Gmail voor zich heeft
     const s = stand(draad), nee = function (code, t) { return { status: code, j: { ok: false, fout: t } }; };
     if (!s) return nee(409, 'bij deze mail zit geen stuk voor de boekhouder');
     if (s.leest) return nee(409, 'Socev kijkt nog welke bijlage erbij zit; druk zo nog eens');
@@ -99,11 +100,14 @@ function maak(io) {
     d.prepare(`INSERT INTO opdracht (postvak, soort, thread_id, gmail_id, bericht, gezien, gestart, status, bron) VALUES ('doktersmaten', 'boekhouder', ?, ?, ?, ?, ?, 'loopt', 'knop')
       ON CONFLICT (postvak, soort, gmail_id) DO UPDATE SET status = 'loopt', gezien = excluded.gezien, gestart = excluded.gestart, klaar = NULL, reden = NULL, uitkomst = NULL, keer = keer + 1`).run(draad, b.gmail_id, b.gmail_id, t, t);
     bezig.add(b.gmail_id);
-    const p = werk(draad, b.gmail_id).catch(function (e) { io.fout('gmail-boekhouder', e); zet(b.gmail_id, 'mislukt', 'lezen', 'De bijlage was niet op te halen; er staat nog niets klaar.'); }).finally(function () { bezig.delete(b.gmail_id); });
+    const p = werk(draad, b.gmail_id, !ziet || io.log(draad).some(function (x) { return x.gmail_id === ziet; })).catch(function (e) { io.fout('gmail-boekhouder', e); zet(b.gmail_id, 'mislukt', 'lezen', 'De bijlage was niet op te halen; er staat nog niets klaar.'); }).finally(function () { bezig.delete(b.gmail_id); });
     return { status: 200, j: { ok: true }, _klaar: p };
   }
-  async function werk(draad, id) {
+  async function werk(draad, id, bekend) {
     const mis = function (reden, t) { zet(id, 'mislukt', reden, t); };
+    // MailMan loopt tot een kwartier achter: een herziene versie van het stuk mag nooit onder de oude vallen (Codex MOET 4)
+    let nieuwer = null; try { nieuwer = await io.nieuwer(draad, id); } catch (e) { io.fout('gmail-boekhouder', e); }
+    if (nieuwer || (nieuwer === null && !bekend)) return mis('nieuwer bericht', 'Er kwam net iets nieuws in dit gesprek; Socev ziet het binnen een kwartier. Er staat nog niets klaar.');
     const a = adres(); if (!a) return mis('adres', 'Er staat geen vast adres van de boekhouder in Facturen.');
     const n = await leesNamen(id), ext = function (x) { return (/\.([a-z0-9]{2,5})$/i.exec(x) || ['', ''])[1].toLowerCase(); };
     if (!n.length) return mis('geen stuk', 'Er zit geen stuk bij deze mail.');

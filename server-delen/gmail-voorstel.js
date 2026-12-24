@@ -30,21 +30,23 @@ const gmailTeken = (function () {
 })();
 // ── wv5078 (het Socev-lint, stap 4): wat David eerder met een afzender deed (mail-gewoonte.js) en het vaste adres van de boekhouder (instellingen van Facturen) ──
 function gmailEntiteiten() { const f = facturenOpen(); if (!f || !f.db) throw new Error('de instellingen van Facturen zijn niet te openen'); return f.db.prepare('SELECT sleutel, boekhoud_doel, boekhoud_route, afschrift_doel, actief FROM entiteit').all(); }
-async function gmailZoekAlles(pv, q, max) {   // het luik geeft er hooguit 25 of 50 tegelijk: dan verder vanaf de oudste; een halve lijst is geen lijst
+async function gmailZoekAlles(pv, q, max, heel) {   // heel = gooi liever dan iets te missen
+    // het luik geeft er hooguit 25 of 50 tegelijk: dan verder vanaf de oudste; een halve lijst is geen lijst
   const uit = new Map(); let voor = '';
   for (let i = 0; i < 5; i++) {
     const j = await appAgendaApi(Object.assign({ actie: 'mail_zoeken', query: q + voor, max: max || 50 }, account(pv)), { timeoutMs: 60000 });
     if (!j || !Array.isArray(j.mails) || j.fout) throw new Error('lees-luik: zoeken mislukt');
     const n = uit.size; for (const m of j.mails) uit.set(String(m.id), m);
     const t = Math.min.apply(null, j.mails.map(function (m) { return Date.parse(m.datum || '') || Infinity; }));
-    if (j.mails.length < 25 || uit.size === n || !Number.isFinite(t)) break;
+    if (j.mails.length < 25) break;
+    if (uit.size === n || !Number.isFinite(t) || i === 4) { if (heel) throw new Error('lees-luik: de lijst is niet compleet'); break; }
     voor = ' before:' + (Math.floor(t / 1000) + 1);
   }
   return Array.from(uit.values());
 }
 const POSTVAK_LOG = { prive: 'gmail:david', doktersmaten: DM_POSTVAK };
 const gewoonteIo = {
-  log: function (pv, sinds) { return mailman.postvakBerichten({ postvak: POSTVAK_LOG[pv], sinds: sinds }); }, zoek: function (pv, q) { return gmailZoekAlles(pv, q, 25); },   // bij 50 tegelijk valt het luik op drukke dagen om (gemeten 24-12-2026)
+  log: function (pv, sinds) { return mailman.postvakBerichten({ postvak: POSTVAK_LOG[pv], sinds: sinds }); }, zoek: function (pv, q) { return gmailZoekAlles(pv, q, 25, true); },   // bij 50 tegelijk valt het luik op drukke dagen om (gemeten 24-12-2026)
   boekhouders: function () { try { return Array.from(new Set(gmailEntiteiten().flatMap(function (r) { return [adresUit([r], r.sleutel)]; }).filter(Boolean))); } catch (e) { logError('mail-gewoonte', e); return []; } }
 };
 function prive(z) {
