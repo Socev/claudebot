@@ -554,14 +554,14 @@ function pod(S) {
     if (codeRapCache.has(j)) return codeRapCache.get(j);
     const m = S.appBewaardVan(j);
     if (!m) return null;   // nog niet bewaard: niet onthouden
-    let t = '';
+    let t = '', leesFout = false;
     if (m.rapport) {
       let fd = null;
       try {
         fd = fs.openSync(path.join(S.APP_BESTANDEN_DIR, m.dag, j, 'rapport.md'), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
         const b = Buffer.alloc(CODE_RAP_MAX), n = fs.readSync(fd, b, 0, b.length, 0);
         t = b.slice(0, n).toString('utf8');
-      } catch (e) { t = ''; } finally { if (fd !== null) fs.closeSync(fd); }
+      } catch (e) { t = ''; leesFout = true; } finally { if (fd !== null) fs.closeSync(fd); }
     }
     const N = codeNuMod(), AF = require(path.join(S.__dirname, 'agents-af.js')), TL = require(path.join(S.__dirname, 'te-lezen.js')), KA = require(path.join(S.__dirname, 'klusarchief.js'));
     const u = AF.uitkomstUitRapport(t), sl = TL.slotregel(t), um = /^[ \t]*(?:\*\*)?Uitkomst(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(\S.*)$/im.exec(t), mm = /^[ \t]*(?:\*\*)?Merkbaar(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(\S.*)$/im.exec(t);
@@ -570,7 +570,7 @@ function pod(S) {
       open: sl && sl.merk === 'probeer' ? N.openUit(String(KA.slotTekst(t) || '').replace(/^probeer(?:\s+het)?\s*[:：—–-]\s*/i, ''), um ? um[1] : '', mods) : null, bewaard: !!m.rapport,
       stukken: (Array.isArray(m.bestanden) ? m.bestanden : []).filter(function (b) { return b && Number.isInteger(b.n) && typeof b.naam === 'string'; }).map(function (b) { return { n: b.n, naam: b.naam }; }) };
     if (codeRapCache.size > 3000) codeRapCache.clear();
-    codeRapCache.set(j, uit);
+    if (!leesFout) codeRapCache.set(j, uit);   // een leesfout: de volgende keer opnieuw
     return uit;
   }
   // Davids berichten en knopdrukken uit het app-log, voor zijn eigen woorden bij een klus; opnieuw als een log veranderde, hooguit 1× per minuut
@@ -606,12 +606,18 @@ function pod(S) {
       return codeMerkCache.d && typeof codeMerkCache.d === 'object' ? codeMerkCache.d : {};
     } catch (e) { return {}; }
   }
+  // Wanneer deze versie van de pod actief werd: het moment waarop de uitrol de koppeling "current" omzette. Een gewone herstart verandert dat
+  // niet. Onbekend = 0: dan zegt het scherm niets over live of niet live.
+  function codeLiveSinds() {
+    try { const p = path.join(path.dirname(fs.realpathSync(S.__dirname)), 'current'); const st = fs.lstatSync(fs.existsSync(p) ? p : '/opt/data/app/current'); return st.isSymbolicLink() ? st.mtimeMs : 0; }
+    catch (e) { return 0; }
+  }
   async function codeNuModel() {
     if (codeNuCache && Date.now() - codeNuCache.op < CODE_NU_MS) return codeNuCache.m;
     const d = await S.appSbRpc('mk_code_klussen', { p_dagen: CODE_NU_DAGEN });
     if (!d || !Array.isArray(d.items)) throw new Error('mk_code_klussen zonder items');
     const m = codeNuMod().maak({ rijen: d.items, reg: S.appAgentsReg(), appVan: S.CODE_APPS.appVanLabel, rapport: codeRapport, merk: codeMerk(), nu: Date.now(),
-      liveMs: Date.now() - Math.round(process.uptime() * 1000) });
+      liveMs: codeLiveSinds() });
     codeNuCache = { op: Date.now(), m: m };
     return m;
   }

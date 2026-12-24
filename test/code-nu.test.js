@@ -21,6 +21,8 @@ t('nakijkwerk, vaste ronde zonder uitkomst en "niets veranderd" zijn geen wijzig
 t('loopt = de agent draait nog; een rij die achterloopt telt als klaar', () => {
   const r = [rij(1, { status: 'gestart', klaar_op: null, gestart_op: '2026-12-24T08:00:00Z' })];
   assert.strictEqual(M(r, {}, { reg: { j1: { status: 'running' } } }).bezig().length, 1);
+  assert.strictEqual(M(r).bezig().length, 0);   // geen agent bekend en al een uur geleden gestart: niet beweren dat hij loopt
+  assert.strictEqual(M([Object.assign({}, r[0], { gestart_op: '2026-12-24T08:55:00Z' })]).bezig().length, 1);
   const m = M(r, { j1: rap({ uitkomst: 'De lijst staat nu op je scherm klaar.' }) }, { reg: { j1: { status: 'done', ended: Date.parse('2026-12-24T08:20:00Z') } } });
   assert.strictEqual(m.bezig().length, 0); assert.strictEqual(m.veranderd().length, 1);
 });

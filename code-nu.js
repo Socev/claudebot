@@ -53,12 +53,14 @@ function eersteZin(t) {
   return (m ? m[1] : s).replace(/[.]$/, '');
 }
 
-function standVan(w, reg) {
+function standVan(w, reg, nu) {
   const s = String(w.status || '');
   if (s === 'klaar') return 'klaar';
   if (s === 'gestart' || s === 'starten') {
+    // Alleen "bezig" als het agentregister het zegt; vlak na de start staat de agent er nog niet in. Een rij zonder levende agent staat in de rij.
     const r = w.job_id && reg ? reg[w.job_id] : null;
-    return r && r.status === 'done' ? 'klaar' : 'bezig';
+    if (r) return r.status === 'done' ? 'klaar' : r.status === 'running' || r.status === 'pending' ? 'bezig' : 'straks';
+    return (nu || Date.now()) - Date.parse(w.gestart_op || '') < 10 * 60 * 1000 ? 'bezig' : 'straks';
   }
   if (s === 'geblokkeerd') return /^\s*david/i.test(String(w.geblokkeerd_door || '')) ? 'wacht' : 'straks';
   if (s === 'open') return 'straks';
@@ -96,7 +98,7 @@ function maak(o) {
   const reg = o.reg || {}, merk = o.merk || {};
   const rijen = (o.rijen || []).map(function (w) {
     const app = o.appVan(w.label);
-    return app ? Object.assign({}, w, { id: Number(w.id), ouder_id: w.ouder_id == null ? null : Number(w.ouder_id), app: app, stand: standVan(w, reg), klaar: klaarOp(w, reg) }) : null;
+    return app ? Object.assign({}, w, { id: Number(w.id), ouder_id: w.ouder_id == null ? null : Number(w.ouder_id), app: app, stand: standVan(w, reg, o.nu), klaar: klaarOp(w, reg) }) : null;
   }).filter(function (w) { return w && w.stand; });
   const groepen = groepeer(rijen), groepVan = {}, perId = {};
   Object.keys(groepen).forEach(function (g) { groepen[g].forEach(function (w) { groepVan[w.id] = g; perId[w.id] = w; }); });
@@ -115,7 +117,7 @@ function maak(o) {
   const bij = function (z, in_, w) {
     if (w && !groepen[groepVan[w.id]].some(function (x) { return x.stand === 'wacht'; })) z = String(z).replace(WACHT_RE, '');   // er staat geen vraag meer open
     if (w && o.liveMs && Date.parse(w.klaar) < o.liveMs) z = String(z).replace(UUR_RE, '');
-    if (w && o.liveMs && Date.parse(w.klaar) < o.liveMs && !groepen[groepVan[w.id]].some(function (x) { return x.stand === 'wacht'; }) && !NOG_UIT_RE.test(z)) z = z.replace(/\bstraks\s+/g, '');
+    if (w && o.liveMs && Date.parse(w.klaar) < o.liveMs && !/\b(kaart|ja|akkoord)\b/i.test((rap(w) || {}).slot || '') && !NOG_UIT_RE.test(z)) z = z.replace(/\bstraks\s+/g, '');
     return in_ ? String(z).replace(NOG_UIT_RE, '').replace(/\bstraks\s+/g, '') : z;
   };
   // Wat hij merkt: de zin die de klus zelf opgaf, anders de eerste zin van de uitkomst, anders de titel
@@ -239,7 +241,7 @@ function vanaf(t, los) {
   const w = plat(los).split(' ').filter(Boolean).slice(0, 5);
   if (w.length < 3) return t;
   const m = new RegExp('(^|[^\\p{L}\\p{N}])' + w.join('[^\\p{L}\\p{N}]+'), 'iu').exec(t);
-  if (!m || m.index < 80) return t;
+  if (!m || m.index < 60) return t;
   const voor = t.slice(0, m.index + 1), p = Math.max(voor.lastIndexOf('. '), voor.lastIndexOf('? '), voor.lastIndexOf('! '), voor.lastIndexOf('; '));
   return p > 0 ? '… ' + t.slice(p + 2) : t;
 }
