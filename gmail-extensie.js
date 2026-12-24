@@ -28,6 +28,8 @@
  * er nog niet staat (mailman.js mailNaarTerug). 'draad' zegt in naar waar de mail al is of heen gaat.
  * SOCEV DEED (wv5071, 0.7): 'deed' geeft wat Socev met deze mail en vandaag deed (gmail-deed.js), per regel met wat er nog terug kan; 'draad' en 'lijst' geven alleen het getal mee. Terugdraaien
  * loopt over de routes die er al waren (terug, doe met terug, postterug): hier komt geen nieuwe schrijfweg bij.
+ * OPEN VAK (wv5076, 0.8): 'doe' vraag gaat eerst door de poort gmail-vak.js (ziet alleen Davids zin): uitzoeken en klaarzetten start de bestaande vraag, de rest krijgt in 'vak' één zin en zo
+ * mogelijk de knop waar hij zelf op drukt. 'draad' geeft bij een abonnement ook opzeggen (gmail-abonnement.js) en bij een beantwoorde vraag antwoord en kort.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -35,6 +37,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const VAK = require('./gmail-vak.js'), ABO_VRAAG = require('./gmail-abonnement.js').VRAAG;   // wv5076
 
 const ID_RE = /^[0-9a-f]{12,24}$/;
 const EXT_RE = /^[a-f0-9]{16}$/;
@@ -118,7 +121,7 @@ function meetSchoon(m) {
  *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar / naarTerug({draad, naar, postvak, bericht}) → {status, j},
  *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets, wacht (gmail-lintwacht.js: tel) of niets,
  *   voorstel (mail-voorstel.js: toon, vind) of null, rij(postvak, draad, nr) → voorstelrij|null, beeld(nr) → Buffer|null, post (mail-post.js) of null,
- *   knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
+ *   vak (gmail-vak.js: weeg) of niets, abonnement (gmail-abonnement.js: toon) of niets, knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
  */
 function maak(o) {
   o = o || {};
@@ -284,6 +287,12 @@ function maak(o) {
     catch (e) { fout('gmail-ext', e); return weiger(500, 'Socev kon zijn logboeken niet lezen', 'gmail-ext deed fout'); }
   }
   function deedTel(pv, draad) { if (!io.deed) return null; try { return io.deed.tel(pv, draad); } catch (e) { fout('gmail-ext', e); return null; } }
+  function factuurKnop(draad, pv) { if (!ronde || pv !== 'doktersmaten') return false; try { const x = ronde.draadRegel(draad); return !!(x && x.hoofd && !x.hoofd.twijfel); } catch (e) { fout('gmail-ext', e); return false; } }
+  // wv5076: gaat de mail over een doorlopend abonnement (gmail-abonnement.js)? Dan biedt het lint aan uit te zoeken hoe hij het opzegt; niet als die vraag hier al gesteld is. null = wordt gelezen.
+  function abo(draad, pv, ber, st) {
+    if (!io.abonnement || st.some(function (y) { return y.soort === 'vraag' && y.vraag === ABO_VRAAG && y.status !== 'mislukt' && y.status !== 'opgegeven'; })) return false;
+    try { return io.abonnement.toon(pv, draad, ber); } catch (e) { fout('gmail-ext', e); return false; }
+  }
   function draadStand(draad, pv, ber) {
     let l = null, c = false, st = [], f = null;
     if (pv === 'prive') try { l = io.laag(draad); } catch (e) { fout('gmail-ext', e); }
@@ -298,8 +307,9 @@ function maak(o) {
     const vr = st.find(function (y) { return y.soort === 'voorstel' && y.stuk; });
     if (vr && io.post) try { ps = io.post.stand(pv, io.rij(pv, draad, vr.nr)); } catch (e) { fout('gmail-ext', e); }
     if (st.some(function (y) { return y.soort === 'voorstel' && y.status === 'concept'; })) c = true;
-    return { ok: true, bekend: true, postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], draad, socev: socevRegel(l), concept: c, opdrachten: st, voorstel: v, post: ps,
-      naar: naarStand(draad, pv), deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig), exact: x };
+    const ab = abo(draad, pv, ber, st);
+    return { ok: true, bekend: true, postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], draad, opzeggen: ab === true ? { zin: 'Uitzoeken hoe ik dit opzeg', vraag: ABO_VRAAG } : null, socev: socevRegel(l), concept: c, opdrachten: st, voorstel: v, post: ps,
+      naar: naarStand(draad, pv), deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig) || ab === null, exact: x };
   }
   /*
    * wv4963: het voorstel bij deze mail, of null. Niet bij een factuur in Doktersmaten (daar blijft de afwerking voorop), niet als dit voorstel al uitgevoerd wordt of is, en niet als
@@ -346,17 +356,24 @@ function maak(o) {
       try { r = io.naar({ draad, naar: 'facturen', postvak: pv, bericht: ber }); } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext naar fout'); }
       if (!String(d.aanvulling || '').trim() || r.status >= 300) return { status: r.status, j: Object.assign({}, r.j, { draad: draadStand(draad, pv, ber), naar_facturen: r.status < 300 }), apparaat: id, reden: 'gmail-ext voorstel facturen' };
     }
+    let weging = null, vakZegt = null;
+    if (knop === 'vraag' && io.vak && String(d.vraag || '').trim()) {   // wv5076: het open vak. Alleen uitzoeken en klaarzetten gaat door; de rest doet David zelf, en dat zegt het vak
+      weging = await io.vak.weeg(String(d.vraag).slice(0, 1000));
+      const w = { postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], factuur: factuurKnop(draad, pv) }, over = weging.zelf.slice(0, 2).map(function (k) { return VAK.antwoord(k, w); }).filter(Boolean);
+      vakZegt = over.length ? { zeg: over.map(function (x) { return x.zeg; }).join('. '), knop: (over.find(function (x) { return x.knop; }) || {}).knop || null } : weging.doen.length ? null : VAK.antwoord(null, w);
+      if (!weging.doen.length) return { status: 200, j: { ok: true, vak: vakZegt, wacht: vakZegt.zeg + '.', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext vak zelf ' + (weging.zelf.join('+') || 'niets') };   // wacht: voor een extensie van voor 0.8
+    }
     if (knop === 'facturen' || knop === 'brain') {   // wv5065: beide postvakken, en terug tot het label staat
       try { r = (d.terug === true ? io.naarTerug : io.naar)({ draad, naar: knop, postvak: pv, bericht: ber }); } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext naar fout'); }
     } else {
       let gid = null, c = false;
       try { gid = io.laatste(draad, pv); } catch (e) { gid = null; }
       try { c = conceptIn(draad, pv); } catch (e) { c = false; }
-      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
+      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
       catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext knop fout'); }
     }
     if (io.lijst) io.lijst.vergeet(pv);
-    const j = Object.assign({}, r.j, { draad: draadStand(draad, pv, ber) });
+    const j = Object.assign({}, r.j, vakZegt ? { vak: vakZegt } : {}, { draad: draadStand(draad, pv, ber) });
     return { status: r.status, j, apparaat: id, reden: 'gmail-ext doe ' + String(d.knop) + (d.terug === true ? ' terug' : '') + (r.j && r.j.al ? ' al' : '') + (r.status >= 300 ? ' ' + r.status : '') };
   }
   function merkjes(d, id, pv) {

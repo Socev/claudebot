@@ -2,7 +2,7 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
@@ -170,6 +170,20 @@ const gmailLintwacht = (function () {
 })();
 function gmailLintwachtTik() { if (rolPrimair() && gmailLintwacht) try { gmailLintwacht.tik(); } catch (e) { logError('gmail-lintwacht', e); } }
 if (gmailLintwacht && SERVER_ECHT) setInterval(gmailLintwachtTik, 10 * 60000).unref();
+// ── wv5076 (het open vak, 0.8): de poort weegt alleen Davids getypte zin (Sonnet zonder gereedschap, zelfde weg als mail-voorstel.js); de abonnementsregel leest één mail als het onderwerp
+// op een betaling lijkt (lees-luik, alleen lezen) en bewaart ja of nee.
+const gmailVak = (function () { try { return typeof harvesterClaude === 'function' ? require(path.join(__dirname, 'gmail-vak.js')).maak({ claude: harvesterClaude, fout: logError }) : null; } catch (e) { logError('gmail-vak', e); return null; } })();
+const gmailAbonnement = (function () {
+  try {
+    if (!gmailOpdracht || !mailman || typeof mailman.voorwerkBron !== 'function' || typeof mailman.postvakBerichten !== 'function') return null;
+    return require(path.join(__dirname, 'gmail-abonnement.js')).maak({ db: gmailOpdracht._db, fout: logError,
+      kop: function (pv, draad) {
+        if (pv === 'doktersmaten') { const l = mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }).filter(function (b) { return !b.uit && !b.concept; }), b = l[l.length - 1]; return b ? { gmail_id: b.gmail_id, onderwerp: b.onderwerp } : null; }
+        const z = mailman.voorwerkBron({ draad: draad })[0]; return z ? { gmail_id: z.gmail_id, onderwerp: z.onderwerp } : null;
+      },
+      lees: async function (pv, id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}), { timeoutMs: 20000 }); return m && String(m.id || '') === id ? { van: m.van, onderwerp: m.onderwerp, tekst: m.tekst } : null; } });
+  } catch (e) { logError('gmail-abonnement', e); return null; }
+})();
 const gmailExt = (function () {
   try {
     if (!gmailOpdracht) return null;
@@ -193,6 +207,8 @@ const gmailExt = (function () {
         lijst: gmailLijst,
         deed: gmailDeed,
         wacht: gmailLintwacht,
+        vak: gmailVak,
+        abonnement: gmailAbonnement,
         knop: function (x) { return gmailOpdracht.knop(x); },
         stand: function (draad, pv) { return gmailOpdracht.stand(draad, pv); },
         voorstel: mailVoorwerk && mailVoorwerk.voorstel || null,

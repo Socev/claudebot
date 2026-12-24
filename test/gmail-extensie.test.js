@@ -187,6 +187,20 @@ test('vraag: per vraag één opdracht, tekst in de opdracht; geen plek = wacht',
   assert.strictEqual(st.j.opdrachten[0].vraag, 'Wat wil deze afzender van mij?');
 });
 
+test('open vak (wv5076): uitzoeken gaat door, wat iets verandert start niets en krijgt de knop; opzeggen bij een abonnement', async function () {
+  const o = opzet(), paar = await sleutelpaar(), id = await koppel(o, paar); let w = null, abo = null;
+  o.io.vak = { weeg: async function () { return w; } }; o.io.abonnement = { toon: function () { return abo; } };
+  const vraag = function (v) { return roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'vraag', vraag: v }); };
+  w = { doen: [], zelf: ['brain'], zin: '', door: 'model' }; let r = await vraag('in brain');
+  assert.strictEqual(o.starts.length, 0); assert.deepStrictEqual([r.j.ok, r.j.vak.knop, r.j.opdracht], [true, 'brain', undefined]); assert.ok(r.j.wacht); assert.strictEqual(r.j.draad.opdrachten.length, 0);
+  w = { doen: [], zelf: [], zin: '', door: 'model' }; r = await vraag('laat maar'); assert.strictEqual(o.starts.length, 0); assert.match(r.j.vak.zeg, /begreep/);
+  w = { doen: ['concept'], zelf: ['versturen'], zin: 'een antwoord klaarzetten', door: 'model' }; r = await vraag('zeg ja en verstuur');
+  assert.strictEqual(o.starts.length, 1); assert.match(r.j.vak.zeg, /Versturen doe jij/); assert.match(o.starts[0].prompt, /doe je NIET: versturen/); assert.strictEqual(r.j.opdracht.zin, 'een antwoord klaarzetten');
+  assert.strictEqual(r.j.draad.feiten_bezig, true); assert.strictEqual(r.j.draad.opzeggen, null);   // abonnement wordt nog gelezen
+  abo = true; const d = (await roep(o, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).j; assert.strictEqual(d.opzeggen.zin, 'Uitzoeken hoe ik dit opzeg');
+  w = { doen: ['uitzoeken'], zelf: [], zin: 'uitzoeken', door: 'model' }; r = await vraag(d.opzeggen.vraag); assert.strictEqual(o.starts.length, 2); assert.strictEqual(r.j.draad.opzeggen, null); assert.strictEqual(r.j.vak, undefined);
+});
+
 test('Naar Facturen/Brain via MailMan; onbekende knop 400', async function () {
   const o = opzet(), paar = await sleutelpaar(), id = await koppel(o, paar);
   const f = await roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'facturen' });
