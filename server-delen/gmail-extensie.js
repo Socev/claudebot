@@ -85,9 +85,16 @@ const gmailLijst = (function () {
     if (!gmailOpdracht || !gmailVoorstelIo || !fs.existsSync(path.join(__dirname, 'gmail-lijst.js'))) return null;
     const M = require(path.join(__dirname, 'gmail-lijst.js')), account = function (pv) { return pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}; };
     const zoek = async function (pv, q) {
-      const j = await appAgendaApi(Object.assign({ actie: 'mail_zoeken', query: q, max: 50 }, account(pv)), { timeoutMs: 40000 });
-      if (!j || !Array.isArray(j.mails) || j.fout) throw new Error('lees-luik: zoeken mislukt');   // een halve lijst is geen lijst
-      return j.mails;
+      const uit = new Map(); let voor = '';
+      for (let i = 0; i < 5; i++) {   // het luik geeft er hooguit 25 of 50 tegelijk (Codex ZOU 1): dan verder vanaf de oudste
+        const j = await appAgendaApi(Object.assign({ actie: 'mail_zoeken', query: q + voor, max: 50 }, account(pv)), { timeoutMs: 40000 });
+        if (!j || !Array.isArray(j.mails) || j.fout) throw new Error('lees-luik: zoeken mislukt');   // een halve lijst is geen lijst
+        const n = uit.size; for (const m of j.mails) uit.set(String(m.id), m);
+        const t = Math.min.apply(null, j.mails.map(function (m) { return Date.parse(m.datum || '') || Infinity; }));
+        if (j.mails.length < 25 || uit.size === n || !Number.isFinite(t)) break;
+        voor = ' before:' + (Math.floor(t / 1000) + 1);
+      }
+      return Array.from(uit.values());
     };
     let reg = { m: null, tijd: -1 };
     return M.maak({ fout: logError,

@@ -920,7 +920,7 @@ CREATE TABLE IF NOT EXISTS zaak (postvak TEXT NOT NULL, thread_id TEXT NOT NULL,
   afgehandeld TEXT, afgehandeld_door TEXT, heropend TEXT, beantwoord TEXT, ooit_weggezet TEXT, bijgewerkt TEXT NOT NULL, PRIMARY KEY (postvak, thread_id));
 CREATE INDEX IF NOT EXISTS zaak_laag ON zaak (postvak, laag, laatste);
 CREATE TABLE IF NOT EXISTS wegzet_afzender (postvak TEXT NOT NULL, adres TEXT NOT NULL, stand TEXT NOT NULL, tijd TEXT NOT NULL, door TEXT, PRIMARY KEY (postvak, adres));
-CREATE TABLE IF NOT EXISTS naar_wens (postvak TEXT NOT NULL, thread_id TEXT NOT NULL, doel TEXT NOT NULL, tijd TEXT NOT NULL, PRIMARY KEY (postvak, thread_id, doel));
+CREATE TABLE IF NOT EXISTS naar_wens (postvak TEXT NOT NULL, thread_id TEXT NOT NULL, doel TEXT NOT NULL, bericht TEXT, tijd TEXT NOT NULL, PRIMARY KEY (postvak, thread_id, doel));
 CREATE TABLE IF NOT EXISTS concept_klaar (postvak TEXT NOT NULL, gmail_id TEXT NOT NULL, thread_id TEXT NOT NULL, bron_tijd TEXT NOT NULL, gezet TEXT, weg TEXT,
   weg_door TEXT, pogingen INTEGER NOT NULL DEFAULT 0, check_tijd TEXT, vorig_gezet TEXT, PRIMARY KEY (postvak, gmail_id));
 `;
@@ -3659,7 +3659,7 @@ function maak(o) {
    * MailMan kent de mail nog niet, of is er nog mee bezig (hij kijkt elk kwartier): dan bewaart hij de druk (tabel naar_wens) en voert hem uit in de eerste ronde waarin het kan.
    * Elke druk staat met de vorige stand in de tabel wijziging (wat 'naar'); mailNaarTerug zet die stand terug.
    */
-  const NAAR = { brain: 'intake', facturen: 'factuur' }, NAAR_WENS_MS = 86400000;
+  const NAAR = { brain: 'intake', facturen: 'factuur' }, NAAR_WENS_MS = 86400000, NAAR_ONBEKEND_MS = 20 * 60000;
   function naarPostvak(d) { return postvak(d.postvak === 'doktersmaten' ? 'gmail:groenhouten' : 'gmail:david'); }
   function naarRijen(pv, draad) {   // de binnengekomen berichten van dit gesprek, nieuwste eerst
     return db.prepare('SELECT * FROM besluit WHERE postvak = ? AND thread_id = ? AND inhaal = 0 ORDER BY COALESCE(ontvangen, aangemaakt) DESC, id DESC LIMIT 50').all(pv, draad).filter(function (b) { return !buitenRij(b); });
@@ -3671,7 +3671,12 @@ function maak(o) {
     tx(function () {
       wijzig('naar', b.id, { juist: b.juist || null, juist_regel: b.juist_regel || null, juist_tijd: b.juist_tijd || null, juist_door: b.juist_door || null, keuze_tijd: b.keuze_tijd || null }, { juist: juist }, 'gmail');
       db.prepare("UPDATE besluit SET juist = ?, juist_regel = NULL, juist_tijd = ?, juist_door = 'mail-app', keuze_tijd = NULL WHERE id = ?").run(juist, tijd || iso(), b.id);
+      db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(b.postvak, b.thread_id, juist);   // Codex MOET 2: nooit een keuze én een bewaarde druk naast elkaar
     });
+  }
+  // Toont Gmail al een nieuwer bericht dan MailMan kent (Codex MOET 1)? Dan hoort de druk daarbij en niet bij het vorige. Davids eigen verzonden mail kent MailMan ook, die telt dus niet.
+  function naarOnbekend(pv, bericht, b) {
+    return ID_RE.test(String(bericht || '')) && nu() - idTijd(bericht) < NAAR_WENS_MS && idTijd(bericht) > Math.max(idTijd(b && b.gmail_id), Date.parse(b && b.ontvangen || '') || 0) && !db.prepare('SELECT 1 FROM besluit WHERE postvak = ? AND gmail_id = ? LIMIT 1').get(pv, String(bericht));
   }
   function mailNaar(d) {
     d = isObj(d) ? d : {};
@@ -3684,10 +3689,11 @@ function maak(o) {
     if (p.gedeeld && juist !== 'intake') return { status: 400, j: { ok: false, fout: 'in Doktersmaten gaat een factuur naar Exact, niet naar Facturen' } };
     const b = naarRijen(p.id, draad)[0], l = L2_HOOFD[juist];
     const wens = function () {
-      db.prepare('INSERT OR IGNORE INTO naar_wens (postvak, thread_id, doel, tijd) VALUES (?, ?, ?, ?)').run(p.id, draad, juist, iso());
+      db.prepare('INSERT OR IGNORE INTO naar_wens (postvak, thread_id, doel, bericht, tijd) VALUES (?, ?, ?, ?, ?)').run(p.id, draad, juist, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null, iso());
       return { status: 200, j: { ok: true, wacht: true, label: l } };
     };
     if (!b) return nu() - idTijd(d.bericht) < NAAR_WENS_MS ? wens() : { status: 409, j: { ok: false, fout: 'MailMan heeft deze mail niet gezien (verzonden, spam of van vóór 26-10); zet het label zelf in Gmail', onbekend: true } };
+    if (naarOnbekend(p.id, d.bericht, b)) return wens();
     if (naarStaat(p.id, b, juist)) return { status: 200, j: { ok: true, al: true, label: l } };
     if (naarWacht(b, juist)) return { status: 200, j: { ok: true, al: true, wacht: true, label: l } };
     if (naarWacht(b)) return wens();   // de andere bestemming wacht nog op zijn label: deze komt daarna, zo gaat er geen verloren
@@ -3701,6 +3707,7 @@ function maak(o) {
     for (const w of db.prepare('SELECT * FROM naar_wens WHERE postvak = ? ORDER BY tijd').all(pv)) {
       const b = naarRijen(pv, w.thread_id)[0];
       if (!b || b.status !== 'klaar' || naarWacht(b)) continue;
+      if (w.bericht && naarOnbekend(pv, w.bericht, b) && nu() - Date.parse(w.tijd) < NAAR_ONBEKEND_MS) continue;   // na twintig minuten kent MailMan het nog niet: dan was het een concept van David zelf, en telt het nieuwste binnengekomen bericht
       if (!naarStaat(pv, b, w.doel)) naarZet(b, w.doel, w.tijd);
       db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(pv, w.thread_id, w.doel);
     }
@@ -3709,8 +3716,9 @@ function maak(o) {
     d = isObj(d) ? d : {};
     const p = naarPostvak(d), draad = String(d.draad || ''), juist = Object.prototype.hasOwnProperty.call(NAAR, String(d.naar)) ? NAAR[d.naar] : null;
     if (!p || !ID_RE.test(draad) || !juist) return { status: 400, j: { ok: false, fout: 'geen gesprek' } };
-    if (Number(db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(p.id, draad, juist).changes)) return { status: 200, j: { ok: true, terug: true } };
+    const wens = Number(db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(p.id, draad, juist).changes);
     const b = naarRijen(p.id, draad).find(function (x) { return naarWacht(x, juist); }), l = L2_HOOFD[juist];
+    if (wens && !b) return { status: 200, j: { ok: true, terug: true } };
     if (!b || lsHeeft(p.id, b.gmail_id, l) || aanbodEigen(p.id, b.gmail_id, l, 'erbij'))
       return { status: 409, j: { ok: false, te_laat: true, fout: juist === 'intake' ? 'Te laat: hij is al naar Brain. In Intake kun je hem op Niet bewaren zetten.' : 'Te laat: hij is al naar Facturen. Daar kun je hem op Geen factuur zetten.' } };
     const w = db.prepare("SELECT oud FROM wijziging WHERE wat = 'naar' AND sleutel = ? ORDER BY id DESC LIMIT 1").get(String(b.id));

@@ -3562,7 +3562,7 @@ test('wv5065 mailNaar: een mail die MailMan nog niet kent of waar hij mee bezig 
   draai(mm, 'gmail:david', [oud], { jev: function () { return jevAntwoord(JEV_INFO); } });
   toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir); zakenToestaan(dir);
   gm.voeg(oud); l2Ronde(mm, gm, [oud.id], { inbox: true });
-  const vers = mail({ onderwerp: 'Net binnen' }), hexNu = klok.toString(16).padStart(11, '0') + 'abcde';
+  const hexNu = klok.toString(16).padStart(11, '0') + 'abcde', vers = Object.assign(mail({ onderwerp: 'Net binnen', datum: klok }), { id: hexNu });
   assert.equal(mm.mailNaar({ draad: vers.threadId, naar: 'brain', bericht: '18c7a2b3c4d5e6f7' }).j.onbekend, true, 'een oude onbekende mail: eerlijk zeggen');
   assert.equal(mm.mailNaar({ draad: vers.threadId, naar: 'brain', bericht: hexNu }).j.wacht, true);
   assert.equal(mm.mailNaarStand({ draad: vers.threadId }).brain, 'onderweg');
@@ -3575,6 +3575,34 @@ test('wv5065 mailNaar: een mail die MailMan nog niet kent of waar hij mee bezig 
   assert.ok(gm.heeft(vers.id, 'INTAKE') && !gm.heeft(oud.id, 'INTAKE'));
   assert.equal(mm.mailNaarStand({ draad: vers.threadId }).brain, 'in');
   assert.equal(mm._db.prepare('SELECT count(*) n FROM naar_wens').get().n, 0);
+  assert.deepEqual(fouten, []);
+});
+test('wv5065 mailNaar: Gmail toont al een nieuwer bericht dan MailMan kent: de druk hoort bij dat bericht, niet bij het vorige; na 20 minuten was het een concept', () => {
+  const { mm, dir, gm, fouten } = b8Kamer();
+  const oud = mail({ onderwerp: 'Eerste bericht' }), C = mail({ onderwerp: 'Ander gesprek' });
+  draai(mm, 'gmail:david', [oud, C], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir); zakenToestaan(dir);
+  [oud, C].forEach(function (m) { gm.voeg(m); }); l2Ronde(mm, gm, [oud.id, C.id], { inbox: true });
+  klok += 60000; const hex = function () { return klok.toString(16).padStart(11, '0') + 'abcde'; };
+  const nieuw = Object.assign(mail({ onderwerp: 'Re: Eerste bericht', datum: klok }), { id: hex(), threadId: oud.threadId }), los = hex().replace('abcde', 'abcdf');
+  assert.equal(mm.mailNaar({ draad: oud.threadId, naar: 'brain', bericht: nieuw.id }).j.wacht, true);
+  assert.equal(mm.mailNaar({ draad: C.threadId, naar: 'brain', bericht: los }).j.wacht, true);
+  l2Ronde(mm, gm, [oud.id, C.id], { inbox: true });
+  assert.ok(!gm.heeft(oud.id, 'INTAKE') && !gm.heeft(C.id, 'INTAKE'), 'het vorige bericht blijft waar het is');
+  draai(mm, 'gmail:david', [nieuw], { jev: function () { return jevAntwoord(JEV_INFO); } }); gm.voeg(nieuw);
+  l2Ronde(mm, gm, [oud.id, nieuw.id, C.id], { inbox: true });
+  assert.ok(gm.heeft(nieuw.id, 'INTAKE'));
+  klok += 21 * 60000; l2Ronde(mm, gm, [oud.id, nieuw.id, C.id], { inbox: true });
+  assert.ok(gm.heeft(C.id, 'INTAKE'), 'was het nieuwste bericht Davids eigen concept, dan het nieuwste binnengekomen bericht');
+  // een bewaarde druk en een keuze staan nooit naast elkaar: terugdraaien is dan echt terug (Codex MOET 2)
+  const e = mail({ onderwerp: 'Nog een' }); klok += 60000; const h = hex();
+  mm.mailNaar({ draad: e.threadId, naar: 'brain', bericht: h });
+  draai(mm, 'gmail:david', [e], { jev: function () { return jevAntwoord(JEV_INFO); } }); gm.voeg(e); mm._db.prepare("UPDATE besluit SET labels_gezet = '[]' WHERE gmail_id = ?").run(e.id);
+  mm.mailNaar({ draad: e.threadId, naar: 'brain' });
+  assert.equal(mm._db.prepare('SELECT count(*) n FROM naar_wens').get().n, 0);
+  assert.equal(mm.mailNaarTerug({ draad: e.threadId, naar: 'brain' }).j.terug, true);
+  assert.equal(mm.mailNaarStand({ draad: e.threadId }).brain, null);
+  l2Ronde(mm, gm, [e.id], { inbox: true }); assert.ok(!gm.heeft(e.id, 'INTAKE'), 'en het label komt er niet alsnog');
   assert.deepEqual(fouten, []);
 });
 test('wv5065 mailNaar in Doktersmaten: Brain wel (alleen het label INTAKE), Facturen niet, en nooit gelezen of gearchiveerd', () => {
