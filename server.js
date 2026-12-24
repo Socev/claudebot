@@ -6285,8 +6285,8 @@ function mailStemProfiel(adres) {
   return p && typeof p.tekst === 'string' ? p.tekst : '';
 }
 // ── gmail-voorstel: verhuisd naar server-delen/gmail-voorstel.js (wv4963: nieuw deel, Socev in Gmail 0.4: bron en lezen voor het voorstel per mail, en het tekenen) ──
-const gmailVoorstelDeel = laadDeel('gmail-voorstel', { MAILMAN_DIR, VAULT, appAgendaApi, facturenLuikBytes, fs, logError, mailGesprekLees, mailman, path, get gmailIsFactuur() { return gmailIsFactuur; }, require, podMap: __dirname });
-const { gmailTeken, gmailVoorstelIo } = gmailVoorstelDeel;
+const gmailVoorstelDeel = laadDeel('gmail-voorstel', { MAILMAN_DIR, VAULT, appAgendaApi, facturenLuikBytes, facturenOpen, fs, logError, mailGesprekLees, mailman, path, get gmailIsFactuur() { return gmailIsFactuur; }, require, podMap: __dirname });
+const { gmailTeken, gmailVoorstelIo, gmailZoekAlles, gmailEntiteiten } = gmailVoorstelDeel;
 const mailVoorwerk = (function () {
   const p = path.join(__dirname, 'mailvoorwerk.js');
   if (!fs.existsSync(p) || !mailman || typeof mailman.voorwerkBron !== 'function') return null;
@@ -8729,7 +8729,7 @@ const { appVerlof, verlofBerichten, verlofInfo, verlofMailInfo, verlofRonde, ver
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
-const gmailExtensieDeel = laadDeel('gmail-extensie', { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
+const gmailExtensieDeel = laadDeel('gmail-extensie', { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtBijgewerkt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),

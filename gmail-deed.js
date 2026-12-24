@@ -15,7 +15,7 @@
  * n = precies het aantal regels dat nog geldt. Is een logboek niet te lezen, dan staat dat in mist: nooit een stille lege lijst.
  *
  * io = { nu, fout(soort, e), db(naam) → DatabaseSync of null (mailman | ronde | opdracht | intake | facturen), register() → regels van het conceptregister, ochtend() → Set concept-id's die het
- *   voorwerk van de ochtend zelf maakte, naarStand({ draad, postvak }) → { terug: { brain, facturen } }, conceptNog(pv, draad, na) → true | false | null (null = niet bekend) }
+ *   voorwerk van de ochtend zelf maakte, boekhouder() → het vaste adres of null (wv5078), naarStand({ draad, postvak }) → { terug: { brain, facturen } }, conceptNog(pv, draad, na) → true | false | null (null = niet bekend) }
  */
 const PV = { prive: 'gmail:david', doktersmaten: 'gmail:groenhouten' }, ID_RE = /^[0-9a-f]{12,24}$/;
 const VANDAAG_MAX = 400, MAIL_MAX = 200, LEDEN_MAX = 400, EXACT_TERUG_MS = 10 * 60000;
@@ -167,8 +167,9 @@ function maak(io) {
   }
 
   // ── knoppen, vaste kring, getekend stuk ──
+  const w3b = 'Concept aan de boekhouder';
   const DEED = { antwoord: ['Concept klaargezet', 'Uitgezocht, geen concept', 'Concept maken'], kring: ['Concept klaargezet', 'Nagekeken, geen antwoord nodig', 'Concept maken'], zoek_uit: ['Uitgezocht, concept klaargezet', 'Uitgezocht', 'Uitzoeken'],
-    todo: ['Taak gemaakt', 'Taak gemaakt', 'Taak maken'], vraag: ['Vraag beantwoord, concept klaargezet', 'Vraag beantwoord', 'Vraag beantwoorden'], voorstel: ['', '', ''] };
+    todo: ['Taak gemaakt', 'Taak gemaakt', 'Taak maken'], boekhouder: ['Concept aan de boekhouder', 'Concept aan de boekhouder', 'Concept aan de boekhouder maken'], vraag: ['Vraag beantwoord, concept klaargezet', 'Vraag beantwoord', 'Vraag beantwoorden'], voorstel: ['', '', ''] };
   function conceptUitleg(pv, draad, t) { let n = null; try { n = io.conceptNog ? io.conceptNog(pv, draad, t) : null; } catch (e) { io.fout('gmail-deed', e); } return n === false ? { vast: 'concept weg', uitleg: UIT.conceptWeg } : { vast: 'weg te gooien in Gmail', uitleg: UIT.concept }; }
   function uitOpdracht(pv, w) {
     const d = db('opdracht'), uit = [], f = filter(w, 'x.thread_id', 'COALESCE(x.klaar, x.gestart, x.gezien)');
@@ -178,8 +179,9 @@ function maak(io) {
       const e = { t: r.klaar || r.gestart || r.gezien, draad: r.thread_id, gid: r.bericht || r.gmail_id, wie: '', titel: r.soort === 'vraag' ? kort(r.vraag, 160) : '', vanzelf: r.soort === 'kring', job: r.job_id, van: r.gestart || r.gezien };
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
       if (r.status === 'concept') Object.assign(e, { wat: zin || w3[0], isConcept: true }, conceptUitleg(pv, r.thread_id, r.klaar), stuk ? { titel: 'Met jouw handtekening' } : {});
-      else if (r.status === 'klaar') Object.assign(e, { wat: zin || w3[1] }, r.soort === 'todo' || (v && v.soort === 'taak') ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
-      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' });
+      else if (r.status === 'klaar' && v && v.soort === 'boekhouder') { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } if (a && a.draad) Object.assign(e, { wat: w3b, isConcept: true }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); else e.wat = zin; }
+      else if (r.status === 'klaar') Object.assign(e, { wat: zin || w3[1] }, r.soort === 'todo' || (v && (v.soort === 'taak' || v.soort === 'herinner')) ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
+      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' }, r.soort === 'boekhouder' && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
       uit.push(e);
     }
     const g = filter(w, 'x.draad', 'x.gemaakt'), heeft = d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'post'").get();
@@ -198,6 +200,7 @@ function maak(io) {
 
   // ── elk ander concept van Socev; wat al bij een knop of de vaste kring staat niet nog eens ──
   function uitRegister(pv, w, ops) {
+    let boek = null; try { boek = io.boekhouder ? io.boekhouder() : null; } catch (e) { io.fout('gmail-deed', e); }
     let och = new Set(); try { och = io.ochtend ? io.ochtend() : och; } catch (e) { io.fout('gmail-deed', e); }
     return io.register().filter(function (r) {
       return r && ID_RE.test(String(r.thread_id || '')) && (r.postvak === 'doktersmaten') === (pv === 'doktersmaten') && Date.parse(r.aangemaakt) > 0 && (w.draad ? r.thread_id === w.draad : r.aangemaakt >= w.sinds);
@@ -205,7 +208,7 @@ function maak(io) {
       const t = Date.parse(r.aangemaakt);
       return !ops.some(function (o) { return (o.job && o.job === r.klus) || (!r.klus && o.isConcept && o.draad === r.thread_id && t >= Date.parse(o.van) - 60000 && t <= Date.parse(o.t) + 120000); });
     }).map(function (r) {
-      return Object.assign({ t: r.aangemaakt, draad: r.thread_id, gid: null, wie: kort(r.wie, 60), aan: r.aan, isConcept: true, titel: kort(r.onderwerp, 160), wat: r.bron === 'vervang' ? 'Concept vervangen' : 'Concept klaargezet',
+      return Object.assign({ t: r.aangemaakt, draad: r.thread_id, gid: null, wie: kort(r.wie, 60), aan: r.aan, isConcept: true, titel: kort(r.onderwerp, 160), wat: r.bron === 'vervang' ? 'Concept vervangen' : boek && String(r.aan || '').toLowerCase().includes(boek) ? w3b : 'Concept klaargezet',
         vanzelf: /-auto$/.test(String(r.soort || '')) || r.bron === 'pot-verzend' || och.has(r.concept_id) }, conceptUitleg(pv, r.thread_id, r.aangemaakt));
     });
   }

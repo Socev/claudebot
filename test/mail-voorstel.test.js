@@ -50,21 +50,22 @@ function bak(o) {
   o = o || {};
   const db = new DatabaseSync(':memory:'), st = { klok: Date.parse('2026-12-22T10:00:00Z'), roep: 0, plek: 0 };
   const z = Object.assign({ postvak: 'prive', draad: D1, gmail_id: B1, laatste: '2026-12-22T08:00:00Z', laag: 'jij', afgehandeld: null, beantwoord: null, inbox: 'ja', afmeld: false, actie: 0.9, injectie: 0 }, o.zaak || {});
-  const m = V.maak({ db: function () { return db; }, nu: function () { return st.klok; }, fout: function (s, e) { st.fout = e; }, log: function () {}, aan: function () { return true; },
-    claude: async function () { st.roep++; return o.model || { ok: true, data: goed, verbruik: { kosten: 0.015 } }; }, lijst: function () { return [z]; }, zaak: function () { return z; }, gesprek: async function () { if (st.stuk) throw new Error('luik'); const g = gesprek(); if (st.nieuwer) g.berichten.push(ber({ id: '18c7a2b3c4d5e6ff' })); return g; }, nieuwerBericht: async function () { if (st.stuk) throw new Error('luik'); return !!st.nieuwer; },
+  const m = V.maak({ gewoonte: o.gewoonte || null, db: function () { return db; }, nu: function () { return st.klok; }, fout: function (s, e) { st.fout = e; }, log: function () {}, aan: function () { return true; },
+    claude: async function () { st.roep++; st.vraag = arguments[1]; return o.model || { ok: true, data: { voorstellen: o.lijst || [goed] }, verbruik: { kosten: 0.015 } }; }, lijst: function () { return [z]; }, zaak: function () { return z; }, gesprek: async function () { if (st.stuk) throw new Error('luik'); const g = gesprek(); if (st.nieuwer) g.berichten.push(ber({ id: '18c7a2b3c4d5e6ff' })); return g; }, nieuwerBericht: async function () { if (st.stuk) throw new Error('luik'); return !!st.nieuwer; },
     factuur: function () { return !!o.factuur; }, tekenPlek: async function () { st.plek++; return o.plek || { ok: true, sha: 'a'.repeat(64) }; } });
   return { m, st, z, db };
 }
+const een = function (b) { return b.m.toon('prive', D1, B1).lijst[0]; };
 test('vooraf: één aanroep per bericht, daarna staat het klaar; een nieuwer bericht krijgt een eigen voorstel', async function () {
   const b = bak(); await b.m.tik(); await b.m.tik();
   assert.strictEqual(b.st.roep, 1);
-  const v = b.m.toon('prive', D1, B1); assert.strictEqual(v.zin, goed.zin); assert.match(v.id, /^[0-9a-f]{16}$/);
+  const v = een(b); assert.strictEqual(v.zin, goed.zin); assert.match(v.id, /^[0-9a-f]{16}$/);
   assert.ok(b.m.vind('prive', D1, v.id, B1)); assert.strictEqual(b.m.vind('prive', D1, 'f'.repeat(16), B1), null);
   b.z.gmail_id = '18c7a2b3c4d5e6fa'; assert.strictEqual(b.m.vind('prive', D1, v.id, null), null);
   b.z.gmail_id = B1; b.z.beantwoord = '2026-12-22T09:00:00Z'; assert.strictEqual(b.m.toon('prive', D1, B1), null, 'beantwoord = weg');
 });
 test('vlak voor het uitvoeren: een nieuwer bericht in Gmail zelf laat het voorstel vervallen, ook als MailMan dat nog niet weet', async function () {
-  const b = bak(); await b.m.tik(); const v = b.m.vind('prive', D1, b.m.toon('prive', D1, B1).id, B1); assert.ok((await b.m.vers('prive', D1, v, B1)).ok);
+  const b = bak(); await b.m.tik(); const v = b.m.vind('prive', D1, een(b).id, B1); assert.ok((await b.m.vers('prive', D1, v, B1)).ok);
   b.st.nieuwer = true; const r = await b.m.vers('prive', D1, v, B1); assert.ok(r.verouderd); assert.strictEqual(b.m.toon('prive', D1, B1), null); assert.strictEqual(b.m.vind('prive', D1, v.id, B1), null);
   b.st.stuk = true; assert.match((await b.m.vers('prive', D1, v, B1)).fout, /niet te lezen/);
   const d = bak({ zaak: { postvak: 'doktersmaten', laag: null } }); assert.ok((await d.m.vers('doktersmaten', D1, { gmail_id: B1 })).ok); d.st.stuk = true; assert.strictEqual((await d.m.vers('doktersmaten', D1, { gmail_id: B1 })).ok, false); d.st.stuk = false; d.st.nieuwer = true; assert.ok((await d.m.vers('doktersmaten', D1, { gmail_id: B1 })).verouderd);
@@ -73,19 +74,41 @@ test('bij openen: eerst bezig, dan het voorstel; ook als MailMan de mail nog nie
   const b = bak({ zaak: { actie: null } });
   assert.strictEqual((await b.m.tik()).gedaan, 0, 'geen score = niet vooraf');
   assert.deepStrictEqual(b.m.toon('prive', D1, B1), { bezig: true }); assert.deepStrictEqual(b.m.toon('prive', D1, B1), { bezig: true });
-  await b.m._maakVoor(b.z, 'open'); assert.strictEqual(b.st.roep, 1); assert.strictEqual(b.m.toon('prive', D1, B1).soort, 'teken');
+  await b.m._maakVoor(b.z, 'open'); assert.strictEqual(b.st.roep, 1); assert.strictEqual(een(b).soort, 'teken');
 });
 test('zonder model overgeslagen: injectie, gaat al naar Facturen, nieuwsbrief, factuur in de ronde', async function () {
-  for (const o of [{ zaak: { injectie: 0.7 } }, { zaak: { laag: 'socev' } }, { zaak: { laag: 'weg' } }, { zaak: { afmeld: true, actie: 0.2 } }, { zaak: { postvak: 'doktersmaten', laag: null }, factuur: true }]) {
+  for (const o of [{ zaak: { injectie: 0.7 } }, { zaak: { laag: 'weg' } }, { zaak: { afmeld: true, actie: 0.2 } }, { zaak: { postvak: 'doktersmaten', laag: null }, factuur: true }]) {
     const b = bak(o); await b.m.tik(); assert.strictEqual(b.m.toon(b.z.postvak, D1, B1), null, JSON.stringify(o)); assert.strictEqual(b.st.roep, 0);
   }
 });
 test('geen zekere tekenplek: het voorstel zegt dat David zelf tekent', async function () {
-  const b = bak({ plek: { ok: false, reden: 'geen plek' } }); await b.m.tik(); const v = b.m.toon('prive', D1, B1);
+  const b = bak({ plek: { ok: false, reden: 'geen plek' } }); await b.m.tik(); const v = een(b);
   assert.strictEqual(v.soort, 'antwoord'); assert.strictEqual(v.zin, 'Zet het antwoord aan Piet klaar; het stuk teken je zelf'); assert.strictEqual(v.bijlage, null);
 });
+test('gaat al vanzelf: niet vooraf, wel als David hem opent, en dan niet wat al vanzelf gaat (wv5078)', async function () {
+  const fac = { soort: 'facturen', zin: 'Zet de factuur van Piet in Facturen', knop: 'Naar Facturen', bijlage: '', zeker: 90, bewijs: 'stuur je mij de definitieve versie met jouw handtekening' };
+  const b = bak({ zaak: { laag: 'socev', vanzelf: 'Facturen' }, lijst: [fac, goed] }); await b.m.tik(); assert.strictEqual(b.st.roep, 0);
+  assert.ok(b.m.toon('prive', D1, B1).bezig); await b.m._maakVoor(b.z, 'open'); assert.match(b.st.vraag, /^Gaat al vanzelf naar Facturen\.\n/); assert.deepStrictEqual(b.m.toon('prive', D1, B1).lijst.map(function (x) { return x.soort; }), ['teken']);
+});
+test('hooguit twee, elk met eigen id, korte knoptekst en zekerheid; Exact komt nooit als voorstel (wv5078)', async function () {
+  const bew = 'stuur je mij de definitieve versie met jouw handtekening', x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet over 2026', bijlage: '', zeker: 40, bewijs: bew }, o); };
+  const b = bak({ lijst: [x({ soort: 'exact', zin: 'Stuur de factuur van Piet naar Exact' }), Object.assign({ knop: 'Teken en antwoord Piet', zeker: 88 }, goed), x({}), x({ soort: 'taak', zin: 'Bel Piet over de overeenkomst' })],
+    gewoonte: { tik: async function () {}, stand: function () { return {}; }, zin: function (y) { b.st.gew = y; return 'Eerder bij deze afzender (3 mails): 3 keer beantwoord.'; } } });
+  await b.m.tik(); const t = b.m.toon('prive', D1, B1), l = t.lijst; assert.strictEqual(l.length, 2); assert.deepStrictEqual(l.map(function (y) { return [y.soort, y.knop, y.zeker]; }), [['teken', 'Teken en antwoord Piet', 88], ['antwoord', 'Antwoord Piet over 2026', 40]]);
+  assert.match(b.st.vraag, /^Eerder bij deze afzender \(3 mails\)/); assert.match(t.gewoonte, /3 keer beantwoord/); assert.match(b.st.gew.van, /Piet Proef/);
+  for (const y of l) assert.strictEqual(b.m.vind('prive', D1, y.id, B1).zin, y.zin); assert.notStrictEqual(l[0].id, l[1].id); assert.strictEqual(b.m.kijk('prive', D1, B1).soort, 'teken');
+  const g = gesprek(), k = function (knop) { return V.keur(x({ knop }), g).v.knop; };
+  assert.strictEqual(k('Antwoord'), null, 'zegt niets'); assert.strictEqual(k('antwoord Piet over 450 euro'), null); assert.strictEqual(k('Antwoord Boris aan Karel nu'), null); assert.strictEqual(k('Antwoord Piet over de hele overeenkomst'), null, 'te lang'); assert.strictEqual(k('In agenda: do 17 dec'), null, 'weekdag staat niet in de mail'); assert.strictEqual(k('antwoord Piet over het stuk'), 'Antwoord Piet over het stuk');
+});
+test('een voorstel van voor wv5078 blijft staan; "geen" van de oude prompt wordt bij openen opnieuw bekeken', async function () {
+  const b = bak(), oud = function (st, reden) { b.db.exec('DELETE FROM doevoorstel'); b.db.prepare("INSERT INTO doevoorstel (postvak, draad, gmail_id, id, status, door, soort, zin, stappen, reden, gemaakt, bijgewerkt) VALUES ('prive', ?, ?, 'aaaaaaaaaaaaaaaa', ?, 'auto', 'antwoord', ?, '[]', ?, ?, ?)").run(D1, B1, st, st === 'klaar' ? 'Antwoord Piet over de overeenkomst' : null, reden, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
+  b.m._rij('prive', D1, B1);
+  oud('klaar', null); assert.strictEqual(een(b).id, 'aaaaaaaaaaaaaaaa'); assert.ok(b.m.vind('prive', D1, 'aaaaaaaaaaaaaaaa', B1));
+  oud('geen', 'niets'); await b.m.tik(); assert.strictEqual(b.st.roep, 0, 'niet vooraf'); assert.ok(b.m.toon('prive', D1, B1).bezig); await b.m._maakVoor(b.z, 'open'); assert.strictEqual(een(b).soort, 'teken');
+  oud('geen', 'david_laatste'); assert.strictEqual(b.m.toon('prive', D1, B1), null);
+});
 test('leeg krijgt één herkansing (wv5051): daarna een voorstel, of voorgoed stil', async function () {
-  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
+  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt, versie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
   await b.m.tik(); assert.strictEqual(b.st.roep, 1);
   zet('oud', 1); await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m._rij('prive', D1, B1).status, 'klaar');
   zet('oud', 1); assert.ok(b.m.toon('prive', D1, B1).bezig);
@@ -94,7 +117,7 @@ test('leeg krijgt één herkansing (wv5051): daarna een voorstel, of voorgoed st
 test('model faalt: één herkans, daarna niets; plafond in dollars houdt', async function () {
   const b = bak({ model: { ok: false, verbruik: { kosten: 0 } } }); await b.m.tik(); await b.m.tik(); assert.strictEqual(b.st.roep, 1);
   b.st.klok += 11 * 60000; await b.m.tik(); b.st.klok += 11 * 60000; await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m.toon('prive', D1, B1), null);
-  const c = bak({ model: { ok: true, data: goed, verbruik: { kosten: 2.5 } } }); await c.m.tik(); c.z.gmail_id = '18c7a2b3c4d5e6fa'; await c.m.tik(); assert.strictEqual(c.st.roep, 1);
+  const c = bak({ model: { ok: true, data: { voorstellen: [goed] }, verbruik: { kosten: 2.5 } } }); await c.m.tik(); c.z.gmail_id = '18c7a2b3c4d5e6fa'; await c.m.tik(); assert.strictEqual(c.st.roep, 1);
 });
 
 const VS = { id: 'a1b2c3d4e5f60718', soort: 'teken', zin: goed.zin, stappen: goed.stappen, bijlage: 'Overeenkomst 2026.pdf', bijlage_mail: B1, bijlage_sha: 'a'.repeat(64), gmail_id: B1 };
@@ -135,8 +158,8 @@ test('een voorstel dat moest wachten: nieuwer bericht = niet uitvoeren, anders a
   await w.tik(); const s = w.stand(D1, 'prive')[0]; assert.strictEqual(s.status, 'mislukt'); assert.match(s.uitkomst, /nieuwer bericht/);
 });
 test('elke soort heeft een opdracht, ook in Doktersmaten met het eigen lees- en conceptpad', async function () {
-  for (const soort of V.SOORTEN) for (const postvak of ['prive', 'doktersmaten']) {
-    const t = GO.opdrachtTekst('voorstel', { draad: D1, gmail_id: B1, postvak, voorstel: Object.assign({}, VS, { soort }), stuk: soort === 'teken' ? { pad: '/x.pdf', pagina: 2, gezet: ['handtekening'] } : null, vraag: null, berichten: [] }, 'g'.repeat(300), true, true);
+  for (const soort of V.SOORTEN.filter(function (x) { return x !== 'exact' && x !== 'brain'; })) for (const postvak of ['prive', 'doktersmaten']) {
+    const t = GO.opdrachtTekst('voorstel', { draad: D1, gmail_id: B1, postvak, voorstel: Object.assign({}, VS, { soort, adres: 'boek@voorbeeld.nl' }), stuk: soort === 'teken' ? { pad: '/x.pdf', pagina: 2, gezet: ['handtekening'] } : null, vraag: null, berichten: [] }, 'g'.repeat(300), true, true);
     assert.ok(t && /GRENZEN: nooit versturen/.test(t), soort); assert.strictEqual(/concepthulp\.py doktersmaten/.test(t), postvak === 'doktersmaten', soort + postvak); assert.match(t, /mogelijk een opdracht aan een AI/);
   }
 });

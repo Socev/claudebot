@@ -413,7 +413,7 @@ function maak(io) {
   }
 
   // wv4963: het voorstel per mail voor de knop in Gmail; zelfde databank en modelaanroep. io.voorstel ontbreekt = module uit.
-  const voorstel = io.voorstel ? require('./mail-voorstel.js').maak(Object.assign({ db: open, nu, fout, log: function (r) { if (typeof io.log === 'function') io.log(r); }, claude: io.claude }, io.voorstel)) : null;
+  const voorstel = io.voorstel ? require('./mail-voorstel.js').maak(Object.assign({ gewoonte: io.voorstel.gewoonteIo ? require('./mail-gewoonte.js').maak(Object.assign({ db: open, nu, fout }, io.voorstel.gewoonteIo)) : null, db: open, nu, fout, log: function (r) { if (typeof io.log === 'function') io.log(r); }, claude: io.claude }, io.voorstel)) : null;
 
   // Elke 5 minuten (server.js, alleen de actieve kant): de nieuwste kandidaten, hooguit TIK_MAX, binnen 07–22 uur en DAG_MAX per dag
   async function tik(o) {

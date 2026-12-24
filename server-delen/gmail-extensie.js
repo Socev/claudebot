@@ -2,7 +2,7 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
@@ -84,18 +84,7 @@ const gmailLijst = (function () {
   try {
     if (!gmailOpdracht || !gmailVoorstelIo || !fs.existsSync(path.join(__dirname, 'gmail-lijst.js'))) return null;
     const M = require(path.join(__dirname, 'gmail-lijst.js')), account = function (pv) { return pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}; };
-    const zoek = async function (pv, q) {
-      const uit = new Map(); let voor = '';
-      for (let i = 0; i < 5; i++) {   // het luik geeft er hooguit 25 of 50 tegelijk (Codex ZOU 1): dan verder vanaf de oudste
-        const j = await appAgendaApi(Object.assign({ actie: 'mail_zoeken', query: q + voor, max: 50 }, account(pv)), { timeoutMs: 40000 });
-        if (!j || !Array.isArray(j.mails) || j.fout) throw new Error('lees-luik: zoeken mislukt');   // een halve lijst is geen lijst
-        const n = uit.size; for (const m of j.mails) uit.set(String(m.id), m);
-        const t = Math.min.apply(null, j.mails.map(function (m) { return Date.parse(m.datum || '') || Infinity; }));
-        if (j.mails.length < 25 || uit.size === n || !Number.isFinite(t)) break;
-        voor = ' before:' + (Math.floor(t / 1000) + 1);
-      }
-      return Array.from(uit.values());
-    };
+    const zoek = gmailZoekAlles;
     let reg = { m: null, tijd: -1 };
     return M.maak({ fout: logError,
       zaken: function () {
@@ -132,6 +121,22 @@ const gmailLijst = (function () {
       } });
   } catch (e) { logError('gmail-lijst', e); return null; }
 })();
+// ── wv5078 (het Socev-lint, stap 4): Naar boekhouder in Doktersmaten (gmail-boekhouder.js). Leest de mail en de bijlagen via het lees-luik; het concept gaat over dezelfde pod-route als concepthulp.py
+// (mailconceptDoktersmaten: registerrij, één concept per gesprek, conceptregister). Het adres komt uit de instellingen van Facturen.
+const gmailBoekhouder = (function () {
+  try {
+    if (!gmailOpdracht || !gmailEntiteiten || !mailman || typeof mailman.postvakBerichten !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-boekhouder.js'))) return null;
+    const dm = { account: 'doktersmaten' };
+    return require(path.join(__dirname, 'gmail-boekhouder.js')).maak({ db: gmailOpdracht._db, fout: logError, entiteiten: gmailEntiteiten,
+      log: function (draad) { return mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }); },
+      lijst: async function (id) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id }, dm)), l = r && r.json && r.json.bijlagen; if (!Array.isArray(l)) throw new Error('lees-luik: geen bijlagenlijst'); return l.filter(function (b) { return b && !b.inline; }).map(function (b) { return b.naam; }); },
+      haal: async function (id, naam) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id, naam: naam }, dm)); return r && r.bytes || null; },
+      mail: async function (id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, dm), { timeoutMs: 30000 }); if (!m || String(m.id || '') !== id) throw new Error('lees-luik gaf de mail niet'); return { van: m.van, datum: m.datum_lokaal || m.datum, onderwerp: m.onderwerp, tekst: m.tekst || '' }; },
+      ging: function (draad, na) { const v = mailVoorwerk && mailVoorwerk.voorstel; return v && typeof v.ging === 'function' ? v.ging('doktersmaten', draad, na) : null; },
+      concept: function (d, draad) { return mailconceptDoktersmaten(d, draad); },
+      conceptNog: function (draad, na) { return gmailLijst ? gmailLijst.conceptNog('doktersmaten', draad, na) : null; } });
+  } catch (e) { logError('gmail-boekhouder', e); return null; }
+})();
 // ── wv5071 (het Socev-lint, stap 3): wat Socev met een mail deed (gmail-deed.js). Alleen lezen uit de logboeken die er al zijn; MailMan en Intake elk met een eigen leesverbinding.
 const gmailDeed = (function () {
   try {
@@ -158,6 +163,7 @@ const gmailDeed = (function () {
         if (naam === 'opdracht') return gmailOpdracht._db();
         const f = naam === 'facturen' ? facturenOpen() : null; return f && f.db || null;
       },
+      boekhouder: function () { return gmailBoekhouder ? gmailBoekhouder.adres() : null; },
       ochtend: function () { return new Set(ochtend().map(function (r) { return r.status === 'klaar' && r.concept_id; }).filter(Boolean)); },
       naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
       conceptNog: function (pv, draad, na) { return gmailLijst ? gmailLijst.conceptNog(pv, draad, na) : null; } });
@@ -205,6 +211,7 @@ const gmailExt = (function () {
         naarTerug: function (d) { return mailman && typeof mailman.mailNaarTerug === 'function' ? mailman.mailNaarTerug(d) : { status: 404, j: { ok: false, fout: 'terugdraaien zit niet in deze versie van de pod' } }; },
         naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
         lijst: gmailLijst,
+        boekhouder: gmailBoekhouder,
         deed: gmailDeed,
         wacht: gmailLintwacht,
         vak: gmailVak,

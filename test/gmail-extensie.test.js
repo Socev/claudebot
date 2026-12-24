@@ -270,6 +270,23 @@ test('gelijktijdig (Codex ronde 2 ZOU 1): een tik terwijl de start van een knop 
   assert.strictEqual(starts.length, 2);
 });
 
+test('wv5078: wat al een vaste knop heeft wordt een tip (die knop krijgt kleur), de rest komt ernaast; onder 60 geen kleur; het boekhoudersadres komt van de pod', async function () {
+  const o = opzet(), paar = await sleutelpaar(), st = { l: [], bh: { stand: 'kan', n: 1 }, naar: {}, gedrukt: 0, adres: 'boek@kantoor.example', knop: [] };
+  const v = function (n, soort, zeker) { return { id: String(n).repeat(16), soort, zin: 'Zin ' + soort, knop: 'Knop ' + soort, zeker: zeker == null ? 90 : zeker, stappen: [], bijlage: null }; };
+  const kern = GE.maak({ dir: fs.mkdtempSync(path.join(tmp, 'tip-')), prive: PRIVE, io: { sleutel: sleutelDeel.appSleutelLees, check: sleutelDeel.appBindingCheck, gelijk: function (a, b) { return a === b; }, beschrijf: function () { return 'x'; }, laag: function () { return null; }, laatste: function () { return BERICHT; }, conceptOpen: function () { return new Set(); },
+    naarStand: function () { return st.naar; }, knop: async function (x) { st.knop.push(x); return { status: 200, j: { ok: true } }; }, stand: function () { return st.st || []; }, voorstel: { toon: function () { return st.l && { lijst: st.l, gewoonte: 'Eerder bij deze afzender (4 mails): 4 keer naar de boekhouder.' }; }, vind: function (pv, d, id) { return Object.assign({ gmail_id: BERICHT }, st.l.find(function (y) { return y.id === id; })); }, vers: async function () { return { ok: true }; } },
+    boekhouder: { stand: function () { return st.bh; }, druk: function (d) { st.gedrukt++; st.draad = d; return { status: 200, j: { ok: true }, _klaar: Promise.resolve() }; }, adres: function () { return st.adres; } } } });
+  const x = { ext: kern }, id = await koppel(x, paar), DM = GE.DOKTERSMATEN, kijk = async function (account) { return (await roep(x, paar, 'draad', { ext: id, account, draad: DRAAD })).j; };
+  st.l = [v(1, 'boekhouder'), v(2, 'antwoord', 80)]; let j = await kijk(DM); assert.strictEqual(j.tip.knop, 'boekhouder'); assert.match(j.tip.waarom, /4 keer naar de boekhouder/); assert.deepStrictEqual(j.voorstellen.map(function (y) { return [y.soort, y.zwak]; }), [['antwoord', true]]); assert.strictEqual(j.voorstel.soort, 'antwoord', 'voor een extensie van voor 0.9'); assert.strictEqual(j.boekhouder.stand, 'kan');
+  st.bh = { stand: 'weg', op: 'x' }; j = await kijk(DM); assert.strictEqual(j.tip, null); st.bh = { leest: true }; j = await kijk(DM); assert.strictEqual(j.boekhouder, null); assert.strictEqual(j.feiten_bezig, true); st.bh = { stand: 'kan', n: 1 };
+  st.l = [v(1, 'boekhouder', 45)]; assert.strictEqual((await kijk(DM)).tip, null, 'onder 60 geen kleur'); st.l = [v(1, 'antwoord', 59), v(2, 'taak')]; assert.deepStrictEqual((await kijk(PRIVE)).voorstellen.map(function (y) { return y.zwak; }), [true, true]);
+  st.l = [v(1, 'brain')]; assert.strictEqual((await kijk(PRIVE)).tip.knop, 'brain'); st.naar = { brain: 'in' }; j = await kijk(PRIVE); assert.strictEqual(j.tip, null); assert.strictEqual(j.voorstel, null); st.naar = {};
+  st.l = [v(1, 'facturen')]; assert.strictEqual((await kijk(PRIVE)).tip.knop, 'facturen'); assert.strictEqual((await kijk(PRIVE)).boekhouder, null);
+  st.l = [v(1, 'boekhouder')]; assert.strictEqual((await kijk(PRIVE)).voorstellen[0].soort, 'boekhouder'); const d = await roep(x, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'voorstel', voorstel: '1'.repeat(16), adres: 'boef@elders.example' }); assert.strictEqual(d.status, 200); assert.strictEqual(st.knop[0].voorstel.adres, 'boek@kantoor.example');
+  st.adres = null; assert.strictEqual((await kijk(PRIVE)).voorstellen.length, 0); assert.strictEqual((await roep(x, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'voorstel', voorstel: '1'.repeat(16) })).status, 409);
+  const b = await roep(x, paar, 'doe', { ext: id, account: DM, draad: DRAAD, knop: 'boekhouder', bericht: BERICHT }); assert.ok(b.j.ok); assert.strictEqual(st.gedrukt, 1); assert.strictEqual(st.draad, DRAAD); assert.ok(!('_klaar' in b.j)); assert.strictEqual((await roep(x, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'boekhouder' })).status, 400, 'alleen in Doktersmaten');
+  assert.ok(!JSON.stringify(await kijk(DM)).includes('kantoor.example'), 'geen adres naar de extensie');
+});
 test('wv4942: Doktersmaten is een eigen postvak: zelfde draad-id, eigen opdracht; wel Naar Brain, geen Naar Facturen; de ronde alleen daar', async function () {
   const o = opzet(), paar = await sleutelpaar(), roepen = [], naarRoep = [];
   const ronde = { ronde: function () { return { ok: true, bekend: true, lijst: [], overig: [], weg: [], verzonden: [], versturen: { aan: false } }; }, aantal: function () { return 3; },
@@ -283,7 +300,7 @@ test('wv4942: Doktersmaten is een eigen postvak: zelfde draad-id, eigen opdracht
   const x = { ext: kern }, id = await koppel(x, paar), DM = GE.DOKTERSMATEN;
   const d = await roep(x, paar, 'draad', { ext: id, account: DM, draad: DRAAD });
   assert.strictEqual(d.j.postvak, 'doktersmaten'); assert.strictEqual(d.j.socev, null, 'geen regel van een privé-draad met hetzelfde id'); assert.strictEqual(d.j.concept, false);
-  assert.deepStrictEqual(d.j.knoppen, ['antwoord', 'zoekuit', 'todo', 'brain', 'vraag', 'voorstel']); assert.strictEqual(d.j.geen_document, true); assert.strictEqual(d.j.exact.aantal, 3);
+  assert.deepStrictEqual(d.j.knoppen, ['antwoord', 'zoekuit', 'todo', 'brain', 'vraag', 'voorstel', 'boekhouder']); assert.strictEqual(d.j.geen_document, true); assert.strictEqual(d.j.exact.aantal, 3);
   const p = await roep(x, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD });
   assert.strictEqual(p.j.postvak, 'prive'); assert.ok(p.j.socev); assert.strictEqual(p.j.exact, null); assert.strictEqual(p.j.geen_document, false);
   await roep(x, paar, 'doe', { ext: id, account: DM, draad: DRAAD, knop: 'todo' });
