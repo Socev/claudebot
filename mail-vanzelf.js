@@ -48,6 +48,8 @@ const REGELS = [
   { id: 'pot-sloel', groep: 'versturen', wat: 'SLOEL-nota\'s op de datum die jij koos', postvak: 'Privé', rij: 'pot-sloel-notas', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.pot(); } },
   { id: 'huur', groep: 'versturen', wat: 'De maandelijkse huurfactuur aan RondOm, vanaf januari 2027', postvak: 'Privé', rij: 'huurfactuur-rondom-2027', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.fac("SELECT count(*) n FROM huur_verzending WHERE status = 'verstuurd' AND verzonden_op >= ?"); } },
 
+  { id: 'verlof-a4', groep: 'versturen', wat: 'Het verlofoverzicht van Tolgaarde op één A4 naar Cynthia, elke 1e van de maand vanaf januari 2027', postvak: 'Privé', rij: 'verlof-a4-cynthia', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.verlof(); } },
+
   { id: 'dm-exact', groep: 'knop', wat: 'Naar Exact: de factuur gaat na 10 minuten naar de boekhouding van de maatschap', postvak: 'Doktersmaten', rij: 'doktersmaten-ronde', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.ronde("SELECT count(*) n FROM verzending WHERE status = 'verstuurd' AND klaar >= ?"); } },
   { id: 'dm-labels', groep: 'knop', wat: 'Factuurlabels omzetten, en betaalde mail uit de inbox', postvak: 'Doktersmaten', rij: 'doktersmaten-ronde', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.ronde("SELECT count(*) n FROM handeling WHERE status = 'gezet' AND gemaakt >= ?"); } },
   { id: 'inkoop-knop', groep: 'knop', wat: 'Bevestig en verstuur in Facturen', postvak: 'Privé', rij: 'inkoop-direct-knop', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.fac("SELECT count(*) n FROM opdracht WHERE status = 'gelukt' AND modus = 'versturen' AND direct_knop = 1 AND bijgewerkt_op >= ?"); } },
@@ -125,6 +127,7 @@ function maak(io) {
       conceptregister: async function (soort) { return (await io.conceptregister()).filter(function (r) { return r && r.soort === soort && String(r.aangemaakt || '') >= sinds; }).length; },
       ochtend: async function () { return (await io.ochtendlog()).filter(function (r) { return r && r.status === 'klaar' && r.concept_id && Date.parse(r.tijd) >= Date.parse(sinds); }).length; },
       verwerkt: async function (account) { return een(await io.databank("select count(distinct thread_id) as n from secondbrain.mail_verwerkt where account = '" + (account === 'david' ? 'david' : 'groenhouten') + "' and verwerkt_op > now() - interval '" + DAGEN + " days'")); },
+      verlof: async function () { return een(await io.verlof("SELECT count(*) n FROM meta WHERE sleutel LIKE 'a4-mail:%' AND json_extract(waarde, '$.status') = 'verstuurd' AND json_extract(waarde, '$.verzonden_op') >= ?", [sinds])); },
       pot: async function () { return een(await io.pot("select count(*) as n from nota_verzending where status = 'auto_verstuurd' and verzonden_op >= ?", [sinds])); },
       volgt: async function () { const j = await io.volgt(); return j && j.ok === true && Array.isArray(j.draden) ? j.draden.length : NaN; },
     };

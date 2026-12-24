@@ -15,6 +15,7 @@ const basis = function (o) {
       "('gmail:david','c','besluit','[]','" + vers + "','overgeslagen'),('gmail:david','d','besluit','[]','" + oud + "','ok'),('gmail:groenhouten','e','besluit','[]','" + vers + "','ok');"),
     opdracht: db("CREATE TABLE opdracht (soort, status, klaar, gezien); INSERT INTO opdracht VALUES ('kring','concept','" + vers + "','" + vers + "'),('kring','klaar','" + vers + "','" + vers + "'),('antwoord','concept','" + vers + "','" + vers + "');"),
     ronde: db("CREATE TABLE verzending (status, klaar); CREATE TABLE handeling (status, gemaakt); INSERT INTO verzending VALUES ('verstuurd','" + vers + "'),('teruggedraaid','" + vers + "');"),
+    verlof: db("CREATE TABLE meta (sleutel, waarde); INSERT INTO meta VALUES ('stand','{}'),('a4-mail:2026-12','{\"status\":\"verstuurd\",\"verzonden_op\":\"" + vers + "\"}'),('a4-mail:2026-11','{\"status\":\"verstuurd\",\"verzonden_op\":\"" + oud + "\"}'),('a4-mail:2026-10','{\"status\":\"concept\"}');"),
     concepten: db("CREATE TABLE vervang (status, auto, klaar_op, gezet); INSERT INTO vervang VALUES ('vervangen',1,'" + vers + "','" + vers + "'),('vervangen',0,'" + vers + "','" + vers + "');"),
     facturen: function () { throw new Error('dicht'); },
     kring: function () { return { aan: true }; }, sluit: function () { return { dagen: { '2026-12-20': { tel: { prullenbak_filter: 3 } }, '2026-11-01': { tel: { prullenbak_filter: 9 } } } }; },
@@ -36,6 +37,7 @@ test('telt per mail één keer, alleen gelukt en binnen 14 dagen; elke regel los
   assert.equal(regel(j, 'ochtend').n, 1);
   assert.equal(regel(j, 'brain-prive').n, 7);
   assert.equal(regel(j, 'volgt').n, 2);
+  assert.equal(regel(j, 'verlof-a4').n, 1);
   assert.equal(regel(j, 'nogbetalen').n, null, 'databank dicht = niet te tellen, geen nul');
   assert.equal(j.filters, 3);
 });

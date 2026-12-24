@@ -494,7 +494,8 @@ function handCao(db, d, nu) {
 
 // ── A4 ──
 const MAAND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
-function a4Data(db, dag, vandaag) {   // stand per dag (de 1e van de maand); mutaties van de maand ervoor
+const TERUG_ZIN = /^(?:gewijzigd in Nmbrs|staat niet meer in Nmbrs|verbeterd door David|weggehaald door David|dubbel met Nmbrs \(regel \d+\)|deels in Nmbrs: [\d t/m,-]+)$/;   // wv5035: het blad gaat vanzelf naar Cynthia, dus alleen vaste redenen; Davids eigen A4 (knop) houdt de volledige toelichting
+function a4Data(db, dag, vandaag, vanzelf) {   // stand per dag (de 1e van de maand); mutaties van de maand ervoor
   const jaar = jaarVan(dag), s = scherm(db, jaar, dag, vandaag), stand = metaLees(db, 'stand', null);
   if (s.leeg) throw new Fout(409, 'er is nog geen stand uit Nmbrs');
   const vm = plus(dag.slice(0, 8) + '01', -1).slice(0, 7), inM = (d) => d.slice(0, 7) === vm, mut = [], komend = [];
@@ -510,7 +511,7 @@ function a4Data(db, dag, vandaag) {   // stand per dag (de 1e van de maand); mut
       if (r.wat === 'recht' && inM(r.gemaakt_op) && /^recht aangepast/.test(r.zin || '')) mut.push({ naam: p.naam, van: r.gemaakt_op.slice(0, 10), tot: r.gemaakt_op.slice(0, 10), uren: r.uren, tekst: 'recht ' + SOORT_NAAM[r.soort] + ' aangepast' });
     });
     // tegenregels van iets dat vóór deze maand al in het grootboek stond
-    rs.forEach((r) => { if (!r.tegen || !inM(r.gemaakt_op)) return; const o = rs.find((x) => x.id === r.tegen); if (o && o.gemaakt_op.slice(0, 7) < vm) mut.push({ naam: p.naam, van: r.van, tot: r.tot, uren: r.uren, tekst: 'teruggedraaid (' + (r.zin || 'verbeterd') + ')' }); });
+    rs.forEach((r) => { if (!r.tegen || !inM(r.gemaakt_op)) return; const o = rs.find((x) => x.id === r.tegen); if (o && o.gemaakt_op.slice(0, 7) < vm) mut.push({ naam: p.naam, van: r.van, tot: r.tot, uren: r.uren, tekst: 'teruggedraaid (' + (vanzelf && !TERUG_ZIN.test(r.zin || '') ? 'verbeterd' : r.zin || 'verbeterd') + ')' }); });
     periodes(rs, p, ['goedgekeurd'], (d) => d >= dag).forEach((x) => komend.push({ naam: p.naam, van: x.van, tot: x.tot, uren: x.uren, tekst: (VRIJ.includes(x.soorten[0]) || !VAKANTIE.includes(x.soorten[0]) ? kort(x.soorten) : '') }));
   });
   mut.sort((a, b) => a.naam.localeCompare(b.naam, 'nl') || (a.van < b.van ? -1 : 1));
@@ -554,13 +555,15 @@ function a4Html(g, niveau) {
 const pdfPaginas = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length;
 // maakPdf(html) → Buffer. Kleiner en daarna samenvatten tot het één blad is.
 async function a4(g, maakPdf) {
+  let laatste = null;
   for (let i = 0; i < NIVEAUS.length; i++) {
     const buf = await maakPdf(a4Html(g, i));
     const n = pdfPaginas(buf);
     if (n === 1) return { buf, niveau: i };
     if (!n) throw new Fout(500, 'de pdf is niet te lezen');
+    laatste = { buf, vellen: n };
   }
-  throw new Fout(500, 'het overzicht past niet op één A4');
+  throw Object.assign(new Fout(500, 'het overzicht past niet op één A4'), laatste);   // wv5035: buf en vellen mee, voor het concept aan Cynthia
 }
 
 module.exports = { START, SALDO, VAKANTIE, VRIJ, SOORTEN, SOORT_NAAM, CAO, Fout, open, ronde, scherm, detail, handRegel, handStatus, handCao, a4Data, a4Html, a4, pdfPaginas, NIVEAUS,

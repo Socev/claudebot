@@ -39,6 +39,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'manager',              // wv895: rapport van een manager-ronde op afroep (machinekamer; soort antwoord als David of Socev hem startte)
   'facturen-boekstuk',    // wv2316: boekstuk Google Home naar André (verstuurd = archief; concept of vraag = dag)
   'facturen-huur',        // wv4466: huurfactuur RondOm 2027 (gestuurd = archief; concept of vraag = dag)
+  'verlof-a4',            // wv5035: verlofoverzicht naar Cynthia ging niet vanzelf (concept of onzeker); hoofdkanaal, soort dag
   'aankomst',             // wv4207 (3C199): kaart bij aankomst op de praktijk (wat daar vandaag speelt, wie er werkt); hoofdkanaal, soort dag
   'weer-avond',           // wv2605: avondseintje bij vroeg vertrek (gladheid/storm/onweer/KNMI 05:00–08:00 morgen); hoofdkanaal, soort dag
   'nieuwsbrief',          // wv2190: wekelijkse bloemlezing uit de nieuwsbrieven (za 09:15, AI - Nieuwsbrief-bloemlezing); hoofdkanaal, soort dag

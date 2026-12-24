@@ -69,6 +69,14 @@
 // 17. VERSTUREN_HUUR: schakelaar (false = 409). Naar RondOm alleen op een werkdag tussen 09:00 en 12:00 (zelfde venster als pot), hooguit
 //     HUUR_PER_DAG per Amsterdamse dag en HUUR_PER_30D per 30 dagen; naar de testalias elke dag 07:00–23:00, hooguit PROEF_PER_DAG per dag
 //     (eigen teller). Telt niet in het gedeelde pot-plafond (Tel verstuurd).
+//
+// Bron verlof (wv5035, David Ja 24-12-2026 11:10 met verse vingerafdruk, vraag-id 664c3f40; registerrij verlof-a4-cynthia): het
+// verlofoverzicht van Tolgaarde op één A4, elke 1e van de maand naar Cynthia.
+// 18. Zelfde eigen verzendgeheim als bron pot (geen nieuw geheim); alleen modus versturen. AAN_VERLOF: precies dat ene adres. Geen cc, bcc,
+//     draad, antwoordadres of token; afzender alleen POT_VAN. ref = VERLOF + JJJJMM van nu (Amsterdam), vanaf 202701; onderwerp precies
+//     "Verlofoverzicht Tolgaarde per 1 <maand> <jaar>"; bericht ≤ 1500; precies één PDF ≤ 1 MB van precies één bladzijde.
+// 19. VERSTUREN_VERLOF: schakelaar (false = 409). Alleen op de 1e van de maand, 07:00–23:00 Amsterdam, één keer per maand (elke geslaagde
+//     toets telt). Telt mee in het gedeelde pot-plafond (Tel verstuurd ongewijzigd).
 // Haalt nooit iets op. Fout → { toets: { fout, code, status } } zonder binaire data; de workflow antwoordt dan met die status.
 // De pod vergelijkt vóór elke batch de sha256 van déze code met de waarde in zijn image (Fable #10): wie hier iets wijzigt, zet de
 // automatische verzending stil tot het image mee is gewijzigd.
@@ -106,6 +114,9 @@ const AAN_HUUR = ['facturen-pcr@rondompodotherapeuten.nl', 'd.schaap+facturentes
 const CC_HUUR = ['453248tt@verkoop.exactonline.nl'];   // wv4466: verkoopadres van Tolgaarde in Exact (alleen bij RondOm)
 const VERSTUREN_HUUR = true;
 const HUUR_PER_DAG = 1, HUUR_PER_30D = 2;
+const AAN_VERLOF = ['praktijkmanager@huisartsentolgaarde.nl'];   // wv5035: alleen Cynthia
+const VERSTUREN_VERLOF = true;
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 const VERSTUREN_NB_HERINNERING = true;   // wv3455
 const NB_HERINNERING_PER_DAG = 5;   // registerrij nogbetalen-herinnering: hooguit 5 per dag
 
@@ -158,12 +169,12 @@ const onderwerp = String(body.onderwerp ?? '');
 let aan = String(body.aan ?? '').trim().toLowerCase(), cc = '', van = '', ref = '', token = '';
 if (!['concept', 'versturen'].includes(modus)) zet('modus is concept of versturen', 'modus', 400);
 // 5. geheimen: versturen alleen met het eigen geheim; het eigen geheim alleen voor versturen (pot, boekstuk, sepa, facturen, facturen_proef)
-const eigen = bron === 'pot' || bron === 'boekstuk' || bron === 'sepa' || bron === 'huur';   // wv4466: huur
+const eigen = bron === 'pot' || bron === 'boekstuk' || bron === 'sepa' || bron === 'huur' || bron === 'verlof';   // wv4466: huur; wv5035: verlof
 const nb = bron === 'nogbetalen' || bron === 'nogbetalen_proef' || bron === 'nogbetalen_herinnering';   // wv3369, wv3455
 const nh = bron === 'nogbetalen_herinnering' || (bron === 'nogbetalen_proef' && /^NH/.test(String(body.ref ?? '')));   // wv3455: herinnering
 const direct = (bron === 'facturen' || bron === 'facturen_proef') && modus === 'versturen';   // wv2480
 if (modus === 'versturen' && !versturenGeheim) zet('versturen kan alleen met het eigen verzendgeheim', 'secret', 401);
-if (versturenGeheim && !((eigen || direct || nb) && modus === 'versturen')) zet('dit geheim opent alleen versturen voor bron pot, boekstuk, sepa, huur, facturen, facturen_proef, nogbetalen, nogbetalen_proef en nogbetalen_herinnering', 'secret', 403);
+if (versturenGeheim && !((eigen || direct || nb) && modus === 'versturen')) zet('dit geheim opent alleen versturen voor bron pot, boekstuk, sepa, huur, verlof, facturen, facturen_proef, nogbetalen, nogbetalen_proef en nogbetalen_herinnering', 'secret', 403);
 
 if (bron === 'pot') {
   if (modus !== 'versturen') zet('bron pot kent alleen versturen', 'modus', 400);
@@ -221,6 +232,24 @@ if (bron === 'pot') {
   if (body.bijlagen !== undefined && body.bijlagen !== '') zet('bijlagen alleen als bestanden (multipart)', 'bijlagen', 400);
   if (bestanden.length !== 1) zet('precies één PDF', 'bijlagen', 400);
   aan = lijst.join(', '); cc = proefHuur ? '' : ccLijst.join(', ');
+} else if (bron === 'verlof') {
+  if (modus !== 'versturen') zet('bron verlof kent alleen versturen', 'modus', 400);
+  if (!versturenGeheim) zet('versturen kan alleen met het eigen verzendgeheim', 'secret', 401);
+  const lijst = adressen(body.aan), d = dagAms(nu), maand = d.slice(0, 4) + d.slice(5, 7);
+  if (lijst.length !== 1) zet('precies één adres in aan', 'aan', 400);
+  if (lijst.some((a) => !AAN_VERLOF.includes(a))) zet('adres staat niet op de witte lijst van de verzender (verlof)', 'witte_lijst', 403);
+  if (!VERSTUREN_VERLOF) zet('versturen staat uit voor bron verlof', 'versturen_uit', 409);
+  if (d.slice(8) !== '01' || maand < '202701' || !vensterSepa(nu)) zet('bron verlof verstuurt alleen op de 1e van de maand tussen 07:00 en 23:00, vanaf 2027', 'buiten_venster', 409);
+  for (const k of ['cc', 'bcc', 'thread_id', 'antwoord_aan', 'token']) if (body[k] !== undefined && body[k] !== '') zet('veld ' + k + ' is hier niet toegestaan', 'veld', 400);
+  van = String(body.van ?? '');
+  if (!POT_VAN.includes(van)) zet('afzender niet toegestaan', 'van', 400);
+  ref = String(body.ref ?? '');
+  if (ref !== 'VERLOF' + maand) zet('ref hoort bij deze maand', 'ref', 400);
+  if (onderwerp !== 'Verlofoverzicht Tolgaarde per 1 ' + MAANDEN[Number(d.slice(5, 7)) - 1] + ' ' + d.slice(0, 4)) zet('onderwerp past niet bij het verlofoverzicht', 'onderwerp', 400);
+  if (typeof body.bericht !== 'string' || !body.bericht || body.bericht.length > 1500) zet('bericht ontbreekt of is te lang', 'bericht', 400);
+  if (body.bijlagen !== undefined && body.bijlagen !== '') zet('bijlagen alleen als bestanden (multipart)', 'bijlagen', 400);
+  if (bestanden.length !== 1) zet('precies één PDF', 'bijlagen', 400);
+  aan = lijst.join(', ');
 } else if (bron === 'sepa') {
   if (modus !== 'versturen') zet('bron sepa kent alleen versturen', 'modus', 400);
   if (!versturenGeheim) zet('versturen kan alleen met het eigen verzendgeheim', 'secret', 401);
@@ -287,12 +316,13 @@ for (let i = 0; !fout && i < bestanden.length; i++) {
   const buf = await this.helpers.getBinaryDataBuffer(0, k);
   if (!buf || !buf.length) { zet(nr + ': leeg bestand', 'bijlagen', 400); break; }
   totaal += buf.length;
-  if (totaal > (bron === 'pot' ? POT_PDF_MAX : bron === 'boekstuk' ? BOEKSTUK_PDF_MAX : bron === 'huur' ? POT_PDF_MAX : bron === 'sepa' ? 2 * SEPA_MAX : nb ? NOGBETALEN_MAX : MAX_BYTES) || (bron === 'sepa' && buf.length > SEPA_MAX)) { zet('bijlagen te groot', 'bijlagen', 400); break; }
+  if (totaal > (bron === 'pot' ? POT_PDF_MAX : bron === 'boekstuk' ? BOEKSTUK_PDF_MAX : bron === 'huur' || bron === 'verlof' ? POT_PDF_MAX : bron === 'sepa' ? 2 * SEPA_MAX : nb ? NOGBETALEN_MAX : MAX_BYTES) || (bron === 'sepa' && buf.length > SEPA_MAX)) { zet('bijlagen te groot', 'bijlagen', 400); break; }
   if (bron === 'sepa' && ext === 'xml') {
     const kop = buf.slice(0, 4096).toString('utf8');
     if (kop.indexOf('<?xml') !== 0 || kop.indexOf('pain.001') < 0 || kop.indexOf('<MsgId>' + ref + '</MsgId>') < 0) { zet(nr + ': geen SEPA-batch met dit kenmerk', 'bijlagen', 400); break; }
   }
   if (ext === 'pdf' && !(buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46)) { zet(nr + ': inhoud past niet bij .pdf', 'bijlagen', 400); break; }
+  if (bron === 'verlof' && (buf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length !== 1) { zet(nr + ': het verlofoverzicht is niet precies één bladzijde', 'bijlagen', 400); break; }
   if (namen.has(naam.toLowerCase())) { const stam = naam.slice(0, p); let n = 2; while (namen.has((stam + ' (' + n + ').' + ext).toLowerCase())) n++; naam = stam + ' (' + n + ').' + ext; }
   namen.add(naam.toLowerCase());
   binary['bijlage_' + i] = { ...item.binary[k], mimeType: TYPES[ext], fileName: naam, fileExtension: ext };
@@ -332,6 +362,9 @@ if (!fout && huurProef) sd.huurproef.push(nu);
 if (!fout && eigen && bron !== 'huur' && sd.pot.length >= POT_PER_DAG) zet('plafond van ' + POT_PER_DAG + ' verstuurde nota\'s per 24 uur bereikt', 'plafond', 429);
 if (!fout && bron === 'boekstuk' && sd.boekstuk.length >= BOEKSTUK_PER_30D) zet('plafond van ' + BOEKSTUK_PER_30D + ' boekstukken per 30 dagen bereikt', 'plafond', 429);
 if (!fout && bron === 'boekstuk') sd.boekstuk.push(nu);
+sd.verlof = (Array.isArray(sd.verlof) ? sd.verlof : []).filter((t) => nu - t < 40 * 86400000);   // wv5035: één per Amsterdamse maand
+if (!fout && bron === 'verlof' && sd.verlof.some((t) => dagAms(t).slice(0, 7) === vandaag.slice(0, 7))) zet('het verlofoverzicht van deze maand is al aangeboden', 'plafond', 429);
+if (!fout && bron === 'verlof') sd.verlof.push(nu);
 if (!fout && bron === 'sepa' && sd.sepa.length >= SEPA_PER_DAG) zet('plafond van ' + SEPA_PER_DAG + ' SEPA-batches per 24 uur bereikt', 'plafond', 429);
 if (!fout && bron === 'sepa') sd.sepa.push(nu);
 

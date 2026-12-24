@@ -4,7 +4,7 @@
   "opmerking": "wv5027 (David 23-12-2026, Broedstoof idee 50): OVIS Verlof. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
   "code_apps": {
     "groep": "app",
-    "wat": "Verlofuren van de medewerkers van Tolgaarde: recht uit cao en rooster, opnames uit Nmbrs, verzoeken uit berichten en het artsenrooster, saldo als som van een grootboek, en één A4 per maand",
+    "wat": "Verlofuren van de medewerkers van Tolgaarde: recht uit cao en rooster, opnames uit Nmbrs, verzoeken uit berichten en het artsenrooster, saldo als som van een grootboek, en één A4 per maand, elke 1e vanzelf naar Cynthia",
     "waar": "app › Apps (tab verlof); data pod `/opt/data/verlof` (verlof.sqlite, personen.json)",
     "adressen": [],
     "inlog": false,
@@ -14,23 +14,27 @@
     ],
     "pages": [],
     "workers": [],
-    "code": "`verlof.js`, `verlof-berichten.js`, `server-delen/verlof.js`",
+    "code": "`verlof.js`, `verlof-berichten.js`, `verlof-mail.js`, `server-delen/verlof.js`",
     "voorvoegsels": [
       "verlof",
       "ovis-verlof"
     ],
-    "register": [],
+    "register": [
+      "verlof-a4-cynthia"
+    ],
     "vraagt_ja": "",
     "scherm": "verlof"
   },
   "app_ids": true,
   "release": [
     "verlof.js",
-    "verlof-berichten.js"
+    "verlof-berichten.js",
+    "verlof-mail.js"
   ],
   "uitleg_release": {
     "verlof.js": "wv5027: kern van Apps › Verlof (grootboek, recht, Nmbrs-verwerking, A4); ontbreekt hij, dan geeft /app/verlof 404 (de rest van de pod werkt).",
-    "verlof-berichten.js": "wv5034: verzoeken en goedkeuringen uit WhatsApp, Teams, mail en artsenrooster; ontbreekt hij, dan werkt Verlof gewoon door op Nmbrs en de hand."
+    "verlof-berichten.js": "wv5034: verzoeken en goedkeuringen uit WhatsApp, Teams, mail en artsenrooster; ontbreekt hij, dan werkt Verlof gewoon door op Nmbrs en de hand.",
+    "verlof-mail.js": "wv5035: elke 1e het A4 naar Cynthia (één vaste ontvanger, één keer per maand); ontbreekt hij, dan gaat er niets vanzelf."
   },
   "vj_groep": "personeel",
   "app": {

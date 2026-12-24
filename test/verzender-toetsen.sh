@@ -372,6 +372,31 @@ const een = [{ naam: 'SLOEL - 2026033 - Huisartsenpraktijk Korte Geer.pdf', byte
   toets('proef herinnering met bijlage → 400', r.json.toets.status === 400 && r.json.toets.code === 'bijlagen', r.json.toets);
   const telNh = fs.readFileSync('tools/n8n/facturen-verzender-tel-verstuurd.js', 'utf8');
   toets('Tel verstuurd telt de herinnering niet in het pot-plafond', /'nogbetalen_herinnering'(, 'huur')?\]\.includes\(t\.bron\)\) sd\.pot\.push/.test(telNh));
+  // ── wv5035: bron verlof (A4 naar Cynthia: één adres, alleen de 1e van de maand vanaf 2027, één per maand, precies één bladzijde) ──
+  const V1 = Date.parse('2027-01-01T08:00:00Z'), VL_AAN = 'praktijkmanager@huisartsentolgaarde.nl';
+  const vl = (x) => Object.assign({ secret: NIEUW, bron: 'verlof', modus: 'versturen', ref: 'VERLOF202701', aan: VL_AAN, onderwerp: 'Verlofoverzicht Tolgaarde per 1 januari 2027', bericht: 'Hoi lief,\n\nHierbij ...', van: '"David Schaap" <dokterschaap@gmail.com>' }, x);
+  const vlPdf = [{ naam: 'Verlofoverzicht Tolgaarde per 1-1-2027.pdf', bytes: Buffer.from('%PDF-1.4 /Type /Pages /Type /Page ...') }], sdV = {};
+  r = await draai(vl(), vlPdf, { nu: V1, sd: sdV });
+  toets('verlof: 1-1-2027 (feestdag) naar Cynthia → in orde, pad pot, één bijlage', r.json.toets.fout === null && r.json.toets.pad === 'pot' && r.json.toets.aantal === 1 && r.json.aan === VL_AAN && r.json.cc === '', r.json.toets);
+  r = await draai(vl(), vlPdf, { nu: V1 + 3600000, sd: sdV });
+  toets('verlof: tweede keer in dezelfde maand → 429', r.json.toets.status === 429, r.json.toets);
+  r = await draai(vl({ ref: 'VERLOF202702', onderwerp: 'Verlofoverzicht Tolgaarde per 1 februari 2027' }), vlPdf, { nu: Date.parse('2027-02-01T08:00:00Z'), sd: sdV });
+  toets('verlof: de volgende maand mag weer', r.json.toets.fout === null, r.json.toets);
+  for (const [wat, x, o, status, kode] of [
+    ['ander adres', { aan: 'iemand@anders.example' }, {}, 403, 'witte_lijst'], ['nogbetalen@', { aan: 'nogbetalen@huisartsentolgaarde.nl' }, {}, 403, 'witte_lijst'], ['twee adressen', { aan: VL_AAN + ', ' + VL_AAN }, {}, 400, 'aan'],
+    ['cc', { cc: VL_AAN }, {}, 400, 'veld'], ['bcc', { bcc: VL_AAN }, {}, 400, 'veld'], ['antwoordadres', { antwoord_aan: VL_AAN }, {}, 400, 'veld'], ['andere afzender', { van: 'x@y.example' }, {}, 400, 'van'],
+    ['oud geheim', { secret: OUD }, {}, 401, 'secret'], ['ref van een andere maand', { ref: 'VERLOF202702' }, {}, 400, 'ref'], ['ander onderwerp', { onderwerp: 'Verlofoverzicht Tolgaarde per 1 januari 2027 x' }, {}, 400, 'onderwerp'],
+    ['bericht te lang', { bericht: 'x'.repeat(1501) }, {}, 400, 'bericht'], ['de 2e van de maand', {}, { nu: V1 + 86400000 }, 409, 'buiten_venster'], ['06:00', {}, { nu: V1 - 3 * 3600000 }, 409, 'buiten_venster'],
+    ['1-12-2026', { ref: 'VERLOF202612', onderwerp: 'Verlofoverzicht Tolgaarde per 1 december 2026' }, { nu: Date.parse('2026-12-01T08:00:00Z') }, 409, 'buiten_venster'],
+    ['schakelaar uit', {}, { code: code.replace('const VERSTUREN_VERLOF = true;', 'const VERSTUREN_VERLOF = false;') }, 409, 'versturen_uit']]) {
+    r = await draai(vl(x), vlPdf, Object.assign({ nu: V1 }, o));
+    toets('verlof: ' + wat + ' → ' + status, r.json.toets.status === status && r.json.toets.code === kode && !r.binary, r.json.toets);
+  }
+  for (const [wat, b] of [['twee bladzijden', [{ naam: 'v.pdf', bytes: Buffer.from('%PDF-1.4 /Type /Page /Type /Page') }]], ['niet te tellen', [{ naam: 'v.pdf', bytes: PDF }]], ['geen PDF', [{ naam: 'v.xml', bytes: Buffer.from('<a/>') }]], ['twee bestanden', vlPdf.concat(vlPdf)], ['geen bestand', []]]) {
+    r = await draai(vl(), b, { nu: V1 }); toets('verlof: ' + wat + ' → 400', r.json.toets.status === 400 && r.json.toets.code === 'bijlagen' && !r.binary, r.json.toets);
+  }
+  r = await draai(vl({ modus: 'concept', secret: OUD }), vlPdf, { nu: V1 });
+  toets('verlof als concept → geweigerd', r.json.toets.fout !== null && r.json.toets.pad !== 'pot', r.json.toets);
   // ── wv4466: bron huur (aan RondOm met precies Exact in cc; proef naar de testalias zonder cc; plafond 1/dag en 2/30 d; venster) ──
   const HU_AAN = 'facturen-pcr@rondompodotherapeuten.nl', HU_CC = '453248tt@verkoop.exactonline.nl', HU_TEST = 'd.schaap+facturentest@gmail.com';
   const hu = (x) => Object.assign({ secret: NIEUW, bron: 'huur', modus: 'versturen', ref: 'HUUR2027002', aan: HU_AAN, cc: HU_CC, onderwerp: 'Factuur HUUR2027002 — huur unit 2.18 (dinsdag) februari 2027 — Huisartsenpraktijk Tolgaarde', bericht: 'Beste,\n\nHierbij ...', van: '"David Schaap" <dokterschaap@gmail.com>' }, x);

@@ -1511,6 +1511,7 @@ function handleRequest(req, res) {
       betaalkaart: typeof betaalkaartInfo === 'function' ? betaalkaartInfo() : { module: false },   // wv4877
       aireport: typeof AIREPORT_POD !== 'undefined' && AIREPORT_POD ? AIREPORT_POD.info() : null,   // wv4465: AI Report (MCP; client, gekoppeld, tools, leeslijst; geen tokens)   // wv3460: Homey (Athom MCP; gekoppeld, laatste meting, noodkopie; geen tokens)
       tibber_data: tibberInfo(),   // wv2707: Tibber-uurronde (laatste ronde, laatste uur; geen sleutel). Laadhistorie per auto (wv2625) uit sinds 22-11-2026 (wv3930)
+      verlof_a4: typeof verlofMailInfo === 'function' ? verlofMailInfo() : { aan: false },   // wv5035: verlofoverzicht elke 1e naar Cynthia (per maand alleen de status)
       nmbrs: typeof nmbrsInfo === 'function' ? nmbrsInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft   // wv2797: Nmbrs (module in de release?, laatste ronde in aantallen, noodkopie, dood; geen tokens of namen)
       bankarchief_fout: bankArchiefFoutStand && bankArchiefFoutStand.laatste ? bankArchiefFoutStand.laatste.tijd : null,   // wv687: laatste schrijffout (tekst in api.log en de box)
       bank_verrijk_ai: typeof bankVerrijkStand === 'function' ? bankVerrijkStand(true) : null,   // wv740: stand van de AI-indeling (alleen aantallen en tijden); peilen hoeft niet meer via /smal/bank
@@ -8522,7 +8523,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 //   POST /smal/te-lezen        {sleutel?: t:<job>} -> de open punten van Te lezen (titel + voorleestekst), of één punt met de volle tekst (wv4852; onderweg-2bc.js teLezenSmal)
 //   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
 //   POST /smal/plattegrond     {opdracht: locaties | kamers (zoek?) | kamer (kamer) | pc (pc) | pcs (status?) | rooster (dag?, week?, kamer?), locatie?} -> Apps › Plattegrond alleen lezen (wv4887; server-delen/plattegrond.js)
-//   POST /smal/verlof          {opdracht: stand | persoon (naam) | open, jaar?} -> Apps › Verlof alleen lezen; ronde, berichten (sinds?) en a4 (dag) alleen API_SECRET (wv5027, wv5034; server-delen/verlof.js)
+//   POST /smal/verlof          {opdracht: stand | persoon (naam) | open, jaar?} -> Apps › Verlof alleen lezen; ronde, berichten (sinds?), a4 (dag) en a4-mail (maand?) alleen API_SECRET (wv5027, wv5034, wv5035; server-delen/verlof.js)
 //   POST /smal/betaal          {opdracht: stand | open | kijk | klik | typ | kies | vink | ga | terug | reken-af | stop | opgelost, beurt} -> Socev rekent af met de bunq-kaart (wv4877; server-delen/betaalkaart.js)
 //   POST /smal/mk-noodknop     {vraag_id? | opdracht: 'stand'} -> stopt de lopende machinekamerbeurt (wv3083; zie mkNoodknop): Socev alleen met Davids verse Ja.
 //   POST /smal/manager-ronde   {naam, reden?} -> ronde op afroep van een manager (wv895; zie managers.js): sinds wv4128 (C64) alleen
@@ -8710,8 +8711,8 @@ if (typeof betaalkaartStart === 'function') setTimeout(function () { try { betaa
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
-const verlofDeel = laadDeel('verlof', { VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, velden, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, require, podMap: __dirname });
-const { appVerlof, verlofBerichten, verlofRonde, verlofSmal } = verlofDeel;
+const verlofDeel = laadDeel('verlof', { SERVER_ECHT, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, velden, get APP_UIT() { return APP_UIT; }, get berichtIntern() { return berichtIntern; }, get facturenSpecMailluik() { return facturenSpecMailluik; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, get ovisBoxRij() { return ovisBoxRij; }, get potVzVerstuur() { return potVzVerstuur; }, get potVzVerzenderOk() { return potVzVerzenderOk; }, require, podMap: __dirname });
+const { appVerlof, verlofBerichten, verlofMailInfo, verlofRonde, verlofSmal } = verlofDeel;
 // ── cijfer-meester-model: verhuisd naar server-delen/cijfer-meester-model.js (wv5029: nieuw deel, Cijfer-Meester › Rekenen; patroon zoals een geknipt deel). ──
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;
@@ -8874,7 +8875,7 @@ function potVzInfo() {
 const POT_VZ_GEHEIM_NAAM = 'n8n_verzender_versturen_secret';
 // sha256 van de jsCode van de Code-knoop Toetsen in AI - Facturen-verzender, zoals gepubliceerd door wv921. Wijkt de workflow af, dan
 // verstuurt de pod niets en wordt alles concept (Fable #10). Bewuste wijziging aan de verzender = deze waarde mee wijzigen (nieuw image).
-const POT_VZ_TOETSEN_SHA = process.env.POT_VZ_TOETSEN_SHA_TOETS || 'f286cd96814b75e2a94b1622160e6a6eb4ce830e689b4dbdb51a86dcf90a3dc9';
+const POT_VZ_TOETSEN_SHA = process.env.POT_VZ_TOETSEN_SHA_TOETS || '7676cefbd461e74e6879bbba8f73a593bc6ae3e91ca28f36d182e4b810ee90d3';
 // wv4243 (C17 deel 4): de overgangshashes van wv2316/2465/2480/3369/3455 zijn weg; de gepubliceerde Toetsen-code is sinds 20-11 die van
 // POT_VZ_TOETSEN_SHA (gemeten 27-11). Elke bron eist nu dezelfde, gepubliceerde versie van de hele verzender (POT_VZ_WF_SHA hieronder).
 function potVzToetsenMag(ts) { return ts === POT_VZ_TOETSEN_SHA; }
@@ -8895,9 +8896,9 @@ const POT_VZ_MERK_SHA = process.env.POT_VZ_MERK_SHA_TOETS || '92594dfa5edd9ea7b6
 const POT_VZ_GEHEIM_SHA = '675ccb2c6d979175f015301fb6b6614ccc2952f5f2f7a855a0262fd7b84019c9';
 // wv4243 (C17 deel 4, review verzenden § 7): sha256 van de hele gepubliceerde versie van AI - Facturen-verzender (alle knopen en
 // verbindingen, zie potVzWfHash), berekend uit de live gepubliceerde versie c4fb9551 op 27-11-2026; wv4466 (1-12-2026): dezelfde versie met de
-// Toetsen- en Tel verstuurd-code van bron huur (tools/n8n). Bewuste wijziging aan de verzender in n8n =
+// Toetsen- en Tel verstuurd-code van bron huur (tools/n8n); wv5035 (24-12-2026): idem met de Toetsen-code van bron verlof. Bewuste wijziging aan de verzender in n8n =
 // deze waarde in dezelfde uitrol mee wijzigen; tot dan gaat alles als concept (box-rij 'toetsen').
-const POT_VZ_WF_SHA = process.env.POT_VZ_WF_SHA_TOETS || '574bb460d6a70fc1a7253839ccc40edaab234569a9da1c77c2383c72ff9aec71';
+const POT_VZ_WF_SHA = process.env.POT_VZ_WF_SHA_TOETS || '565d4998a8436586b147af30eabd0c82522b9a85f593e90a42e868cb3e23c7fb';
 // Vaste vorm van een versie: knopen op naam gesorteerd, zonder position/id/webhookId (zet n8n zelf), credentials alleen {type: id},
 // zonder notitieknopen; verbindingen volledig; sleutels recursief gesorteerd.
 function potVzWfHash(nodes, connections) {

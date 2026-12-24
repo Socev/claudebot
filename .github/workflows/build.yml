@@ -603,6 +603,7 @@ jobs:
           node --test test/plattegrond.test.js
           node --no-warnings --test test/verlof.test.js
           node --no-warnings --test test/verlof-berichten.test.js
+          node --no-warnings --test test/verlof-mail.test.js
           node --test test/cijfer-meester-model.test.js
           node --test test/gmail-ronde.test.js
           node --test test/gmail-extensie.test.js

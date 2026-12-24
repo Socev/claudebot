@@ -41,6 +41,7 @@ const mailVanzelf = (function () {
       mailman: mvDb(path.join(MAILMAN_DIR, 'mailman.sqlite')),
       opdracht: mvDb(path.join(MV_GMAIL_DIR, 'opdracht.sqlite')),
       ronde: mvDb(path.join(MV_GMAIL_DIR, 'ronde.sqlite')),
+      verlof: mvDb(path.join(process.env.VERLOF_DIR || '/opt/data/verlof', 'verlof.sqlite')),
       concepten: mvDb(path.join(CONCEPT_LEER_DIR, 'concepten.sqlite')),
       facturen: function (sql, w) { const f = S.facturenOpen(); if (!f || !f.db) throw new Error('facturen dicht'); return f.db.prepare(sql).all(...w); },
       kring: function () { return mvJson(path.join(MV_GMAIL_DIR, 'kring.json')); },
