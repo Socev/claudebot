@@ -48,7 +48,7 @@ function opzet(traag) {
     agentStand: function () { return 'loopt'; }, conceptNa: function () { return false; },
     startAgent: async function (prompt, label) { starts.push({ prompt, label }); if (traag) await new Promise(function (r) { setTimeout(r, traag); }); return plek ? { ok: true, job_id: crypto.randomBytes(8).toString('hex') } : { ok: false, status: 429 }; }
   } });
-  const ext = GE.maak({ dir, prive: PRIVE, io: {
+  const io = {
     sleutel: sleutelDeel.appSleutelLees, check: sleutelDeel.appBindingCheck,
     gelijk: function (a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); },
     beschrijf: function () { return 'Chrome op Windows'; },
@@ -57,8 +57,8 @@ function opzet(traag) {
     conceptOpen: function (l) { return new Set(l.filter(function (x) { return conceptDraden.has(x); })); },
     naar: function (d) { naarRoep.push(d); return { status: 200, j: { ok: true, wacht: true, label: 'FACTUUR' } }; },
     knop: function (x) { return opdracht.knop(x); }, stand: function (d) { return opdracht.stand(d); }
-  } });
-  return { ext, opdracht, starts, conceptDraden, naarRoep, zetPlek: function (v) { plek = v; } };
+  }, ext = GE.maak({ dir, prive: PRIVE, io });
+  return { ext, io, opdracht, starts, conceptDraden, naarRoep, zetPlek: function (v) { plek = v; } };
 }
 async function koppel(o, paar) {
   const k = await verzoek(paar, '/app/gmail/ext/koppel', { sleutel: await jwk(paar), naam: 'Socev in Gmail' });
@@ -320,6 +320,17 @@ test('meting: alleen vaste woorden en getallen; de nieuwste per soort lijst; and
   const t = fs.readFileSync(path.join(dir, 'lint-meting.json'), 'utf8'), j = JSON.parse(t);
   assert.strictEqual(j.metingen.length, 3); assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).blijft, false);
   assert.ok(!/Beste|geheim|onderwerp/.test(t));
+});
+test('deed (wv5071): deze mail en vandaag, alleen lezen; het getal reist mee met draad en lijst; een fout is een eerlijke fout', async function () {
+  const o = opzet(), p = await sleutelpaar(), id = await koppel(o, p), roepen = [];
+  const vraag = function (body) { return roep(o, p, 'deed', Object.assign({ ext: id, account: PRIVE }, body)); };
+  assert.strictEqual((await vraag({ draad: DRAAD })).status, 404);   // een pod zonder gmail-deed.js
+  assert.strictEqual((await roep(o, p, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).j.deed, null);
+  o.io.deed = { toon: function (pv, d) { roepen.push([pv, d]); if (d === DRAAD2) throw new Error('stuk'); return { n: 2, loopt: 0, mail: d ? [] : null, vandaag: [], gisteren: [], mist: [] }; }, tel: function (pv, d) { return { n: d ? 1 : 5, loopt: 0 }; } };
+  assert.deepStrictEqual([(await vraag({ draad: DRAAD })).j.n, (await vraag({})).j.mail, (await vraag({ draad: null, account: GE.DOKTERSMATEN })).j.postvak], [2, null, 'doktersmaten']);
+  assert.deepStrictEqual(roepen, [['prive', DRAAD], ['prive', null], ['doktersmaten', null]]);
+  assert.deepStrictEqual([(await vraag({ draad: '../x' })).status, (await vraag({ draad: DRAAD2 })).status, (await vraag({ account: 'iemand@elders.example' })).j.bekend], [400, 500, false]);
+  assert.strictEqual((await roep(o, p, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).j.deed.n, 1);
 });
 test('elke route die de extensie gebruikt staat in de poort van server.js (0.4: beeld en post ontbraken daar)', function () {
   const s = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'), m = /gmail\\\/ext\\\/\(([a-z|]+)\)\$/.exec(s);

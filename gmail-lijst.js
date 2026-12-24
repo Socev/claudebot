@@ -37,7 +37,7 @@ function maak(io) {
     let c = bewaard.get(pv);
     if (!c) { c = { t: 0, concepten: null, inbox: null, loopt: null }; bewaard.set(pv, c); }
     if (c.loopt || nu() - c.t < VERS_MS) return c;
-    const pak = function (naam, f) { return Promise.resolve().then(f).then(function (l) { if (Array.isArray(l)) c[naam] = l; else throw new Error('geen lijst'); }).catch(function (e) { io.fout('gmail-lijst', e); }); };
+    const t0 = nu(), pak = function (naam, f) { return Promise.resolve().then(f).then(function (l) { if (Array.isArray(l)) { c[naam] = l; c[naam + '_t'] = t0; } else throw new Error('geen lijst'); }).catch(function (e) { io.fout('gmail-lijst', e); }); };
     c.loopt = Promise.all([pak('concepten', function () { return io.concepten(pv); }), pv === 'doktersmaten' ? pak('inbox', function () { return io.inbox(pv); }) : null])
       .then(function () { c.t = nu(); c.loopt = null; });
     return c;
@@ -86,7 +86,9 @@ function maak(io) {
     if (pv === 'prive') zet('teken', wl.filter(function (x) { return x.doe === 'teken'; }));
     return { lijsten: uit, laadt: !c.concepten || (pv === 'doktersmaten' && !c.inbox) || wl.some(function (x) { return !x.wie && !x.wat; }), bezig: druk.bezig.size, exact: r && r.wacht || null };
   }
+  // wv5071 (Socev deed): staat er in dit gesprek nu nog een concept? Alleen als er ruim na `na` in Gmail gekeken is, anders null (niet bekend); er wordt hier niets opgevraagd.
+  function conceptNog(pv, draad, na) { const c = bewaard.get(pv); return c && c.concepten && c.concepten_t > Date.parse(na) + 300000 ? c.concepten.some(function (x) { return x.draad === draad; }) : null; }
   function vergeet(pv) { const c = bewaard.get(pv); if (c) c.t = 0; }   // na een druk: de volgende vraag kijkt opnieuw in Gmail
-  return { stand, vergeet };
+  return { stand, vergeet, conceptNog };
 }
 module.exports = { maak, daad, naamUit, ACTIE_MIN };

@@ -26,6 +26,8 @@
  * 'meting' = waar het lint boven de lijst in echte Gmail past en of aangevinkte rijen een gesprek-id geven: alleen woorden uit vaste lijsten en getallen (lint-meting.json), nooit inhoud.
  * LINT (wv5065, 0.6): 'lijst' geeft de regel boven de inbox (gmail-lijst.js); 'doe' brain werkt in beide postvakken en met terug: true draait hij Naar Brain/Naar Facturen terug zolang het label
  * er nog niet staat (mailman.js mailNaarTerug). 'draad' zegt in naar waar de mail al is of heen gaat.
+ * SOCEV DEED (wv5071, 0.7): 'deed' geeft wat Socev met deze mail en vandaag deed (gmail-deed.js), per regel met wat er nog terug kan; 'draad' en 'lijst' geven alleen het getal mee. Terugdraaien
+ * loopt over de routes die er al waren (terug, doe met terug, postterug): hier komt geen nieuwe schrijfweg bij.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -113,7 +115,7 @@ function meetSchoon(m) {
  * o = { dir, ronde (gmail-ronde.js maak(), of null), prive (adres van Davids privé-Gmail), nu(), rnd(n) → bytes, io: {
  *   sleutel(jwk) → {x, y}|null, check(req, sessieAchtig, lichaam) → {u, r}, gelijk(a, b), beschrijf(req) → 'Chrome op Windows',
  *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar / naarTerug({draad, naar, postvak, bericht}) → {status, j},
- *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets,
+ *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets,
  *   voorstel (mail-voorstel.js: toon, vind) of null, rij(postvak, draad, nr) → voorstelrij|null, beeld(nr) → Buffer|null, post (mail-post.js) of null,
  *   knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
  */
@@ -217,6 +219,7 @@ function maak(o) {
     if (soort === 'lijst') return lijst(id, pv);
     if (soort === 'meting') { try { return meting(d, id, pv); } catch (x) { fout('gmail-ext', x); return weiger(500, 'fout op de pod', 'gmail-ext meting fout'); } }
     if (RONDE_SOORTEN.includes(soort)) return rondeRoute(soort, d, id, pv);
+    if (soort === 'deed') return deed(d, id, pv);
     const draad = String(d.draad || '');
     if (!ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
     const ber = ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null;
@@ -267,8 +270,17 @@ function maak(o) {
     if (!io.lijst) return weiger(404, 'de lijstjes zitten niet in deze versie van de pod', 'gmail-ext lijst ontbreekt');
     let u;
     try { u = await io.lijst.stand(pv); } catch (e) { fout('gmail-ext', e); return weiger(500, 'Socev kon de lijstjes niet ophalen', 'gmail-ext lijst fout'); }
-    return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv }, u), stil: true, apparaat: id };
+    return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, deed: deedTel(pv, null) }, u), stil: true, apparaat: id };
   }
+  // wv5071: wat Socev deed; draad = de open mail (leeg = de lijst). Alleen lezen.
+  function deed(d, id, pv) {
+    if (!io.deed) return weiger(404, 'Socev deed zit niet in deze versie van de pod', 'gmail-ext deed ontbreekt');
+    const draad = d.draad == null ? null : String(d.draad);
+    if (draad !== null && !ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
+    try { return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, draad: draad }, io.deed.toon(pv, draad)), stil: true, apparaat: id }; }
+    catch (e) { fout('gmail-ext', e); return weiger(500, 'Socev kon zijn logboeken niet lezen', 'gmail-ext deed fout'); }
+  }
+  function deedTel(pv, draad) { if (!io.deed) return null; try { return io.deed.tel(pv, draad); } catch (e) { fout('gmail-ext', e); return null; } }
   function draadStand(draad, pv, ber) {
     let l = null, c = false, st = [], f = null;
     if (pv === 'prive') try { l = io.laag(draad); } catch (e) { fout('gmail-ext', e); }
@@ -284,7 +296,7 @@ function maak(o) {
     if (vr && io.post) try { ps = io.post.stand(pv, io.rij(pv, draad, vr.nr)); } catch (e) { fout('gmail-ext', e); }
     if (st.some(function (y) { return y.soort === 'voorstel' && y.status === 'concept'; })) c = true;
     return { ok: true, bekend: true, postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], draad, socev: socevRegel(l), concept: c, opdrachten: st, voorstel: v, post: ps,
-      naar: naarStand(draad, pv), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig), exact: x };
+      naar: naarStand(draad, pv), deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig), exact: x };
   }
   /*
    * wv4963: het voorstel bij deze mail, of null. Niet bij een factuur in Doktersmaten (daar blijft de afwerking voorop), niet als dit voorstel al uitgevoerd wordt of is, en niet als

@@ -2,16 +2,16 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, VAULT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
 // MailMan (mailLaag, voorwerkBron, conceptOpen, mailNaar) en de opdrachtregistratie van gmail-opdracht.js (knop, stand). Register:
 // /opt/data/gmail-opdracht/extensies.json (0600). Routes (server.js handleApp):
-//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug; wv5050: meting; wv5065: lijst
+//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug; wv5050: meting; wv5065: lijst; wv5071: deed
 //   met Davids app-sessie:                                       GET /app/gmail/extensies, POST /app/gmail/koppel (verse vingerafdruk) | afwijs | ontkoppel
 const GMAIL_EXT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60, meting: 120, lijst: 900 };
+const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60, meting: 120, lijst: 900, deed: 900 };
 // ── wv4942 (David 21-12-2026 22:20): de Doktersmaten-ronde (gmail-ronde.js). Lezen: MailMan-logboek, lees-luik (account doktersmaten), Facturen-
 // databank (alleen lezen). Labels en archief (wv4947) gaan via dezelfde workflow, alleen met "labels" in ruim van die registerrij. Versturen: alleen met registerrij doktersmaten-ronde op aan + ronde.json {workflow}; de n8n-workflow kent alleen het
 // pod-geheim en heeft de twee Exact-adressen hard in zich. GMAIL_RONDE_REGISTER: hetzelfde bestand als de andere registerrijen.
@@ -132,6 +132,37 @@ const gmailLijst = (function () {
       } });
   } catch (e) { logError('gmail-lijst', e); return null; }
 })();
+// ── wv5071 (het Socev-lint, stap 3): wat Socev met een mail deed (gmail-deed.js). Alleen lezen uit de logboeken die er al zijn; MailMan en Intake elk met een eigen leesverbinding.
+const gmailDeed = (function () {
+  try {
+    if (!gmailOpdracht || !gmailRonde || !fs.existsSync(path.join(__dirname, 'gmail-deed.js'))) return null;
+    const open = {}, lees = function (naam, bestand) {
+      if (open[naam] || !fs.existsSync(bestand)) return open[naam] || null;
+      const { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(bestand, { readOnly: true });
+      d.exec('PRAGMA busy_timeout = 3000;'); return (open[naam] = d);
+    };
+    const regels = function (pad) {   // een bestand met een JSON-regel per stuk, opnieuw gelezen als het veranderde
+      let c = { t: -1, l: [] };
+      return function () {
+        let t = 0; try { t = fs.statSync(pad).mtimeMs; } catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
+        if (t !== c.t) c = { t, l: VV().lees(pad, 'utf8', { max: 16 * 1024 * 1024 }).split('\n').map(function (r) { try { return r ? JSON.parse(r) : null; } catch (e) { return null; } }).filter(Boolean) };
+        return c.l;
+      };
+    };
+    const register = regels(path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl')), ochtend = regels(path.join(VAULT, '01_Ontwikkeling', 'Voorwerk', 'voorwerk-ochtend.jsonl'));
+    return require(path.join(__dirname, 'gmail-deed.js')).maak({ fout: logError, register,
+      db: function (naam) {
+        if (naam === 'mailman') return lees(naam, path.join(MAILMAN_DIR, 'mailman.sqlite'));
+        if (naam === 'intake') return lees(naam, path.join(INTAKE_DIR, 'intake.sqlite'));
+        if (naam === 'ronde') return gmailRonde._db();
+        if (naam === 'opdracht') return gmailOpdracht._db();
+        const f = naam === 'facturen' ? facturenOpen() : null; return f && f.db || null;
+      },
+      ochtend: function () { return new Set(ochtend().map(function (r) { return r.status === 'klaar' && r.concept_id; }).filter(Boolean)); },
+      naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
+      conceptNog: function (pv, draad, na) { return gmailLijst ? gmailLijst.conceptNog(pv, draad, na) : null; } });
+  } catch (e) { logError('gmail-deed', e); return null; }
+})();
 const gmailExt = (function () {
   try {
     if (!gmailOpdracht) return null;
@@ -153,6 +184,7 @@ const gmailExt = (function () {
         naarTerug: function (d) { return mailman && typeof mailman.mailNaarTerug === 'function' ? mailman.mailNaarTerug(d) : { status: 404, j: { ok: false, fout: 'terugdraaien zit niet in deze versie van de pod' } }; },
         naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
         lijst: gmailLijst,
+        deed: gmailDeed,
         knop: function (x) { return gmailOpdracht.knop(x); },
         stand: function (draad, pv) { return gmailOpdracht.stand(draad, pv); },
         voorstel: mailVoorwerk && mailVoorwerk.voorstel || null,

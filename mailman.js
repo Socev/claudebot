@@ -3716,7 +3716,11 @@ function maak(o) {
     d = isObj(d) ? d : {};
     const p = naarPostvak(d), draad = String(d.draad || ''), juist = Object.prototype.hasOwnProperty.call(NAAR, String(d.naar)) ? NAAR[d.naar] : null;
     if (!p || !ID_RE.test(draad) || !juist) return { status: 400, j: { ok: false, fout: 'geen gesprek' } };
-    const wens = Number(db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(p.id, draad, juist).changes);
+    const w0 = db.prepare('SELECT * FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').get(p.id, draad, juist), wens = !!w0;
+    if (w0) tx(function () {   // wv5071: ook een druk die nog wachtte laat een spoor na (Socev deed: teruggedraaid blijft staan)
+      db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(p.id, draad, juist);
+      wijzig('naar_wens_terug', p.id + ' ' + draad, { doel: juist, tijd: w0.tijd }, null, 'gmail');
+    });
     const b = naarRijen(p.id, draad).find(function (x) { return naarWacht(x, juist); }), l = L2_HOOFD[juist];
     if (wens && !b) return { status: 200, j: { ok: true, terug: true } };
     if (!b || lsHeeft(p.id, b.gmail_id, l) || aanbodEigen(p.id, b.gmail_id, l, 'erbij'))
