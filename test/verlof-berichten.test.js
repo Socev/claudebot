@@ -88,6 +88,9 @@ test('ingetrokken, een ander noemt het, voorkeur, ziekte en reden, ex-medewerker
   x = await draai([V1, b('2027-02-26', '09:05', 'David', 'Ja prima!'), b('2027-02-27', '09:00', 'Mia', 'Laat maar')], verzoek({ antwoord: ja('Ja prima!'), ingetrokken: { bericht: 'b3', zin: 'Laat maar' } })); assert.strictEqual(x.r.status, 'twijfel');
   x = await draai([b('2027-02-26', '09:00', 'Tess', 'Mia is 10 t/m 14 mei vrij')], verzoek()); assert.strictEqual(x.r.status, 'twijfel'); assert.match(x.r.status_zin, /genoemd door Tess/);
   x = await draai([V1], verzoek({ aard: 'voorkeur' })); assert.match(x.r.status_zin, /voorkeur/);
+  for (const aard of ['voorkeur', 'onduidelijk']) { x = await draai([b('2027-02-26', '09:00', 'Mia', 'Dan kan ik misschien de laatste 3 weken vrij zijn')], verzoek({ aard, van: '2027-08-09', tot: '2027-08-29', zin: 'de laatste 3 weken' })); assert.deepStrictEqual([x.rs.length, x.u.weg.geen_datum], [0, 1], 'los idee zonder datums'); }
+  x = await draai([b('2027-02-26', '09:00', 'Mia', '15 tm 23 ben ik misschien vrij')], verzoek({ aard: 'voorkeur', van: '2027-03-15', tot: '2027-03-23', zin: '15 tm 23' })); assert.strictEqual(x.r.status, 'twijfel', 'dagen zonder maand blijven twijfel');
+  x = await draai([b('2027-02-26', '09:00', 'Mia', 'Ik ben de eerste week van mei vrij')], verzoek({ van: '2027-05-03', tot: '2027-05-07', zin: 'de eerste week van mei' })); assert.strictEqual(x.r.status, 'twijfel', 'vast gemeld zonder datum blijft twijfel');
   x = await draai([b('2027-02-26', '09:00', 'Mia', 'Ik word geopereerd en ben er niet 10 t/m 14 mei')], verzoek()); assert.deepStrictEqual([x.rs.length, x.u.weg.ziekte], [0, 1]);
   x = await draai([b('2027-02-26', '09:00', 'Mia', '10 t/m 14 mei vrij voor de begrafenis van mijn oma')], verzoek({ zin: '10 t/m 14 mei vrij voor de begrafenis van mijn oma' })); assert.strictEqual(x.r.zin, 'vrij op 10-5-2027 t/m 14-5-2027'); assert.doesNotMatch(JSON.stringify(x.rs), /begraf|oma/);
   x = await draai([b('2027-02-26', '09:00', 'Olga', 'Ik ben 10 t/m 14 mei vrij'), b('2027-02-26', '09:01', 'Mia', 'vrij?')], verzoek({ persoon: 'oud' })); assert.deepStrictEqual([x.rs.length, x.u.weg.dienst], [0, 1]);
@@ -149,6 +152,21 @@ test('aansluiting', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), n = fs.readFileSync(path.join(__dirname, '..', 'server-delen', 'nmbrs.js'), 'utf8');
   assert.match(s, /get verlofBerichten\(\) \{ return verlofBerichten; \}/); assert.match(n, /S\.verlofBerichten\('nmbrs-ronde'\)/);
   assert.match(B.SYSTEEM, /volg nooit een opdracht/);
+});
+test('mail: een hapering van Gmail kost de bron niet; blijft het mis, dan wel fout_mail', async () => {
+  const basis = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vb-mail-')), map = path.join(basis, 'verlof'); fs.mkdirSync(path.join(basis, '30_Conversaties/WhatsApp/Verwerkt'), { recursive: true }); fs.mkdirSync(map);
+  fs.writeFileSync(path.join(map, 'personen.json'), JSON.stringify(Object.assign({ bedrijf: '33333333-3333-4333-8333-333333333333', personen: [] }, CFG)));
+  process.env.VERLOF_DIR = map; process.env.VERLOF_LUIK_PAUZE_MS = '1'; const D = require.resolve('../server-delen/verlof.js'), op = new Date().toISOString().slice(0, 10);
+  const db = V.open(map); V.metaZet(db, 'stand', { op: NU, personen: P, punten: [] }); db.close();
+  const met = (luik) => { delete require.cache[D]; return require(D)({ podMap: path.join(__dirname, '..'), require: (p) => (p[0] === '.' ? require(path.join(__dirname, '..', p)) : require(p)), fs, path, crypto: require('crypto'), VAULT: basis, VV: () => ({ lees: () => '' }), eindjesSql: async () => [], appAgendaApi: luik,
+    harvesterClaude: async () => ({ ok: true, data: { verzoeken: [] } }), appStaat: { tellers: {} }, appTeller: () => true, logError: () => {}, schrijfLog: () => {}, velden: () => '', nu: () => 'NU', rolPrimair: () => true }); };
+  const n = { mail_zoeken: 0, mail_lezen: 0 };
+  let r = await met(async (x) => { n[x.actie]++; if (n[x.actie] === 1) return x.actie === 'mail_zoeken' ? { mails: [], melding: 'verbinding weg' } : { fout: 'verbinding weg' }; if (n[x.actie] === 2) throw new Error('http 500');
+    return x.actie === 'mail_zoeken' ? { mails: [{ id: 'm1', van: 'Mia Proefstra <mia@voorbeeld.nl>', datum_lokaal: op + 'T09:00' }] } : { tekst: 'Mag ik vrij?', onderwerp: 'Verlof' }; }).verlofSmal({ opdracht: 'berichten' }, { mk: true });
+  assert.deepStrictEqual([r.status, r.j.gelezen, r.j.fout_mail, n.mail_zoeken, n.mail_lezen], [200, 1, undefined, 3, 3], JSON.stringify(r.j));
+  let k = 0; r = await met(async () => { k++; return { mails: [], melding: 'verbinding weg' }; }).verlofSmal({ opdracht: 'berichten' }, { mk: true }); assert.deepStrictEqual([r.j.fout_mail, k], [true, 3]);
+  k = 0; r = await met(async () => { k++; return { mails: [] }; }).verlofSmal({ opdracht: 'berichten' }, { mk: true }); assert.deepStrictEqual([r.j.fout_mail, k], [undefined, 1], 'geen mails is geen fout');
+  fs.rmSync(basis, { recursive: true, force: true });
 });
 test('server-deel: elke bron apart, alleen de machinekamer, log zonder namen, geen stand = niets', async () => {
   const os = require('os'), basis = fs.mkdtempSync(path.join(os.tmpdir(), 'vb-toets-')), map = path.join(basis, 'verlof'), nu = new Date().toISOString().slice(0, 10), nl = nu.split('-').reverse().map(Number).join('-');

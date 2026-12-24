@@ -178,6 +178,7 @@ function prompt(venster, personen, open, vandaag) {
 }
 
 // ── keuren ──
+const DAGREEKS = /(?<![\d:.,])\d{1,2}\s*(?:t\/m|tm|t\.m\.|tot|en|-|–)\s*(?:en met\s*)?\d{1,2}(?![\d:]|\s*(?:u\b|uur|weken|dagen))/;   // "15 tm 23" zonder maand is wel een datum
 const letterlijk = (zin, b) => { const z = kaal(zin); return z.length >= 2 && kaal(b.tekst).includes(z); };
 // Staat er in dit bericht nog een andere vraag dan het verzoek (zin)? Dan is een kale "ja" niet te plaatsen.
 const DAT_GOED = /^[^.!?]{0,40}\b(?:goed|oke|kan dat|mag dat|akkoord|prima|past dat|lukt dat|uitkomt|probleem)\b[^.!?]{0,30}\?/;
@@ -221,6 +222,7 @@ function keur(v, venster, l, personen, config, vandaag) {
   const soort = SOORT[v.soort] || 'wettelijk';
   if ((soort === 'overuren' && !/overuren|over ?werk|uren over/i.test(b.tekst)) || (soort === 'plb' && !/\bplb\b|levensfase/i.test(b.tekst))) return { weg: 'soort' };
   const twijfel = [], df = datumFout(b.tekst, op, van, tot);
+  if (df && v.aard !== 'vast' && !datums(b.tekst, op).length && !DAGREEKS.test(kaal(b.tekst))) return { weg: 'geen_datum' };   // "de laatste 3 weken misschien": een los idee; de datums bedacht het model
   if (df) twijfel.push(df);
   if (van < plus(op, -7)) twijfel.push('de datum lag al in het verleden');
   while (van < tot && !inDienst(p, van)) van = plus(van, 1);   // alleen het deel in dienst

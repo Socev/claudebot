@@ -82,17 +82,24 @@ async function verlofTeams(personen, config, vanaf) {
   const mee = [...per.values()].filter((l) => l.some((r) => VB.wieIs(r.a, personen, config)));   // alleen gesprekken met een medewerker uit de stand
   return VB.leesTeams([].concat(...mee));
 }
+// Gmail laat via het lees-luik soms de verbinding vallen (24-12-2026: 2 van 5 proeven); één hapering mag niet de hele mailbron kosten. Alleen lezen, dus opnieuw vragen kan.
+async function verlofLuik(body, timeoutMs, goed) {
+  let fout = null;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, Number(process.env.VERLOF_LUIK_PAUZE_MS) || 3000));
+    try { const v = await appAgendaApi(body, { timeoutMs }); if (goed(v)) return v; fout = new Error(body.actie + ': ' + String((v && (v.melding || v.fout)) || 'geen bruikbaar antwoord').slice(0, 120)); } catch (e) { fout = e; }
+  }
+  throw fout;
+}
 async function verlofMail(personen, config, vandaag, sinds) {
   const namen = personen.map((p) => 'from:"' + p.naam.replace(/["\\]/g, '') + '"').join(' OR ');
   const q = '(verlof OR ouderschapsverlof OR zwangerschapsverlof OR vakantie OR vakantiedagen OR "vrije dag" OR "vrij nemen" OR "vrij zijn" OR snipperdag OR overuren) (from:huisartsentolgaarde.nl OR to:huisartsentolgaarde.nl OR ' + namen + ') -subject:nieuwsbrief after:' + (sinds || verlofPlus(vandaag, -4)).replace(/-/g, '/');
-  const z = await appAgendaApi({ actie: 'mail_zoeken', query: q, max: 25 }, { timeoutMs: 60000 });
-  if (!z || !Array.isArray(z.mails) || (!z.mails.length && z.melding)) throw new Error('mail_zoeken: ' + String((z && z.melding) || 'geen lijst').slice(0, 120));
+  const z = await verlofLuik({ actie: 'mail_zoeken', query: q, max: 25 }, 60000, (v) => v && Array.isArray(v.mails) && (v.mails.length > 0 || !v.melding));
   const uit = [];
   for (const m of z.mails) {
     const wie = String(m.van || '').replace(/<[^>]*>/g, '').replace(/"/g, '').trim();
     if (!/^david schaap$/i.test(wie) && !VB.wieIs(wie, personen, config)) continue;
-    const v = await appAgendaApi({ actie: 'mail_lezen', id: m.id }, { timeoutMs: 30000 });
-    if (!v || typeof v.tekst !== 'string') throw new Error('mail_lezen gaf geen tekst');
+    const v = await verlofLuik({ actie: 'mail_lezen', id: m.id }, 30000, (x) => x && typeof x.tekst === 'string');
     uit.push(VB.leesMail({ id: m.id, thread_id: m.thread_id, op: String(v.datum_lokaal || m.datum_lokaal || m.datum || '').slice(0, 16).replace('T', ' '), van: wie, onderwerp: v.onderwerp || m.onderwerp, tekst: v.tekst }));
   }
   return uit;
