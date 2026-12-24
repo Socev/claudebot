@@ -13,6 +13,8 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const START = 2027;                       // eerste jaar met een saldo; eerdere regels zijn alleen ter informatie (Davids keuze: iedereen 0 op 1-1-2027)
 const SALDO = ['wettelijk', 'bovenwettelijk', 'plb', 'overuren'];
 const VAKANTIE = ['wettelijk', 'bovenwettelijk'];
+const UIT_BERICHT = ['mail', 'whatsapp', 'teams', 'rooster', 'agenda'];   // fase 2 (wv5034, verlof-berichten.js): twijfel hieruit staat bij de open verzoeken
+const BRON_NAAM = { nmbrs: 'Nmbrs', hand: 'met de hand', mail: 'mail', whatsapp: 'WhatsApp', teams: 'Teams', rooster: 'artsenrooster', agenda: 'agenda' };
 const VRIJ = ['ouderschap', 'zwangerschap', 'overig'];   // verlof dat geen uren kost
 const SOORTEN = SALDO.concat(VRIJ);
 const SOORT_NAAM = { wettelijk: 'wettelijk', bovenwettelijk: 'bovenwettelijk', plb: 'PLB', overuren: 'overuren', ouderschap: 'ouderschapsverlof', zwangerschap: 'zwangerschapsverlof', overig: 'overig verlof' };
@@ -146,7 +148,7 @@ function erbij(db, r, status, door, nu) {
   const x = db.prepare('insert into regel (persoon, van, tot, uren, soort, wat, bron, ref, kern, zin, bron_op, akkoord_door, tegen, gemaakt_op) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(r.persoon, r.van, r.tot, r.uren, r.soort, r.wat, r.bron, r.ref || null, r.kern || null, r.zin || null, r.bron_op || null, r.akkoord_door || null, r.tegen || null, nu);
   const id = Number(x.lastInsertRowid);
-  zetStatus(db, id, status, door, nu, null);
+  zetStatus(db, id, status, door, nu, r.status_zin || null);
   return id;
 }
 const zetStatus = (db, id, status, door, nu, zin) => db.prepare('insert into status (regel, status, op, door, zin) values (?,?,?,?,?)').run(id, status, nu, door, zin || null);
@@ -375,7 +377,7 @@ function puntenVan(rs, p, jaar, st, vandaag) {
   else if (gemWeekuren(p, jaar) === null) zeg('uren', 'het aantal uren per week ontbreekt in Nmbrs; het recht is niet bijgewerkt');
   if (p.bron === 'contract' && p.dienst[0] && vandaag > plus(p.dienst[0].van, 31)) zeg('nmbrs', 'staat nog niet in Nmbrs; uren en verlof komen uit het contract');
   if (p.niet_in_nmbrs) zeg('nmbrs', 'staat niet meer in Nmbrs; de laatst bekende gegevens gelden');
-  rs.forEach((r) => { if (r.status === 'twijfel' && !r.terug_id && jaarVan(r.tot) >= Math.max(jaar, START)) zeg('twijfel', nlDag(r.van) + (r.tot !== r.van ? ' t/m ' + nlDag(r.tot) : '') + ', ' + uur(Math.abs(r.uren)) + ' u: ' + (r.zin || 'onduidelijk of dit is goedgekeurd')); });
+  rs.forEach((r) => { if (r.status === 'twijfel' && !UIT_BERICHT.includes(r.bron) && !r.terug_id && jaarVan(r.tot) >= Math.max(jaar, START)) zeg('twijfel', nlDag(r.van) + (r.tot !== r.van ? ' t/m ' + nlDag(r.tot) : '') + ', ' + uur(Math.abs(r.uren)) + ' u: ' + (r.zin || 'onduidelijk of dit is goedgekeurd')); });
   // meer uren dan het rooster in die dagen, of een vrije dag op een feestdag
   const perDag = new Map();
   rs.forEach((r) => { if (r.wat === 'opname' && telt(r) && SALDO.includes(r.soort) && jaarVan(r.tot) >= jaar && jaarVan(r.van) <= jaar && r.uren) verdeel(p, r.van, r.tot, r.uren).forEach(([d, u]) => perDag.set(d, (perDag.get(d) || 0) - u)); });
@@ -409,9 +411,13 @@ function scherm(db, jaar, vandaag, echt) {   // echt = de dag van nu, als vandaa
     const rs = per.get(p.sleutel) || [], st = jaarStand(rs, p, jaar, vandaag), po = puntenVan(rs, p, jaar, st, vandaag), r = roosterOp(p, vandaag < jaar + '-01-01' ? jaar + '-01-01' : vandaag > jaar + '-12-31' ? jaar + '-12-31' : vandaag);
     personen.push(Object.assign({ sleutel: p.sleutel, naam: p.naam, cao: p.cao, weekuren: r ? Math.round(r.uren * 100) : null, uit: (p.dienst.slice(-1)[0] || {}).tot || null, punten: po.length }, rijVan(p, st)));
     punten = punten.concat(po);
-    periodes(rs, p, ['gevraagd'], () => true).forEach((x) => verzoeken.push(Object.assign({ persoon: p.sleutel, naam: p.naam, ids: rs.filter((r2) => r2.status === 'gevraagd' && r2.van === x.van && r2.tot === x.tot).map((r2) => r2.id) }, x)));
+    const uitB = rs.filter((r2) => r2.status === 'gevraagd' || UIT_BERICHT.includes(r2.bron));   // twijfel alleen uit berichten; twijfel in Nmbrs blijft een open punt
+    periodes(uitB, p, ['gevraagd', 'twijfel'], () => true).forEach((x) => { const bij = uitB.filter((r2) => r2.status === x.status && !r2.tegen && !r2.terug_id && r2.van === x.van && r2.tot === x.tot), e = bij[0] || {};
+      verzoeken.push(Object.assign({ persoon: p.sleutel, naam: p.naam, ids: bij.map((r2) => r2.id), bron: e.bron || null, zin: e.zin || null, waarom: x.status === 'twijfel' ? e.status_zin || 'onduidelijk' : null }, x)); });
   });
   metaLees(db, 'nmbrs_punten', []).forEach((x) => punten.push({ persoon: x.persoon, naam: (stand.personen.find((p) => p.sleutel === x.persoon) || {}).naam || 'Nmbrs', soort: 'nmbrs', tekst: x.tekst }));
+  metaLees(db, 'bericht_punten', []).forEach((x) => punten.push({ persoon: x.persoon, naam: (stand.personen.find((p) => p.sleutel === x.persoon) || {}).naam || 'Bericht', soort: 'bericht', tekst: x.tekst }));
+  Object.entries(metaLees(db, 'bericht_bronnen', {})).forEach(([b, dag]) => { if (ms(echt || vandaag) - ms(dag) > 3 * 86400000) punten.push({ persoon: null, naam: BRON_NAAM[b] || b, soort: 'oud', tekst: 'voor het laatst nagekeken op verlof op ' + nlDag(dag) }); });
   (stand.punten || []).forEach((x) => { if (!x.tot || vandaag <= x.tot) punten.push({ persoon: null, naam: x.naam || 'Iedereen', soort: 'let-op', tekst: x.tekst }); });   // algemeen punt uit personen.json, met einddatum
   if (ms(echt || vandaag) - ms(stand.op.slice(0, 10)) > 3 * 86400000) punten.unshift({ persoon: null, naam: 'Nmbrs', soort: 'oud', tekst: 'de laatste stand uit Nmbrs is van ' + nlDag(stand.op.slice(0, 10)) });
   const totaal = {};
@@ -505,11 +511,14 @@ function a4Data(db, dag, vandaag) {   // stand per dag (de 1e van de maand); mut
     });
     // tegenregels van iets dat vóór deze maand al in het grootboek stond
     rs.forEach((r) => { if (!r.tegen || !inM(r.gemaakt_op)) return; const o = rs.find((x) => x.id === r.tegen); if (o && o.gemaakt_op.slice(0, 7) < vm) mut.push({ naam: p.naam, van: r.van, tot: r.tot, uren: r.uren, tekst: 'teruggedraaid (' + (r.zin || 'verbeterd') + ')' }); });
-    periodes(rs, p, ['goedgekeurd', 'gevraagd'], (d) => d >= dag).forEach((x) => komend.push({ naam: p.naam, van: x.van, tot: x.tot, uren: x.uren, tekst: (VRIJ.includes(x.soorten[0]) || !VAKANTIE.includes(x.soorten[0]) ? kort(x.soorten) : '') + (x.status === 'gevraagd' ? ' (aangevraagd)' : '') }));
+    periodes(rs, p, ['goedgekeurd'], (d) => d >= dag).forEach((x) => komend.push({ naam: p.naam, van: x.van, tot: x.tot, uren: x.uren, tekst: (VRIJ.includes(x.soorten[0]) || !VAKANTIE.includes(x.soorten[0]) ? kort(x.soorten) : '') }));
   });
   mut.sort((a, b) => a.naam.localeCompare(b.naam, 'nl') || (a.van < b.van ? -1 : 1));
   komend.sort((a, b) => (a.van < b.van ? -1 : a.van > b.van ? 1 : a.naam.localeCompare(b.naam, 'nl')));
-  const punten = s.punten.map((x) => ({ naam: x.naam, tekst: x.tekst }));
+  // open verzoeken onder aan het A4 (wv5034): datum, uren, bron en waarom; nooit de zin uit het gesprek, want dit blad gaat naar Cynthia
+  const vraag = s.verzoeken.map((x) => ({ naam: x.naam, tekst: 'vrij ' + nlDag(x.van) + (x.tot === x.van ? '' : ' t/m ' + nlDag(x.tot)) + (x.uren ? ', ' + uur(x.uren) + ' u' : '') + (x.soorten[0] && !VAKANTIE.includes(x.soorten[0]) ? ' ' + SOORT_NAAM[x.soorten[0]] : '') +
+    (x.bron && x.bron !== 'rooster' ? ' (' + BRON_NAAM[x.bron] + (x.bron_op ? ' ' + nlDag(x.bron_op) : '') + ')' : '') + ': ' + (x.waarom || 'gevraagd, nog niet goedgekeurd') }));
+  const punten = vraag.concat(s.punten.map((x) => ({ naam: x.naam, tekst: x.tekst })));
   return { dag, jaar, maand: MAAND[Number(vm.slice(5)) - 1] + ' ' + vm.slice(0, 4), maand_jaar: Number(vm.slice(0, 4)), vorig_jaar: Number(vm.slice(0, 4)) < jaar, gemaakt: vandaag, nmbrs_op: s.nmbrs_op.slice(0, 10), personen: s.personen, totaal: s.totaal, mutaties: mut, komend, punten };
 }
 const NIVEAUS = [{ pt: 9, rij: 2.6 }, { pt: 8.4, rij: 2 }, { pt: 7.8, rij: 1.5 }, { pt: 7.2, rij: 1.1 }, { pt: 7.2, rij: 1.1, kort: true }, { pt: 6.8, rij: 0.8, kort: true, max: 12 }];
@@ -555,4 +564,4 @@ async function a4(g, maakPdf) {
 }
 
 module.exports = { START, SALDO, VAKANTIE, VRIJ, SOORTEN, SOORT_NAAM, CAO, Fout, open, ronde, scherm, detail, handRegel, handStatus, handCao, a4Data, a4Html, a4, pdfPaginas, NIVEAUS,
-  regels, metaLees, jaarStand, rechtBereken, verdeel, feestdagen, personenBouw, nmbrsRegel, uur, nlDag, plus, goed, rijVan };
+  UIT_BERICHT, BRON_NAAM, regels, metaLees, metaZet, samen, erbij, eraf, zetStatus, roosterOp, dagUren, feest, weekdag, jaarVan, norm, jaarStand, rechtBereken, verdeel, feestdagen, personenBouw, nmbrsRegel, uur, nlDag, plus, goed, rijVan };

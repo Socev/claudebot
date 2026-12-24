@@ -8510,7 +8510,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 //   POST /smal/te-lezen        {sleutel?: t:<job>} -> de open punten van Te lezen (titel + voorleestekst), of één punt met de volle tekst (wv4852; onderweg-2bc.js teLezenSmal)
 //   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
 //   POST /smal/plattegrond     {opdracht: locaties | kamers (zoek?) | kamer (kamer) | pc (pc) | pcs (status?) | rooster (dag?, week?, kamer?), locatie?} -> Apps › Plattegrond alleen lezen (wv4887; server-delen/plattegrond.js)
-//   POST /smal/verlof          {opdracht: stand | persoon (naam) | open, jaar?} -> Apps › Verlof alleen lezen; ronde en a4 (dag) alleen API_SECRET (wv5027; server-delen/verlof.js)
+//   POST /smal/verlof          {opdracht: stand | persoon (naam) | open, jaar?} -> Apps › Verlof alleen lezen; ronde, berichten (sinds?) en a4 (dag) alleen API_SECRET (wv5027, wv5034; server-delen/verlof.js)
 //   POST /smal/betaal          {opdracht: stand | open | kijk | klik | typ | kies | vink | ga | terug | reken-af | stop | opgelost, beurt} -> Socev rekent af met de bunq-kaart (wv4877; server-delen/betaalkaart.js)
 //   POST /smal/mk-noodknop     {vraag_id? | opdracht: 'stand'} -> stopt de lopende machinekamerbeurt (wv3083; zie mkNoodknop): Socev alleen met Davids verse Ja.
 //   POST /smal/manager-ronde   {naam, reden?} -> ronde op afroep van een manager (wv895; zie managers.js): sinds wv4128 (C64) alleen
@@ -8698,8 +8698,8 @@ if (typeof betaalkaartStart === 'function') setTimeout(function () { try { betaa
 const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
-const verlofDeel = laadDeel('verlof', { appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, rolPrimair, schrijfLog, velden, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, require, podMap: __dirname });
-const { appVerlof, verlofRonde, verlofSmal } = verlofDeel;
+const verlofDeel = laadDeel('verlof', { VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, velden, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, require, podMap: __dirname });
+const { appVerlof, verlofBerichten, verlofRonde, verlofSmal } = verlofDeel;
 // ── cijfer-meester-model: verhuisd naar server-delen/cijfer-meester-model.js (wv5029: nieuw deel, Cijfer-Meester › Rekenen; patroon zoals een geknipt deel). ──
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;
@@ -8792,7 +8792,7 @@ function tibberUurNaBankRonde() {
 }
 // ── einde Tibber ──
 // ── nmbrs: verhuisd naar server-delen/nmbrs.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const nmbrsDeel = laadDeel('nmbrs', { TIBBER_DIR, VAULT, VV, appVersOk, bankPagina, berichtFout, berichtIntern, crypto, facturenOpen, fs, logError, path, potDhD1, potMaandBundel, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel, smalKind, velden, get POT_MAAND_DIR() { return POT_MAAND_DIR; }, get POT_MAAND_MOD() { return POT_MAAND_MOD; }, get nu() { return nu; }, get verlofRonde() { return verlofRonde; }, require, podMap: __dirname });
+const nmbrsDeel = laadDeel('nmbrs', { TIBBER_DIR, VAULT, VV, appVersOk, bankPagina, berichtFout, berichtIntern, crypto, facturenOpen, fs, logError, path, potDhD1, potMaandBundel, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel, smalKind, velden, get POT_MAAND_DIR() { return POT_MAAND_DIR; }, get POT_MAAND_MOD() { return POT_MAAND_MOD; }, get nu() { return nu; }, get verlofBerichten() { return verlofBerichten; }, get verlofRonde() { return verlofRonde; }, require, podMap: __dirname });
 const { NMBRS_DIR, nmbrsData, nmbrsInfo, nmbrsIsPad, nmbrsKind, nmbrsLoonrunApp, nmbrsNaBankRonde, nmbrsSmal, nmbrsTerug } = nmbrsDeel;
 // ── ah-bonnen: verhuisd naar server-delen/ah-bonnen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const ahBonnenDeel = laadDeel('ah-bonnen', { VAULT, VV, appStuur, appTeller, appWeiger, fs, logError, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, tibberMgmt, velden, get nu() { return nu; }, require, podMap: __dirname });

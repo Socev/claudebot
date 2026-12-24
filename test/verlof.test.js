@@ -195,8 +195,8 @@ test('A4: mutaties van de vorige maand, komend verlof, kleiner tot het past, and
   V.ronde(db, wereld({ jaren: { 2026: [], 2027: rq(vraag('2027-02-01', '2027-02-05', 38), vraag('2027-01-04', '2027-01-04', 7.6, { changedAt: '2027-02-09T00:00:00Z' }), vraag('2027-06-07', '2027-06-07', 7.6), vraag('2027-06-08', '2027-06-08', 7.6, { status: 'requested' })), 2028: [] } }));
   const g = V.a4Data(db, '2027-03-01', '2027-03-01');
   assert.deepStrictEqual(g.mutaties.map((x) => [x.van, x.uren, x.tekst]), [['2027-01-04', -760, 'nagekomen: opgenomen'], ['2027-02-01', -3800, 'opgenomen']]);
-  assert.deepStrictEqual(g.komend.map((x) => x.uren), [760, 760]);
-  assert.match(g.komend[1].tekst, /aangevraagd/);
+  assert.deepStrictEqual(g.komend.map((x) => x.uren), [760]);
+  assert.ok(g.punten.some((x) => x.naam === 'Proef Een' && /^vrij 8-6-2027, 7,6 u \(Nmbrs .*\): gevraagd, nog niet goedgekeurd$/.test(x.tekst)), JSON.stringify(g.punten));   // wv5034: open verzoeken onderaan
   const h = V.a4Html(g, 0);
   assert.match(h, /Verlofoverzicht per 1 maart 2027/); assert.match(h, /Proef Een/); assert.doesNotMatch(h, /undefined|NaN/);
   const pdf = (n) => Buffer.from('%PDF /Type /Pages ' + '/Type /Page '.repeat(n));
