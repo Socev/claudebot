@@ -7358,7 +7358,7 @@ function docsDelenInfo() {
 }
 // ── memorylane-logica-waarom-memorylane: verhuisd naar server-delen/memorylane-logica-waarom-memorylane.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const memorylaneLogicaWaaromMemorylaneDeel = laadDeel('memorylane-logica-waarom-memorylane', { HERINNERINGEN_DIR, HERINNERINGEN_MOD, SERVER_ECHT, VAULT, VV, elevenCredits, fs, herinneringen, herinneringenVerhaal, intake, logError, onderhoud, openaiPodGeheimen, ovisAms, ovisBoxRij, path, pdfSdk, pdfSleutel, rolPrimair, sbBeheerKan, sbBeheerQuery, studioSleutel, require, podMap: __dirname });
-const { immichMl, memorylaneDelen, memorylaneDelenInfo, memorylaneDelenTik, mlKluis } = memorylaneLogicaWaaromMemorylaneDeel;
+const { immichMl, mlHuis, memorylaneDelen, memorylaneDelenInfo, memorylaneDelenTik, mlKluis } = memorylaneLogicaWaaromMemorylaneDeel;
 // ── wv2636: MemoryLane op memorylane.socev.dev (familie en Shizzle). Logica en waarom in memorylane-publiek.js; hier alleen D1 `memorylane`
 // (batch), R2 `memorylane` (privé emmer; put/del via de Cloudflare-API, alleen deze databank en emmer) en de tik.
 // wv2738 (review-MOET 16): het token komt uit kluisrij cloudflare_memorylane (Davids eigen token: alleen D1 + R2, gemeten 8-11: Workers,
@@ -7446,6 +7446,13 @@ async function appMemorylane(req, res, a, s, route, d) {
     if (!appTeller('memorylane-foto', 3000, 3600000)) return appWeiger(res, 429, 'te veel foto\'s dit uur', 'grens memorylane-foto');
     try { return antw('gevel', await memorylaneDelen.gevelBeeld(m[1], { toon: mlToonAan(a.id) })); }
     catch (e) { logError('memorylane-gevel', e); return appWeiger(res, 503, 'de gevel kon nu niet geladen worden', 'ml gevel fout'); }
+  }
+  // wv5074: Het huis. Alle omslagen op één plaat, en de dieptekaart bij één foto; alleen David (de toonmodus stopt al bij ML_TOON_ROUTES, hier 404)
+  if (route === 'GET /app/memorylane/huis/plaat' || (m = /^GET \/app\/memorylane\/h\/(h[0-9a-f]{16})\/ruimte$/.exec(route))) {
+    if (!appTeller('memorylane-foto', 3000, 3600000)) return appWeiger(res, 429, 'te veel foto\'s dit uur', 'grens memorylane-foto');
+    if (!mlHuis) return antw('huis', { status: 404, body: { ok: false, fout: 'niet in deze versie van de pod' } });
+    try { const t = { toon: mlToonAan(a.id) }; return m ? antw('huis ruimte', await mlHuis.ruimte(m[1], t)) : antw('huis plaat', mlHuis.plaat(t)); }
+    catch (e) { logError('memorylane-huis', e); return appWeiger(res, 503, 'het huis kon nu niet geladen worden', 'ml huis fout'); }
   }
   if (!appTeller('memorylane', 600, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens memorylane');
   const naarBuiten = function (wat) {

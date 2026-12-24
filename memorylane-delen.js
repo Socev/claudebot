@@ -1023,6 +1023,13 @@ function maak(o) {
     if (!h || (opt && (opt.toon || opt.kring) && !magZien(h, opt)) || !F) return { status: 404, body: { ok: false, fout: 'onbekend' } };
     return F.gevelBeeld(hid);
   }
+  // wv5074 (Het huis, alleen David): de omslag per herinnering van de lijst, en of een foto nu in het album van die herinnering zit
+  async function omslagen() {
+    const uit = [];
+    if (F) for (const h of q.hAlle.all()) if (h.status !== 'afgewezen' && h.status !== 'samengevoegd') { const id = await F.gevelId(h.hid); if (id) uit.push({ hid: h.hid, asset: id }); }
+    return uit;
+  }
+  async function inAlbum(hid, id) { return F && metAlbum(hid) ? F.inAlbum(hid, id) : false; }
   async function gevel(hid, d) { if (!F || !metAlbum(hid)) return { status: 404, body: { ok: false, fout: 'onbekend' } }; return F.gevel(hid, d); }
   async function albumMaken(hid) {
     const h = F && metAlbum(hid);
@@ -1471,7 +1478,7 @@ function maak(o) {
       vertel_auto: S ? { uit: fs.existsSync(AUTO_UIT), laatst: autoLaatst } : null,
       laatst };
   }
-  return { lijst, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, albumMaken, reisKoppeling, fotoReizen,
+  return { lijst, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, omslagen, inAlbum, albumMaken, reisKoppeling, fotoReizen,
     vertellerMaken, vertellerDeel, vertellerWeg, _V: V,
     vertelVerhaalMaken, vertelVerhaalDeel, vertelVerhaalWeg, _S: S, autoVertel,
     fotoSync, koppel, losmaken, hoofdpersonen, kring, kringVoorstelTerug, kringen, publiekLijst, magKring, tekstRaak: (l) => (l.some((t) => geheimRaak(t)) ? 'geheim' : markerRaak(l) ? 'marker' : null), _db: db, _F: F };

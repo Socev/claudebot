@@ -288,13 +288,23 @@ function maak(o) {
   // (grootste album > 1.000 foto's; de straat vraagt er tot 191). Zonder gekozen gevel = de omslag die Immich bij elke sync (≤ 10 min) meegeeft;
   // die zit in het album. Een door David gekozen gevel alleen als hij nog in de (gecachete) fotolijst staat, anders de omslag/eerste foto,
   // zodat een foto die David uit het album haalde niet als gevel blijft staan. Geen album, leeg album of geen gevel = 404.
-  async function gevelBeeld(hid) {
+  async function gevelId(hid) {   // het asset-id (gooit als Immich voor de controle nodig is en niet antwoordt); null = geen
     const rij = q.a.get(hid);
-    if (!rij || rij.status !== 'actief') return { status: 404, body: { ok: false, fout: 'geen gevel' } };
+    if (!rij || rij.status !== 'actief') return null;
+    const id = rij.gevel ? gevelVan(rij, await lijstVan(hid, false)) : rij.omslag;
+    return id && IM.UUID_RE.test(String(id)) ? id : null;
+  }
+  // wv5074 (Het huis): zit deze foto nu in het album van deze herinnering? De omslag die Immich zelf geeft zonder fotolijst, de rest wel.
+  async function inAlbum(hid, id) {
+    const rij = q.a.get(hid);
+    if (!rij || rij.status !== 'actief' || !IM.UUID_RE.test(String(id))) return false;
+    return rij.omslag === id || (await lijstVan(hid, false)).some((f) => f.id === id && f.beeld !== false);
+  }
+  async function gevelBeeld(hid) {
     let id;
-    try { id = rij.gevel ? gevelVan(rij, await lijstVan(hid, false)) : rij.omslag; }
+    try { id = await gevelId(hid); }
     catch (e) { return { status: 503, body: { ok: false, fout: 'Immich was niet bereikbaar' } }; }
-    if (!id || !IM.UUID_RE.test(String(id))) return { status: 404, body: { ok: false, fout: 'geen gevel' } };
+    if (!id) return { status: 404, body: { ok: false, fout: 'geen gevel' } };
     let b;
     try { b = await im.beeld(id, 'klein'); }
     catch (e) { if (e.code === 'HTTP' && e.status === 404) return { status: 404, body: { ok: false, fout: 'geen gevel' } }; fout('ml-immich-gevel', e); return { status: 503, body: { ok: false, fout: 'Immich was niet bereikbaar' } }; }
@@ -340,7 +350,7 @@ function maak(o) {
     cache.delete(van); cache.delete(naar);
     return true;
   }
-  return { sync, kort, spoor, fotos, foto, isVideo, gevel, gevelBeeld, albumMaken, info, verhuis, terugVerhuis, _db: db, _cache: cache };
+  return { sync, kort, spoor, fotos, foto, isVideo, gevel, gevelBeeld, gevelId, inAlbum, albumMaken, info, verhuis, terugVerhuis, _db: db, _cache: cache };
 }
 
 module.exports = { maak, code, albumNaam, socevsNaam, omschrijving, spoorUit, VOORVOEGSEL, MERK };

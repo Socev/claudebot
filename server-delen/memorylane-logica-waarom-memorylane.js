@@ -56,13 +56,24 @@ const memorylaneDelen = (function () {
       fout: logError, box: function (t) { ovisBoxRij(t); } });
   } catch (e) { logError('memorylane-delen', e); return null; }
 })();
-function memorylaneDelenInfo() { if (!memorylaneDelen) return { module: false }; try { return Object.assign({ module: true }, memorylaneDelen.info()); } catch (e) { return { fout: true }; } }
+// wv5074: Het huis (logica en waarom in memorylane-huis.js). GET /app/memorylane/huis/plaat (alle omslagen op één beeld) en
+// GET /app/memorylane/h/<hid>/ruimte (dieptekaart bij één foto); alleen David, niet in de toonmodus. De plaat gaat mee op de MemoryLane-tik.
+const mlHuis = (function () {
+  const p = path.join(__dirname, 'memorylane-huis.js');
+  if (!memorylaneDelen || !immichMl || !fs.existsSync(p)) return null;
+  try {
+    return require(p).maak({ dir: path.join(HERINNERINGEN_DIR, 'wereld'), omslagen: function () { return memorylaneDelen.omslagen(); }, miniatuur: function (id) { return immichMl.beeld(id, 'klein'); },
+      inAlbum: function (hid, id) { return memorylaneDelen.inAlbum(hid, id); }, mag: function () { return rolPrimair(); }, fout: logError });
+  } catch (e) { logError('ml-huis', e); return null; }
+})();
+function memorylaneDelenInfo() { if (!memorylaneDelen) return { module: false }; try { return Object.assign({ module: true, huis: mlHuis ? mlHuis.info() : null }, memorylaneDelen.info()); } catch (e) { return { fout: true }; } }
 let mlTikLoopt = false;
 async function memorylaneDelenTik() {
   if (!memorylaneDelen || mlTikLoopt || !rolPrimair()) return;
   mlTikLoopt = true;
   try { await memorylaneDelen.tik(); } catch (e) { logError('ml-tik', e); } finally { mlTikLoopt = false; }
+  if (mlHuis) mlHuis.tik();   // wv5074: niet op wachten; doet niets als er geen omslag veranderde
 }
 if (memorylaneDelen && SERVER_ECHT) { setTimeout(function () { memorylaneDelenTik(); }, 120000).unref(); setInterval(function () { memorylaneDelenTik(); }, 60000).unref(); }
-  return { immichMl, memorylaneDelen, memorylaneDelenInfo, memorylaneDelenTik, mlKluis };
+  return { immichMl, mlHuis, memorylaneDelen, memorylaneDelenInfo, memorylaneDelenTik, mlKluis };
 };
