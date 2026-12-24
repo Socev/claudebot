@@ -168,7 +168,8 @@ const gmailLintwacht = (function () {
   try { return fs.existsSync(path.join(__dirname, 'gmail-lintwacht.js')) ? require(path.join(__dirname, 'gmail-lintwacht.js')).maak({ dir: GMAIL_EXT_DIR, box: ovisBoxRij, fout: logError }) : null; }
   catch (e) { logError('gmail-lintwacht', e); return null; }
 })();
-if (gmailLintwacht && SERVER_ECHT) setInterval(function () { if (rolPrimair()) try { gmailLintwacht.tik(); } catch (e) { logError('gmail-lintwacht', e); } }, 10 * 60000).unref();
+function gmailLintwachtTik() { if (rolPrimair() && gmailLintwacht) try { gmailLintwacht.tik(); } catch (e) { logError('gmail-lintwacht', e); } }
+if (gmailLintwacht && SERVER_ECHT) setInterval(gmailLintwachtTik, 10 * 60000).unref();
 const gmailExt = (function () {
   try {
     if (!gmailOpdracht) return null;
