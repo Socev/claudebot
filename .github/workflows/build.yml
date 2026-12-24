@@ -621,7 +621,7 @@ jobs:
           node --test test/gmail-extensie.test.js
           node --test test/gmail-lijst.test.js
           node --test test/gmail-lintwacht.test.js
-          node --test test/gmail-vak.test.js
+          node --test test/gmail-vak.test.js test/gmail-boekhouder.test.js test/gmail-concept.test.js
           node --no-warnings --test test/gmail-deed.test.js
           node --test test/mail-voorstel.test.js test/mail-vanzelf.test.js test/mail-tekst.test.js
       # Promedico-agenda-ontvanger (wv3132): geheim (401), strikte vorm (400), grootte, volgorde per datum, tekstzeef, pagina, plus 6 kruisproeven.

@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { PORT, SECRET, SERVER_ECHT, VAULT, appAgendaApi, appBewaardVan, autoGrondwet, fs, gmailTeken, http, jobs, logError, mailVoorwerk, mailman, path, rolPrimair, schrijfLog } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, nu
+  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, nu, gmailConcept
 // ── wv4105 (besluitenpagina nr 162 = 2C62): Socev-labels in Gmail. Logica en waarom in gmail-opdracht.js; ontwerp + Codex-ontwerpreview:
 // mk-scripts/wv4105/ontwerp.md. Hier de koppeling: het lees-luik (alleen mail_zoeken), POST /agent op deze pod (vaste socev:-labels, chat 40687,
 // zoals Shopper), het agentregister, het conceptregister van de skill (alleen lezen) en de Jev-scores van MailMan. Schakelaar
@@ -72,6 +72,7 @@ const gmailOpdracht = (function () {
         kringBron: function (d) { return mailman && typeof mailman.kringBron === 'function' ? mailman.kringBron(d) : null; },
         conceptNa: gmailOpdrachtConceptNa,
         conceptUit: gmailConceptUit,
+        concept: function () { return S.gmailConcept || null; },   // wv5083: Zoek en maak concept met een open vraag (gmail-concept.js), geladen na dit deel
         bestanden: function (job) { const m = appBewaardVan(job); return m && Array.isArray(m.bestanden) ? m.bestanden.filter(function (b) { return b && !b.van && Number.isInteger(b.n); }) : []; },   // wv4967: wat de klus in Werkbestanden zette
         versVoorstel: function (r, v) { return mailVoorwerk && mailVoorwerk.voorstel ? mailVoorwerk.voorstel.vers(r.postvak, r.thread_id, v) : Promise.resolve({ ok: false, fout: 'het voorstel is niet te controleren' }); },   // wv4963: een voorstel dat moest wachten
         teken: function (x) { return gmailTeken ? gmailTeken.tekenen(x) : Promise.resolve({ ok: false, reden: 'tekenen kan niet in deze versie van de pod' }); },   // wv4963: alleen vanuit een voorstel waar David op drukte

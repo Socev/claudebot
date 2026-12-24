@@ -92,10 +92,10 @@ async function voorwerkOnderzoek(o) {
     if (!v.mag) return { ok: false, fout: 'geen ruimte op account 2 of 1 (' + v.reden + ')' };
     account = 1; tok = process.env.CLAUDE_CODE_OAUTH_TOKEN || '';
   }
-  const L = require(path.join(__dirname, 'voorwerk-lees.js'));
-  const luik = L.maakLuik(voorwerkLuikIo(), { afzender: o.afzender });
+  // wv5083: Zoek en maak concept in Gmail (gmail-concept.js) gebruikt dezelfde run met een eigen luik (o.luik, o.script), model en tijd; zonder die velden alles zoals het was
+  const luik = o.luik || require(path.join(__dirname, 'voorwerk-lees.js')).maakLuik(voorwerkLuikIo(), { afzender: o.afzender }), RUN_MS = o.ms || VOORWERK_RUN_MS;
   const token = crypto.randomBytes(32).toString('hex');
-  voorwerkLuiken.set(token, { luik: luik, tot: Date.now() + VOORWERK_RUN_MS + 60000 });
+  voorwerkLuiken.set(token, { luik: luik, tot: Date.now() + RUN_MS + 60000 });
   let map = null;
   const opruim = function () { voorwerkLuiken.delete(token); if (map) { try { fs.rmSync(map, { recursive: true, force: true }); } catch (e) {} } };
   try {
@@ -103,20 +103,20 @@ async function voorwerkOnderzoek(o) {
     fs.chmodSync(map, 0o700);
     fs.mkdirSync(path.join(map, 'w'), { mode: 0o700 });
     const cfg = path.join(map, 'mcp.json');
-    fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { voorwerk: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'voorwerk-lees.js')],
+    fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { voorwerk: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, o.script || 'voorwerk-lees.js')],
       env: { VOORWERK_LUIK_URL: 'http://127.0.0.1:' + PORT + '/intern/voorwerk-luik', VOORWERK_LUIK_TOKEN: token } } } }), { mode: 0o600 });
     const env = { DISABLE_AUTOUPDATER: '1' };
     S.HARVESTER_ENV.forEach(function (k) { if (process.env[k] != null) env[k] = process.env[k]; });
     env.CLAUDE_CODE_OAUTH_TOKEN = tok;
     const args = ['-p', '--output-format', 'json', '--restricted', '--strict-mcp-config', '--mcp-config', cfg, '--tools', '', '--allowedTools', 'mcp__voorwerk',
-      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--no-session-persistence', '--model', S.HARVESTER_MODEL, '--effort', 'medium',
+      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--no-session-persistence', '--model', o.model || S.HARVESTER_MODEL, '--effort', o.effort || 'medium',
       '--max-turns', '30', '--system-prompt', o.systeem, '--json-schema', JSON.stringify(o.schema)];
     const r = await new Promise(function (klaar) {
       let k, uit = '';
       try { k = metOomEerst(function () { return spawn(S.HARVESTER_BIN, args, { cwd: path.join(map, 'w'), env: env, stdio: ['pipe', 'pipe', 'ignore'] }); }); } catch (e) { return klaar({ ok: false, fout: 'claude start niet' }); }
       k.stdin.on('error', function () {});
       try { k.stdin.end(o.prompt); } catch (e) {}
-      const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} }, VOORWERK_RUN_MS);
+      const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} }, RUN_MS);
       k.stdout.setEncoding('utf8');
       k.stdout.on('data', function (c) { if (uit.length < 4e6) uit += c; });
       k.on('error', function () {});
@@ -163,5 +163,5 @@ async function mailGesprekLees(draad) {
   await require('./mail-tekst.js').vulTekst(j.berichten, function (id) { return appAgendaApi({ actie: 'mail_lezen', id: id }, { timeoutMs: 20000 }); }, function (e) { logError('mail-tekst', e); });
   return j;
 }
-  return { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkLuikRoute, voorwerkOnderzoek };
+  return { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkKind, voorwerkLuikIo, voorwerkLuikRoute, voorwerkOnderzoek };
 };

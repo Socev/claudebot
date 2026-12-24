@@ -192,16 +192,17 @@ function maakLuik(io, o) {
 }
 
 // ── rol 2: stdio-MCP-server (alleen doorgeven) ──
-function relay() {
+function relay(tools, naam) {   // wv5083: ook voor gmail-concept-luik.js, met zijn eigen gereedschap
+  tools = tools || TOOLS;
   const url = process.env.VOORWERK_LUIK_URL || '', token = process.env.VOORWERK_LUIK_TOKEN || '';
   const stuur = function (x) { process.stdout.write(JSON.stringify(x) + '\n'); };
   const rl = require('readline').createInterface({ input: process.stdin });
   rl.on('line', async function (l) {
     let m; try { m = JSON.parse(l); } catch (e) { return; }
     if (!m || typeof m !== 'object' || m.id == null) return;   // meldingen: niets terug
-    if (m.method === 'initialize') return stuur({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'voorwerk-lees', version: '1' } } });
+    if (m.method === 'initialize') return stuur({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: naam || 'voorwerk-lees', version: '1' } } });
     if (m.method === 'ping') return stuur({ jsonrpc: '2.0', id: m.id, result: {} });
-    if (m.method === 'tools/list') return stuur({ jsonrpc: '2.0', id: m.id, result: { tools: TOOLS } });
+    if (m.method === 'tools/list') return stuur({ jsonrpc: '2.0', id: m.id, result: { tools: tools } });
     if (m.method === 'tools/call') {
       const p = m.params || {};
       let j = null;
@@ -216,4 +217,4 @@ function relay() {
 }
 if (require.main === module) relay();
 
-module.exports = { maakLuik, vaultPadOk, vaultBinding, TOOLS, VERBODEN, _grenzen: { STUK_MAX, STUKKEN_MAX, LIJSTEN_MAX, AANROEPEN_MAX, MAIL_MAX, MAIL_DAGEN } };
+module.exports = { relay, maakLuik, vaultPadOk, vaultBinding, TOOLS, VERBODEN, _grenzen: { STUK_MAX, STUKKEN_MAX, LIJSTEN_MAX, AANROEPEN_MAX, MAIL_MAX, MAIL_DAGEN } };

@@ -73,8 +73,9 @@ function maak(io) {
     const rij = function (z) {
       let v = null; try { v = io.voorstel(pv, z.draad, z.gmail_id); } catch (e) { io.fout('gmail-lijst', e); }
       if (v && v.status === 'klaar' && druk.voorstel.has(v.id)) v = null;
+      const vr = druk.vraagt && druk.vraagt.get(z.draad);   // wv5083: het concept wacht op één antwoord; dat geef je in de mail
       const k = z.wie || z.wat ? null : kop(pv, z);
-      return { draad: z.draad, wie: kort(z.wie || (k && k.wie) || '', 60), wat: kort(z.wat || (k && k.wat) || '', 160), datum: z.laatste || null, zin: v && v.status === 'klaar' ? v.zin : null, doe: daad(z, v), bezig: druk.bezig.has(z.draad) };
+      return { draad: z.draad, wie: kort(z.wie || (k && k.wie) || '', 60), wat: kort(z.wat || (k && k.wat) || '', 160), datum: z.laatste || null, zin: vr ? 'Vraag: ' + vr : v && v.status === 'klaar' ? v.zin : null, doe: vr ? 'open' : daad(z, v), bezig: druk.bezig.has(z.draad) };
     };
     const wl = (w || []).filter(function (z) { return !beantwoord(z) && !inConcept.has(z.draad); }).sort(function (a, b) { return String(b.laatste).localeCompare(String(a.laatste)); }).map(rij);
     const zet = function (k, l) { if (l.length) uit.push({ k: k, n: l.length, l: l.slice(0, TOON_MAX) }); };

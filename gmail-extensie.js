@@ -33,6 +33,8 @@
  * VOORSTELLEN + NAAR BOEKHOUDER (wv5078, 0.9): 'draad' geeft voorstellen (hooguit twee, met korte knoptekst en zwak = geen kleur) en tip = de vaste knop die Socev verwacht (brain, facturen of
  * boekhouder), want wat al een knop heeft komt er niet nog eens naast; voorstel blijft het eerste, voor een extensie van voor 0.9. 'doe' boekhouder zet in Doktersmaten de bijlage als concept klaar
  * voor het vaste adres uit de instellingen (gmail-boekhouder.js); de extensie stuurt en krijgt geen adres.
+ * OPEN VRAAG (wv5083, 0.10): wacht een concept op Davids ene antwoord, dan heeft de opdracht in 'draad' concept { vraag, keuzes, tekst, bronnen }. Zijn druk op een antwoord is 'doe' keuze (nr, keuze
+ * = 0..2 of 'zo'); typt hij in het vak, dan kijkt de pod eerst of dat het antwoord is, en anders is het een gewone zin voor het vak.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -125,7 +127,7 @@ function meetSchoon(m) {
  *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar / naarTerug({draad, naar, postvak, bericht}) → {status, j},
  *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets, wacht (gmail-lintwacht.js: tel) of niets,
  *   voorstel (mail-voorstel.js: toon, vind) of null, rij(postvak, draad, nr) → voorstelrij|null, beeld(nr) → Buffer|null, post (mail-post.js) of null,
- *   boekhouder (gmail-boekhouder.js: stand, druk, adres) of niets, vak (gmail-vak.js: weeg) of niets, abonnement (gmail-abonnement.js: toon) of niets, knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
+ *   concept (gmail-concept.js: kies, typ) of niets, boekhouder (gmail-boekhouder.js: stand, druk, adres) of niets, vak (gmail-vak.js: weeg) of niets, abonnement (gmail-abonnement.js: toon) of niets, knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
  */
 function maak(o) {
   o = o || {};
@@ -326,7 +328,7 @@ function maak(o) {
     if (!io.voorstel || (exact && exact.hoofd && !exact.hoofd.twijfel)) return uit;
     const r = io.voorstel.toon(pv, draad, ber); if (!r) return uit;
     if (r.bezig) return Object.assign(uit, { bezig: true });
-    const loopt = function (y) { return y.status === 'wacht' || y.status === 'loopt'; }, goed = function (y) { return y.status !== 'mislukt' && y.status !== 'opgegeven'; };
+    const loopt = function (y) { return y.status === 'wacht' || y.status === 'loopt' || y.status === 'vraag'; }, goed = function (y) { return y.status !== 'mislukt' && y.status !== 'opgegeven'; };
     r.lijst.forEach(function (v, i) {
       const zwak = !(v.zeker >= ZEKER_MIN), tip = function (knop) { if (i === 0 && !zwak) uit.tip = { knop, zin: v.zin, waarom: r.gewoonte || null }; };   // alleen het waarschijnlijkste krijgt kleur
       if (st.some(function (y) { return y.soort === 'voorstel' && y.voorstel === v.id && goed(y); })) return;
@@ -353,6 +355,11 @@ function maak(o) {
     return { status: u.status, j: Object.assign({}, u.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext ' + soort + (u.status >= 300 ? ' ' + u.status : '') };
   }
   async function doe(d, draad, id, pv) {
+    if (d.knop === 'keuze') {   // wv5083
+      let k; try { k = io.concept ? io.concept.kies(pv, draad, d.nr, d.keuze) : { status: 404, j: { ok: false, fout: 'dit zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-concept', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext keuze fout'); }
+      if (io.lijst) io.lijst.vergeet(pv);
+      return { status: k.status, j: Object.assign({}, k.j, { draad: draadStand(draad, pv, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null) }), apparaat: id, reden: 'gmail-ext doe keuze' + (k.status >= 300 ? ' ' + k.status : '') };
+    }
     const knop = KNOPPEN[String(d.knop || '')];
     if (!knop) return weiger(400, 'onbekende knop', 'gmail-ext knop');
     if (!POSTVAK_KNOPPEN[pv].includes(String(d.knop))) return weiger(400, 'die knop is er niet in deze mailbox', 'gmail-ext knop postvak');
@@ -373,6 +380,10 @@ function maak(o) {
       if (!String(d.aanvulling || '').trim() || r.status >= 300) return { status: r.status, j: Object.assign({}, r.j, { draad: draadStand(draad, pv, ber), naar_facturen: r.status < 300 }), apparaat: id, reden: 'gmail-ext voorstel facturen' };
     }
     let weging = null, vakZegt = null;
+    if (knop === 'vraag' && io.concept && String(d.vraag || '').trim()) {   // wv5083: staat er een vraag open, dan is wat hij typt daar meestal het antwoord op
+      let a = { past: false }; try { a = await io.concept.typ(pv, draad, d.vraag); } catch (e) { fout('gmail-concept', e); }
+      if (a.past !== false) { if (io.lijst) io.lijst.vergeet(pv); return { status: a.status, j: Object.assign({}, a.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext doe antwoord op vraag' + (a.status >= 300 ? ' ' + a.status : '') }; }
+    }
     if (knop === 'vraag' && io.vak && String(d.vraag || '').trim()) {   // wv5076: het open vak. Alleen uitzoeken en klaarzetten gaat door; de rest doet David zelf, en dat zegt het vak
       weging = await io.vak.weeg(String(d.vraag).slice(0, 1000));
       const w = { postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], factuur: factuurKnop(draad, pv) }, over = weging.zelf.slice(0, 2).map(function (k) { return VAK.antwoord(k, w); }).filter(Boolean);

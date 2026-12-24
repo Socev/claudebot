@@ -178,10 +178,12 @@ function maak(io) {
       const w3 = DEED[r.soort] || ['Opdracht klaar', 'Opdracht klaar', 'Opdracht'], zin = r.soort === 'voorstel' ? kort(v && v.zin || 'Voorstel uitgevoerd', 120) : null;
       const e = { t: r.klaar || r.gestart || r.gezien, draad: r.thread_id, gid: r.bericht || r.gmail_id, wie: '', titel: r.soort === 'vraag' ? kort(r.vraag, 160) : '', vanzelf: r.soort === 'kring', job: r.job_id, van: r.gestart || r.gezien };
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
+      if (r.status === 'vraag') { let c = null; try { c = JSON.parse(r.concept || 'null'); } catch (x) { c = null; } uit.push(Object.assign(e, { wat: 'Concept, wacht op je antwoord', vast: 'nog niet in Gmail', uitleg: 'De vraag staat bij de mail: ' + kort(c && c.vraag && c.vraag.zin || '', 160) })); continue; }   // wv5083
+      if (r.status === 'opgegeven' && r.reden === 'nieuwere druk') continue;
       if (r.status === 'concept') Object.assign(e, { wat: zin || w3[0], isConcept: true }, conceptUitleg(pv, r.thread_id, r.klaar), stuk ? { titel: 'Met jouw handtekening' } : {});
       else if (r.status === 'klaar' && v && v.soort === 'boekhouder') { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } if (a && a.draad) Object.assign(e, { wat: w3b, isConcept: true }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); else e.wat = zin; }
       else if (r.status === 'klaar') Object.assign(e, { wat: zin || w3[1] }, r.soort === 'todo' || (v && (v.soort === 'taak' || v.soort === 'herinner')) ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
-      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' }, r.soort === 'boekhouder' && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
+      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' }, (r.soort === 'boekhouder' || r.concept) && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
       uit.push(e);
     }
     const g = filter(w, 'x.draad', 'x.gemaakt'), heeft = d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'post'").get();
