@@ -57,6 +57,7 @@ const ideeenApp = (function () {
     return require(p).maak({ db: strateegApp._db, wereldIsin: STR.UNIVERSUM.index.isin, tarieven: STR.REGELS.tarieven, beurzen: STR.REGELS.beurzen, leesFeed: H.leesFeed,
       bekendeIsins: STR.UNIVERSUM.instrumenten.map((i) => i.isin),
       strateegStand: function () { return strateegApp._M.get('stand'); },
+      einddag: function () { return strateegApp._M.get('einddag'); },   // wv5056: na de proef alleen nog toetsen
       claude: function (systeem, prompt, schema, opt) { return harvesterClaude(systeem, prompt, schema, opt); },
       haal: async function (url, soort) {
         const ua = soort === 'sec' ? BELEGGEN_UA : BELEGGEN_KOERS_UA;

@@ -57,7 +57,7 @@ function wereld(o) {
   d.exec("CREATE TABLE IF NOT EXISTS laatst (isin TEXT PRIMARY KEY, ms INTEGER, k REAL, vorige REAL); CREATE TABLE IF NOT EXISTS dagkoers (isin TEXT, dag TEXT, slot REAL, PRIMARY KEY (isin, dag));");
   d.prepare('INSERT INTO laatst (isin, ms, k, vorige) VALUES (?, ?, ?, ?)').run(S.UNIVERSUM.index.isin, 0, 50, 50);
   const logs = [];
-  const m = G.maak({ db: () => d, haal, claude, leesFeed: H.leesFeed, nu: ms, log: (x) => logs.push(x), pauzeMs: 0, strateegStand: () => o.stand || 'aan',
+  const m = G.maak({ db: () => d, haal, claude, leesFeed: H.leesFeed, nu: ms, log: (x) => logs.push(x), pauzeMs: 0, strateegStand: () => o.stand || 'aan', einddag: () => o.einddag || null,
     wereldIsin: S.UNIVERSUM.index.isin, tarieven: S.REGELS.tarieven, beurzen: S.REGELS.beurzen });
   return { m, d, log, logs };
 }
@@ -505,4 +505,87 @@ test('wv4646: open stellingen gaan zonder beslisdatum naar A (geen voorbeeld voo
   const p2 = pA[pA.length - 1].prompt;
   assert.match(p2, /Open stellingen \(niet herhalen\):\n- Jensen Huang/, 'open stelling staat erin');
   assert.ok(!/\(uiterlijk 20/.test(p2), 'zonder beslisdatum');
+});
+
+// ── wv5056: na de proef geen nieuwe stellingen en geen koop, de open stellingen worden wel afgetoetst; vol = geen A ──
+const wachtDenk = async (m) => { for (let i = 0; i < 400 && m._denk.bezig(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(!m._denk.bezig(), 'denktaak klaar'); };
+const perSoort = (d) => Object.fromEntries(d.prepare('SELECT soort, COUNT(*) AS n FROM idee_aanroep GROUP BY soort').all().map((x) => [x.soort, x.n]));
+const antwoordAB = (schema, prompt) => schema === G.SCHEMA_B
+  ? { stellingen: [...prompt.matchAll(/^s(\d+) \|/gm)].map((x) => ({ id: 's' + x[1], oordeel: 'open', kans_nu: 0.4, bron_ids: [], zin: 'niets nieuws' })) } : antwoordA()(schema, prompt);
+const RUSTIG = { gedaan: 'niets' };
+
+test('wv5056: na de einddag 0 aanroepen A, B loopt door, één ronde per dag, geen peiling; stand klaar', async () => {
+  const klok = { t: nlMs('2026-12-24', '07:44') };
+  const o = { klok, items: KOPPEN(klok.t - 3600000), antwoord: antwoordAB, einddag: '2026-12-23' };
+  const w = wereld(o); w.m.info();
+  w.d.prepare("INSERT INTO meta (sleutel, waarde) VALUES ('idee_startdag', '2026-11-24')").run();
+  for (let i = 0; i < 3; i++) oudeStelling(w.d, { regels_sha: G.CFG_SHA, effect_ja: 0.1, beslisdatum: '2027-01-31', zoek: '["Nvidia CEO"]' });
+  assert.strictEqual(w.m._denk.startDenk(klok.t), false, 'vóór het vaste tijdstip niets');
+  let rondes = 0;
+  for (let min = 7 * 60 + 45; min < 23 * 60; min += 15) {
+    klok.t = nlMs('2026-12-24', String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'));
+    if (w.m._denk.startDenk(klok.t)) { rondes++; await wachtDenk(w.m); }
+  }
+  assert.strictEqual(rondes, 1, 'één denktaak op de hele dag');
+  assert.deepStrictEqual(perSoort(w.d), { B: 1 });
+  const r = w.d.prepare('SELECT * FROM idee_ronde').get();
+  assert.strictEqual(r.reden, 'na_proef'); assert.strictEqual(r.status, 'klaar'); assert.strictEqual(r.getoetst, 3); assert.ok(r.koppen_nieuw > 0, 'koppen wel verzameld');
+  assert.ok(w.log.urls.some((u) => /when%3A5d/.test(u)), 'ruimer zoekvenster bij één ronde per dag');
+  const i = w.m.info(), ov = w.m.overzicht();
+  assert.strictEqual(i.stand, 'klaar'); assert.strictEqual(i.open, 3);
+  assert.strictEqual(ov.stand, 'klaar'); assert.strictEqual(ov.nog_te_toetsen, 3); assert.deepStrictEqual(ov.rondes, ['07:45']); assert.strictEqual(ov.volgende_ronde, null);
+  klok.t = nlMs('2026-12-26', '09:59'); assert.strictEqual(w.m._denk.startDenk(klok.t), false, 'weekend pas om 10:00');
+  klok.t = nlMs('2026-12-26', '13:00'); assert.ok(w.m._denk.startDenk(klok.t), 'gemist tijdstip wordt dezelfde dag ingehaald'); await wachtDenk(w.m);
+  assert.strictEqual(perSoort(w.d).A, undefined);
+  o.stand = 'pauze'; assert.strictEqual(w.m.info().stand, 'pauze'); klok.t = nlMs('2026-12-28', '07:46'); assert.strictEqual(w.m._denk.startDenk(klok.t), false, 'pauze gaat voor');
+});
+
+test('wv5056: na de einddag met 0 open geen enkel verzoek; op de einddag zelf nog gewoon A', async () => {
+  const klok = { t: nlMs('2026-12-24', '07:46') };
+  const w = wereld({ klok, items: KOPPEN(klok.t - 3600000), antwoord: antwoordAB, einddag: '2026-12-23' });
+  w.m.info(); w.d.prepare("INSERT INTO meta (sleutel, waarde) VALUES ('idee_startdag', '2026-11-24')").run();
+  for (const t of ['07:46', '10:20', '12:46', '20:16']) { klok.t = nlMs('2026-12-24', t); assert.strictEqual(w.m._denk.startDenk(klok.t), false); await w.m.tik(RUSTIG, RUSTIG); }
+  assert.strictEqual(w.log.urls.length, 0); assert.deepStrictEqual(perSoort(w.d), {});
+  assert.deepStrictEqual(w.m.overzicht().rondes, []); assert.strictEqual(w.m.info().stand, 'klaar');
+  const k2 = { t: nlMs('2026-12-23', '07:46') };
+  const w2 = wereld({ klok: k2, items: KOPPEN(k2.t - 3600000), antwoord: (s, p) => s === G.SCHEMA_A ? antwoordA({ beslisdatum: '2027-01-31' })(s, p) : antwoordAB(s, p), einddag: '2026-12-23' });
+  assert.ok(w2.m._denk.startDenk(k2.t)); await wachtDenk(w2.m);
+  assert.strictEqual(perSoort(w2.d).A, 1); assert.strictEqual(w2.m.info().stand, 'aan'); assert.strictEqual(w2.m.info().open, 1);
+  assert.strictEqual(w2.d.prepare('SELECT positie FROM idee_stand').get().positie, 'wacht_koop');
+  // de koop die nog op de rij stond vervalt na de einddag, zonder koersverzoek
+  const n = w2.log.urls.length; k2.t = nlMs('2026-12-24', '16:20'); w2.d.prepare("INSERT OR REPLACE INTO meta (sleutel, waarde) VALUES ('idee_ronde_slot', '2026-12-24 07:45')").run();
+  await w2.m.tik(RUSTIG, RUSTIG);
+  const st = w2.d.prepare('SELECT positie, niet_gekocht_reden FROM idee_stand').get();
+  assert.strictEqual(st.positie, 'geen'); assert.strictEqual(st.niet_gekocht_reden, 'na_proef'); assert.strictEqual(w2.log.urls.length, n);
+  assert.strictEqual(w2.d.prepare('SELECT COUNT(*) AS n FROM opdracht').get().n, 0);
+});
+
+test('wv5056: tijdens de proef: boek vol = geen A (reden vol) en geen peiling, met plek wel weer A', async () => {
+  const klok = { t: nlMs('2026-12-01', '07:46') };
+  const w = wereld({ klok, items: KOPPEN(klok.t - 3600000), antwoord: antwoordAB, einddag: '2026-12-23' });
+  w.m.info(); w.d.prepare("INSERT INTO meta (sleutel, waarde) VALUES ('idee_startdag', '2026-11-24')").run();
+  const ids = []; for (let i = 0; i < CFG.stelling.open_max; i++) ids.push(oudeStelling(w.d, { regels_sha: G.CFG_SHA, effect_ja: 0.1, zoek: '["Nvidia CEO"]' }));
+  assert.ok(w.m._denk.startDenk(klok.t)); await wachtDenk(w.m);
+  assert.deepStrictEqual(perSoort(w.d), { B: 1 }); assert.strictEqual(w.d.prepare('SELECT reden FROM idee_ronde').get().reden, 'vol');
+  klok.t = nlMs('2026-12-01', '10:20'); assert.strictEqual(w.m._denk.startDenk(klok.t), false, 'vol: geen peiling');
+  w.d.prepare("UPDATE idee_stand SET status = 'weerlegd', uitkomst = 0 WHERE stelling_id = ?").run(ids[0]);
+  klok.t = nlMs('2026-12-01', '12:46'); assert.ok(w.m._denk.startDenk(klok.t)); await wachtDenk(w.m);
+  assert.strictEqual(perSoort(w.d).A, 1, 'plek: gewoon A');
+});
+
+test('wv5056: Davids idee na de proef: wel een stelling, geen koop; bij een vol boek zegt hij dat', async () => {
+  const klok = { t: nlMs('2026-12-24', '14:00') };
+  const w = wereld({ klok, items: KOPPEN(klok.t - 3600000), einddag: '2026-12-23', antwoord: (schema, prompt) => {
+    if (schema === G.SCHEMA_D1) return { begrijpelijk: true, gebeurtenis: 'Huang CEO', bedrijven: [{ naam: 'NVIDIA', ticker: 'NVDA', isin: NVDA }], zoek_en: ['Huang CEO'], poly_zoek: [] };
+    if (schema === G.SCHEMA_D2) return { stellingen: [Object.assign(STELLING({ beslisdatum: '2027-01-31', bron_ids: ['k1'] }), { markt: 'geen', kant: 'ja' })], geen_stelling_reden: '' };
+    return antwoordAB(schema, prompt); } });
+  assert.strictEqual(w.m.idee({ tekst: 'ik denk dat Huang weer CEO van NVIDIA wordt' }).status, 200);
+  await new Promise((r) => setImmediate(r)); await wachtDenk(w.m);
+  assert.strictEqual(w.d.prepare('SELECT status FROM idee_invoer').get().status, 'stelling');
+  const st = w.d.prepare('SELECT positie, niet_gekocht_reden FROM idee_stand').get(); assert.strictEqual(st.positie, 'geen'); assert.strictEqual(st.niet_gekocht_reden, 'na_proef');
+  assert.match(w.m.overzicht().stellingen[0].niet_gekocht, /koopt niet meer/);
+  w.m._denk.herbeoordeel(); assert.strictEqual(w.d.prepare('SELECT positie FROM idee_stand').get().positie, 'geen');
+  for (let i = 1; i < CFG.stelling.open_max; i++) oudeStelling(w.d, { regels_sha: G.CFG_SHA, effect_ja: 0.1 });
+  w.m.idee({ tekst: 'en nog een keer Huang bij NVIDIA' }); await new Promise((r) => setImmediate(r)); await wachtDenk(w.m);
+  const inv = w.d.prepare('SELECT * FROM idee_invoer ORDER BY id DESC').get(); assert.strictEqual(inv.status, 'geen_stelling'); assert.match(inv.antwoord_zin, /twintig stellingen/);
 });

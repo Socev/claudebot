@@ -12,10 +12,12 @@
 // Denkwerk (taalmodel via het abonnement, harvesterClaude: geen tools, geen web) loopt LOS van de minuuttik: tik() start een denkronde en
 // keert meteen terug. Harde grens op het aantal aanroepen en het API-equivalent per dag en per maand (idee_aanroep). Nooit een await
 // tussen BEGIN en COMMIT (gedeelde verbinding). Vastgelegde stellingen zijn onveranderlijk (triggers) en zitten in een hash-keten.
+// Na de proef (wv5056: dag > einddag van de Strateeg): geen aanroep A, geen peiling, geen koop; alleen nog één ronde per dag die de open
+// stellingen toetst (B) tot er geen open is. Is het boek vol (open_max), dan ook tijdens een proef geen A en geen peiling. Davids idee blijft werken.
 // Belang: koppen met Anthropic/Claude gaan nooit naar het model; een stelling of idee daarover wordt geweigerd met BELANG_ZIN.
 //
 //   maak({ db() → DatabaseSync, haal(url, soort) → Promise<tekst>, claude(systeem, prompt, schema, opt) → Promise<{ok, data, verbruik}>,
-//          leesFeed(xml) → {ok, items}, nu() → ms, log(o), strateegStand() → 'pauze'|…, wereldIsin, tarieven, beurzen })
+//          leesFeed(xml) → {ok, items}, nu() → ms, log(o), strateegStand() → 'pauze'|…, einddag() → 'jjjj-mm-dd'|null, wereldIsin, tarieven, beurzen })
 //   → { tik(strateegUit, segmentUit), idee(body), overzicht(), info(), _denk }
 const fs = require('fs');
 const path = require('path');
@@ -34,7 +36,7 @@ const POLY = 'https://gamma-api.polymarket.com';
 const EERLIJK = 'Dit boek kan niet op het verleden worden getoetst: het taalmodel kent de afloop van oud nieuws al. Het telt alleen vooruit. Elke stelling is met tijd en vingerafdruk vastgelegd vóór de uitkomst.';
 const NIET_GEKOCHT = { niet_te_koop: 'niet te koop bij Lang & Schwarz', niet_lang: 'de gebeurtenis is niet goed voor de koers (alleen kopen, nooit short)', kans_laag: 'eigen kans te laag',
   voordeel_klein: 'voordeel op de markt te klein', verwacht_klein: 'verwacht voordeel kleiner dan de kosten en het risico', al_gelopen: 'de koers liep al', al_in_boek: 'zit al in het boek',
-  boek_vol: 'boek vol (zes posities)', thema_vol: 'al drie posities in dit thema', geen_geld: 'te weinig contant', geen_koers: 'geen verse koers binnen 26 uur', beslist: 'al beslist voordat er gekocht kon worden', pauze: 'proef gepauzeerd' };
+  boek_vol: 'boek vol (zes posities)', thema_vol: 'al drie posities in dit thema', geen_geld: 'te weinig contant', geen_koers: 'geen verse koers binnen 26 uur', beslist: 'al beslist voordat er gekocht kon worden', pauze: 'proef gepauzeerd', na_proef: 'proef afgelopen, het boek koopt niet meer' };
 
 function schema(d) {
   d.exec(`
@@ -153,6 +155,11 @@ function maak(o) {
   const hm = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
   const pauze = (ms) => new Promise((r) => setTimeout(r, o.pauzeMs != null ? o.pauzeMs : ms));
   const transactie = (f) => { db().exec('BEGIN'); try { const u = f(); db().exec('COMMIT'); return u; } catch (e) { db().exec('ROLLBACK'); throw e; } };
+  // wv5056: zelfde sleutel en regel als strateeg.js proefStand (dag > einddag); een pauze gaat voor
+  const naProef = (dag) => { const e = o.einddag ? o.einddag() : null; return !!(e && (dag || nlNu().dag) > e); };
+  const aantalOpen = () => db().prepare("SELECT COUNT(*) AS n FROM idee_stand WHERE status = 'open'").get().n;
+  const isVol = () => aantalOpen() >= CFG.stelling.open_max;
+  const standNu = (dag) => (o.strateegStand && o.strateegStand() === 'pauze' ? 'pauze' : !M.get('idee_startdag') ? 'wacht' : naProef(dag) ? 'klaar' : 'aan');
   const pct = (x) => (Math.round(x * 1000) / 10).toLocaleString('nl-NL');
 
   // ── bronnen ──
@@ -313,7 +320,7 @@ function maak(o) {
     rij.hash = I.hashVan(rij);
     const kol = Object.keys(rij);
     const b = boekLees(), w = boekWaarde(b);
-    const kb = ctx.pauze ? { ok: false, reden: 'pauze' } : I.koopToets(rij, b, w, CFG, null);
+    const kb = ctx.pauze ? { ok: false, reden: 'pauze' } : naProef() ? { ok: false, reden: 'na_proef' } : I.koopToets(rij, b, w, CFG, null);
     // ook wat al op de koopwachtrij staat telt mee voor vol/thema/bedrijf
     const wacht = db().prepare("SELECT s.isin, s.thema FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.positie = 'wacht_koop'").all();
     let koop = kb;
@@ -438,8 +445,9 @@ function maak(o) {
       const nieuw = cl.filter((c) => { const g = oud.get(c); return !g.ja || c.melders >= 2 * g.melders; });
       const kies = I.rangKoppen(nieuw, CFG.grens.koppen, CFG.grens.per_bron);
       koppen = kies.length;
-      // 2. aanroep A
-      if (kies.length >= CFG.grens.min_nieuwe_koppen && nu() - t0 < CFG.grens.denk_max_ms) {
+      // 2. aanroep A (niet na de proef en niet als er toch geen plek is: elk voorstel zou op open_max stranden, wv5056)
+      const geenA = naProef(vandaag) ? 'na_proef' : isVol() ? 'vol' : '';
+      if (!geenA && kies.length >= CFG.grens.min_nieuwe_koppen && nu() - t0 < CFG.grens.denk_max_ms) {
         const { kmap, tekst } = kopRegels(kies);
         const prompt = termijnRegel(vandaag) + '\n<koppen>\n' + tekst + '\n</koppen>\nOpen stellingen (niet herhalen):\n' + openRegels() + '\nEerder afgewezen voorstellen (niet opnieuw voorstellen):\n' + afgewezenRegels();
         const d = await roep('A', id, SYS_A, prompt, SCHEMA_A, false, 300000);
@@ -453,7 +461,7 @@ function maak(o) {
       // 3. toetsen van open stellingen (B)
       if (nu() - t0 < CFG.grens.denk_max_ms) getoetst = await toets(id, vandaag, t0);
       herbeoordeel();
-      rondeKlaar(id, { status: 'klaar', t0, koppen, voorstellen, vastgelegd: vast, getoetst, reden: kies.length < CFG.grens.min_nieuwe_koppen ? 'weinig_koppen' : '' });
+      rondeKlaar(id, { status: 'klaar', t0, koppen, voorstellen, vastgelegd: vast, getoetst, reden: geenA || (kies.length < CFG.grens.min_nieuwe_koppen ? 'weinig_koppen' : '') });
     } catch (e) {
       const code = e && e.grens ? 'grens' : e && e.tijd ? 'tijd' : 'fout';
       rondeKlaar(id, { status: code === 'fout' ? 'fout' : code, t0, koppen, voorstellen, vastgelegd: vast, getoetst, reden: code });
@@ -468,6 +476,7 @@ function maak(o) {
     const open = db().prepare("SELECT s.*, t.na_termijn, t.getoetst_ms, t.kans_nu FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.status = 'open' AND s.vastgelegd_ms < ? ORDER BY t.getoetst_ms ASC LIMIT 8").all(t0);
     if (!open.length) return 0;
     const naarB = [], kopIn = {};
+    const venster = naProef(vandaag) ? '5d' : '3d';   // na de proef één ronde per dag, acht stellingen per ronde: elke stelling eens per 2-3 dagen
     for (const s of open) {
       if (nu() - t0 > CFG.grens.denk_max_ms) break;
       // Polymarket: prijs van nu, en een gesloten markt beslist zonder model
@@ -489,7 +498,7 @@ function maak(o) {
       if (s.beslisdatum < vandaag && (s.na_termijn || s.beslisdatum < I.plusDagen(vandaag, -7))) { beslis(s.id, 0, 'termijn', []); continue; }
       // eigen zoekvragen + persberichten
       const kop = [];
-      for (const q of JSON.parse(s.zoek || '[]').slice(0, 2)) kop.push(...await feedKoppen('gnews', gnewsUrl(q, '3d'), false, q));
+      for (const q of JSON.parse(s.zoek || '[]').slice(0, 2)) kop.push(...await feedKoppen('gnews', gnewsUrl(q, venster), false, q));
       if (s.ticker && /^[A-Z.]{1,6}$/.test(s.ticker) && String(s.isin || '').startsWith('US')) {
         const t = await haal('nasdaq', 'https://www.nasdaq.com/api/news/topic/press_release?q=' + encodeURIComponent('symbol:' + s.ticker.toLowerCase() + '|assetclass:stocks') + '&limit=10&offset=0', 'json');
         try { const d = JSON.parse(t); const rows = d && d.data && Array.isArray(d.data.rows) ? d.data.rows : []; kop.push(...I.koppenUit(rows.map((r) => ({ titel: r.title, link: r.url ? 'https://www.nasdaq.com' + r.url : null, datum: r.created, uitgever: 'persbericht' })), 'nasdaq', true, belangRe, null)); } catch (e) { /* geen persberichten */ }
@@ -539,14 +548,15 @@ function maak(o) {
   // na elke ronde: posities die weg moeten, koopwachtrij die vervalt, en gevolgde stellingen die nu wél passen (binnen 26 uur)
   function herbeoordeel() {
     const rijen = db().prepare('SELECT s.*, t.status, t.positie, t.kans_nu, t.ingeprijsd_nu, t.koop_midden, t.koop_dag, t.actie_ms, t.niet_gekocht_reden FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id').all();
-    const vandaag = nlNu().dag;
+    const vandaag = nlNu().dag, klaar = naProef(vandaag);
     for (const r of rijen) {
       if (r.positie === 'in') {
         const reden = I.verkoopReden(r, r, koersVan(r.isin), werkdagenTussen(r.koop_dag, vandaag), CFG);
         if (reden) db().prepare("UPDATE idee_stand SET positie = 'wacht_verkoop', actie_reden = ?, actie_ms = ? WHERE stelling_id = ?").run(reden, nu(), r.id);
       } else if (r.positie === 'wacht_koop' && r.status !== 'open') db().prepare("UPDATE idee_stand SET positie = 'geen', niet_gekocht_reden = 'beslist' WHERE stelling_id = ?").run(r.id);
+      else if (r.positie === 'wacht_koop' && klaar) db().prepare("UPDATE idee_stand SET positie = 'geen', niet_gekocht_reden = 'na_proef' WHERE stelling_id = ?").run(r.id);
       else if (r.positie === 'wacht_koop' && nu() - r.actie_ms > CFG.koop.geldig_uren * 3600000) db().prepare("UPDATE idee_stand SET positie = 'geen', niet_gekocht_reden = 'geen_koers' WHERE stelling_id = ?").run(r.id);
-      else if (r.positie === 'geen' && r.status === 'open' && ['boek_vol', 'thema_vol', 'geen_geld', 'pauze'].includes(r.niet_gekocht_reden) && nu() - r.vastgelegd_ms < CFG.koop.geldig_uren * 3600000 && !(o.strateegStand && o.strateegStand() === 'pauze')) {
+      else if (!klaar && r.positie === 'geen' && r.status === 'open' && ['boek_vol', 'thema_vol', 'geen_geld', 'pauze'].includes(r.niet_gekocht_reden) && nu() - r.vastgelegd_ms < CFG.koop.geldig_uren * 3600000 && !(o.strateegStand && o.strateegStand() === 'pauze')) {
         const b = boekLees(), w = boekWaarde(b);
         const wacht = db().prepare("SELECT s.isin, s.thema FROM idee_stand t JOIN idee_stelling s ON s.id = t.stelling_id WHERE t.positie = 'wacht_koop'").all();
         const k = I.koopToets(r, { contant: b.contant - wacht.length * CFG.koop.per_positie * w, posities: b.posities.concat(wacht) }, w, CFG, null);
@@ -623,8 +633,12 @@ function maak(o) {
     if (inv) return { soort: 'david', inv };
     const nl = nlNu(ms), wd = new Date(nl.dag + 'T12:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
     const tijden = weekend ? CFG.tijd.weekend : CFG.tijd.rondes;
+    if (naProef(nl.dag)) {   // één ronde per dag, vanaf het eerste vaste tijdstip en in te halen tot het eind van de peiltijd; niets meer open = niets meer doen
+      if (!aantalOpen() || nl.min < hm(tijden[0]) || nl.min >= hm(CFG.tijd.peiling_tot) || String(M.get('idee_ronde_slot') || '').startsWith(nl.dag)) return null;
+      return { soort: 'vast', slot: nl.dag + ' ' + tijden[0] };
+    }
     for (const t of tijden) { const m = hm(t); if (nl.min >= m && nl.min < m + 30 && M.get('idee_ronde_slot') !== nl.dag + ' ' + t) return { soort: 'vast', slot: nl.dag + ' ' + t }; }
-    if (!weekend && nl.min >= hm(CFG.tijd.peiling_van) && nl.min < hm(CFG.tijd.peiling_tot) && M.get('idee_startdag')) {
+    if (!weekend && nl.min >= hm(CFG.tijd.peiling_van) && nl.min < hm(CFG.tijd.peiling_tot) && M.get('idee_startdag') && !isVol()) {
       const p = Number(M.get('idee_peil_ms') || 0);
       if (ms - p >= CFG.tijd.peiling_min * 60000) {
         const dichtbij = tijden.some((t) => Math.abs(nl.min - hm(t)) < CFG.tijd.extra_afstand_min);
@@ -664,6 +678,7 @@ function maak(o) {
     let orders = 0;
     for (const r of rijen) {
       if (Date.now() >= eindMs) break;
+      if (r.positie === 'wacht_koop' && naProef(nl.dag)) { db().prepare("UPDATE idee_stand SET positie = 'geen', niet_gekocht_reden = 'na_proef' WHERE stelling_id = ? AND positie = 'wacht_koop'").run(r.id); continue; }
       if (!r.ls_id || !r.beurs || !R.beursOpen(beurzen, r.beurs, ms) || R.minutenSindsOpen(beurzen, r.beurs, ms) < CFG.koop.niet_eerste_min) continue;
       const v = await verseKoers(r.isin, r.ls_id, nu(), eindMs);
       if (!v.ok) continue;
@@ -799,25 +814,27 @@ function maak(o) {
     const invoer = db().prepare('SELECT id, ms, tekst, status, stelling_id, antwoord_zin FROM idee_invoer ORDER BY id DESC LIMIT 5').all();
     const lr = db().prepare("SELECT ms, soort, status, koppen_nieuw, voorstellen, vastgelegd, getoetst, reden FROM idee_ronde WHERE soort <> 'david' ORDER BY id DESC LIMIT 1").get() || null;
     const wd = new Date(dag + 'T12:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
-    const volgende = (weekend ? CFG.tijd.weekend : CFG.tijd.rondes).find((t) => hm(t) > nl.min) || null;
+    const stand = standNu(dag), alleT = weekend ? CFG.tijd.weekend : CFG.tijd.rondes;
+    const rondes = naProef(dag) ? (open.length ? alleT.slice(0, 1) : []) : alleT;   // wv5056
+    const volgende = rondes.find((t) => hm(t) > nl.min) || null;
     const bron = db().prepare('SELECT bron, SUM(CASE WHEN dag = ? THEN verzoeken ELSE 0 END) AS vandaag, SUM(CASE WHEN dag = ? THEN fout ELSE 0 END) AS fout_vandaag, MAX(laatst_ok) AS laatst_ok FROM idee_bron GROUP BY bron').all(dag, dag);
     const kost = db().prepare('SELECT COALESCE(SUM(kosten), 0) AS k, COUNT(*) AS n FROM opdracht WHERE boek = ?').get(BOEK);
     return {
-      fictief: true, stand: o.strateegStand && o.strateegStand() === 'pauze' ? 'pauze' : (startdag ? 'aan' : 'wacht'), startdag, regels_sha: CFG_SHA, eerlijk_zin: EERLIJK, belang_zin: BN.BELANG_ZIN,
+      fictief: true, stand, nog_te_toetsen: open.length, einddag: (o.einddag && o.einddag()) || null, startdag, regels_sha: CFG_SHA, eerlijk_zin: EERLIJK, belang_zin: BN.BELANG_ZIN,
       boek: { start: CFG.start, waarde: Math.round(w * 100) / 100, contant: Math.round(b.contant * 100) / 100, contant_pct: w > 0 ? b.contant / w : null, kosten: Math.round(kost.k * 100) / 100, orders: kost.n,
         posities: b.posities.map((p) => { const k = koersVan(p.isin); const s = p.stelling ? db().prepare('SELECT bedrijf FROM idee_stelling WHERE id = ?').get(p.stelling) : null; return { isin: p.isin, bedrijf: s ? s.bedrijf : p.isin, stelling: p.stelling, waarde: Math.round(p.aantal * (k || p.aankoop) * 100) / 100, resultaat: k ? k / p.aankoop - 1 : null }; }) },
       vergelijk: vergelijk(startdag),
       stellingen: open.map(kaartje).concat(beslist.map(kaartje)),
       invoer: invoer.map((x) => ({ id: x.id, ms: x.ms, tekst: x.tekst, status: x.status, stelling_id: x.stelling_id, antwoord_zin: x.antwoord_zin })),
       scores: sc, grens: { vandaag: v.dag, per_dag: g.aanroepen_dag, maand: v.maand, per_maand: g.aanroepen_maand, usd_maand: Math.round(v.usd_maand * 100) / 100, usd_per_maand: g.usd_maand, ideeen_vandaag: db().prepare('SELECT COUNT(*) AS n FROM idee_invoer WHERE dag = ?').get(dag).n, ideeen_per_dag: g.david_dag },
-      laatste_ronde: lr, volgende_ronde: volgende, rondes: weekend ? CFG.tijd.weekend : CFG.tijd.rondes, bronnen: bron, denkt: denkBezig,
+      laatste_ronde: lr, volgende_ronde: volgende, rondes, bronnen: bron, denkt: denkBezig,
       regels: { kans_min: CFG.koop.kans_min, voordeel_poly: CFG.koop.voordeel_poly, voordeel_model: CFG.koop.voordeel_model, verwacht_min: CFG.koop.verwacht_min, posities: CFG.koop.posities, per_positie: CFG.koop.per_positie, max_per_thema: CFG.koop.max_per_thema, noodrem: CFG.verkoop.noodrem },
     };
   }
   function info() {
     try { const dag = nlNu().dag, v = verbruik(dag); const l = db().prepare('SELECT ms, status FROM idee_ronde ORDER BY id DESC LIMIT 1').get();
-      return { aan: true, startdag: M.get('idee_startdag'), laatste_ronde: l ? l.ms : null, laatste_status: l ? l.status : null, aanroepen_vandaag: v.dag, aanroepen_maand: v.maand, usd_maand: Math.round(v.usd_maand * 100) / 100,
-        open: db().prepare("SELECT COUNT(*) AS n FROM idee_stand WHERE status = 'open'").get().n, orders: db().prepare('SELECT COUNT(*) AS n FROM opdracht WHERE boek = ?').get(BOEK).n, sha: CFG_SHA, denkt: denkBezig }; }
+      return { aan: true, stand: standNu(dag), startdag: M.get('idee_startdag'), laatste_ronde: l ? l.ms : null, laatste_status: l ? l.status : null, aanroepen_vandaag: v.dag, aanroepen_maand: v.maand, usd_maand: Math.round(v.usd_maand * 100) / 100,
+        open: aantalOpen(), orders: db().prepare('SELECT COUNT(*) AS n FROM opdracht WHERE boek = ?').get(BOEK).n, sha: CFG_SHA, denkt: denkBezig }; }
     catch (e) { return { aan: true, fout: true }; }
   }
   return { tik, idee, overzicht, info, _M: M, _denk: { ronde, verwerkIdee, toets, herbeoordeel, startDenk, bezig: () => denkBezig } };
