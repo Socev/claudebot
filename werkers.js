@@ -155,6 +155,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'GHAWA-bank bij; één kaart per maand bij ECG-cijfers ouder dan 35 dagen', bron: 'server-delen/ghawa.js rolPrimair' },
   { id: 'verlof-a4', klokken: ['server-delen/verlof.js:verlofMailTik'], naam: 'OVIS Verlof (A4 naar Cynthia)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min; verstuurt één keer per maand, de 1e vanaf 09:00',
     model: 'geen', hartslag: [], uitkomst: 'één mail aan de praktijkmanager; anders een concept met een regel aan David', bron: 'server-delen/verlof.js verlofMailTik' },
+  { id: 'verlof-site', klokken: ['server-delen/verlof.js:verlofSiteTik'], naam: 'OVIS Verlof (verlof.tolgaarde.nl)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 20 s Negeer en Kijk nu ophalen; Aurore elk uur van 8 t/m 19 op werkdagen',
+    model: 'geen', hartslag: [], uitkomst: 'verse stand op verlof.tolgaarde.nl (D1 verlof-eu)', bron: 'server-delen/verlof.js verlofSiteTik' },
   { id: 'imagine-nacht', klokken: ['server-delen/imagine.js:imagineNachtSluit'], naam: 'OVIS Imagine (nachtkaart sluiten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min, alleen met een open nachtkaart',
     model: 'geen', hartslag: [], uitkomst: 'kaart dicht als alle stukken van die nacht besloten zijn', bron: 'server-delen/imagine.js imagineNachtSluit' },
   { id: 'mail-sluit', klokken: ['server-delen/mail-sluit.js:mailSluitTik'], naam: 'OVIS Mail (nachtelijke sluitcontrole, Niet in je inbox)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min (één ronde per dag)',
