@@ -63,6 +63,15 @@ t('klus: de kaart hangt aan zijn stap en een onbekende klus is null', () => {
   const k = m.klus(2, { woorden: () => null, kaarten: { 2: 77 } });
   assert.strictEqual(k.stappen.find((s) => s.wv === 2).kaart, 77); assert.strictEqual(m.klus(99, { woorden: () => null, kaarten: {} }), null);
 });
+t('wv5061: op de klus-pagina staat de zin heel, in de lijst kort; zijn woorden worden niet afgekapt; een vaste ronde zegt dat', () => {
+  const lang = 'Je ziet nu ' + 'een heel lange zin over wat er veranderde '.repeat(6).trim();
+  const m = M([rij(1), rij(3, { label: 'machinekamer:mail-ronde-2026-12-24', status: 'open', klaar_op: null })], { j1: rap({ uitkomst: lang + '.' }) }), k = m.klus(1, { woorden: () => null, kaarten: {} });
+  assert.ok(m.veranderd()[0].zin.length <= 150); assert.strictEqual(k.titel, lang); assert.strictEqual(k.stappen[0].zin, lang);
+  assert.strictEqual(m.klus(3, { woorden: () => null, kaarten: {} }).waarom.soort, 'vast');
+  const veel = 'Maak het scherm rustiger en ' + 'zet alles op één plek zodat ik het zie '.repeat(40).trim();
+  const w = N.maakWoorden({ berichten: [{ t: Date.parse('2026-12-24T06:58:00Z'), soort: 'bericht', tekst: veel }] })('David app 24-12 07:58 "Maak het scherm rustiger"', '2026-12-24T07:00:00Z', 'scherm');
+  assert.strictEqual(w.tekst, veel);
+});
 t('demo: een html-demo in de stukken is de knop', () => assert.deepStrictEqual(M([rij(1)], { j1: rap({ uitkomst: 'De demo van het lint is klaar voor je.', stukken: [{ n: 2, naam: 'Lint - demo.html' }] }) }).veranderd()[0].open, { tekst: 'Open de demo', link: '/?app=bestanden&bestand=j1/2' }));
 t('wv5060: vervoeging en jou na een voorzetsel, geen versiecode', () => {
   const g = (x) => N.gewoon(x, 200);

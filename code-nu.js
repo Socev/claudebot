@@ -14,7 +14,7 @@ const path = require('path');
 const AF = require(path.join(__dirname, 'agents-af.js'));
 
 const DAG_MS = 24 * 3600 * 1000;
-const ZIN_MAX = 150;
+const ZIN_MAX = 150, KLUS_MAX = 500;   // wv5061: op de klus-pagina niet afkappen
 // Klussen die alleen iets nakijken of klaarzetten veranderen voor David niets
 const REGEL_RE = /^(kijk(en|t)?|controle(er|ren|ert)?|nakijken|nacontrole|natoets|nameten|nameting|meten|meet|zet je|zodra|na (davids|je) (ja|antwoord|installatie|akkoord))\b/i;
 
@@ -127,11 +127,12 @@ function maak(o) {
     return in_ ? String(z).replace(NOG_UIT_RE, '').replace(/\bstraks\s+/g, '') : z;
   };
   // Wat hij merkt: de zin die de klus zelf opgaf, anders de eerste zin van de uitkomst, anders de titel
-  const zin = function (w) {
-    const r = rap(w);
-    if (typeof merk[w.id] === 'string' && merk[w.id].trim()) return gewoon(bij(merk[w.id], ingehaald(w, r), w), ZIN_MAX);
-    if (r && r.merkzin) return gewoon(bij(r.merkzin, ingehaald(w, r), w), ZIN_MAX);
-    return r && r.uitkomst ? gewoon(bij(eersteZin(r.uitkomst), ingehaald(w, r), w), ZIN_MAX) : titel(w);
+  // max: op een klus-pagina staat de zin heel (KLUS_MAX), in een lijst kort (ZIN_MAX)
+  const zin = function (w, max) {
+    const r = rap(w), m = max || ZIN_MAX;
+    if (typeof merk[w.id] === 'string' && merk[w.id].trim()) return gewoon(bij(merk[w.id], ingehaald(w, r), w), m);
+    if (r && r.merkzin) return gewoon(bij(r.merkzin, ingehaald(w, r), w), m);
+    return r && r.uitkomst ? gewoon(bij(eersteZin(r.uitkomst), ingehaald(w, r), w), m) : titel(w);
   };
   const demo = function (r) { return r ? r.stukken.find(function (s) { return /\b(demo|voorbeeld|proef|mock-?up)\b/i.test(s.naam) && /\.html?$/i.test(s.naam); }) || null : null; };
   const stukLink = function (w, s) { return '/?app=bestanden&bestand=' + w.job_id + '/' + s.n; };
@@ -209,13 +210,13 @@ function maak(o) {
     let waarom = null;
     if (w.herkomst !== 'eigen') {
       for (const x of [w].concat(g)) { const y = x.herkomst === 'eigen' ? null : woord(x); if (y) { waarom = y; break; } }
-      if (!waarom) waarom = { soort: 'onbekend', tekst: null };
+      if (!waarom) waarom = { soort: routine(w) || w.soort === 'nacontrole' ? 'vast' : 'onbekend', tekst: null };   // wv5061: een vaste ronde heeft geen verzoek
     } else {
       const v = g.find(function (x) { return x.id !== w.id && x.herkomst !== 'eigen'; });
       waarom = { soort: 'zelf', tekst: v ? titel(v) : null };
     }
     const stap = function (x) {
-      const s = { wv: x.id, stand: x.stand, zin: x.stand === 'klaar' ? zin(x) : titel(x) };
+      const s = { wv: x.id, stand: x.stand, zin: x.stand === 'klaar' ? zin(x, KLUS_MAX) : titel(x) };
       if (x.stand === 'klaar') { s.op = x.klaar; const q = rap(x); if (q && q.bewaard) s.rapport = x.job_id; const op = open(x); if (op) s.open = op; if (nietLive(x)) s.niet_live = true;
         const st = q ? q.stukken.filter(function (y) { return !(op && op.link === stukLink(x, y)); }).slice(0, 6).map(function (y) { return { naam: stukNaam(y), link: stukLink(x, y) }; }) : [];
         if (st.length) s.stukken = st; }
@@ -225,7 +226,7 @@ function maak(o) {
       if (k.kaarten[x.id]) s.kaart = k.kaarten[x.id];
       return s;
     };
-    const uit = { wv: w.id, app: w.app, titel: w.stand === 'klaar' ? zin(w) : titel(w), waarom: waarom, stappen: g.filter(function (x) { return x.id === w.id || x.stand !== 'klaar' || !isRegel(x) || !!(rap(x) && rap(x).uitkomst && x.soort !== 'nacontrole'); }).map(stap) };
+    const uit = { wv: w.id, app: w.app, titel: w.stand === 'klaar' ? zin(w, KLUS_MAX) : titel(w), waarom: waarom, stappen: g.filter(function (x) { return x.id === w.id || x.stand !== 'klaar' || !isRegel(x) || !!(rap(x) && rap(x).uitkomst && x.soort !== 'nacontrole'); }).map(stap) };
     // In de uitleg geen zinnen over hoe het online kwam; die zijn na een uur niet meer waar
     if (r && r.uitkomst) { const vol = gewoon((r.uitkomst.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*/g) || []).filter(function (x) { return !TECH_RE.test(x); }).join(' '), 600); if (vol && vol.replace(/\W/g, '') !== uit.titel.replace(/\W/g, '')) uit.uitleg = vol; }
     return uit;
@@ -251,6 +252,7 @@ function vanaf(t, los) {
   const voor = t.slice(0, m.index + 1), p = Math.max(voor.lastIndexOf('. '), voor.lastIndexOf('? '), voor.lastIndexOf('! '), voor.lastIndexOf('; '));
   return p > 0 ? '… ' + t.slice(p + 2) : t;
 }
+const WOORDEN_MAX = 6000;   // wv5061: zijn eigen woorden heel; het scherm klapt ze in
 function maakWoorden(o) {
   const L = (o.berichten || []).map(function (b) { return { t: b.t, soort: b.soort, tekst: b.tekst, plat: plat(b.tekst) }; });
   const cache = {};
@@ -286,7 +288,7 @@ function maakWoorden(o) {
     if (raak) {
       const q = /op de vraag:\s*([\s\S]+)$/i.exec(raak.tekst);
       if (raak.soort === 'knop' || q) { const v = q ? hoofd(gewoon(q[1].replace(/^\s*Zal ik dit op de werklijst van de machinekamer zetten:\s*/i, ''), 300)) : ''; if (v) return { soort: 'ja', tekst: v, op: new Date(raak.t).toISOString() }; }
-      else { const v = vanaf(berichtSchoon(raak.tekst), los); if (v) return { soort: 'vraag', tekst: v.length > 420 ? v.slice(0, 419).replace(/\s+\S*$/, '') + '…' : v, op: new Date(raak.t).toISOString() }; }
+      else { const v = vanaf(berichtSchoon(raak.tekst), los); if (v) return { soort: 'vraag', tekst: v.length > WOORDEN_MAX ? v.slice(0, WOORDEN_MAX - 1).replace(/\s+\S*$/, '') + '…' : v, op: new Date(raak.t).toISOString() }; }
     }
     if (/^app\s+\d{1,2}-\d{1,2}\b/i.test(los)) return null;   // wv5060: een vindplaats ("app 9-11 09:55 (David, …)") zijn niet zijn woorden
     return los.length >= 12 && !/^(ja|nee)\b/i.test(los) ? { soort: 'vraag', tekst: los, op: isFinite(t) ? new Date(t).toISOString() : null } : null;
