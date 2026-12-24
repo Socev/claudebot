@@ -154,3 +154,14 @@ test('echte plaat (Pillow): elk vak heeft de goede kleur, ook aan de rand; onlee
   await assert.rejects(H.plaatPy([Buffer.from('niets')]), /mislukte/);
   await assert.rejects(H.plaatPy(l, { max: 50 }), /mislukte/, 'past nooit onder de grens');
 });
+
+test('server.js: de twee routes komen bij het huis uit (knipsel van appMemorylane), met de toonmodus van dit apparaat', async () => {
+  const s = require('./server-bron.js').plat(), a = s.indexOf('async function appMemorylane('), b = s.indexOf('// ── einde MemoryLane delen ──', a); assert.ok(a > 0 && b > a);
+  const roep = [], nep = { plaat: (t) => { roep.push(['plaat', t.toon]); return { status: 200, body: { ok: true } }; }, ruimte: async (h, t) => { roep.push(['ruimte', h, t.toon]); return { status: 200, body: { ok: true, ruimte: null } }; } };
+  const mk = (huis) => new Function('memorylaneDelen', 'mlHuis', 'mlToonAan', 'appTeller', 'appStuur', 'appWeiger', 'logError', s.slice(a, b) + '\nreturn appMemorylane;')({}, huis, (id) => id === 'toon', () => true, (res, st, o) => ({ st, o }), (res, st, f) => ({ st, f }), () => {});
+  const f = mk(nep), gaan = (r, app, g) => (g || f)({}, { _app: {} }, { id: app || 'x' }, {}, r, {});
+  assert.strictEqual((await gaan('GET /app/memorylane/huis/plaat')).st, 200);
+  assert.deepStrictEqual((await gaan('GET /app/memorylane/h/' + hid(7) + '/ruimte', 'toon')).o, { ok: true, ruimte: null });
+  assert.deepStrictEqual(roep, [['plaat', false], ['ruimte', hid(7), true]]);
+  assert.strictEqual((await gaan('GET /app/memorylane/huis/plaat', 'x', mk(null))).st, 404);
+});
