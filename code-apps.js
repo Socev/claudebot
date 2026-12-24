@@ -648,7 +648,7 @@ function pod(S) {
       });
     } catch (e) { S.logError('app-code-nu-vraag', e); }
     const ouder = {};
-    try { const g = S.CODE_WERK.gewijzigdLees(); Object.keys(g || {}).forEach(function (id) { const x = g[id]; if (x && x.op) ouder[id] = { op: x.op, zin: codeNuMod().gewoon(codeNuMod().eersteZin(x.uitkomst || x.titel || ''), 150) }; }); } catch (e) { /* zonder: geen laatste wijziging */ }
+    try { const g = S.CODE_WERK.gewijzigdLees(); Object.keys(g || {}).forEach(function (id) { const x = g[id]; if (x && x.op) ouder[id] = { op: x.op, zin: codeNuMod().gewoon(codeNuMod().eersteZin(x.uitkomst || x.titel || ''), 500) }; }); } catch (e) { /* zonder: geen laatste wijziging */ }
     S.appStuur(res, 200, { ok: true, op: new Date().toISOString(), wacht: k.lijst, kaart_fout: kaartFout || undefined, bezig: m.bezig(), veranderd: m.veranderd(), straks: m.straks(), ouder: ouder,
       apps: S.CODE_APPS.APPS.map(function (a) { return { id: a.id, naam: a.naam }; }) });
   }
