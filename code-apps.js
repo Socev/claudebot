@@ -6,6 +6,8 @@
 //   inlog (achter inlog), repos (GitHub Socev/<naam>), pages/workers (Cloudflare-namen; elk bij precies één app), code (werkplek,
 //   intern: gaat niet naar de app), voorvoegsels (werkvoorraadlabel na "machinekamer:"; PREFIX-VRIJ, zie toets()), register (rijen uit
 //   /opt/data/mk-scripts/toestemmingen.json die deze app raken), vraagt_ja (wat bij deze app altijd Davids Ja vraagt), scherm (id in de app).
+// wv5061: een app erbij = ook één regel in socev-app src/codeGroepen.ts (groep, waar hij voor is) en een teken in src/CodeTeken.tsx; tot dan staat hij
+// in OVIS Code onder "Nieuw" (test/ovisCodeNu.test.ts daar is rood zolang de regel ontbreekt).
 // Toewijzing van een werkvoorraadrij: het label na "machinekamer:" moet beginnen met precies één voorvoegsel, gevolgd door "-" of het
 // einde (review ZOU 1). Past het bij geen of bij meer dan één app, dan hoort de rij bij geen app.
 'use strict';
