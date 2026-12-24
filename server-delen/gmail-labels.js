@@ -85,7 +85,7 @@ const gmailOpdracht = (function () {
         startAgent: function (prompt, label) {
           return new Promise(function (klaar) {
             if (!SECRET || !GMAIL_OPDRACHT_LABELS.includes(label)) return klaar({ ok: false, status: 0 });
-            const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: label, chat_id: '40687', max_minuten: 30 });
+            const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: label, chat_id: '40687', max_minuten: 30, effort: label === 'socev: Vraag uit Gmail' ? 'medium' : undefined });   // wv5076: het vak: 46 s in plaats van bijna twee minuten, zelfde antwoord
             const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/agent', timeout: 15000,
               headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, function (res) {
               let t = '';
