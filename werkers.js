@@ -190,6 +190,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: "dagplan bij in Vandaag", bron: "server-delen/dagplan-vandaag-doen-zet.js dagplanTik" },
   { id: 'deadlines-lijstje', klokken: ['server-delen/deadlines-actielijstje.js:rolPrimair'], naam: 'Deadlines in het actielijstje (verwerken)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair)",
     model: 'geen', hartslag: [], uitkomst: "deadline-lijstje bij; verlopen deadlines verwerkt", bron: "server-delen/deadlines-actielijstje.js rolPrimair" },
+  { id: 'lijst-dicht', klokken: ['server-delen/lijst-dicht.js:lijstDichtStil'], naam: 'Actielijstje: wat elders al dicht is eruit', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair), en na elke beurt in het hoofdkanaal",
+    model: 'geen', hartslag: [], uitkomst: "regel uit het lijstje van vandaag als de deadline of het actiepunt al dicht is (wv5063)", bron: "server-delen/lijst-dicht.js lijstDichtStil" },
   { id: 'raad-tik', klokken: ['server-delen/raad.js:raadTik'], naam: 'Raad / forum-teller (ronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 2 min (eerste na 1,5 min)",
     model: 'geen', hartslag: [], uitkomst: "raadstand bij", bron: "server-delen/raad.js raadTik" },
   { id: 'herinnering-kaart', klokken: ['server-delen/herinneringen-jou-kaart.js:rolPrimair'], naam: 'Herinneringen als Voor jou-kaart', soort: 'routine', trigger: 'pod-tijdklok', rooster: "elke 10 min (rol primair)",

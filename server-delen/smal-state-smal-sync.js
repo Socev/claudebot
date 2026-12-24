@@ -360,6 +360,15 @@ async function smalActie(actie, d, wie) {
     schrijfLog(S.nu() + ' nu-lezen ' + velden({ blok: String(d.blok || 'nu').slice(0, 10), open: u.j && u.j.open, ok: !!(u.j && u.j.ok), wie: wie.mk ? 'mk' : 'socev' }));
     return u;
   }
+  if (actie === 'nu-af') {
+    // wv5063: een punt afvinken dat David in het gesprek afhandelde (lijst-dicht.js; alleen in zijn eigen beurt en met zijn eigen woorden). Log zonder punt.
+    if (typeof S.nuAfSmal !== 'function') return { status: 404, j: { ok: false, fout: 'afvinken zit niet in deze release' } };
+    if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; probeer het straks' } };
+    if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag niet afvinken' } };
+    const u = await S.nuAfSmal(d);
+    schrijfLog(S.nu() + ' nu-af ' + velden({ sleutel: String(d.sleutel || '').slice(0, 24), hoe: String(d.hoe || 'gedaan').slice(0, 12), status: u.status, uitkomst: u.j && u.j.uitkomst, wie: wie.mk ? 'mk' : 'socev' }));
+    return u;
+  }
   if (actie === 'te-lezen') {
     // wv4852: Te lezen voor Socev (David 16-12 in de auto: "die berichtjes samenvatten en hier vertellen"). Alleen lezen; leeslog zonder inhoud.
     if (typeof S.teLezenSmal !== 'function') return { status: 404, j: { ok: false, fout: 'Te lezen zit niet in deze release' } };

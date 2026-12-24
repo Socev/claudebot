@@ -350,6 +350,7 @@ async function appNaBeurt(jobId) {
     const telGoed = j.app.soort === 'tel' ? S.telNaBeurt(jobId, out, r.ok !== false) : true;
     if (goed && telGoed && !j.opgehaald) j.opgehaald = Date.now();
     if (!(j.app.soort === 'tel' && S.telLuistert(j.app.tel))) S.appPushNaBeurt(jobId);   // fase 5c: seintje als de app het antwoord niet binnen 20 s ophaalt
+    if (j.app.kanaal === 'hoofd' && typeof S.lijstDichtStil === 'function') S.lijstDichtStil('beurt');   // wv5063: wat Socev net sloot, meteen uit het lijstje
   } finally { S.appLopendWeg(jobId); }
 }
 

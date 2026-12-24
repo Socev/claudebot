@@ -147,7 +147,7 @@ test('/smal/nu: blok nu volgt de app; vast blok rit ook zonder Onderweg-rit; all
   assert.ok(t.indexOf('Net afgevinkt') < 0, 'afgehandeld niet');
   assert.ok(t.indexOf('Sleutel vernieuwen') < 0, 'pc-kaart niet in de rit');
   r.j.punten.forEach(function (p) {
-    assert.deepStrictEqual(Object.keys(p).sort(), ['bij', 'blok', 'bron', 'deadline', 'kopje', 'titel', 'vandaag_of_morgen', 'verlopen', 'vraag']);
+    assert.deepStrictEqual(Object.keys(p).sort(), ['bij', 'blok', 'bron', 'deadline', 'kopje', 'sleutel', 'titel', 'vandaag_of_morgen', 'verlopen', 'vraag']);
   });
   assert.strictEqual(r.j.open, r.j.punten.length);
   const pak = r.j.punten.find(function (p) { return p.titel === 'Haal het pakje op bij de winkel'; });

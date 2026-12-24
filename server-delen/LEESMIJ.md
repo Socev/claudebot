@@ -113,6 +113,7 @@ top-level gebruik vóór de laadplek (Rolwachter, OVIS-register, Harvester, SEPA
 | mailman | OVIS MailMan: de mailrouter vóór OVIS Intake, in de schaduw (247 regels) | wv4735, 9-12-2026 |
 | meldingen-fase3 | wv804: één meldingenkanaal fase 3 (315 regels) | wv4735, 9-12-2026 |
 | sleutelluik | Sleutelluik (249 regels) | wv4735, 9-12-2026 |
+| lijst-dicht | wv5063: wat elders al dicht is gaat uit het actielijstje, en /smal/nu-af (Socev vinkt af wat David in het gesprek afhandelde) | wv5063, 24-12-2026 |
 | te-lezen | wv2245: Te lezen (301 regels) | wv4735, 9-12-2026 |
 | aansluiting-bank-inkoopfacturen | Aansluiting bank ↔ inkoopfacturen (wv1864, Second Brain 2.0 fase 4a, 28-10-2026; ontwerp… (71 regels) | wv4744, 9-12-2026 (kern) |
 | access-bewijs | Access-bewijs (RS256 tegen de certs van het teamdomein) (175 regels) | wv4744, 9-12-2026 (kern) |

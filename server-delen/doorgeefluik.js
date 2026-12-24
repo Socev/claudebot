@@ -676,5 +676,5 @@ function doorgeefBundelRij(dag, pad) {
   });
 }
 // ── einde Doorgeefluik ──
-  return { DOORGEEF_BLOK, doorgeefAan, doorgeefDirectNaRun, doorgeefHerken, doorgeefInfo, doorgeefKnop, doorgeefTerugKlaar, doorgeefTerugNeem, doorgeefZelf, doorgeefZelfKan };
+  return { DOORGEEF_BLOK, doorgeefAan, doorgeefDirectNaRun, doorgeefEigenTekst, doorgeefHerken, doorgeefInfo, doorgeefKnop, doorgeefTerugKlaar, doorgeefTerugNeem, doorgeefZelf, doorgeefZelfKan };
 };

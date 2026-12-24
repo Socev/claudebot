@@ -183,7 +183,7 @@ async function appNuSmal(d) {
     }
   } catch (e) { logError('smal-nu', e); return { status: 503, j: { ok: false, fout: 'je lijst is nu niet in te delen' } }; }
   const vorm = function (p) {
-    const x = { titel: p.titel, bij: p.onder ? (p.entiteit ? p.entiteit + ' · ' + p.onder : p.onder) : p.entiteit || null,
+    const x = { sleutel: p.sleutel, titel: p.titel, bij: p.onder ? (p.entiteit ? p.entiteit + ' · ' + p.onder : p.onder) : p.entiteit || null,
       kopje: nuBlok().KOPJES[p.kopje] || p.kopje || null, blok: p.thuisblok || null, deadline: p.deadline || null,
       verlopen: !!p.verlopen, vandaag_of_morgen: !!p.mee, vraag: !!p.vraag, bron: p.bron === 'kaart' ? 'Voor jou' : 'lijstje' };
     return x;
