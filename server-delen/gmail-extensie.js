@@ -8,10 +8,10 @@ module.exports = function maak(S) {
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
 // MailMan (mailLaag, voorwerkBron, conceptOpen, mailNaar) en de opdrachtregistratie van gmail-opdracht.js (knop, stand). Register:
 // /opt/data/gmail-opdracht/extensies.json (0600). Routes (server.js handleApp):
-//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug
+//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug; wv5050: meting
 //   met Davids app-sessie:                                       GET /app/gmail/extensies, POST /app/gmail/koppel (verse vingerafdruk) | afwijs | ontkoppel
 const GMAIL_EXT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60 };
+const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60, meting: 120 };
 // ── wv4942 (David 21-12-2026 22:20): de Doktersmaten-ronde (gmail-ronde.js). Lezen: MailMan-logboek, lees-luik (account doktersmaten), Facturen-
 // databank (alleen lezen). Labels en archief (wv4947) gaan via dezelfde workflow, alleen met "labels" in ruim van die registerrij. Versturen: alleen met registerrij doktersmaten-ronde op aan + ronde.json {workflow}; de n8n-workflow kent alleen het
 // pod-geheim en heeft de twee Exact-adressen hard in zich. GMAIL_RONDE_REGISTER: hetzelfde bestand als de andere registerrijen.
@@ -130,8 +130,9 @@ function appGmailBeheer(req, res, a, s, route, d) {
   return gmailExtStuur(res, u);
 }
 function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}, gmailPost ? { post: gmailPost.health() } : {}) : { aan: false }; }
+function gmailExtBijgewerkt() { try { return gmailExt ? gmailExt.bijgewerkt() : null; } catch (e) { logError('gmail-ext', e); return null; } }   // wv5050: voor de controle op de kaart (vj-controle.js)
 // ── einde wv4900 ──
 // wv4944: ging deze factuur al uit Doktersmaten naar Exact? Alleen lezen, voor het factuurdetail; een fout = niets tonen.
 function gmailHandNaarExact(v) { try { return gmailRonde ? gmailRonde.handNaarExact(v) : null; } catch (e) { logError('gmail-ronde', e); return null; } }
-  return { appGmailBeheer, appGmailExt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur };
+  return { appGmailBeheer, appGmailExt, gmailExtBijgewerkt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur };
 };

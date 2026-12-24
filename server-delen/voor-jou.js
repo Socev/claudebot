@@ -327,7 +327,7 @@ const appVjBron = {
 const VJC = (function () { try { return require(typeof __dirname === 'string' ? path.join(__dirname, 'vj-controle.js') : './vj-controle.js'); } catch (e) { logError('vj-controle', e); return null; } })();
 const appVjControleIo = {
   sleutel: function (naam, sinds) { return appSbRpc('mk_voor_jou_sleutel_stand', { p_naam: naam, p_sinds: sinds }, 8000); },
-  koppeling: function (k) { const i = typeof koppelingInfo === 'function' ? koppelingInfo() : {}; return i[k] || null; },
+  koppeling: function (k) { if (k === 'gmail-extensie') return typeof S.gmailExtBijgewerkt === 'function' ? S.gmailExtBijgewerkt() : null; const i = typeof koppelingInfo === 'function' ? koppelingInfo() : {}; return i[k] || null; },
   echtPad: function (f) { try { return fs.realpathSync(f); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; throw e; } },
   stat: function (f) { try { return fs.lstatSync(f); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
   lijst: function (d) { return fs.readdirSync(d); },

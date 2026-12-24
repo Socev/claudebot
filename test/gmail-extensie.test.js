@@ -283,3 +283,39 @@ test('wv4942: Doktersmaten is een eigen postvak: zelfde draad-id, eigen opdracht
   const s = await roep(x, paar, 'stuur', { ext: id, account: DM, stukken: [{ id: DRAAD, doel: 'inkoop', kies: [0] }] });
   assert.strictEqual(s.status, 409); assert.strictEqual(s.j.uit, true); assert.ok(s.j.ronde);
 });
+
+// ── wv5050 (0.5): versie van de extensie, de controle voor de kaart, en de stille meting ──
+test('versie: komt mee bij stand; bijgewerkt pas goed als elke gekoppelde extensie een versie meldt die zichzelf bijwerkt', async function () {
+  const o = opzet(), a = await sleutelpaar(), b = await sleutelpaar(), ia = await koppel(o, a), ib = await koppel(o, b);
+  assert.strictEqual(o.ext.bijgewerkt().laatste_meting.uitkomst, 'mist 2 van 2');
+  await roep(o, a, 'stand', { ext: ia, versie: '0.5.0', bijwerken: 'gelijk' });
+  await roep(o, b, 'stand', { ext: ib, versie: '0.4.1' });
+  assert.strictEqual(o.ext.bijgewerkt().laatste_meting.uitkomst, 'mist 1 van 2');
+  assert.deepStrictEqual(o.ext.info().versies.map(function (x) { return [x.versie, x.bij]; }), [['0.5.0', 'gelijk'], ['0.4.1', null]]);
+  await roep(o, b, 'stand', { ext: ib, versie: '0.5.1', bijwerken: 'x'.repeat(50) });
+  const m = o.ext.bijgewerkt().laatste_meting;
+  assert.strictEqual(m.uitkomst, 'goed'); assert.ok(Date.parse(m.t) > 0);
+  await roep(o, b, 'stand', { ext: ib, versie: '<script>' });   // onzin verandert niets
+  assert.strictEqual(o.ext.info().versies[1].versie, '0.5.1'); assert.strictEqual(o.ext.info().versies[1].bij, null);
+  assert.deepStrictEqual(['0.4.9', '0.5', '0.5.0', '0.10.0', '1.0', '', 'x', null].map(GE.zelfBij), [false, true, true, true, true, false, false, false]);
+});
+test('meting: alleen vaste woorden en getallen; de nieuwste per soort lijst; andere mailbox en onbekende vorm niet', async function () {
+  const o = opzet(), p = await sleutelpaar(), id = await koppel(o, p), plek = { wat: 'plek', soort: 'inbox', leeg: false, balk: true, dicht: 40, hoog: 900, breed: 1920, blijft: true, uit: [{ plek: 'boven-main', reden: 'ok', breed: 1600, schuift: 48, onderbalk: 0, tekst: 'Beste David' }], onderwerp: 'geheim' };
+  const m = function (meting, account) { return roep(o, p, 'meting', { ext: id, account: account || PRIVE, meting }); };
+  assert.strictEqual((await m(plek)).j.ok, true);
+  assert.strictEqual((await m(Object.assign({}, plek, { blijft: false }))).j.ok, true);
+  assert.strictEqual((await m({ wat: 'selectie', rijen: 50, met_id: 50, vinkjes: 50, gekozen: 3, gekozen_id: 3, uniek: 3 })).status, 200);
+  assert.strictEqual((await m({ wat: 'klik', goed: true }, GE.DOKTERSMATEN)).status, 200);
+  for (const fout of [null, {}, { wat: 'plek', soort: 'geheim zoekwoord', uit: plek.uit }, Object.assign({}, plek, { uit: [{ plek: 'boven-main', reden: 'Beste David' }] }), { wat: 'selectie', rijen: 'veel' }, { wat: 'klik', goed: 'ja' }]) assert.strictEqual((await m(fout)).status, 400);
+  assert.strictEqual((await m(plek, 'iemand@elders.example')).j.bekend, false);
+  const dir = path.dirname(fs.readdirSync(tmp, { recursive: true }).map(String).filter(function (x) { return /lint-meting\.json$/.test(x); }).map(function (x) { return path.join(tmp, x); }).sort(function (a, b) { return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs; })[0]);
+  const t = fs.readFileSync(path.join(dir, 'lint-meting.json'), 'utf8'), j = JSON.parse(t);
+  assert.strictEqual(j.metingen.length, 3); assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).blijft, false);
+  assert.ok(!/Beste|geheim|onderwerp/.test(t));
+});
+test('elke route die de extensie gebruikt staat in de poort van server.js (0.4: beeld en post ontbraken daar)', function () {
+  const s = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'), m = /gmail\\\/ext\\\/\(([a-z|]+)\)\$/.exec(s);
+  assert.ok(m); const poort = m[1].split('|').sort();
+  const uur = /GMAIL_EXT_UUR = \{([^}]+)\}/.exec(fs.readFileSync(path.join(ROOT, 'server-delen', 'gmail-extensie.js'), 'utf8'))[1].match(/[a-z]+(?=:)/g).sort();
+  assert.deepStrictEqual(poort, uur);
+});

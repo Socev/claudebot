@@ -3,6 +3,7 @@
 // gelukt is, en anders zegt wat er nog ontbreekt. Bovenop de voorwaarde van wv1229 (kolom voorwaarde {bron, veld, waarde, sinds}):
 //   sleutel   = kluisnaam: na 'sinds' in Sleutelbos geplakt (portaalpoort) of nieuw in de kluis. Er al staan telt niet.
 //   koppeling = n8n-google | rclone-drive | codex: de echte inlogmeting van de pod (wv2786) slaagde na 'sinds' en er staat geen weigering.
+//               gmail-extensie (wv5050): elk gekoppeld Chrome-profiel meldt een versie die zichzelf bijwerkt.
 //   bestand   = pad onder de vault; eindigt op / = map: er staat een niet-leeg bestand dat na 'sinds' op de pod verscheen (ctime of mtime;
 //               Syncthing bewaart de mtime van de pc, de ctime niet).
 // Puur: de pod geeft io mee (sleutel, koppeling, stat, lijst, echtPad). meet() geeft { waar: true|false|null, spoor, gezien, mist }.
@@ -10,7 +11,7 @@
 const path = require('path');
 
 const SOORTEN = ['sleutel', 'koppeling', 'bestand'];
-const KOPPELINGEN = { 'n8n-google': 'de Google-koppeling in n8n', 'rclone-drive': 'de Drive-koppeling van de pod', 'codex': 'de Codex-inlog (je ChatGPT-abonnement)' };
+const KOPPELINGEN = { 'n8n-google': 'de Google-koppeling in n8n', 'rclone-drive': 'de Drive-koppeling van de pod', 'codex': 'de Codex-inlog (je ChatGPT-abonnement)', 'gmail-extensie': 'Socev in Gmail' };
 const WORTEL = '/opt/data/AI_SecondBrain/';
 const MAP_MAX = 5000;
 const NAAM_RE = /^[a-z0-9_]{3,64}$/;
@@ -69,6 +70,11 @@ function meetKoppeling(w, sinds, io) {
   }
   if (!(t > 0)) return { waar: null, spoor: 'koppeling ' + w + ': nog geen meting' };
   if (t <= sinds) return { waar: null, spoor: 'koppeling ' + w + ': laatste meting ' + new Date(t).toISOString() + ' van vóór de kaart' };
+  if (w === 'gmail-extensie') {   // wv5050: draait in elk gekoppeld Chrome-profiel een versie die zichzelf bijwerkt?
+    const n = /^mist (\d+) van (\d+)$/.exec(String(lm.uitkomst));
+    if (n) return { waar: false, spoor: 'koppeling ' + w + ' ' + n[0], mist: n[1] === n[2] ? 'Socev in Gmail draait nog in de oude versie' : 'in ' + (n[1] === '1' ? 'één Chrome-profiel' : n[1] + ' Chrome-profielen') + ' draait Socev in Gmail nog in de oude versie' };
+    return lm.uitkomst === 'goed' ? { waar: true, spoor: 'koppeling ' + w + ' goed ' + new Date(t).toISOString(), gezien: 'Socev in Gmail draait overal in de nieuwe versie' } : { waar: null, spoor: 'koppeling ' + w + ': andere uitkomst' };
+  }
   if (koppelGoed(w, lm.uitkomst)) return { waar: true, spoor: 'koppeling ' + w + ' goed ' + new Date(t).toISOString(), gezien: wie + ' werkt weer (gemeten ' + dagKlok(t) + ')' };
   return { waar: null, spoor: 'koppeling ' + w + ': ' + String(typeof lm.uitkomst === 'string' ? lm.uitkomst : 'andere uitkomst').slice(0, 60) };
 }

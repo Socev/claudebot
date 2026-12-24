@@ -112,3 +112,13 @@ test('server.js: controle bij de lijst en bij Gedaan, niet in de opstartronde; g
   // niet vast te stellen bij Gedaan: Davids tik telt (bewijs blijft zijn tik, zodat de klus vrij komt)
   assert.match(src, /m\.waar === null && appVjIsControle\(vw\)\) \{[^}]*p_reden = 'wv4197 controle niet vast te stellen: '/);
 });
+
+test('gmail-extensie (wv5050): dicht als elk Chrome-profiel de nieuwe versie draait, anders wat ontbreekt', async function () {
+  const v = vw('koppeling', 'gmail-extensie'), k = (t, u) => io({ koppeling: { 'gmail-extensie': { laatste_meting: { t, uitkomst: u } } } });
+  assert.strictEqual(C.vormFout(v), null);
+  let m = await C.meet(v, null, k('2026-11-27T10:15:00Z', 'goed'));
+  assert.strictEqual(m.waar, true); assert.match(C.bewijsTekst(m), /Socev in Gmail draait overal in de nieuwe versie/);
+  m = await C.meet(v, null, k('2026-11-27T10:15:00Z', 'mist 1 van 2')); assert.strictEqual(m.waar, false); assert.match(C.nogNietTekst(m), /in één Chrome-profiel draait/);
+  m = await C.meet(v, null, k('2026-11-27T10:15:00Z', 'mist 2 van 2')); assert.match(C.nogNietTekst(m), /nog in de oude versie/);
+  m = await C.meet(v, null, io({ koppeling: {} })); assert.strictEqual(m.waar, null);
+});

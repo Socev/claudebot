@@ -22,6 +22,8 @@
  * VOORSTEL (wv4963, 0.4): 'draad' geeft bij een mail ook het voorstel van Socev (mail-voorstel.js) mee: één zin, stappen, id. Op Davids druk stuurt de extensie alleen dat id en zijn
  * aanvulling; de pod zoekt het voorstel zelf op, tekent zo nodig het stuk (pdf-teken.js) en start de agent. 'beeld' = de getekende bladzijde; 'post' en 'postterug' = het concept met
  * het getekende stuk versturen na 10 minuten (mail-post.js, uit tot Davids Ja op registerrij gmail-getekend-versturen).
+ * BIJWERKEN + MEETSTAND (wv5050, 0.5): de extensie werkt zichzelf bij en meldt bij 'stand' zijn versie; bijgewerkt() is de controle voor de ene kaart waarop David hem met de hand herlaadt.
+ * 'meting' = waar het lint boven de lijst in echte Gmail past en of aangevinkte rijen een gesprek-id geven: alleen woorden uit vaste lijsten en getallen (lint-meting.json), nooit inhoud.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -37,6 +39,10 @@ const AANVRAAG_MS = 10 * 60000, CODE_POGINGEN = 5, MAX_EXT = 4, MERKJES_MAX = 10
 const DOKTERSMATEN = 'doktersmaten@hapleusden.nl';
 const POSTVAK_KNOPPEN = { prive: ['antwoord', 'zoekuit', 'todo', 'facturen', 'brain', 'vraag', 'voorstel'], doktersmaten: ['antwoord', 'zoekuit', 'todo', 'vraag', 'voorstel'] };
 const RONDE_SOORTEN = ['ronde', 'overslaan', 'stuur', 'terug'];
+const VERSIE_RE = /^\d{1,5}(\.\d{1,5}){1,3}$/, ZELF_VANAF = [0, 5, 0];   // vanaf 0.5.0 werkt de extensie zichzelf bij
+const BIJ_STAND = ['gelijk', 'half', 'stuk', 'vast', 'onderweg', 'bezig', 'slaapt'];   // lib/bijwerken.js in de extensie
+const MEET_SOORT = ['inbox', 'label', 'zoeken', 'tabblad', 'overig'], MEET_PLEK = ['boven-main', 'in-main', 'boven-lijst', 'na-balk'];
+const MEET_REDEN = ['ok', 'onzichtbaar', 'hoogte', 'smal', 'buiten-beeld', 'over-de-balk', 'te-laag', 'balk-schuift', 'bedekt', 'lijst-smaller', 'lijst-schuift-anders', 'duwt-onderaan', 'fout', 'komt-niet-terug'];
 const KNOPPEN = { antwoord: 'antwoord', zoekuit: 'zoek_uit', todo: 'todo', vraag: 'vraag', facturen: 'facturen', brain: 'brain', voorstel: 'voorstel' };
 
 // Wat MailMan van een draad vond (mailman.mailLaag), in één regel voor het paneel. Geen inhoud: alleen laag, reden en detail.
@@ -75,6 +81,31 @@ function codeSchoon(c) { return String(c == null ? '' : c).toUpperCase().replace
 function schoonAccount(a) { const s = String(a == null ? '' : a).trim().toLowerCase(); return /^[^@\s]{1,64}@[^@\s]{1,190}$/.test(s) ? s : ''; }
 function kort(s, n) { s = String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+
+function zelfBij(v) {   // werkt deze versie zichzelf bij?
+  if (!VERSIE_RE.test(String(v || ''))) return false;
+  const x = String(v).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== ZELF_VANAF[i]) return (x[i] || 0) > ZELF_VANAF[i];
+  return true;
+}
+// De uitslag van een meting (plek.js in de extensie) → alleen bekende woorden en begrensde getallen, of null. Alles wat we niet kennen valt weg.
+function meetSchoon(m) {
+  if (!isObj(m)) return null;
+  const getal = function (x) { return Number.isInteger(x) && Math.abs(x) < 20000 ? x : null; };
+  if (m.wat === 'klik') return typeof m.goed === 'boolean' ? { wat: 'klik', goed: m.goed } : null;
+  if (m.wat === 'selectie') {
+    const uit = { wat: 'selectie' };
+    for (const k of ['rijen', 'met_id', 'vinkjes', 'gekozen', 'gekozen_id', 'uniek']) { uit[k] = getal(m[k]); if (uit[k] === null) return null; }
+    return uit;
+  }
+  if (m.wat !== 'plek' || !MEET_SOORT.includes(m.soort) || !Array.isArray(m.uit) || !m.uit.length || m.uit.length > MEET_PLEK.length) return null;
+  const l = [];
+  for (const x of m.uit) {
+    if (!isObj(x) || !MEET_PLEK.includes(x.plek) || !MEET_REDEN.includes(x.reden)) return null;
+    l.push({ plek: x.plek, reden: x.reden, breed: getal(x.breed), schuift: getal(x.schuift), onderbalk: getal(x.onderbalk) });
+  }
+  return { wat: 'plek', soort: m.soort, leeg: m.leeg === true, balk: m.balk === true, dicht: getal(m.dicht), hoog: getal(m.hoog), breed: getal(m.breed), blijft: typeof m.blijft === 'boolean' ? m.blijft : null, uit: l };
+}
 
 /*
  * o = { dir, ronde (gmail-ronde.js maak(), of null), prive (adres van Davids privé-Gmail), nu(), rnd(n) → bytes, io: {
@@ -120,6 +151,38 @@ function maak(o) {
     if (!s || s.binding.x !== k.x || s.binding.y !== k.y) { s = { binding: { x: k.x, y: k.y } }; sessies.set(id, s); }
     return s;
   }
+  /*
+   * wv5050: welke versie draait er? Elke stand noemt hem. Op schijf bij een andere versie of eens per tien minuten: gezien_op is ook het bewijs voor de kaart (bijgewerkt).
+   */
+  function versieZet(e, d) {
+    if (!VERSIE_RE.test(String(d.versie || ''))) return;
+    const bij = BIJ_STAND.includes(d.bijwerken) ? d.bijwerken : null, t = new Date(nu()).toISOString();
+    if (e.versie === d.versie && e.bij === bij && nu() - Date.parse(e.versie_op || 0) < LAATST_SCHRIJF_MS) return;
+    e.versie = String(d.versie); e.versie_op = t; e.bij = bij;
+    try { bewaar(); } catch (x) { fout('gmail-ext', x); }
+  }
+  // Voor de kaart "één keer opnieuw laden" (vj-controle.js, koppeling gmail-extensie): pas goed als elke gekoppelde extensie een versie meldt die zichzelf bijwerkt. t = de oudste daarvan.
+  function bijgewerkt() {
+    const l = lees().extensies, goed = l.filter(function (e) { return zelfBij(e.versie) && Date.parse(e.versie_op) > 0; });
+    if (!l.length) return { laatste_meting: null };
+    if (goed.length < l.length) return { laatste_meting: { t: new Date(nu()).toISOString(), uitkomst: 'mist ' + (l.length - goed.length) + ' van ' + l.length } };
+    return { laatste_meting: { t: goed.map(function (e) { return e.versie_op; }).sort()[0], uitkomst: 'goed' } };
+  }
+  const meetBestand = path.join(o.dir, 'lint-meting.json');
+  function meting(d, id, pv) {
+    const m = meetSchoon(d.meting);
+    if (!m) return weiger(400, 'onbekende meting', 'gmail-ext meting vorm');
+    let j = null;
+    try { j = JSON.parse(fs.readFileSync(meetBestand, 'utf8')); } catch (e) { j = null; }
+    if (!isObj(j) || !Array.isArray(j.metingen)) j = { versie: 1, metingen: [] };
+    const e = lees().extensies.find(function (x) { return x.id === id; }), v = VERSIE_RE.test(String(d.versie || '')) ? String(d.versie) : e && e.versie || null;
+    const r = Object.assign({ postvak: pv, ext: id.slice(0, 6), versie: v, op: new Date(nu()).toISOString() }, m);
+    const sleutel = function (x) { return [x.ext, x.postvak, x.wat, x.soort, x.leeg, x.goed, x.wat === 'selectie' ? x.gekozen > 1 : ''].join('|'); };
+    j.metingen = j.metingen.filter(function (x) { return isObj(x) && sleutel(x) !== sleutel(r); }).concat(r).slice(-120);   // de nieuwste per soort lijst
+    const tmp = meetBestand + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(j, null, 1), { mode: 0o600 }); fs.renameSync(tmp, meetBestand);
+    return { status: 200, j: { ok: true }, stil: true, apparaat: id };
+  }
   function extUit(e) { return { id: e.id, naam: e.naam, systeem: e.systeem, sinds: e.sinds, laatst: e.laatst || null }; }
   function weiger(status, tekst, reden, extra) { return { status, j: Object.assign({ ok: false, fout: tekst }, extra || {}), reden }; }
   function bindingWeiger(b) { return weiger(401, 'de extensie tekende het verzoek niet goed; herlaad Gmail', 'gmail-ext binding ' + (b.u === 'fout' ? b.r : b.u), { binding: b.u === 'fout' ? b.r : 'ontbreekt' }); }
@@ -138,6 +201,7 @@ function maak(o) {
     const b = io.check(req, sessie(id, e || open), lichaam);
     if (b.u !== 'ok') return bindingWeiger(b);
     if (soort === 'stand') {
+      if (e) versieZet(e, d);
       if (e) return { status: 200, j: { ok: true, gekoppeld: true, naam: e.naam, prive: prive, postvakken: Object.keys(postvakken) }, stil: true, apparaat: id };
       return { status: 200, j: { ok: true, gekoppeld: false, wacht: true, code: open.code, tot: open.tot }, stil: true, apparaat: id };
     }
@@ -147,6 +211,7 @@ function maak(o) {
     const pv = account && Object.prototype.hasOwnProperty.call(postvakken, account) ? postvakken[account] : null;
     if (!pv) return { status: 200, j: { ok: true, bekend: false, melding: account ? 'Deze mailbox kent Socev (nog) niet; het Socev-paneel werkt in ' + Object.keys(postvakken).join(' en ') + '.' : 'Socev kan niet zien welke mailbox dit is; herlaad Gmail.' }, stil: soort !== 'doe', apparaat: id, reden: 'gmail-ext ' + soort + ' andere mailbox' };
     if (soort === 'merkjes') return merkjes(d, id, pv);
+    if (soort === 'meting') { try { return meting(d, id, pv); } catch (x) { fout('gmail-ext', x); return weiger(500, 'fout op de pod', 'gmail-ext meting fout'); } }
     if (RONDE_SOORTEN.includes(soort)) return rondeRoute(soort, d, id, pv);
     const draad = String(d.draad || '');
     if (!ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
@@ -319,10 +384,11 @@ function maak(o) {
     return weiger(404, 'onbekend', 'gmail-beheer soort');
   }
   function info() {
-    try { const r = lees(); return { gekoppeld: r.extensies.length, aanvraag: !!aanvraag(), laatst: r.extensies.map(function (e) { return e.laatst; }).filter(Boolean).sort().pop() || null }; }
+    try { const r = lees(); return { gekoppeld: r.extensies.length, aanvraag: !!aanvraag(), laatst: r.extensies.map(function (e) { return e.laatst; }).filter(Boolean).sort().pop() || null,
+      versies: r.extensies.map(function (e) { return { ext: e.id.slice(0, 6), versie: e.versie || null, op: e.versie_op || null, bij: e.bij || null }; }) }; }
     catch (e) { return { fout: true }; }
   }
-  return { ext, beheer, info, _lees: lees };
+  return { ext, beheer, info, bijgewerkt, _lees: lees };
 }
 
-module.exports = { maak, DOKTERSMATEN, POSTVAK_KNOPPEN, RONDE_SOORTEN, socevRegel, codeMaak, codeSchoon, schoonAccount, KNOPPEN, CODE_LEN, MAX_EXT, AANVRAAG_MS };
+module.exports = { maak, zelfBij, meetSchoon, MEET_REDEN, MEET_PLEK, MEET_SOORT, DOKTERSMATEN, POSTVAK_KNOPPEN, RONDE_SOORTEN, socevRegel, codeMaak, codeSchoon, schoonAccount, KNOPPEN, CODE_LEN, MAX_EXT, AANVRAAG_MS };
