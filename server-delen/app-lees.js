@@ -43,6 +43,8 @@ module.exports = function maak(S) {
     gesprek: { pad: '/app/geschiedenis', deel: /^[a-z0-9-]{1,40}(\/archief|\/vanaf\/[a-f0-9]{16})?$/, alleenDeel: true, nietGezien: true,
       uitleg: 'een gesprek zoals in de app (kanaal, bv. machinekamer of een OVIS Code-kanaal), /archief = de klusrapporten' },
     'code-apps': { pad: '/app/code/apps', uitleg: 'OVIS Code: de apps en hun stand' },
+    'code-nu': { pad: '/app/code/nu', uitleg: 'OVIS Code (nieuw scherm): wat wacht, loopt, veranderde en gepland staat over alle apps' },   // wv5055
+    'code-klus': { pad: '/app/code/klus', deel: /^[1-9]\d{0,8}$/, alleenDeel: true, uitleg: 'OVIS Code: één klus met zijn verzoek, stappen en stukken (klusnummer)' },   // wv5055
     besluiten: { pad: '/app/besluiten', uitleg: 'Besluiten (reviewvoorstellen)' },
     rapportboek: { pad: '/app/besluiten/app', deel: /^[a-z0-9-]{2,30}$/, alleenDeel: true, uitleg: 'het rapportboek van één app (OVIS Code)' },
     mail: { pad: '/app/mail/zaken', deel: /^(jij|socev|weg|afgedaan|zien)\/[1-9]\d?$/, uitleg: 'mail per gesprek zoals Socev hem indeelde (groep/pagina)' },
