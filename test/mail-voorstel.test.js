@@ -84,6 +84,13 @@ test('geen zekere tekenplek: het voorstel zegt dat David zelf tekent', async fun
   const b = bak({ plek: { ok: false, reden: 'geen plek' } }); await b.m.tik(); const v = b.m.toon('prive', D1, B1);
   assert.strictEqual(v.soort, 'antwoord'); assert.strictEqual(v.zin, 'Zet het antwoord aan Piet klaar; het stuk teken je zelf'); assert.strictEqual(v.bijlage, null);
 });
+test('leeg krijgt één herkansing (wv5051): daarna een voorstel, of voorgoed stil', async function () {
+  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
+  await b.m.tik(); assert.strictEqual(b.st.roep, 1);
+  zet('oud', 1); await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m._rij('prive', D1, B1).status, 'klaar');
+  zet('oud', 1); assert.ok(b.m.toon('prive', D1, B1).bezig);
+  await b.m._maakVoor(b.z, 'open'); zet('oud', 2); await b.m.tik(); assert.strictEqual(b.m.toon('prive', D1, B1), null); assert.strictEqual(b.st.roep, 3);
+});
 test('model faalt: één herkans, daarna niets; plafond in dollars houdt', async function () {
   const b = bak({ model: { ok: false, verbruik: { kosten: 0 } } }); await b.m.tik(); await b.m.tik(); assert.strictEqual(b.st.roep, 1);
   b.st.klok += 11 * 60000; await b.m.tik(); b.st.klok += 11 * 60000; await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m.toon('prive', D1, B1), null);

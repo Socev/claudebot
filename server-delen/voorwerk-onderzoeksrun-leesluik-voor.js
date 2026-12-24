@@ -159,6 +159,8 @@ function mailStemGids() { const s = String(VV().lees(path.join(VAULT, '.claude',
 async function mailGesprekLees(draad) {
   const j = await appAgendaApi({ actie: 'mail_gesprek', draad: String(draad) }, { timeoutMs: 45000 });
   if (!j || typeof j !== 'object' || j.fout || j.melding || !Array.isArray(j.berichten)) throw new Error('lees-luik gaf het gesprek niet');
+  // wv5051: een mail met alleen html komt hier zonder tekst binnen; uit de html halen, anders dat ene bericht los lezen
+  await require('./mail-tekst.js').vulTekst(j.berichten, function (id) { return appAgendaApi({ actie: 'mail_lezen', id: id }, { timeoutMs: 20000 }); }, function (e) { logError('mail-tekst', e); });
   return j;
 }
   return { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkLuikRoute, voorwerkOnderzoek };

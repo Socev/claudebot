@@ -179,6 +179,8 @@ function maak(io) {
     return d;
   }
   const rij = function (pv, draad, gid) { return db().prepare('SELECT * FROM doevoorstel WHERE postvak = ? AND draad = ? AND gmail_id = ?').get(pv, draad, gid); };
+  // wv5051: 'leeg' krijgt één herkansing (tekst van een html-mail kwam niet mee, of MailMan kende het bericht nog niet)
+  const leegOpnieuw = function (r) { return r.status === 'geen' && r.reden === 'leeg' && r.pogingen < POGINGEN && nu() - Date.parse(r.bijgewerkt) > FOUT_MS; };
   function vandaag() {
     const d = dagVan(nu()), l = db().prepare('SELECT door, kosten, bijgewerkt FROM doevoorstel WHERE model = 1 AND bijgewerkt >= ?').all(iso(nu() - 2 * DAG)).filter(function (r) { return dagVan(Date.parse(r.bijgewerkt)) === d; });
     return { auto: l.filter(function (r) { return r.door === 'auto'; }).length, open: l.filter(function (r) { return r.door === 'open'; }).length, usd: Math.round(l.reduce(function (a, r) { return a + (r.kosten || 0); }, 0) * 100) / 100 };
@@ -260,7 +262,7 @@ function maak(io) {
     if (!z || overslaan(z, true)) return null;
     const r = rij(z.postvak, z.draad, z.gmail_id), oud = r ? nu() - Date.parse(r.bijgewerkt) : 0;
     if (r && r.status === 'klaar') return uit(r);
-    if (r && r.status === 'geen') return null;
+    if (r && r.status === 'geen' && !leegOpnieuw(r)) return null;
     if (r && r.status === 'bezig' && oud < BEZIG_MS) return { bezig: true };
     if (r && r.status === 'fout' && (r.pogingen >= POGINGEN || oud < FOUT_MS)) return null;
     if (r && r.status === 'bezig' && r.pogingen >= POGINGEN) return null;
@@ -292,7 +294,7 @@ function maak(io) {
     let l = [], n = 0;
     try { l = io.lijst(iso(nu() - LEEFTIJD_MS)) || []; } catch (e) { io.fout('mail-voorstel', e); }
     l = l.filter(function (z) { return z && GID.test(String(z.gmail_id || '')) && nu() - Date.parse(z.laatste || '') < LEEFTIJD_MS && !overslaan(z, false); })
-      .filter(function (z) { const r = rij(z.postvak, z.draad, z.gmail_id); return !r || (r.pogingen < POGINGEN && ['fout', 'bezig'].includes(r.status) && nu() - Date.parse(r.bijgewerkt) > FOUT_MS); })
+      .filter(function (z) { const r = rij(z.postvak, z.draad, z.gmail_id); return !r || leegOpnieuw(r) || (r.pogingen < POGINGEN && ['fout', 'bezig'].includes(r.status) && nu() - Date.parse(r.bijgewerkt) > FOUT_MS); })
       .sort(function (a, b) { return String(b.laatste).localeCompare(String(a.laatste)); });
     for (const z of l) { if (n >= TIK || !mag('auto')) break; n++; await maakVoor(z, 'auto'); }
     return { gedaan: n, kandidaten: l.length };
