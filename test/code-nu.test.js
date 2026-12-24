@@ -64,4 +64,13 @@ t('klus: de kaart hangt aan zijn stap en een onbekende klus is null', () => {
   assert.strictEqual(k.stappen.find((s) => s.wv === 2).kaart, 77); assert.strictEqual(m.klus(99, { woorden: () => null, kaarten: {} }), null);
 });
 t('demo: een html-demo in de stukken is de knop', () => assert.deepStrictEqual(M([rij(1)], { j1: rap({ uitkomst: 'De demo van het lint is klaar voor je.', stukken: [{ n: 2, naam: 'Lint - demo.html' }] }) }).veranderd()[0].open, { tekst: 'Open de demo', link: '/?app=bestanden&bestand=j1/2' }));
+t('wv5060: vervoeging en jou na een voorzetsel, geen versiecode', () => {
+  const g = (x) => N.gewoon(x, 200);
+  assert.strictEqual(g('Stukken die alleen David heeft in de Cijfer-Meester zetten'), 'Stukken die alleen jij hebt in de Cijfer-Meester zetten');
+  assert.strictEqual(g('De strateeg is gemeten en David heeft zijn regel'), 'De strateeg is gemeten en je hebt zijn regel');
+  assert.strictEqual(g('Zodra David is aangemeld, één regel aan David'), 'Zodra je bent aangemeld, één regel aan jou');
+  assert.strictEqual(g('Nu heeft David Davids lijst'), 'Nu heb je je lijst');
+  assert.strictEqual(g('Live in Mail (app-versie 3e3ae1b): een knop'), 'Live in Mail: een knop');
+});
+t('wv5060: een vindplaats is niet zijn woorden', () => assert.strictEqual(W('app 9-11 09:55 (David, Anders bij wv2804) (via wv2825)', '2026-11-09T09:00:00Z', 'Jolanda in Nmbrs'), null));
 console.log(n + ' groen');

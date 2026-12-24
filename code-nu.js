@@ -36,6 +36,12 @@ function gewoon(t, max) {
     .replace(/(^|[\s(])\/(?:opt|app|tmp|home)\/[^\s,;)]+/g, '$1')
     .replace(/\bcommit [0-9a-f]{7,40}\b/gi, '')
     .replace(/^David\s+[—–-]\s+/, '')
+    .replace(/\s*\((?:app-?)?versie [0-9a-f]{7,40}\)/gi, '')
+    // wv5060: "alleen David heeft" werd "alleen je heeft"; eerst de vervoeging en "jou" na een voorzetsel, dan de rest
+    .replace(/\b([Hh])eeft David\b/g, '$1eb je').replace(/\b([Ii])s David\b/g, function (x, i) { return i === 'I' ? 'Ben je' : 'ben je'; })
+    .replace(/\b(door|van|aan|voor|bij|op|met|naar|over) David\b(?! (?:zelf )?(?:heeft|is)\b)/gi, '$1 jou')
+    .replace(/\bDavid((?: (?:zelf|nu|al|ook|nog|niet|er|ze|het|dat|die|alles)){0,2}) heeft\b/g, 'David$1 hebt').replace(/\bDavid((?: (?:zelf|nu|al|ook|nog|niet|er)){0,2}) is\b/g, 'David$1 bent')
+    .replace(/\b([Aa])lleen David\b/g, '$1lleen jij')
     .replace(/(^|[.!?]\s+)Davids?\b/g, '$1Je').replace(/\bDavids?\b/g, 'je')
     .replace(/[*_#>|]/g, '')
     .replace(/\s+([,.;:!?])/g, '$1')
@@ -282,6 +288,7 @@ function maakWoorden(o) {
       if (raak.soort === 'knop' || q) { const v = q ? hoofd(gewoon(q[1].replace(/^\s*Zal ik dit op de werklijst van de machinekamer zetten:\s*/i, ''), 300)) : ''; if (v) return { soort: 'ja', tekst: v, op: new Date(raak.t).toISOString() }; }
       else { const v = vanaf(berichtSchoon(raak.tekst), los); if (v) return { soort: 'vraag', tekst: v.length > 420 ? v.slice(0, 419).replace(/\s+\S*$/, '') + '…' : v, op: new Date(raak.t).toISOString() }; }
     }
+    if (/^app\s+\d{1,2}-\d{1,2}\b/i.test(los)) return null;   // wv5060: een vindplaats ("app 9-11 09:55 (David, …)") zijn niet zijn woorden
     return los.length >= 12 && !/^(ja|nee)\b/i.test(los) ? { soort: 'vraag', tekst: los, op: isFinite(t) ? new Date(t).toISOString() : null } : null;
   }
 }
