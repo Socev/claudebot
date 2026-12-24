@@ -3477,7 +3477,7 @@ test('wv2548 review MOET 1: ook in een inhaalronde gaat een verkoopkandidaat noo
 });
 
 // ── wv3077 (OVIS Mail fase 1): Naar Facturen / Naar Brain uit de Mail-App op elke mail, vlakjes (mailLaag) en de regel bovenaan (mailRegel) ──
-test('wv3077 mailNaar: elke binnengekomen mail kan naar Facturen of Brain (label via de keuze-tak), één keer; nooit bij een slotje, onbekend of bezig', () => {
+test('wv3077 mailNaar: elke binnengekomen mail kan naar Facturen of Brain (label via de keuze-tak), één keer; ook bij mogelijk medische mail (wv5065), nooit bij onbekende mail', () => {
   const { mm, dir, gm, fouten } = b8Kamer();
   const info = mail({ onderwerp: 'Rekening als tekst' });
   const mens = mail({ van: 'Iemand <iemand@voorbeeld.invalid>', onderwerp: 'Verslag van de vergadering' });
@@ -3496,11 +3496,10 @@ test('wv3077 mailNaar: elke binnengekomen mail kan naar Facturen of Brain (label
   assert.equal(mm.mailNaar({ draad: 'zz', naar: 'facturen' }).status, 400);
   const onb = mm.mailNaar({ draad: 'abcdefabcdef1234', naar: 'facturen' });
   assert.equal(onb.status, 409); assert.equal(onb.j.onbekend, true);
-  const slot = mm.mailNaar({ draad: pat.threadId, naar: 'brain' });
-  assert.equal(slot.status, 409); assert.equal(slot.j.slot, true);
   const f = mm.mailNaar({ draad: info.threadId, naar: 'facturen' });
   assert.deepEqual(f.j, { ok: true, wacht: true, label: 'FACTUUR' });
   const b = mm.mailNaar({ draad: mens.threadId, naar: 'brain' });
+  assert.deepEqual(mm.mailNaar({ draad: pat.threadId, naar: 'brain' }).j, { ok: true, wacht: true, label: 'INTAKE' }, 'Davids eigen druk wordt nooit geweigerd');
   assert.equal(b.j.label, 'INTAKE');
   assert.equal(rij(mm, info.id).juist_door, 'mail-app');
   let laag = mm.mailLaag([info.threadId, mens.threadId, pat.threadId, 'abcdefabcdef1234']);
@@ -3510,7 +3509,7 @@ test('wv3077 mailNaar: elke binnengekomen mail kan naar Facturen of Brain (label
   const per = perId(a.l.j.acties);
   assert.equal(per[info.id].soort, 'keuze'); assert.deepEqual(per[info.id].erbij, ['FACTUUR']);
   assert.equal(per[mens.id].soort, 'keuze'); assert.deepEqual(per[mens.id].erbij, ['INTAKE', 'AI/MailMan']);
-  assert.equal(per[pat.id], undefined);
+  assert.ok(gm.heeft(pat.id, 'INTAKE'), 'mogelijk medische mail gaat gewoon naar de Brain');
   assert.ok(gm.heeft(info.id, 'FACTUUR') && gm.heeft(mens.id, 'INTAKE'));
   assert.equal(lsRij(mm, info.id, 'FACTUUR').bron, 'keuze');
   assert.deepEqual(l2Ronde(mm, gm, ids, { inbox: true }).l.j.acties, [], 'één keer');
@@ -3521,6 +3520,76 @@ test('wv3077 mailNaar: elke binnengekomen mail kan naar Facturen of Brain (label
   // de Werkstroom (steekproef) wint van een eerdere app-keuze
   assert.equal(mm.app('POST /app/mailman/oordeel', { id: rij(mm, mens.id).id, juist: null }).status, 200);
   assert.equal(rij(mm, mens.id).juist_door, null);
+  assert.deepEqual(fouten, []);
+});
+
+// ── wv5065 (het Socev-lint in Gmail, stap 2): Naar Brain in beide postvakken, terug tot het label staat, en een druk die niet verloren gaat ──
+test('wv5065 mailNaar: terugdraaien zet de vorige stand terug tot het label er staat; daarna eerlijk te laat', () => {
+  const { mm, dir, gm, fouten } = b8Kamer();
+  const a = mail({ onderwerp: 'Verslag om te bewaren' }), c = mail({ onderwerp: 'Rekening als tekst' });
+  draai(mm, 'gmail:david', [a, c], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir); zakenToestaan(dir);
+  [a, c].forEach(function (m) { gm.voeg(m); });
+  const ids = [a.id, c.id], st = function (m) { return mm.mailNaarStand({ draad: m.threadId }); };
+  l2Ronde(mm, gm, ids, { inbox: true });
+  assert.deepEqual([st(a).brain, st(a).terug.brain, st(a).kent], [null, false, true]);
+  const voor = JSON.stringify(rij(mm, a.id));
+  assert.equal(mm.mailNaar({ draad: a.threadId, naar: 'brain' }).j.wacht, true);
+  assert.deepEqual([st(a).brain, st(a).terug.brain, st(a).facturen], ['onderweg', true, null]);
+  assert.deepEqual(mm.mailNaar({ draad: a.threadId, naar: 'brain' }).j, { ok: true, al: true, wacht: true, label: 'INTAKE' }, 'dubbel drukken doet niets extra');
+  assert.equal(mm.mailNaarTerug({ draad: a.threadId, naar: 'facturen' }).status, 409, 'alleen wat hij zelf net deed');
+  assert.deepEqual(mm.mailNaarTerug({ draad: a.threadId, naar: 'brain' }).j, { ok: true, terug: true });
+  assert.equal(JSON.stringify(rij(mm, a.id)), voor, 'alles precies zoals het was');
+  l2Ronde(mm, gm, ids, { inbox: true });
+  assert.ok(!gm.heeft(a.id, 'INTAKE'), 'teruggedraaid: geen label');
+  // nog eens, nu tot het label staat; en twee bestemmingen achter elkaar verdringen elkaar niet
+  mm.mailNaar({ draad: c.threadId, naar: 'brain' }); mm.mailNaar({ draad: c.threadId, naar: 'facturen' });
+  assert.deepEqual([st(c).brain, st(c).facturen], ['onderweg', 'onderweg']);
+  l2Ronde(mm, gm, ids, { inbox: true });
+  assert.ok(gm.heeft(c.id, 'INTAKE'));
+  assert.deepEqual([st(c).brain, st(c).terug.brain], ['in', false]);
+  const laat = mm.mailNaarTerug({ draad: c.threadId, naar: 'brain' });
+  assert.equal(laat.status, 409); assert.equal(laat.j.te_laat, true); assert.match(laat.j.fout, /Niet bewaren/);
+  l2Ronde(mm, gm, ids, { inbox: true }); l2Ronde(mm, gm, ids, { inbox: true });
+  assert.ok(gm.heeft(c.id, 'FACTUUR') && gm.heeft(c.id, 'INTAKE'), 'de tweede bestemming kwam er ook');
+  assert.equal(st(c).facturen, 'in'); assert.equal(st(c).factuur, true);
+  assert.deepEqual(mm._db.prepare("SELECT wat, count(*) n FROM wijziging WHERE wat LIKE 'naar%' GROUP BY 1 ORDER BY 1").all().map(function (x) { return x.wat + x.n; }), ['naar3', 'naar_terug1']);
+  assert.deepEqual(fouten, []);
+});
+test('wv5065 mailNaar: een mail die MailMan nog niet kent of waar hij mee bezig is: de druk blijft bewaard en telt in de eerste ronde', () => {
+  const { mm, dir, gm, fouten } = b8Kamer();
+  const oud = mail({ onderwerp: 'Eerst deze' });
+  draai(mm, 'gmail:david', [oud], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir); zakenToestaan(dir);
+  gm.voeg(oud); l2Ronde(mm, gm, [oud.id], { inbox: true });
+  const vers = mail({ onderwerp: 'Net binnen' }), hexNu = klok.toString(16).padStart(11, '0') + 'abcde';
+  assert.equal(mm.mailNaar({ draad: vers.threadId, naar: 'brain', bericht: '18c7a2b3c4d5e6f7' }).j.onbekend, true, 'een oude onbekende mail: eerlijk zeggen');
+  assert.equal(mm.mailNaar({ draad: vers.threadId, naar: 'brain', bericht: hexNu }).j.wacht, true);
+  assert.equal(mm.mailNaarStand({ draad: vers.threadId }).brain, 'onderweg');
+  assert.equal(mm.mailNaarTerug({ draad: vers.threadId, naar: 'brain' }).j.terug, true);
+  assert.equal(mm.mailNaarStand({ draad: vers.threadId }).brain, null);
+  mm.mailNaar({ draad: vers.threadId, naar: 'brain', bericht: hexNu });
+  draai(mm, 'gmail:david', [vers], { jev: function () { return jevAntwoord(JEV_INFO); } }); gm.voeg(vers);
+  assert.equal(rij(mm, vers.id).stroom, 'info');
+  l2Ronde(mm, gm, [oud.id, vers.id], { inbox: true });
+  assert.ok(gm.heeft(vers.id, 'INTAKE') && !gm.heeft(oud.id, 'INTAKE'));
+  assert.equal(mm.mailNaarStand({ draad: vers.threadId }).brain, 'in');
+  assert.equal(mm._db.prepare('SELECT count(*) n FROM naar_wens').get().n, 0);
+  assert.deepEqual(fouten, []);
+});
+test('wv5065 mailNaar in Doktersmaten: Brain wel (alleen het label INTAKE), Facturen niet, en nooit gelezen of gearchiveerd', () => {
+  const { mm, dir, gm, fouten } = b8Kamer();
+  ghAlles(dir, true); mm.app('POST /app/mailman/stand', { postvak: GH, stand: 'live' }, ctxVers(true));
+  const m = gm.voeg(mail({ onderwerp: 'Verslag van het overleg' }));
+  draai(mm, GH, [m], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  const lijsten = function () { return Object.keys(IDS_GH).map(function (naam) { return { naam, id: IDS_GH[naam], volledig: true, berichten: [] }; }); };
+  assert.equal(mm.mailNaar({ draad: m.threadId, naar: 'facturen', postvak: 'doktersmaten' }).status, 400);
+  assert.equal(mm.mailNaar({ draad: m.threadId, naar: 'brain', postvak: 'doktersmaten' }).j.wacht, true, 'nog zonder label: bewaard');
+  assert.equal(mm.mailNaarStand({ draad: m.threadId, postvak: 'prive' }).brain, null, 'een gesprek-id telt alleen samen met zijn postvak');
+  const x = ghRonde(mm, [m.id], lijsten()), a = perId(x.l.j.acties)[m.id];
+  assert.ok(a.erbij.includes('INTAKE'), JSON.stringify(a));
+  assert.ok(a.erbij.every(function (l) { return ['INTAKE', 'AI/MailMan'].includes(l); }), JSON.stringify(a.erbij));
+  assert.deepEqual(a.eraf, []);
   assert.deepEqual(fouten, []);
 });
 

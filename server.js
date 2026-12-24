@@ -4850,7 +4850,7 @@ function handleApp(req, res) {
           return appStuur(res, 200, { ok: true }, { sessie: null });
         }
         // wv4900: Socev in Gmail — de privé-extensie is een eigen apparaat met een eigen sleutel (geen app-sessie); server-delen/gmail-extensie.js
-        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes|ronde|overslaan|stuur|terug|beeld|post|postterug|meting)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
+        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes|ronde|overslaan|stuur|terug|beeld|post|postterug|meting|lijst)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
         // Vanaf hier: alleen met een pod-sessie (vingerafdruk) op een geldig apparaat. Alleen APP_GLIJD_ROUTES verlengen hem.
         // wv4856: intern leesverzoek = het vaste leesapparaat socev-lezer met een sessie van één verzoek (geen vingerafdruk, niet vers)
         const a = internLees ? appLezer : appApparaat(req, reg);
@@ -8721,7 +8721,7 @@ const { appVerlof, verlofBerichten, verlofMailInfo, verlofRonde, verlofSmal } = 
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
-const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
+const gmailExtensieDeel = laadDeel('gmail-extensie', { SERVER_ECHT, VAULT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtBijgewerkt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),

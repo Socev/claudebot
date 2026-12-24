@@ -109,7 +109,7 @@ function conceptLink(postvak, draad) { return 'https://mail.google.com/mail/?aut
 const AF_MS = 3 * 86400000;   // zo lang staat 'Klaar: …' in de balk
 // wv4900: de eerste regel van de taak als David in Gmail op een knop van het Socev-paneel klikte (in plaats van een label te plakken)
 const KNOP_INTRO = {
-  antwoord: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Antwoord in mijn stem": hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet. Versturen doet hij zelf.',
+  antwoord: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Zoek en maak concept": hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet. Versturen doet hij zelf.',
   zoek_uit: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Zoek uit": hij wil dat jij uitzoekt wat deze mail vraagt of waar hij over gaat, zodat hij hem snel kan afhandelen.',
   todo: 'David klikte in zijn privé-Gmail bij een mailgesprek op de Socev-knop "Todo": hij wil er een taak van in zijn Todoist.'
 };
@@ -170,7 +170,7 @@ const DM_LEES = 'Lees de berichten van dit gesprek via het lees-luik met "accoun
 const DM_SLOT = 'Nooit versturen, niets naar derden, geen labels wijzigen, niets archiveren. Collega\'s van de praktijk zien dit postvak ook.';
 const TAAK_DM = {
   antwoord: [
-    'David klikte in het gedeelde Gmail-postvak Doktersmaten bij een mailgesprek op de Socev-knop "Antwoord in mijn stem": hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet, in Doktersmaten. Versturen doet hij zelf.',
+    'David klikte in het gedeelde Gmail-postvak Doktersmaten bij een mailgesprek op de Socev-knop "Zoek en maak concept": hij wil dat jij het antwoord als CONCEPT in diezelfde draad klaarzet, in Doktersmaten. Versturen doet hij zelf.',
     'Werkwijze:', '1. ' + DM_LEES,
     '2. Zoek op wat je nodig hebt om goed te antwoorden (Brain, agenda, Facturen, bank, contacten). ' + VERZENDKLAAR,
     '3. Schrijf in Davids eigen stem (skill mijn-mailstem); zijn antwoorden hier zijn meestal één of twee zinnen.',
@@ -722,7 +722,15 @@ function maak(o) {
     const r = open().prepare("SELECT * FROM opdracht WHERE id = ? AND postvak = ? AND thread_id = ? AND soort = 'voorstel'").get(Number(nr) || 0, String(postvak), String(draad));
     return r ? { nr: r.id, status: r.status, draad: r.thread_id, gestart: r.gestart, voorstel: json(r.voorstel), stuk: json(r.stuk) } : null;
   }
-  return { voorstelRij, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
+  // wv5065: wat liep er in dit postvak al op Davids druk (voor de lijstjes in gmail-lijst.js): gesprekken waar nu iets loopt, en voorstellen die al gedaan of bezig zijn
+  function gedrukt(postvak) {
+    try { afloop(); } catch (e) { fout('gmail-opdracht', e); }
+    const d = open(), bezig = new Map(), v = new Set();
+    for (const r of d.prepare("SELECT thread_id, soort FROM opdracht WHERE postvak = ? AND status IN ('wacht', 'loopt')").all(String(postvak))) bezig.set(r.thread_id, r.soort);
+    for (const r of d.prepare("SELECT voorstel FROM opdracht WHERE postvak = ? AND soort = 'voorstel' AND status NOT IN ('mislukt', 'opgegeven')").all(String(postvak))) { const x = json(r.voorstel); if (x && x.id) v.add(x.id); }
+    return { bezig: bezig, voorstel: v };
+  }
+  return { voorstelRij, gedrukt, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
 }
 
 module.exports = { maak, VOORSTEL_SOORT, magTekenen, POSTVAKKEN, soortenVan, doelen, opdrachtTekst, kringKandidaat, kringLijst, KRING_DAG, SOORTEN, KNOP_SOORTEN, KNOP_DAG_MAX, QUERY, STATUS, TIK_MAX, DAG_MAX, POGINGEN, WEG_POGINGEN, OPNIEUW_MS, KEER_MAX };

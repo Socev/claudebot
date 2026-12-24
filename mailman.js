@@ -920,6 +920,7 @@ CREATE TABLE IF NOT EXISTS zaak (postvak TEXT NOT NULL, thread_id TEXT NOT NULL,
   afgehandeld TEXT, afgehandeld_door TEXT, heropend TEXT, beantwoord TEXT, ooit_weggezet TEXT, bijgewerkt TEXT NOT NULL, PRIMARY KEY (postvak, thread_id));
 CREATE INDEX IF NOT EXISTS zaak_laag ON zaak (postvak, laag, laatste);
 CREATE TABLE IF NOT EXISTS wegzet_afzender (postvak TEXT NOT NULL, adres TEXT NOT NULL, stand TEXT NOT NULL, tijd TEXT NOT NULL, door TEXT, PRIMARY KEY (postvak, adres));
+CREATE TABLE IF NOT EXISTS naar_wens (postvak TEXT NOT NULL, thread_id TEXT NOT NULL, doel TEXT NOT NULL, tijd TEXT NOT NULL, PRIMARY KEY (postvak, thread_id, doel));
 CREATE TABLE IF NOT EXISTS concept_klaar (postvak TEXT NOT NULL, gmail_id TEXT NOT NULL, thread_id TEXT NOT NULL, bron_tijd TEXT NOT NULL, gezet TEXT, weg TEXT,
   weg_door TEXT, pogingen INTEGER NOT NULL DEFAULT 0, check_tijd TEXT, vorig_gezet TEXT, PRIMARY KEY (postvak, gmail_id));
 `;
@@ -2091,6 +2092,7 @@ function maak(o) {
     const davidKoos = function (id) { return !!db.prepare("SELECT 1 FROM label_staat WHERE postvak = ? AND gmail_id = ? AND bron = 'david' AND weg IS NULL AND label IN ('" + L2_CATEGORIE.filter(function (c) { return c !== 'TWIJFEL'; }).join("', '") + "') LIMIT 1").get(pv, id); };
     const twDirect = TWIJFEL_DIRECT && o.twijfelDirect !== false && p.twijfel_naar !== 'info';   // wv4093 (o.twijfelDirect false: alleen de toetsen van het oude pad)
     const vanaf = new Date((p.live_sinds ? Date.parse(p.live_sinds) : nu()) - LIVE_INHAAL_MS).toISOString();
+    naarWensen(pv);   // wv5065: Davids druk op Naar Brain / Naar Facturen van vóór dit besluit telt nu mee
     // besluit
     for (const b of db.prepare("SELECT * FROM besluit WHERE postvak = ? AND status = 'klaar' AND inhaal = 0 AND labels_gezet IS NULL AND labels_plan IS NOT NULL AND stap != 'buiten' AND COALESCE(ontvangen, aangemaakt) >= ? ORDER BY COALESCE(ontvangen, aangemaakt), id").all(pv, vanaf)) {
       if (vol()) break;
@@ -2113,7 +2115,7 @@ function maak(o) {
     }
     // keuze (Twijfel die al een label had; zonder label nam de besluit-tak de keuze al mee)
     // wv3077: ook Naar Facturen / Naar Brain uit de Mail-App op elke binnengekomen mail (juist_door 'mail-app'; alleen intake of factuur)
-    for (const b of db.prepare("SELECT * FROM besluit WHERE postvak = ? AND inhaal = 0 AND status = 'klaar' AND (stroom = 'twijfel' AND juist IN ('intake', 'factuur', 'info') OR juist_door = 'mail-app' AND juist IN ('intake', 'factuur')) AND labels_gezet IS NOT NULL AND keuze_tijd IS NULL AND namen_weg IS NULL ORDER BY juist_tijd, id LIMIT 200").all(pv)) {
+    for (const b of db.prepare("SELECT * FROM besluit WHERE postvak = ? AND inhaal = 0 AND status = 'klaar' AND (stroom = 'twijfel' AND juist IN ('intake', 'factuur', 'info') OR juist_door = 'mail-app' AND juist IN ('intake', 'factuur')) AND labels_gezet IS NOT NULL AND keuze_tijd IS NULL AND (namen_weg IS NULL OR juist_door = 'mail-app') ORDER BY juist_tijd, id LIMIT 200").all(pv)) {
       if (vol()) break;
       if (buitenRij(b) || teVaak(pv, b.gmail_id, 'keuze')) continue;
       const rt = routeGet(pv, b.gmail_id);
@@ -3643,30 +3645,98 @@ function maak(o) {
    * wv3077 (OVIS Mail fase 1; plan vault "01_Ontwikkeling/OVIS Mail - opnieuw bekeken (Fable 5.2, 14-11-2026).md" § 2.3, § 3.1, § 4.2 punt 3).
    * mailNaar  — Naar Facturen / Naar Brain op Davids tik in de Mail-App, voor ELKE binnengekomen mail (niet alleen Twijfel): het nieuwste
    *   binnengekomen bericht van de draad krijgt juist = factuur | intake met juist_door 'mail-app'; de keuze-tak van acties() biedt bij de
-   *   volgende ronde het label FACTUUR of INTAKE aan (vaste lijst, register mailman-prive-labels; de ingangen volgen het label). Alleen
-   *   privé-Gmail met labelset 2, nooit bij een slotje (patiëntmarker of zorgmail), nooit eigen verzonden mail. Geen Gmail-actie hier.
+   *   volgende ronde het label FACTUUR of INTAKE aan (vaste lijst, register mailman-prive-labels; de ingangen volgen het label). Nooit eigen
+   *   verzonden mail. Geen Gmail-actie hier. wv5065: ook Doktersmaten, ook bij mogelijk medische mail, terug te draaien (zie bij mailNaar).
    * mailLaag  — per draad wat MailMan weet (laag, reden, inbox, slot, of er een app-keuze wacht), voor de vlakjes; geen tekst.
    * mailRegel — de regel bovenaan: vandaag binnen (zaken met een binnengekomen bericht op deze Amsterdamse dag) = door jou afgehandeld + door
    *   Socev weggezet + in je inbox + buiten je inbox (+ nog niet thuis te brengen), met de laatste geslaagde ronde. Alleen tellingen.
    */
+  /*
+   * wv5065 (het Socev-lint in Gmail, stap 2; David 24-12-2026): dezelfde druk in beide postvakken, en terug te draaien tot het label staat.
+   *   d = { draad, naar: 'brain' | 'facturen', postvak: 'prive' (standaard) | 'doktersmaten', bericht: het nieuwste bericht dat Gmail toont }
+   * Doktersmaten: alleen Brain (label INTAKE op binnengekomen mail, register doktersmaten-labels; de praktijklabels blijven van de ronde naar Exact).
+   * GEEN weigering meer bij "mogelijk patiëntgegevens": David is de enige gebruiker en het is zijn eigen opslag (register intake-patientkenmerk; Davids lijn 1-4).
+   * MailMan kent de mail nog niet, of is er nog mee bezig (hij kijkt elk kwartier): dan bewaart hij de druk (tabel naar_wens) en voert hem uit in de eerste ronde waarin het kan.
+   * Elke druk staat met de vorige stand in de tabel wijziging (wat 'naar'); mailNaarTerug zet die stand terug.
+   */
+  const NAAR = { brain: 'intake', facturen: 'factuur' }, NAAR_WENS_MS = 86400000;
+  function naarPostvak(d) { return postvak(d.postvak === 'doktersmaten' ? 'gmail:groenhouten' : 'gmail:david'); }
+  function naarRijen(pv, draad) {   // de binnengekomen berichten van dit gesprek, nieuwste eerst
+    return db.prepare('SELECT * FROM besluit WHERE postvak = ? AND thread_id = ? AND inhaal = 0 ORDER BY COALESCE(ontvangen, aangemaakt) DESC, id DESC LIMIT 50').all(pv, draad).filter(function (b) { return !buitenRij(b); });
+  }
+  function idTijd(id) { const s = String(id || ''), n = /^[0-9a-f]{16}$/.test(s) ? parseInt(s.slice(0, 11), 16) : NaN; return n > 1e12 && n < 4e12 ? n : 0; }   // een Gmail-id begint met de aankomsttijd (gemeten 24-12-2026)
+  const naarWacht = function (b, juist) { return b.juist_door === 'mail-app' && b.keuze_tijd == null && (!juist || b.juist === juist); };
+  function naarStaat(pv, b, juist) { const l = L2_HOOFD[juist]; return lsHeeft(pv, b.gmail_id, l) || (stroomEffectief(b) === juist && !naarWacht(b, juist) && !lsDavidWeg(pv, b.gmail_id, l)); }
+  function naarZet(b, juist, tijd) {
+    tx(function () {
+      wijzig('naar', b.id, { juist: b.juist || null, juist_regel: b.juist_regel || null, juist_tijd: b.juist_tijd || null, juist_door: b.juist_door || null, keuze_tijd: b.keuze_tijd || null }, { juist: juist }, 'gmail');
+      db.prepare("UPDATE besluit SET juist = ?, juist_regel = NULL, juist_tijd = ?, juist_door = 'mail-app', keuze_tijd = NULL WHERE id = ?").run(juist, tijd || iso(), b.id);
+    });
+  }
   function mailNaar(d) {
     d = isObj(d) ? d : {};
-    const p = postvak('gmail:david');
+    const p = naarPostvak(d);
     if (!p || p.stand !== 'live' || !l2(p)) return { status: 409, j: { ok: false, fout: 'MailMan zet in deze Gmail nog geen labels' } };
     const draad = String(d.draad || '');
     if (!ID_RE.test(draad)) return { status: 400, j: { ok: false, fout: 'geen gesprek' } };
     const juist = d.naar === 'facturen' ? 'factuur' : d.naar === 'brain' ? 'intake' : null;
     if (!juist) return { status: 400, j: { ok: false, fout: 'naar: facturen of brain' } };
-    const rijen = db.prepare('SELECT * FROM besluit WHERE postvak = ? AND thread_id = ? AND inhaal = 0 ORDER BY COALESCE(ontvangen, aangemaakt) DESC, id DESC LIMIT 50').all(p.id, draad)
-      .filter(function (b) { return !buitenRij(b); });
-    if (!rijen.length) return { status: 409, j: { ok: false, fout: 'MailMan heeft deze mail niet gezien (verzonden, spam of van vóór 26-10); zet het label zelf in Gmail', onbekend: true } };
-    if (rijen.some(function (b) { return !!b.marker || b.marker_soorten === 'zorgmail' || b.reden === 'zorgmail'; })) return { status: 409, j: { ok: false, slot: true, fout: 'in dit gesprek zag Socev mogelijk patiëntgegevens; zet het label zelf in Gmail' } };
-    const b = rijen[0];
-    if (b.status !== 'klaar' || !b.labels_gezet) return { status: 409, j: { ok: false, bezig: true, fout: 'MailMan is nog met deze mail bezig; probeer het over een kwartier' } };
-    const l = L2_HOOFD[juist];
-    if (stroomEffectief(b) === juist || lsHeeft(p.id, b.gmail_id, l)) return { status: 200, j: { ok: true, al: true, label: l } };
-    db.prepare("UPDATE besluit SET juist = ?, juist_regel = NULL, juist_tijd = ?, juist_door = 'mail-app', keuze_tijd = NULL WHERE id = ?").run(juist, iso(), b.id);
+    if (p.gedeeld && juist !== 'intake') return { status: 400, j: { ok: false, fout: 'in Doktersmaten gaat een factuur naar Exact, niet naar Facturen' } };
+    const b = naarRijen(p.id, draad)[0], l = L2_HOOFD[juist];
+    const wens = function () {
+      db.prepare('INSERT OR IGNORE INTO naar_wens (postvak, thread_id, doel, tijd) VALUES (?, ?, ?, ?)').run(p.id, draad, juist, iso());
+      return { status: 200, j: { ok: true, wacht: true, label: l } };
+    };
+    if (!b) return nu() - idTijd(d.bericht) < NAAR_WENS_MS ? wens() : { status: 409, j: { ok: false, fout: 'MailMan heeft deze mail niet gezien (verzonden, spam of van vóór 26-10); zet het label zelf in Gmail', onbekend: true } };
+    if (naarStaat(p.id, b, juist)) return { status: 200, j: { ok: true, al: true, label: l } };
+    if (naarWacht(b, juist)) return { status: 200, j: { ok: true, al: true, wacht: true, label: l } };
+    if (naarWacht(b)) return wens();   // de andere bestemming wacht nog op zijn label: deze komt daarna, zo gaat er geen verloren
+    if (b.status !== 'klaar' || !b.labels_gezet) return nu() - Date.parse(b.aangemaakt) < NAAR_WENS_MS ? wens() : { status: 409, j: { ok: false, bezig: true, fout: 'MailMan zette op deze mail nooit een label; zet het label ' + l + ' zelf in Gmail' } };
+    naarZet(b, juist);
     return { status: 200, j: { ok: true, wacht: true, label: l } };
+  }
+  // In elke ronde, vóór de labels: een bewaarde druk uitvoeren zodra het besluit er is. Na een dag vervalt hij (dan kent MailMan de mail niet en staat er in Gmail weer gewoon de knop).
+  function naarWensen(pv) {
+    db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND tijd < ?').run(pv, new Date(nu() - NAAR_WENS_MS).toISOString());
+    for (const w of db.prepare('SELECT * FROM naar_wens WHERE postvak = ? ORDER BY tijd').all(pv)) {
+      const b = naarRijen(pv, w.thread_id)[0];
+      if (!b || b.status !== 'klaar' || naarWacht(b)) continue;
+      if (!naarStaat(pv, b, w.doel)) naarZet(b, w.doel, w.tijd);
+      db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(pv, w.thread_id, w.doel);
+    }
+  }
+  function mailNaarTerug(d) {
+    d = isObj(d) ? d : {};
+    const p = naarPostvak(d), draad = String(d.draad || ''), juist = Object.prototype.hasOwnProperty.call(NAAR, String(d.naar)) ? NAAR[d.naar] : null;
+    if (!p || !ID_RE.test(draad) || !juist) return { status: 400, j: { ok: false, fout: 'geen gesprek' } };
+    if (Number(db.prepare('DELETE FROM naar_wens WHERE postvak = ? AND thread_id = ? AND doel = ?').run(p.id, draad, juist).changes)) return { status: 200, j: { ok: true, terug: true } };
+    const b = naarRijen(p.id, draad).find(function (x) { return naarWacht(x, juist); }), l = L2_HOOFD[juist];
+    if (!b || lsHeeft(p.id, b.gmail_id, l) || aanbodEigen(p.id, b.gmail_id, l, 'erbij'))
+      return { status: 409, j: { ok: false, te_laat: true, fout: juist === 'intake' ? 'Te laat: hij is al naar Brain. In Intake kun je hem op Niet bewaren zetten.' : 'Te laat: hij is al naar Facturen. Daar kun je hem op Geen factuur zetten.' } };
+    const w = db.prepare("SELECT oud FROM wijziging WHERE wat = 'naar' AND sleutel = ? ORDER BY id DESC LIMIT 1").get(String(b.id));
+    let v = {}; try { v = JSON.parse(w && w.oud || '{}') || {}; } catch (e) { v = {}; }
+    tx(function () {
+      db.prepare('UPDATE besluit SET juist = ?, juist_regel = ?, juist_tijd = ?, juist_door = ?, keuze_tijd = ? WHERE id = ?').run(v.juist || null, v.juist_regel || null, v.juist_tijd || null, v.juist_door || null, v.keuze_tijd || null, b.id);
+      wijzig('naar_terug', b.id, { juist: juist }, v, 'gmail');
+    });
+    return { status: 200, j: { ok: true, terug: true } };
+  }
+  // Voor de knoppen in Gmail: { brain, facturen: 'in' | 'onderweg' | null, terug: { brain, facturen } (kan hij nog terug), factuur (Jev of de stroom denkt dat het er een is), kent }
+  function mailNaarStand(d) {
+    d = isObj(d) ? d : {};
+    const p = naarPostvak(d), draad = String(d.draad || ''), uit = { brain: null, facturen: null, terug: { brain: false, facturen: false }, factuur: false, kent: false };
+    if (!p || !ID_RE.test(draad)) return uit;
+    const b = naarRijen(p.id, draad)[0], wens = db.prepare('SELECT doel FROM naar_wens WHERE postvak = ? AND thread_id = ?').all(p.id, draad).map(function (w) { return w.doel; });
+    uit.kent = !!b;
+    for (const k of Object.keys(NAAR)) {
+      const j = NAAR[k];
+      if (wens.includes(j)) { uit[k] = 'onderweg'; uit.terug[k] = true; }
+      else if (b && lsHeeft(p.id, b.gmail_id, L2_HOOFD[j])) uit[k] = 'in';
+      else if (b && naarWacht(b, j)) { uit[k] = 'onderweg'; uit.terug[k] = !aanbodEigen(p.id, b.gmail_id, L2_HOOFD[j], 'erbij'); }
+      else if (b && b.labels_gezet && naarStaat(p.id, b, j)) uit[k] = 'in';
+    }
+    if (b) uit.factuur = stroomEffectief(b) === 'factuur' || Number((ruwVan(b) || {}).factuur) >= POORT_FACTUUR_GRENS;
+    return uit;
   }
   function mailLaag(draden) {
     const uit = {};
@@ -3907,7 +3977,7 @@ function maak(o) {
     }
     return uit;
   }
-  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailLaag, conceptOpen, postvakBerichten, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
+  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, voorwerkBron, kringBron, mailNaar, mailNaarTerug, mailNaarStand, mailLaag, conceptOpen, postvakBerichten, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
 }
 
 function isPad(p) { return p === '/mailman' || String(p).indexOf('/mailman/') === 0; }

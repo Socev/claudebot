@@ -307,6 +307,8 @@ function maak(io) {
       return Object.assign({ aan: io.aan(), u24: u, wat_24u: w }, { vandaag: vandaag(), plafond: { auto: AUTO_DAG, open: OPEN_DAG, usd: USD_DAG } });
     } catch (e) { return { fout: true }; }
   }
-  return { toon, vind, vers, tik, opruim, health, _maakVoor: maakVoor, _rij: rij };
+  // wv5065: alleen kijken wat er al ligt (voor de lijstjes boven de inbox); maakt nooit iets
+  function kijk(pv, draad, gid) { if (!io.aan() || !GID.test(String(gid || ''))) return null; const r = rij(pv, draad, gid); return r ? { id: r.id, status: r.status, soort: r.soort, zin: r.zin } : null; }
+  return { toon, vind, vers, kijk, tik, opruim, health, _maakVoor: maakVoor, _rij: rij };
 }
 module.exports = { maak, SOORTEN, SCHEMA, SYSTEEM, VERBODEN, keur, bericht, zonderCitaat, kort, kaal };

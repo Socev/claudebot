@@ -2,16 +2,16 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { SERVER_ECHT, VAULT, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConceptRegel, gmailOpdracht, gmailTeken, gmailVoorstelIo, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailman, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
 // MailMan (mailLaag, voorwerkBron, conceptOpen, mailNaar) en de opdrachtregistratie van gmail-opdracht.js (knop, stand). Register:
 // /opt/data/gmail-opdracht/extensies.json (0600). Routes (server.js handleApp):
-//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug; wv5050: meting
+//   zonder app-sessie, getekend met de sleutel van de extensie:  POST /app/gmail/ext/koppel | stand | draad | doe | merkjes; wv4942: ronde | overslaan | stuur | terug; wv4963: beeld | post | postterug; wv5050: meting; wv5065: lijst
 //   met Davids app-sessie:                                       GET /app/gmail/extensies, POST /app/gmail/koppel (verse vingerafdruk) | afwijs | ontkoppel
 const GMAIL_EXT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60, meting: 120 };
+const GMAIL_EXT_UUR = { koppel: 20, stand: 600, draad: 1200, doe: 120, merkjes: 1200, ronde: 600, overslaan: 200, stuur: 60, terug: 120, beeld: 120, post: 30, postterug: 60, meting: 120, lijst: 900 };
 // ── wv4942 (David 21-12-2026 22:20): de Doktersmaten-ronde (gmail-ronde.js). Lezen: MailMan-logboek, lees-luik (account doktersmaten), Facturen-
 // databank (alleen lezen). Labels en archief (wv4947) gaan via dezelfde workflow, alleen met "labels" in ruim van die registerrij. Versturen: alleen met registerrij doktersmaten-ronde op aan + ronde.json {workflow}; de n8n-workflow kent alleen het
 // pod-geheim en heeft de twee Exact-adressen hard in zich. GMAIL_RONDE_REGISTER: hetzelfde bestand als de andere registerrijen.
@@ -78,6 +78,53 @@ const gmailPost = (function () {
 })();
 // Is dit gesprek in Doktersmaten een factuur voor de ronde? Dan geen voorstel ernaast (mail-voorstel.js).
 function gmailIsFactuur(draad) { try { const r = gmailRonde ? gmailRonde.draadRegel(draad) : null; return !!(r && r.hoofd && !r.hoofd.twijfel); } catch (e) { logError('gmail-ronde', e); return false; } }
+// ── wv5065 (het Socev-lint, stap 2): de bronnen voor de regel boven de inbox (gmail-lijst.js). Alleen lezen: MailMans zaken en logboek, het lees-luik (map Concepten van beide postvakken, de
+// inbox van Doktersmaten, en de kop van een mail waarvan MailMan de naam na 14 dagen wiste), het conceptregister en het voorstel dat er al ligt.
+const gmailLijst = (function () {
+  try {
+    if (!gmailOpdracht || !gmailVoorstelIo || !fs.existsSync(path.join(__dirname, 'gmail-lijst.js'))) return null;
+    const M = require(path.join(__dirname, 'gmail-lijst.js')), account = function (pv) { return pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}; };
+    const zoek = async function (pv, q) {
+      const j = await appAgendaApi(Object.assign({ actie: 'mail_zoeken', query: q, max: 50 }, account(pv)), { timeoutMs: 40000 });
+      if (!j || !Array.isArray(j.mails) || j.fout) throw new Error('lees-luik: zoeken mislukt');   // een halve lijst is geen lijst
+      return j.mails;
+    };
+    let reg = { m: null, tijd: -1 };
+    return M.maak({ fout: logError,
+      zaken: function () {
+        return mailman.voorwerkBron({ sinds: '2000-01-01' }).filter(function (z) { return z.inbox === 'ja'; }).map(function (z) {
+          const j = z.jev || {}; return { draad: z.draad, gmail_id: z.gmail_id, wie: z.naam || z.afzender, wat: z.onderwerp, laatste: z.laatste, reden: z.reden, actie: typeof j.actie_anders === 'number' ? j.actie_anders : j.actie, beantwoord: z.beantwoord };
+        });
+      },
+      inbox: async function (pv) { return (await zoek(pv, 'in:inbox')).map(function (m) { return { draad: String(m.thread_id || ''), labels: Array.isArray(m.labels) ? m.labels : [] }; }); },
+      zaak: function (pv, draad) {
+        const z = gmailVoorstelIo.zaak(pv, draad); if (!z) return null;
+        const b = mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }).find(function (x) { return x.gmail_id === z.gmail_id; }) || {};
+        return Object.assign({}, z, { wie: b.naam || b.afzender || null, wat: b.onderwerp || null });
+      },
+      factuur: gmailIsFactuur,
+      concepten: async function (pv) { return (await zoek(pv, 'in:drafts')).map(function (m) { return { id: String(m.id || ''), draad: String(m.thread_id || ''), aan: m.aan, onderwerp: m.onderwerp, datum: m.datum }; }); },
+      register: function () {   // welk concept is van Socev? thread_id uit het conceptregister (elk concept via concepthulp.py staat daar)
+        const f = path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl');
+        try {
+          const t = fs.statSync(f).mtimeMs;
+          if (reg.m && reg.tijd === t) return reg.m;
+          const m = new Map();
+          for (const r of fs.readFileSync(f, 'utf8').split('\n')) { if (!r) continue; try { const j = JSON.parse(r); if (/^[0-9a-f]{12,24}$/.test(String(j.thread_id || ''))) m.set(j.thread_id, { wie: j.wie || null, aan: j.aan || null, onderwerp: j.onderwerp || null }); } catch (e) { /* halve regel */ } }
+          reg = { m: m, tijd: t };
+        } catch (e) { if (!e || e.code !== 'ENOENT') logError('gmail-lijst', e); if (!reg.m) return new Map(); }
+        return reg.m;
+      },
+      voorstel: function (pv, draad, gid) { const v = mailVoorwerk && mailVoorwerk.voorstel; return v && typeof v.kijk === 'function' ? v.kijk(pv, draad, gid) : null; },
+      gedrukt: function (pv) { return gmailOpdracht.gedrukt(pv); },
+      kop: async function (pv, id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, account(pv)), { timeoutMs: 20000 }); return m && m.id ? { wie: M.naamUit(m.van), wat: m.onderwerp } : null; },
+      ronde: function () {
+        if (!gmailRonde) return null;
+        const w = gmailRonde.ronde().verzonden.filter(function (v) { return v.terug; });
+        return { n: gmailRonde.aantal(), wacht: w.length ? { n: w.length, stuur_na: w.map(function (v) { return v.stuur_na; }).sort().pop(), ids: w.map(function (v) { return v.id; }) } : null };
+      } });
+  } catch (e) { logError('gmail-lijst', e); return null; }
+})();
 const gmailExt = (function () {
   try {
     if (!gmailOpdracht) return null;
@@ -96,6 +143,9 @@ const gmailExt = (function () {
           const z = mailman && typeof mailman.voorwerkBron === 'function' ? mailman.voorwerkBron({ draad: draad }) : []; return z && z[0] && z[0].gmail_id || null; },
         conceptOpen: function (draden) { return mailman && typeof mailman.conceptOpen === 'function' ? mailman.conceptOpen(draden) : new Set(); },
         naar: function (d) { return mailman && typeof mailman.mailNaar === 'function' ? mailman.mailNaar(d) : { status: 404, j: { ok: false, fout: 'MailMan zit niet in deze versie van de pod' } }; },
+        naarTerug: function (d) { return mailman && typeof mailman.mailNaarTerug === 'function' ? mailman.mailNaarTerug(d) : { status: 404, j: { ok: false, fout: 'terugdraaien zit niet in deze versie van de pod' } }; },
+        naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
+        lijst: gmailLijst,
         knop: function (x) { return gmailOpdracht.knop(x); },
         stand: function (draad, pv) { return gmailOpdracht.stand(draad, pv); },
         voorstel: mailVoorwerk && mailVoorwerk.voorstel || null,
