@@ -66,7 +66,7 @@ function draai(stap, tijdgrens) {
 
 async function main() {
   const a = process.argv.slice(2);
-  const opt = { json: null, stap: [], parallel: Number(process.env.SNEL_PARALLEL || 3), alle: false, tijdgrens: Number(process.env.SNEL_TIJDGRENS || 120) };
+  const opt = { json: null, stap: [], parallel: Number(process.env.SNEL_PARALLEL || 3), alle: false, tijdgrens: Number(process.env.SNEL_TIJDGRENS || 240) };
   for (let i = 0; i < a.length; i++) {
     if (a[i] === '--json') opt.json = a[++i];
     else if (a[i] === '--stap') opt.stap.push(a[++i]);
