@@ -267,7 +267,7 @@ function maak(io) {
       const alle = o.draden.slice();
       for (const d of nieuw) if (alle.indexOf(d) < 0) alle.push(d);
       ochtend = (alle.length === 1 ? '1 mail van de afgelopen dagen kwam' : alle.length + ' mails van de afgelopen dagen kwamen')
-        + ' niet in je inbox; in de App onder Mail › Niet in je inbox gekomen zie je welke en waarom.';
+        + ' niet in je inbox; in de app onder ⚙ › Wat Socev met je mail doet zie je welke en waarom.';
       s.ochtend = { dag: vandaag, tekst: ochtend, draden: alle, gezet: false };
     }
     s.laatste = { op: new Date(nu()).toISOString(), ok, dagen: dagen.map(function (r) { return r.dag; }), compleet: ok };

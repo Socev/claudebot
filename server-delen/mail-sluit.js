@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { MAILMAN_DIR, SERVER_ECHT, appAgendaApi, foutOfKapot, fs, logError, mailman, ochtendBufferZet, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): CR_CONTACTEN_WF, nu, crPost
+  // via S.<naam> (verandert of bestaat pas later in server.js): mailVanzelfWacht, CR_CONTACTEN_WF, nu, crPost
 // ── wv3091: OVIS Mail fase 2 — de nachtelijke sluitcontrole en de lijst "Niet in je inbox gekomen" (mail-sluit.js; plan § 3.2–3.3). Eén keer
 // per nacht (00:30–06:30, primaire kant, hooguit 3 pogingen) sluit de pod gisteren en herziet de twee dagen ervoor: elk binnengekomen gesprek
 // is door David afgehandeld, door Socev weggezet, in de inbox, of staat op de lijst (met waarom). Alleen lezen via het leesluik (mail_dag).
@@ -68,7 +68,7 @@ async function mailSluitTik() {
       schrijfLog(S.nu() + ' mail-sluit poging=' + mailSluitStand.pogingen + ' ok=' + !!(r && r.ok) + ' dagen=' + tel + ' nieuw=' + (r ? r.nieuw.length : 0) + ' mist=' + (r ? r.mist : 0));
       if (r && r.mist > 0 && mailSluit.boxNieuw('mist-' + t.datum)) {
         ovisBoxRij('\n## [log] ' + t.klok + ' — OVIS Mail sluitcontrole: MailMan zag ' + r.mist + ' gesprek(ken) niet #ovis-mail-sluit\n- status: open\n- van: pod:mail-sluit — bevinding_id mail-sluit-mist-' + t.datum +
-          '\n- wat ik zag: in de laatste drie dagen ' + r.mist + ' gesprek(ken) buiten de inbox, niet in spam of prullenbak, zonder besluit van MailMan (alleen tellingen; de gesprekken staan in Mail › Niet in je inbox gekomen)\n- voorstel: rondes van AI - MailMan nalopen (tabel ronde in mailman.sqlite, volledig/afgekapt) en /health mail_sluit\n');
+          '\n- wat ik zag: in de laatste drie dagen ' + r.mist + ' gesprek(ken) buiten de inbox, niet in spam of prullenbak, zonder besluit van MailMan (alleen tellingen; de gesprekken staan in de app onder ⚙ › Wat Socev met je mail doet)\n- voorstel: rondes van AI - MailMan nalopen (tabel ronde in mailman.sqlite, volledig/afgekapt) en /health mail_sluit\n');
       }
       // review wv3091 MOET 1: ook een onvolledige uitkomst (ok false) telt als mislukt; na 3 pogingen één box-rij
       // B137: een kapotte sluit.json heeft al een eigen box-rij (foutOfKapot); dan niet nog eens een nachtrij
@@ -76,6 +76,10 @@ async function mailSluitTik() {
         ovisBoxRij('\n## [log] ' + t.klok + ' — OVIS Mail sluitcontrole lukte vannacht niet (volledig) #ovis-mail-sluit\n- status: open\n- van: pod:mail-sluit — bevinding_id mail-sluit-fout-' + t.datum +
           '\n- wat ik zag: 3 pogingen zonder volledige uitkomst (leesluik mail_dag, MailMan of de contacten); wat wel lukte staat op de lijst, een eerdere volledige uitkomst van een dag blijft staan\n- voorstel: api.log (mail-sluit) en errors.log nalopen; n8n AI - Agenda-Wachter API actie mail_dag\n');
       }
+    }
+    if (typeof S.mailVanzelfWacht === 'function' && mailSluitStand.vreemd !== t.datum && t.uur >= 3) {   // wv5044: na de n8n-kopie van 02:45; schrijft er iets in Gmail dat niet op de lijst staat?
+      mailSluitStand.vreemd = t.datum;
+      try { await S.mailVanzelfWacht(mailSluit.boxNieuw); } catch (e) { logError('mail-vanzelf-wacht', e); }
     }
     // review wv3091 MOET 4: de ochtendregel los van de ronde bezorgen, opnieuw tot hij in de buffer staat (hooguit 6 keer per nacht)
     const o = mailSluit.ochtendOpen();
@@ -86,7 +90,7 @@ async function mailSluitTik() {
         logError('mail-sluit-ochtend', e);
         if (mailSluitStand.ochtendPogingen >= 6 && mailSluit.boxNieuw('ochtend-' + t.datum)) {
           ovisBoxRij('\n## [log] ' + t.klok + ' — OVIS Mail: ochtendregel niet in de buffer gekomen #ovis-mail-sluit\n- status: open\n- van: pod:mail-sluit — bevinding_id mail-sluit-ochtend-' + t.datum +
-            '\n- wat ik zag: 6 pogingen om de regel (' + o.draden.length + ' gesprek(ken) niet in de inbox) in ochtend_buffer te zetten mislukten; de lijst in Mail is er wel\n- voorstel: n8n Data Table ochtend_buffer en errors.log (mail-sluit-ochtend)\n');
+            '\n- wat ik zag: 6 pogingen om de regel (' + o.draden.length + ' gesprek(ken) niet in de inbox) in ochtend_buffer te zetten mislukten; de lijst in de app is er wel\n- voorstel: n8n Data Table ochtend_buffer en errors.log (mail-sluit-ochtend)\n');
         }
       }
     }

@@ -166,7 +166,7 @@ function maak(opt) {
       if (uitgezet.has(bron)) return Object.assign(basis, { stand: 'uit', ms: 0 });
       if (!kern.length) return Object.assign(basis, { stand: 'te_algemeen', ms: 0 });
       if (bron === 'mail') {   // Codex-review MOET 1: geen automatische zoekvraag naar Gmail; het kaartje zoekt pas op Davids tik (App Mail)
-        return Object.assign(basis, { stand: 'op_tik', ms: 0, kaart: { titel: 'Zoek in Mail op "' + een(kern.join(' '), 80) + '"', regel: 'Gmail, alle mail', doel: { soort: 'mail', q: kern.join(' ') } } });
+        return Object.assign(basis, { stand: 'op_tik', ms: 0, kaart: { titel: 'Zoek in Gmail op "' + een(kern.join(' '), 80) + '"', regel: 'Gmail, alle mail', doel: { soort: 'mail', q: kern.join(' ') } } });
       }
       if (typeof b[bron] !== 'function') return Object.assign(basis, { stand: 'uit', ms: 0 });
       const t1 = nu();

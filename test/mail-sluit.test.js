@@ -153,7 +153,7 @@ test('nachtronde: drie dagen, ochtendregel alleen voor nieuwe gesprekken, nooit 
   assert.equal(r.ok, true);
   assert.deepEqual(r.dagen.map(function (d) { return d.dag; }), ['2026-11-12', '2026-11-13', '2026-11-14']);
   assert.equal(r.nieuw.length, 3);
-  assert.match(r.ochtend, /^3 mails van de afgelopen dagen kwamen niet in je inbox; in de App onder Mail › Niet in je inbox gekomen/);
+  assert.match(r.ochtend, /^3 mails van de afgelopen dagen kwamen niet in je inbox; in de app onder ⚙ › Wat Socev met je mail doet/);
   let l = k.m.lijst().j;
   assert.equal(l.items.length, 3); assert.equal(l.gisteren.dag, '2026-11-14'); assert.equal(l.gisteren.tel.lijst, 2);
   // na een gelukte ochtendregel: dezelfde gesprekken nooit opnieuw (review MOET 4: tot dan blijft hij open)

@@ -172,7 +172,7 @@ function kaartVoor(g, rij, dag, vw) {
     const op = mailDatum(rij), ond = kort(zonderLinks(rij.onderwerp), 160), aan = kort(zonderLinks(rij.tegenpartij), 160);
     const feit = g.door || !(op || aan || ond) ? '' : 'Je mail' + (op ? ' van ' + dm(op) : '') + (aan ? ' aan ' + aan : '') + (ond ? ': \u201e' + ond + '\u201d' : '') + '. ';
     const maten = /doktersmaten/i.test(String(rij.bron || ''));
-    if (!maten && /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || ''))) stappen.push(feit + 'Open hem in de Mail-App: ' + MAIL_APP_DRAAD + rij.thread_id);
+    if (!maten && /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || ''))) stappen.push(feit + 'Open hem in Gmail: ' + MAIL_APP_DRAAD + rij.thread_id);
     else if (maten) stappen.push(feit + 'Hij staat in het doktersmaten-postvak' + (ond ? '; zoek daar op het onderwerp.' : '.'));
     else if (feit) stappen.push(feit.trim());
   }

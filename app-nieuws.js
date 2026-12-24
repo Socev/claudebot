@@ -174,7 +174,7 @@ function opruim(staat, nu) {
 // De bufferbronnen van ochtend_buffer (sinds fase 2f, wv3881, de ene weg via ochtendBufferZet in server.js): welke App, en mag n8n hem aan
 // het taalmodel geven (restcategorie/promptblok)?
 const BUFFER_BRONNEN = {
-  mail: { app: 'mail', taalmodel: true },
+  mail: { app: 'socev', taalmodel: true },   // wv5044: het Mail-scherm is weg; de regel wijst naar ⚙ › Wat Socev met je mail doet
   weer: { app: 'socev', taalmodel: false },
   contactringen: { app: 'socev', taalmodel: true },
   promedico: { app: 'kalender', taalmodel: true },

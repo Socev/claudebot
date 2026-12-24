@@ -45,7 +45,8 @@ module.exports = function maak(S) {
     'code-apps': { pad: '/app/code/apps', uitleg: 'OVIS Code: de apps en hun stand' },
     besluiten: { pad: '/app/besluiten', uitleg: 'Besluiten (reviewvoorstellen)' },
     rapportboek: { pad: '/app/besluiten/app', deel: /^[a-z0-9-]{2,30}$/, alleenDeel: true, uitleg: 'het rapportboek van één app (OVIS Code)' },
-    mail: { pad: '/app/mail/zaken', deel: /^(jij|socev|weg|afgedaan|zien)\/[1-9]\d?$/, uitleg: 'Mail-App: zaken (groep/pagina)' },
+    mail: { pad: '/app/mail/zaken', deel: /^(jij|socev|weg|afgedaan|zien)\/[1-9]\d?$/, uitleg: 'mail per gesprek zoals Socev hem indeelde (groep/pagina)' },
+    'mail-vanzelf': { pad: '/app/mail/vanzelf', uitleg: 'Wat Socev vanzelf met Davids mail doet, met aantallen van 14 dagen (⚙ › Wat Socev met je mail doet)' },   // wv5044
     mailman: { pad: '/app/mailman', deel: /^(verkoop|twijfel)$/, uitleg: 'MailMan' },
     tabula: { pad: '/app/tabula', deel: /^(blad|zoek)\/[a-z0-9-]{1,50}$/, uitleg: 'Tabula: bladen, één blad of zoeken' },
     broedstoof: { pad: '/app/broedstoof', uitleg: 'Broedstoof' },

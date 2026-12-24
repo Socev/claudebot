@@ -606,7 +606,7 @@ jobs:
           node --test test/cijfer-meester-model.test.js
           node --test test/gmail-ronde.test.js
           node --test test/gmail-extensie.test.js
-          node --test test/mail-voorstel.test.js
+          node --test test/mail-voorstel.test.js test/mail-vanzelf.test.js
           node --test test/holdinglener.test.js test/holdinglener-bank.test.js test/holdinglener-rente.test.js test/holdinglener-fase7.test.js test/holdinglener-leven.test.js test/holdinglener-nieuw.test.js test/holdinglener-rapport.test.js
       # Promedico-agenda-ontvanger (wv3132): geheim (401), strikte vorm (400), grootte, volgorde per datum, tekstzeef, pagina, plus 6 kruisproeven.
       - name: "promedico-agenda (wv3132, ontvanger Chrome-extensie)"

@@ -1580,7 +1580,7 @@ function handleRequest(req, res) {
       facturen_ingang: facturenIngangInfo(),   // wv856: smalle ingang /fac (ingericht?, uit?; geen inhoud, geen gebruikers)
       intake: intakeInfo(),
       mailman: typeof mailmanInfo === 'function' ? mailmanInfo() : { aan: false },
-      mail_app: { aan: typeof mailApp !== 'undefined' && !!mailApp, auto_voorwerk: typeof mailVoorwerkAuto === 'function' ? mailVoorwerkAuto() : null },   // wv3077: OVIS Mail fase 1
+      mail_app: { aan: typeof mailApp !== 'undefined' && !!mailApp, scherm: MAIL_SCHERM_AAN, auto_voorwerk: typeof mailVoorwerkAuto === 'function' ? mailVoorwerkAuto() : null },   // wv3077: OVIS Mail fase 1
       mail_sluit: typeof mailSluitInfo === 'function' ? mailSluitInfo() : { aan: false },   // wv3091: OVIS Mail fase 2 (sluitcontrole; alleen tellingen)
       gmail_opdracht: typeof gmailOpdrachtInfo === 'function' ? gmailOpdrachtInfo() : { aan: false },
       gmail_extensie: typeof gmailExtInfo === 'function' ? gmailExtInfo() : { aan: false },   // wv4900: Socev in Gmail (aantal gekoppeld, laatst gezien)   // wv4105: Socev-labels in Gmail (tellingen, geen inhoud)
@@ -4751,6 +4751,11 @@ function appPassiefAntwoord(req, res, p) {
 const appLeesDeel = laadDeel('app-lees', { handleApp, logError, require, podMap: __dirname });
 const { appInternLeesMag, appIsInternLees, appLeesSmal, appLezer, appLezerSessie } = appLeesDeel;
 
+// wv5044 (David 24-12-2026 07:53: "De OVIS Mail interface mag komen te vervallen"): de schrijfroutes van het Mail-scherm zijn dicht, ook voor een
+// venster dat nog openstaat. Alleen routes die niemand anders gebruikt: de extensie Socev in Gmail loopt via /app/gmail/ext/*, OSINT leest mee via
+// lijst en gesprek, de lijst "Niet in je inbox" via buiten. Terugdraaien: MAIL_SCHERM=aan in de omgeving (en registerrij mail-app-prive-op-tik aan).
+const MAIL_SCHERM_AAN = process.env.MAIL_SCHERM === 'aan';
+const MAIL_SCHERM_DICHT = new Set(['POST /app/mail/wijzig', 'POST /app/mail/naar', 'POST /app/mail/todo', 'POST /app/mail/todo/voorstel', 'POST /app/mail/voorwerk/maak', 'POST /app/mail/voorwerk/gmail', 'POST /app/mailman/naar']);
 function handleApp(req, res) {
   const p = reqPath(req);
   res._log = { app: 1 };
@@ -5024,9 +5029,11 @@ function handleApp(req, res) {
         if (route === 'GET /app/mediatheek' || /^GET \/app\/mediatheek\/bestand\/[a-f0-9]{16}$/.test(route)) return typeof appMediatheek === 'function' ? appMediatheek(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'mediatheek');   // wv1269: App Mediatheek (alleen lezen)
         if (route === 'GET /app/tokens/openai' || route === 'GET /app/tokens' || /^GET \/app\/tokens\/dag\/\d{4}-\d{2}-\d{2}$/.test(route)) return typeof appTokens === 'function' ? appTokens(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'tokens');   // wv1742: TokenCounter (alleen lezen)
         if (route === 'GET /app/ringkaart') return typeof appRingkaart === 'function' ? appRingkaart(req, res, a) : appWeiger(res, 404, 'onbekend', 'ringkaart');   // wv888: ringkaart (alleen lezen)
+        if (!MAIL_SCHERM_AAN && MAIL_SCHERM_DICHT.has(route)) return appWeiger(res, 410, 'Het Mail-scherm is er niet meer; dit doe je in Gmail zelf', 'mail-scherm vervallen');   // wv5044
         if (route === 'GET /app/mailman' || route === 'GET /app/mailman/verkoop' || route === 'GET /app/mailman/twijfel' || route.indexOf('POST /app/mailman/') === 0) return typeof appMailman === 'function' ? appMailman(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'mailman');   // wv1856: OVIS MailMan
         if (route === 'POST /app/mail/lijst' || route === 'POST /app/mail/gesprek' || route === 'POST /app/mail/bijlage' || route === 'POST /app/mail/todo' || route === 'POST /app/mail/todo/voorstel' || route === 'POST /app/mail/naar' || route === 'POST /app/mail/wijzig' || route === 'POST /app/mail/buiten' || route === 'POST /app/mail/buiten/klaar') return typeof appMailApp === 'function' ? appMailApp(req, res, a, d, route) : appWeiger(res, 404, 'onbekend', 'mail-app');   // wv3077: OVIS Mail fase 1 (Davids Gmail-inbox met de laag van Socev)
         if (route === 'POST /app/mail/voorwerk' || route === 'POST /app/mail/voorwerk/maak' || route === 'POST /app/mail/voorwerk/gmail') return typeof appMailVoorwerk === 'function' ? appMailVoorwerk(req, res, a, d, route) : appWeiger(res, 404, 'onbekend', 'mail voorwerk');   // wv2455: voorwerk bij vragen in Mail
+        if (route === 'GET /app/mail/vanzelf') return typeof appMailVanzelf === 'function' ? appMailVanzelf(req, res, a) : appWeiger(res, 404, 'onbekend', 'mail-vanzelf');   // wv5044: Wat Socev met je mail doet (⚙), alleen lezen
         if (route === 'GET /app/mail/zaken' || /^GET \/app\/mail\/zaken\/(jij|socev|weg|afgedaan|zien)\/[1-9]\d?$/.test(route)) return typeof appMailZaken === 'function' ? appMailZaken(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'mail');   // wv2218: Apps › Mail (zaakregister, alleen lezen); wv2291: groep zien
         if (route === 'GET /app/werkstroom' || route.indexOf('GET /app/werkstroom/') === 0) return typeof appWerkstroom === 'function' ? appWerkstroom(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'werkstroom');   // wv2002: Werkstroom (alleen lezen)
         if (route === 'GET /app/intake') return typeof appIntakeTelling === 'function' ? appIntakeTelling(req, res, a) : appWeiger(res, 404, 'onbekend', 'intake');   // wv1244 (OVIS M1d): Intake-plek, alleen tellingen
@@ -6329,8 +6336,11 @@ const ovisMailFase1bDeel = laadDeel('ovis-mail-fase-1b', { appAgendaUrl, appRolO
 const { appMailApp, mailAppLuikBytes, mailAppPasMaak, mailAppPasToets, mailAppTodoist, mailAppToestemming } = ovisMailFase1bDeel;
 // ── einde wv3077 OVIS Mail fase 1 ──
 // ── mail-sluit: verhuisd naar server-delen/mail-sluit.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const mailSluitDeel = laadDeel('mail-sluit', { MAILMAN_DIR, SERVER_ECHT, appAgendaApi, foutOfKapot, fs, logError, mailman, ochtendBufferZet, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog, get CR_CONTACTEN_WF() { return CR_CONTACTEN_WF; }, get nu() { return nu; }, get crPost() { return crPost; }, require, podMap: __dirname });
+const mailSluitDeel = laadDeel('mail-sluit', { MAILMAN_DIR, SERVER_ECHT, appAgendaApi, foutOfKapot, fs, logError, mailman, ochtendBufferZet, ovisAms, ovisBoxRij, path, rolPrimair, schrijfLog, get CR_CONTACTEN_WF() { return CR_CONTACTEN_WF; }, get nu() { return nu; }, get crPost() { return crPost; }, get mailVanzelfWacht() { return mailVanzelfWacht; }, require, podMap: __dirname });
 const { mailSluitInfo, mailSluitMod } = mailSluitDeel;
+// ── mail-vanzelf: verhuisd naar server-delen/mail-vanzelf.js (wv5044, nieuw deel: "Wat Socev met je mail doet", ⚙ in de app). Wat het uit server.js gebruikt staat in het object hieronder. ──
+const mailVanzelfDeel = laadDeel('mail-vanzelf', { CONCEPT_LEER_DIR, MAILMAN_DIR, VAULT, VV, appStuur, appTeller, appWebhookUrl, appWeiger, fs, logError, ovisAms, ovisBoxRij, path, rolPrimair, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel, get facturenOpen() { return facturenOpen; }, get nu() { return nu; }, get potDhD1() { return potDhD1; }, require, podMap: __dirname });
+const { appMailVanzelf, mailVanzelfWacht } = mailVanzelfDeel;
 let mailmanDag = '';
 // Dezelfde zorg komt niet elke dag terug in de box (grondwet 10): alleen bij een andere set postvakken met zorgen, of na 7 dagen
 function mailmanZorgNieuw(z) {
