@@ -152,18 +152,18 @@ function maak(o) {
     return s;
   }
   /*
-   * wv5050: welke versie draait er? Elke stand noemt hem. Op schijf bij een andere versie of eens per tien minuten: gezien_op is ook het bewijs voor de kaart (bijgewerkt).
+   * wv5050: welke versie draait er? Elke stand noemt hem; paneel = de versie waarmee de knoppen in een Gmail-tabblad zelf draaien (na Opnieuw laden staat daar nog de oude tot David ververst). Op schijf bij een andere versie of eens per tien minuten: gezien_op is ook het bewijs voor de kaart (bijgewerkt).
    */
   function versieZet(e, d) {
     if (!VERSIE_RE.test(String(d.versie || ''))) return;
     const bij = BIJ_STAND.includes(d.bijwerken) ? d.bijwerken : null, t = new Date(nu()).toISOString();
-    if (e.versie === d.versie && e.bij === bij && nu() - Date.parse(e.versie_op || 0) < LAATST_SCHRIJF_MS) return;
-    e.versie = String(d.versie); e.versie_op = t; e.bij = bij;
+    if (e.versie === d.versie && e.bij === bij && (d.paneel !== true || e.paneel === d.versie) && nu() - Date.parse(e.versie_op || 0) < LAATST_SCHRIJF_MS) return;
+    e.versie = String(d.versie); e.versie_op = t; e.bij = bij; if (d.paneel === true) e.paneel = e.versie;
     try { bewaar(); } catch (x) { fout('gmail-ext', x); }
   }
   // Voor de kaart "één keer opnieuw laden" (vj-controle.js, koppeling gmail-extensie): pas goed als elke gekoppelde extensie een versie meldt die zichzelf bijwerkt. t = de oudste daarvan.
   function bijgewerkt() {
-    const l = lees().extensies, goed = l.filter(function (e) { return zelfBij(e.versie) && Date.parse(e.versie_op) > 0; });
+    const l = lees().extensies, goed = l.filter(function (e) { return zelfBij(e.versie) && e.paneel === e.versie && Date.parse(e.versie_op) > 0; });
     if (!l.length) return { laatste_meting: null };
     if (goed.length < l.length) return { laatste_meting: { t: new Date(nu()).toISOString(), uitkomst: 'mist ' + (l.length - goed.length) + ' van ' + l.length } };
     return { laatste_meting: { t: goed.map(function (e) { return e.versie_op; }).sort()[0], uitkomst: 'goed' } };
@@ -385,7 +385,7 @@ function maak(o) {
   }
   function info() {
     try { const r = lees(); return { gekoppeld: r.extensies.length, aanvraag: !!aanvraag(), laatst: r.extensies.map(function (e) { return e.laatst; }).filter(Boolean).sort().pop() || null,
-      versies: r.extensies.map(function (e) { return { ext: e.id.slice(0, 6), versie: e.versie || null, op: e.versie_op || null, bij: e.bij || null }; }) }; }
+      versies: r.extensies.map(function (e) { return { ext: e.id.slice(0, 6), versie: e.versie || null, op: e.versie_op || null, bij: e.bij || null, paneel: e.paneel || null }; }) }; }
     catch (e) { return { fout: true }; }
   }
   return { ext, beheer, info, bijgewerkt, _lees: lees };

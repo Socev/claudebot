@@ -289,10 +289,12 @@ test('versie: komt mee bij stand; bijgewerkt pas goed als elke gekoppelde extens
   const o = opzet(), a = await sleutelpaar(), b = await sleutelpaar(), ia = await koppel(o, a), ib = await koppel(o, b);
   assert.strictEqual(o.ext.bijgewerkt().laatste_meting.uitkomst, 'mist 2 van 2');
   await roep(o, a, 'stand', { ext: ia, versie: '0.5.0', bijwerken: 'gelijk' });
-  await roep(o, b, 'stand', { ext: ib, versie: '0.4.1' });
+  assert.strictEqual(o.ext.bijgewerkt().laatste_meting.uitkomst, 'mist 2 van 2');   // de extensie is nieuw, de knoppen in Gmail nog niet
+  await roep(o, a, 'stand', { ext: ia, versie: '0.5.0', bijwerken: 'gelijk', paneel: true });
+  await roep(o, b, 'stand', { ext: ib, versie: '0.4.1', paneel: true });
   assert.strictEqual(o.ext.bijgewerkt().laatste_meting.uitkomst, 'mist 1 van 2');
   assert.deepStrictEqual(o.ext.info().versies.map(function (x) { return [x.versie, x.bij]; }), [['0.5.0', 'gelijk'], ['0.4.1', null]]);
-  await roep(o, b, 'stand', { ext: ib, versie: '0.5.1', bijwerken: 'x'.repeat(50) });
+  await roep(o, b, 'stand', { ext: ib, versie: '0.5.1', bijwerken: 'x'.repeat(50), paneel: true });
   const m = o.ext.bijgewerkt().laatste_meting;
   assert.strictEqual(m.uitkomst, 'goed'); assert.ok(Date.parse(m.t) > 0);
   await roep(o, b, 'stand', { ext: ib, versie: '<script>' });   // onzin verandert niets
