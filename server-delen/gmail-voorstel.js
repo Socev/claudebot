@@ -10,7 +10,7 @@ module.exports = function maak(S) {
 const GMAIL_TEKEN_DIR = process.env.GMAIL_TEKEN_DIR || '/opt/data/gmail-teken';
 const HANDTEKENING = path.join(VAULT, '.claude', 'skills', 'huisartsenzorg-contractgenerator', 'assets', 'handtekeningen', 'schaap.png');
 const DM_POSTVAK = 'gmail:groenhouten', DM_ADRESSEN = ['doktersmaten@hapleusden.nl', 'doktersmaten@hpgroenhouten.nl', 'd.schaap@gmail.com', 'dokterschaap@gmail.com'];
-const { LOS_BEELD, adresUit } = require(path.join(__dirname, 'gmail-boekhouder.js'));   // plaatjes in de opmaak zijn geen bijlage waar iets mee moet; wv5078: een foto van een iPhone (image0.jpeg) wel
+const { LOS_BEELD, adresUit } = fs.existsSync(path.join(__dirname, 'gmail-boekhouder.js')) ? require(path.join(__dirname, 'gmail-boekhouder.js')) : { LOS_BEELD: /^image\d{3}/i, adresUit: function () { return null; } };   // zonder het bestand start de pod gewoon; plaatjes in de opmaak zijn geen bijlage waar iets mee moet; wv5078: een foto van een iPhone (image0.jpeg) wel
 const echteBijlagen = function (l) { return (Array.isArray(l) ? l : []).filter(function (b) { return b && typeof b.naam === 'string' && b.naam && !b.inline && !LOS_BEELD.test(b.naam); }).map(function (b) { return b.naam; }).slice(0, 20); };
 const account = function (pv) { return pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}; };
 const gmailTeken = (function () {
