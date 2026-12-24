@@ -108,32 +108,55 @@ test('ingetrokken, afgewezen, gevraagd, onbekende status en opbouw in de vakanti
   assert.strictEqual(s.punten.filter((p) => p.soort === 'twijfel').length, 2);
   draai(Object.assign({}, a, { status: 'cancelled' }));
   assert.strictEqual(rij(db).opgenomen, 0);
-  s = V.handStatus(db, { ids: V.scherm(db, 2027, '2027-03-01').verzoeken[0] ? V.scherm(db, 2027, '2027-03-01').verzoeken[0].ids : [], status: 'goedgekeurd' }, '2027-03-01T07:00:00.000Z');
-  assert.strictEqual(rij(db).gepland, 760);
+  assert.match(s.verzoeken[0].waarom, /^aangevraagd in Aurore, nog niet goedgekeurd$/);
 });
-test('met de hand: regel, verbeteren, weghalen; Nmbrs wint bij dezelfde dag (ook gesplitst over twee groepen)', () => {
-  const db = V.open(':memory:'), nu = '2027-03-01T07:00:00.000Z';
+test('alleen Aurore telt: opname of overuren uit een bericht, het artsenrooster of met de hand niet; een correctie wel (wv5067)', () => {
+  const db = V.open(':memory:'), nu = '2027-03-01T07:00:00.000Z', jaren = (...l) => ({ 2026: [], 2027: rq(...l), 2028: [] });
+  V.ronde(db, wereld({ jaren: jaren(vraag('2027-02-08', '2027-02-08', 7.6), vraag('2027-02-09', '2027-02-09', 2, { type: 'buildUp', leaveGroupId: 'g4' })) }));
+  const voor = JSON.stringify(rij(db)), los = (bron, wat, soort, van, uren) => V.erbij(db, { persoon: 'proef-een', van, tot: van, uren, soort, wat, bron, ref: bron + van }, 'goedgekeurd', 'David', nu);
+  for (const [i, bron] of ['hand', 'mail', 'whatsapp', 'teams', 'rooster', 'agenda'].entries()) los(bron, 'opname', 'wettelijk', '2027-04-0' + (i + 1), -760);
+  los('hand', 'opbouw', 'overuren', '2027-02-10', 300); los('hand', 'opname', 'zwangerschap', '2027-06-01', 0);
+  assert.strictEqual(JSON.stringify(rij(db)), voor);
+  assert.ok(!V.a4Data(db, '2027-03-01', '2027-03-01').komend.length && !V.a4Data(db, '2027-05-01', '2027-05-01').mutaties.length, 'ook niet op het A4');
+  V.handRegel(db, { persoon: 'proef-een', wat: 'correctie', soort: 'wettelijk', van: '2027-03-01', uren: 10 }, '2027-03-01', nu); assert.strictEqual(rij(db).over, JSON.parse(voor).over + 1000);
+  // dicht = een status, geen tegenregel: ook een goedgekeurde regel die niet telt
+  const r = V.regels(db, 'proef-een').find((x) => x.bron === 'whatsapp'), n = V.regels(db).length;
+  V.eraf(db, r, 'hand', 'dubbel', 'proef', 'Socev', nu); assert.deepStrictEqual([V.regels(db).length, V.regels(db, 'proef-een').find((x) => x.id === r.id).status], [n, 'dubbel']);
+  // oude tegenregel (van vóór wv5067) op een berichtregel telt net zo min als zijn doel; op een Aurore-regel wel
+  const t = V.regels(db, 'proef-een').find((x) => x.bron === 'mail'); V.erbij(db, { persoon: t.persoon, van: t.van, tot: t.tot, uren: 760, soort: t.soort, wat: t.wat, bron: 'hand', tegen: t.id }, 'goedgekeurd', 'Socev', nu);
+  assert.strictEqual(rij(db).gepland, 0);
+  const a = V.regels(db, 'proef-een').find((x) => x.bron === 'nmbrs' && x.wat === 'opname'); V.eraf(db, a, 'hand', 'ingetrokken', 'proef', 'David', nu); assert.strictEqual(rij(db).opgenomen, 0);
+});
+test('met de hand: verbeteren en weghalen; staat dezelfde dag in Aurore, dan is de handregel dubbel (ook gesplitst over twee groepen)', () => {
+  const db = V.open(':memory:'), nu = '2027-03-01T07:00:00.000Z', van = (id) => V.regels(db, 'proef-een').find((x) => x.id === id);
   V.ronde(db, wereld());
   const r = V.handRegel(db, { persoon: 'proef-een', wat: 'opname', soort: 'wettelijk', van: '2027-03-10', tot: '2027-03-10', uren: '7,6' }, '2027-03-01', nu);
-  assert.strictEqual(rij(db).gepland, 760);
   const r2 = V.handRegel(db, { persoon: 'proef-een', wat: 'opname', soort: 'wettelijk', van: '2027-03-10', uren: 4, vervangt: r.id }, '2027-03-01', nu);
-  assert.strictEqual(rij(db).gepland, 400);
+  assert.strictEqual(van(r.id).status, 'vervangen');
   assert.throws(() => V.handRegel(db, { persoon: 'proef-een', wat: 'opname', soort: 'wettelijk', van: '2027-03-10', uren: 4, vervangt: r.id }, '2027-03-01', nu), /al verbeterd/);
   V.ronde(db, wereld({ jaren: { 2026: [], 2027: rq(vraag('2027-03-10', '2027-03-10', 3), vraag('2027-03-10', '2027-03-10', 1, { leaveGroupId: 'g2' })), 2028: [] } }));
-  assert.strictEqual(rij(db).gepland, 400, 'niet dubbel');
-  assert.match(V.regels(db, 'proef-een').find((x) => x.id === r2.id).terug_zin, /dubbel met Nmbrs/);
+  assert.strictEqual(rij(db).gepland, 400); assert.deepStrictEqual([van(r2.id).status, /dubbel met Aurore/.test(van(r2.id).status_zin)], ['dubbel', true]);
   for (const fout of [{ wat: 'opname', soort: 'wettelijk', van: '2027-02-30', uren: 1 }, { wat: 'opname', soort: 'ziek', van: '2027-03-01', uren: 1 }, { wat: 'opname', soort: 'wettelijk', van: '2027-03-01', uren: -1 },
     { wat: 'opname', soort: 'wettelijk', van: '2027-03-01' }, { wat: 'recht', soort: 'wettelijk', van: '2027-03-01', uren: 1 }]) assert.throws(() => V.handRegel(db, Object.assign({ persoon: 'proef-een' }, fout), '2027-03-01', nu), V.Fout);
-  const z = V.handRegel(db, { persoon: 'proef-een', wat: 'opname', soort: 'zwangerschap', van: '2027-05-01', tot: '2027-08-20' }, '2027-03-01', nu);
-  assert.strictEqual(rij(db).gepland, 400, 'zwangerschapsverlof kost geen uren');
-  V.handStatus(db, { ids: [z.id], status: 'ingetrokken' }, nu);
-  assert.throws(() => V.handStatus(db, { ids: [z.id], status: 'ingetrokken' }, nu), /al verbeterd|telt al niet/);
+  assert.throws(() => V.handStatus(db, { ids: [r2.id], status: 'ingetrokken' }, nu), /al verbeterd|telt al niet/);
 });
-test('hand verbeterde Nmbrs-regel blijft verbeterd tot Nmbrs zelf wijzigt', () => {
-  const db = V.open(':memory:'), a = vraag('2027-02-01', '2027-02-01', 7.6), jaren = { 2026: [], 2027: rq(a), 2028: [] };
+test('om de week met week1: exact, ook ver terug en over week 53; het saldo verdeelt over de echte dagen', () => {
+  const p = { week1: '2026-12-28', dienst: [{ van: '2026-01-01', tot: null }], rooster: [{ van: '2026-01-01', uren: 22.5, w1: [0, 9, 9, 0, 9, 0, 0], w2: [0, 9, 0, 0, 9, 0, 0] }] };
+  assert.deepStrictEqual(['2026-12-30', '2027-01-06', '2027-01-13', '2026-12-23', '2026-10-21', '2026-07-29', '2026-07-22'].map((d) => V.dagUren(p, d)[0]), [9, 0, 9, 0, 9, 9, 0]);
+  assert.strictEqual(V.dagUren(Object.assign({}, p, { week1: undefined }), '2027-01-06')[0], 4.5, 'zonder week1 het gemiddelde');
+  assert.deepStrictEqual(V.verdeel(p, '2027-01-04', '2027-01-08', -1800).map((x) => x[0]), ['2027-01-05', '2027-01-08']);
+  const db = V.open(':memory:'), w = wereld(); Object.assign(w.config.personen[0], { groep: 'poh', functie: 'proef', week1: '2026-12-28', elders: [{ wat: 'les', weekdagen: [3], van: '2027-01-01', tot: null }], onbekend: 'x' }); w.config.buiten_vast = { XX: 'Xandra Proef' };
+  V.ronde(db, w); const st = V.metaLees(db, 'stand'), q = st.personen.find((x) => x.sleutel === 'proef-een');
+  assert.deepStrictEqual([q.groep, q.functie, q.week1, q.elders.length, q.onbekend, st.instel.buiten_vast.XX], ['poh', 'proef', '2026-12-28', 1, undefined, 'Xandra Proef']);
+});
+test('een Aurore-regel die met de hand is teruggedraaid, dubbel gezet of beantwoord telt na de ronde weer, precies één keer (wv5067)', () => {
+  const nu = '2027-03-01T07:00:00.000Z', a = vraag('2027-02-01', '2027-02-01', 7.6), g = vraag('2027-04-01', '2027-04-01', 7.6, { status: 'requested' }), jaren = { 2026: [], 2027: rq(a, g), 2028: [] };
+  const db = V.open(':memory:'), van = (ref) => V.regels(db, 'proef-een').filter((r) => r.ref === ref && !r.tegen).slice(-1)[0], twee = (h, n) => { for (let i = 0; i < 2; i++) { const u = V.ronde(db, wereld({ jaren })), x = rij(db); assert.deepStrictEqual([x.opgenomen, x.gepland, u.nmbrs.gewijzigd], [760, 0, i ? 0 : n], h + ' ronde ' + (i + 1)); } };
   V.ronde(db, wereld({ jaren }));
-  V.handStatus(db, { ids: [V.regels(db, 'proef-een').find((r) => r.bron === 'nmbrs').id], status: 'ingetrokken' }, '2027-03-01T07:00:00.000Z');
-  V.ronde(db, wereld({ jaren })); assert.strictEqual(rij(db).opgenomen, 0);
+  V.handStatus(db, { ids: [van(a.leaveRequestsId).id], status: 'ingetrokken' }, nu); assert.strictEqual(rij(db).opgenomen, 0); twee('teruggedraaid met de hand', 1);
+  V.handRegel(db, { persoon: 'proef-een', wat: 'opname', soort: 'wettelijk', van: '2027-02-01', uren: 3, vervangt: van(a.leaveRequestsId).id }, '2027-03-01', nu); twee('met de hand verbeterd', 1);
+  V.zetStatus(db, van(a.leaveRequestsId).id, 'dubbel', 'Socev', nu, 'proef'); twee('dubbel gezet', 1);
+  for (const st of ['goedgekeurd', 'afgewezen', 'ingetrokken']) { V.handStatus(db, { ids: [van(g.leaveRequestsId).id], status: st }, nu); twee('aanvraag met de hand ' + st, 1); assert.strictEqual(van(g.leaveRequestsId).status, 'gevraagd'); }
   V.ronde(db, wereld({ jaren: { 2026: [], 2027: rq(Object.assign({}, a, { hours: 5 })), 2028: [] } })); assert.strictEqual(rij(db).opgenomen, 500);
 });
 test('urenwijziging in Nmbrs: alleen het verschil in het recht, met uitleg', () => {
@@ -196,9 +219,9 @@ test('A4: mutaties van de vorige maand, komend verlof, kleiner tot het past, and
   const g = V.a4Data(db, '2027-03-01', '2027-03-01');
   assert.deepStrictEqual(g.mutaties.map((x) => [x.van, x.uren, x.tekst]), [['2027-01-04', -760, 'nagekomen: opgenomen'], ['2027-02-01', -3800, 'opgenomen']]);
   assert.deepStrictEqual(g.komend.map((x) => x.uren), [760]);
-  assert.ok(g.punten.some((x) => x.naam === 'Proef Een' && /^vrij 8-6-2027, 7,6 u \(Nmbrs .*\): gevraagd, nog niet goedgekeurd$/.test(x.tekst)), JSON.stringify(g.punten));   // wv5034: open verzoeken onderaan
+  assert.ok(g.punten.some((x) => x.naam === 'Proef Een' && /^vrij 8-6-2027, 7,6 u \(Aurore .*\): aangevraagd in Aurore, nog niet goedgekeurd$/.test(x.tekst)), JSON.stringify(g.punten));   // wv5034: open verzoeken onderaan
   const h = V.a4Html(g, 0);
-  assert.match(h, /Verlofoverzicht per 1 maart 2027/); assert.match(h, /Proef Een/); assert.doesNotMatch(h, /undefined|NaN/);
+  assert.match(h, /Verlofoverzicht per 1 maart 2027/); assert.match(h, /Proef Een/); assert.doesNotMatch(h, /undefined|NaN|Nmbrs/);
   const pdf = (n) => Buffer.from('%PDF /Type /Pages ' + '/Type /Page '.repeat(n));
   let k = 0;
   assert.strictEqual((await V.a4(g, async () => pdf(++k < 3 ? 2 : 1))).niveau, 2);
@@ -243,10 +266,15 @@ test('ronde + routes + smal: compleet antwoord nodig, lezen, regel, A4 in Bestan
   let x = res(); await D.appVerlof({}, x, {}, 'GET /app/verlof/2027'); assert.strictEqual(x.body.personen.length, 2);
   x = res(); await D.appVerlof({}, x, {}, 'GET /app/verlof/proef-een/2027'); assert.ok(x.body.regels.length > 3); assert.strictEqual(x.body.rij.recht, 19000);
   x = res(); await D.appVerlof({}, x, {}, 'GET /app/verlof/niemand'); assert.strictEqual(x.status, 404);
-  x = res(); await D.appVerlof({}, x, {}, 'POST /app/verlof/regel', { persoon: 'proef-een', wat: 'opname', soort: 'plb', van: '2027-09-06', uren: 7.6 }); assert.strictEqual(x.status, 200);
-  x = res(); await D.appVerlof({}, x, {}, 'POST /app/verlof/regel', { persoon: 'proef-een', wat: 'opname', soort: 'x', van: '2027-09-06', uren: 7.6 }); assert.strictEqual(x.status, 400);
+  for (const w2 of ['regel', 'status', 'cao']) { x = res(); await D.appVerlof({}, x, {}, 'POST /app/verlof/' + w2, { persoon: 'proef-een', wat: 'opname', soort: 'plb', van: '2027-09-06', uren: 7.6, status: 'goedgekeurd', cao: 'hz' }); assert.strictEqual(x.status, 404, 'schrijven kan niet meer (wv5067)'); }
   x = res(); await D.appVerlof({}, x, {}, 'POST /app/verlof/a4', { dag: '2027-03-01' }); assert.strictEqual(x.status, 200, JSON.stringify(x.body)); assert.deepStrictEqual(D.bewaard, [['Verlofoverzicht Tolgaarde per 1-3-2027.pdf']]);
-  r = await D.verlofSmal({ opdracht: 'persoon', naam: 'proef e', jaar: 2027 }, {}); assert.strictEqual(r.j.stand.recht, 190); assert.strictEqual(r.j.per_soort.plb.over, 17.4);
+  r = await D.verlofSmal({ opdracht: 'persoon', naam: 'proef e', jaar: 2027 }, {}); assert.strictEqual(r.j.stand.recht, 190); assert.strictEqual(r.j.per_soort.plb.over, 25); assert.match(r.j.noot, /Aurore geeft geen saldo/); assert.doesNotMatch(JSON.stringify(r.j.regels), /nmbrs/i);
+  { const db = V.open(map); V.erbij(db, { persoon: 'proef-een', van: '2027-04-05', tot: '2027-04-06', uren: -1520, soort: 'wettelijk', wat: 'opname', bron: 'whatsapp', ref: 'b1', zin: '5 en 6 april', bron_op: '2027-02-20' }, 'gevraagd', 'Socev', '2027-02-20T07:00:00.000Z'); db.close(); }
+  r = await D.verlofSmal({ opdracht: 'open' }, {}); assert.deepStrictEqual([r.j.verzoeken.length, r.j.verzoeken[0].waarom, r.j.genegeerd, r.j.link], [1, 'niet teruggezien in Aurore', 0, 'https://app.socev.dev/?app=verlof']);
+  { const db = V.open(map), id = require('../verlof-beeld.js').openLijst(db, { vandaag: '2027-03-01' })[0].id; db.prepare('insert into negeer (nr, id, aan, door, op) values (1, ?, 1, ?, ?)').run(id, 'David', '2027-03-01T10:00:00Z'); db.close(); }
+  fs.writeFileSync(path.join(map, 'site.json'), JSON.stringify({ d1: E3, host: 'verlof.proef.nl' }));
+  r = await D.verlofSmal({ opdracht: 'open' }, {}); assert.deepStrictEqual([r.j.verzoeken.length, r.j.genegeerd, r.j.link], [0, 1, 'https://verlof.proef.nl']);
+  assert.strictEqual((await D.verlofSmal({ opdracht: 'site' }, {})).status, 403); r = await D.verlofSmal({ opdracht: 'site' }, { mk: true }); assert.deepStrictEqual([r.status, r.j.droog.mensen, r.j.genegeerd, r.j.aan], [200, 2, 1, false]); assert.doesNotMatch(JSON.stringify(r.j), /Proef/);
   assert.strictEqual((await D.verlofSmal({ opdracht: 'persoon', naam: 'xx' }, {})).status, 404);
   assert.strictEqual((await D.verlofSmal({ opdracht: 'persoon', naam: 'proef' }, {})).status, 409);
   assert.strictEqual((await D.verlofSmal({ opdracht: 'ronde' }, {})).status, 403);
@@ -257,6 +285,7 @@ test('ronde + routes + smal: compleet antwoord nodig, lezen, regel, A4 in Bestan
 test('aansluiting in server.js en de poort', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.match(s, /^const SMAL_GRENS = \{[^\n]*\bverlof: 60[ ,}]/m);
+  assert.match(s, /route === 'POST \/app\/verlof\/a4'\) return typeof appVerlof/); assert.match(s, /verlof: typeof verlofInfo === 'function'/);
   assert.match(s, /get verlofSmal\(\) \{ return verlofSmal; \}/); assert.match(s, /get verlofRonde\(\) \{ return verlofRonde; \}/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'server-delen', 'nmbrs.js'), 'utf8'), /S\.verlofRonde\('nmbrs-ronde'\)/);
 });

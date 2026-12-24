@@ -132,12 +132,12 @@ test('pod: klok op 1-1-2027 09:05 stuurt één keer; register uit = stil; /healt
 test('het blad zelf: een vrij getypte reden bij een teruggedraaide regel gaat niet mee', () => {
   const db = V.open(':memory:'), p = { sleutel: 'proef-een', naam: 'Proef Een', cao: 'huisartsenzorg', dienst: [{ van: '2020-01-01', tot: null }], roosters: [] };
   V.metaZet(db, 'stand', { op: '2027-03-01T06:00:00Z', personen: [p], punten: [] });
-  const zet = (van, zin) => V.samen(db, () => { const id = V.erbij(db, { persoon: p.sleutel, van, tot: van, uren: -800, soort: 'wettelijk', wat: 'opname', bron: 'hand' }, 'goedgekeurd', 'David', '2027-01-05T08:00:00Z'); V.eraf(db, V.regels(db, p.sleutel).find((r) => r.id === id), 'hand', 'ingetrokken', zin, 'Socev', '2027-02-10T08:00:00Z'); });
+  const zet = (van, zin) => V.samen(db, () => { const id = V.erbij(db, { persoon: p.sleutel, van, tot: van, uren: -800, soort: 'wettelijk', wat: 'opname', bron: 'nmbrs', ref: van }, 'goedgekeurd', 'Nmbrs', '2027-01-05T08:00:00Z'); V.eraf(db, V.regels(db, p.sleutel).find((r) => r.id === id), 'hand', 'ingetrokken', zin, 'Socev', '2027-02-10T08:00:00Z'); });
   zet('2027-01-11', 'was ziek, geheime reden'); zet('2027-01-12', 'gewijzigd in Nmbrs');
   assert.match(V.a4Html(V.a4Data(db, '2027-03-01', '2027-03-01'), 0), /teruggedraaid \(was ziek, geheime reden\)/, 'Davids eigen A4 houdt alles');
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'server-delen', 'verlof.js'), 'utf8'), /await verlofA4Pdf\(dag, true\); return \{ naam, buf/);
   const h = V.a4Html(V.a4Data(db, '2027-03-01', '2027-03-01', true), 0);
-  assert.doesNotMatch(h, /geheime reden|ziek/); assert.match(h, /teruggedraaid \(verbeterd\)/); assert.match(h, /teruggedraaid \(gewijzigd in Nmbrs\)/);
+  assert.doesNotMatch(h, /geheime reden|ziek/); assert.match(h, /teruggedraaid \(verbeterd\)/); assert.match(h, /teruggedraaid \(gewijzigd in Aurore\)/);
 });
 test('aansluiting: verzender kent hetzelfde adres en onderwerp, werker en lijst in de app', () => {
   const lees = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');

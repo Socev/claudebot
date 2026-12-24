@@ -2,7 +2,7 @@
 // server-delen/verlof.js — wv5027: OVIS Verlof (Apps › Verlof). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, velden } = S;
+  const { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, smalCf, velden } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_UIT, berichtIntern, facturenSpecMailluik, nmbrsSmal, nu, omzetter, ovisBoxRij, potVzVerstuur, potVzVerzenderOk
 // ── wv5027 (David 23-12-2026 22:10, Broedstoof idee 50): OVIS Verlof — grootboek van het verlof van Tolgaarde ──────────────────────────────
 // WAAROM. David wil dat Socev alle verlofuren van Tolgaarde bijhoudt en Cynthia elke 1e één A4 krijgt. HOE. De kern (verlof.js) houdt het
@@ -11,24 +11,27 @@ module.exports = function maak(S) {
 // Het A4 komt in Bestanden (knop) en gaat elke 1e vanzelf naar Cynthia (fase 3, wv5035, onderaan; registerrij verlof-a4-cynthia). Log: alleen aantallen, geen namen.
 //   GET  /app/verlof[/<jaar>]                 → tabel, open verzoeken, open punten
 //   GET  /app/verlof/<persoon>/<jaar>         → regels met bron
-//   POST /app/verlof/regel  { persoon, wat, soort, van, tot, uren, status?, zin?, vervangt? } (verbeteren = tegenregel + nieuwe regel)
-//   POST /app/verlof/status { ids, status }   → verzoek goedgekeurd/afgewezen, of regel ingetrokken (alleen administratie, geen bericht)
-//   POST /app/verlof/cao    { persoon, cao }  → recht telt mee vanaf nu
 //   POST /smal/verlof {opdracht: berichten, sinds?, spoor?} (machinekamer) → fase 2 met de hand draaien
 //   POST /app/verlof/a4     { dag? }          → pdf in Bestanden
 //   POST /smal/verlof {opdracht: a4-mail, maand?} (machinekamer) → stand van de maandmail en wat hij die maand zou doen (droog: verstuurt en bewaart niets)
+//   POST /smal/verlof {opdracht: site} (machinekamer) → stand van verlof.tolgaarde.nl en een droog beeld (alleen aantallen)
+// wv5067 (David 24-12-2026: "Aurore is dus leidend, de pagina hoeft alleen wéér te geven, maar GEEN wijzigingen te doen"): schrijven kan hier niet meer; de site
+// verlof.tolgaarde.nl krijgt zijn beeld van de pod (verlof-beeld.js, verlof-site.js; de klok staat onderaan). Aan zodra VERLOF_DIR/site.json { d1, host } er is.
 let VL = null;
 try { VL = require('./verlof.js'); } catch (e) { logError('verlof-laden', e); }
 let VB = null;   // wv5034 fase 2: verzoeken en goedkeuringen uit berichten; ontbreekt hij, dan werkt fase 1 gewoon door
 try { VB = require('./verlof-berichten.js'); } catch (e) { logError('verlof-berichten-laden', e); }
 let VM = null;   // wv5035 fase 3: elke 1e het A4 naar Cynthia; ontbreekt hij, dan gaat er niets vanzelf
 try { VM = require('./verlof-mail.js'); } catch (e) { logError('verlof-mail-laden', e); }
+let VS = null;   // wv5067: verlof.tolgaarde.nl; ontbreekt hij, dan is er alleen geen site
+try { VS = require('./verlof-site.js'); } catch (e) { logError('verlof-site-laden', e); }
 const VERLOF_DIR = process.env.VERLOF_DIR || '/opt/data/verlof';
-const VERLOF_LINK = 'https://app.socev.dev/?app=verlof';
+function verlofSiteCfg() { try { const c = JSON.parse(fs.readFileSync(path.join(VERLOF_DIR, 'site.json'), 'utf8')); return c && /^[0-9a-f-]{36}$/.test(String(c.d1)) && /^[a-z0-9.-]{4,80}$/.test(String(c.host)) ? c : null; } catch (e) { return null; } }
+const verlofLink = () => { const c = verlofSiteCfg(); return c ? 'https://' + c.host : 'https://app.socev.dev/?app=verlof'; };
 appStaat.tellers.verlof = [];
-appStaat.tellers.verlof_schrijf = [];
 appStaat.tellers.verlof_afdruk = [];
 let verlofBezig = false;
+const verlofUurStand = { poging: 0 };
 const verlofDag = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
 function verlofDb(fn) { const db = VL.open(VERLOF_DIR); try { return fn(db); } finally { db.close(); } }
 function verlofConfig() {
@@ -39,7 +42,7 @@ function verlofConfig() {
 async function verlofVraag(eindpunt, bedrijf, query) {   // één compleet antwoord of een fout; nooit half verwerken
   const r = await S.nmbrsSmal({ opdracht: 'vraag', eindpunt: '/companies/{companyId}/' + eindpunt, params: { companyId: bedrijf }, query: query || {} }, { mk: true });
   const j = r && r.j;
-  if (!j || j.ok !== true || j.onvolledig || j.afgekapt || !Array.isArray(j.data)) throw new Error('Nmbrs ' + eindpunt.split('/').pop() + ': ' + (j && (j.reden || j.status) || 'geen antwoord'));
+  if (!j || j.ok !== true || j.onvolledig || j.afgekapt || !Array.isArray(j.data)) throw new Error('Aurore (Nmbrs) ' + eindpunt.split('/').pop() + ': ' + (j && (j.reden || j.status) || 'geen antwoord'));
   return j.data;
 }
 // Na de Nmbrs-ronde (en op verzoek van de machinekamer). Mislukt één vraag, dan verandert er niets.
@@ -47,7 +50,7 @@ async function verlofRonde(bron) {
   if (!VL || !fs.existsSync(path.join(VERLOF_DIR, 'personen.json'))) return { ok: false, reden: 'uit' };
   if (!rolPrimair()) return { ok: false, reden: 'reserve' };
   if (verlofBezig) return { ok: false, reden: 'bezig' };
-  verlofBezig = true;
+  verlofBezig = true; verlofUurStand.poging = Date.now();
   try {
     const nu = Date.now(), vandaag = verlofDag(nu), j = Number(vandaag.slice(0, 4)), c = verlofConfig(), d = { config: c, jaren: {}, vandaag, nu: new Date(nu).toISOString() };
     d.groepen = await verlofVraag('leaveGroups', c.bedrijf);
@@ -56,6 +59,8 @@ async function verlofRonde(bron) {
     d.personalinfo = await verlofVraag('employees/personalinfo', c.bedrijf);
     for (const y of [j - 1, j, j + 1]) d.jaren[y] = await verlofVraag('employees/leaverequests', c.bedrijf, { year: String(y) });
     const u = verlofDb((db) => VL.ronde(db, d));
+    await verlofRoosterBewaar(vandaag);
+    if (verlofSite) await verlofSite.zet().catch(() => {});   // mislukt: de tik probeert het opnieuw
     schrijfLog(S.nu() + ' verlof ' + velden({ opdracht: 'ronde', bron, ok: true, personen: u.personen, gelezen: u.nmbrs.gelezen, nieuw: u.nmbrs.nieuw, gewijzigd: u.nmbrs.gewijzigd, weg: u.nmbrs.weg, dubbel: u.nmbrs.dubbel, geweigerd: u.nmbrs.geweigerd || undefined, recht: u.recht }));
     return Object.assign({ ok: true }, u);
   } catch (e) {
@@ -96,7 +101,7 @@ async function verlofLuik(body, timeoutMs, goed) {
 }
 async function verlofMail(personen, config, vandaag, sinds) {
   const namen = personen.map((p) => 'from:"' + p.naam.replace(/["\\]/g, '') + '"').join(' OR ');
-  const q = '(verlof OR ouderschapsverlof OR zwangerschapsverlof OR vakantie OR vakantiedagen OR "vrije dag" OR "vrij nemen" OR "vrij zijn" OR snipperdag OR overuren) (from:huisartsentolgaarde.nl OR to:huisartsentolgaarde.nl OR ' + namen + ') -subject:nieuwsbrief after:' + (sinds || verlofPlus(vandaag, -4)).replace(/-/g, '/');
+  const q = '(verlof OR ouderschapsverlof OR zwangerschapsverlof OR vakantie OR vakantiedagen OR "vrije dag" OR "vrij nemen" OR "vrij zijn" OR snipperdag OR overuren OR ruil OR ruilen OR geruild OR "in plaats van") (from:huisartsentolgaarde.nl OR to:huisartsentolgaarde.nl OR ' + namen + ') -subject:nieuwsbrief after:' + (sinds || verlofPlus(vandaag, -4)).replace(/-/g, '/');
   const z = await verlofLuik({ actie: 'mail_zoeken', query: q, max: 25 }, 60000, (v) => v && Array.isArray(v.mails) && (v.mails.length > 0 || !v.melding));
   const uit = [];
   for (const m of z.mails) {
@@ -107,19 +112,29 @@ async function verlofMail(personen, config, vandaag, sinds) {
   }
   return uit;
 }
-async function verlofArtsenrooster(vandaag) {   // Tolgaarde, per maand (de functie geeft hooguit een maand), 12 maanden vooruit
-  const uit = {};
-  let van = vandaag;
-  for (let i = 0; i < 12; i++) {
+const VERLOF_TERUG = 60;
+async function verlofArtsenrooster(van0, vandaag) {   // Tolgaarde, per 28 dagen (de functie geeft hooguit een maand), van van0 tot 12 maanden vooruit → { op, dagen: { dag: [titels] }, zoekt: { dag: aantal } }
+  const uit = { op: null, dagen: {}, zoekt: {} };
+  for (let van = van0; van < verlofPlus(vandaag, 336);) {
     const eind = verlofPlus(van, 27), r = await eindjesSql("select sb_rooster_nakijk('" + van + "','" + eind + "') as x"), j = r[0] && (typeof r[0].x === 'string' ? JSON.parse(r[0].x) : r[0].x);
     if (!j || !Array.isArray(j.dagen)) throw new Error('artsenrooster: geen dagen');
     const f = (j.feeds || []).find((x) => x.naam === 'rooster-tg-artsen');
     if (!f || !f.laatste_gelukt || Date.now() - Date.parse(f.laatste_gelukt) > 3 * 86400000) throw new Error('artsenrooster is ouder dan 3 dagen');
-    j.dagen.forEach((d) => { if (d.praktijk === 'tolgaarde' && Array.isArray(d.artsen)) uit[d.datum] = d.artsen; });
+    uit.op = new Date(f.laatste_gelukt).toISOString();
+    j.dagen.forEach((d) => { if (d.praktijk !== 'tolgaarde' || !Array.isArray(d.artsen)) return; uit.dagen[d.datum] = d.artsen; if (Number(d.gezocht_open) > 0) uit.zoekt[d.datum] = Number(d.gezocht_open); });
     van = verlofPlus(eind, 1);
   }
-  if (!Object.keys(uit).length) throw new Error('artsenrooster is leeg');
+  if (!Object.keys(uit.dagen).length) throw new Error('artsenrooster is leeg');
   return uit;
+}
+// Bij elke ronde bewaard voor het beeld: 60 dagen terug opnieuw gelezen (de eerste keer vanaf 1 januari), wat daarvoor ligt blijft staan tot het jaar om is. Mislukt = het vorige blijft.
+async function verlofRoosterBewaar(vandaag) {
+  try {
+    const oud = verlofDb((db) => VL.metaLees(db, 'artsenrooster', null)), jan = vandaag.slice(0, 4) + '-01-01', van = oud ? verlofPlus(vandaag, -VERLOF_TERUG) : jan < verlofPlus(vandaag, -VERLOF_TERUG) ? jan : verlofPlus(vandaag, -VERLOF_TERUG), n = await verlofArtsenrooster(van, vandaag);
+    const eerder = (o) => Object.fromEntries(Object.entries(o || {}).filter(([d]) => d >= jan && d < van));
+    const r = { op: n.op, dagen: Object.assign(eerder(oud && oud.dagen), n.dagen), zoekt: Object.assign(eerder(oud && oud.zoekt), n.zoekt) };
+    verlofDb((db) => VL.metaZet(db, 'artsenrooster', r));
+  } catch (e) { logError('verlof-artsenrooster', e); }
 }
 async function verlofBerichten(bron, o) {   // o: { sinds?, spoor? } (alleen machinekamer)
   if (!VL || !VB) return { ok: false, reden: 'uit' };
@@ -132,9 +147,10 @@ async function verlofBerichten(bron, o) {   // o: { sinds?, spoor? } (alleen mac
     if (!stand) return { ok: false, reden: 'nog geen stand' };
     const personen = stand.personen, sinds = o && o.sinds, vanaf = verlofPlus(sinds || vandaag, sinds ? 0 : -VB.TERUG_DAGEN);
     const bronnen = { whatsapp: await verlofProbeer(() => verlofWhatsapp(personen, config, vanaf)), teams: await verlofProbeer(() => verlofTeams(personen, config, vanaf)),
-      mail: await verlofProbeer(() => verlofMail(personen, config, vandaag, sinds)), rooster: await verlofProbeer(() => verlofArtsenrooster(vandaag)) };
+      mail: await verlofProbeer(() => verlofMail(personen, config, vandaag, sinds)), rooster: await verlofProbeer(async () => (await verlofArtsenrooster(verlofPlus(vandaag, -VERLOF_TERUG), vandaag)).dagen) };
     const u = await VB.ronde(db, { config, personen, vandaag, nu: new Date(nu).toISOString(), sinds, bronnen }, (systeem, prompt, schema) => harvesterClaude(systeem, prompt, schema, { timeoutMs: 180000, effort: 'medium' }));
     const spoor = u.spoor; delete u.spoor;
+    if (verlofSite) await verlofSite.zet().catch(() => {});
     const weg = Object.entries(u.weg).map((x) => x.join(':')).join(','), plat = Object.assign({}, u, { weg: weg || undefined });
     schrijfLog(S.nu() + ' verlof ' + velden(Object.assign({ opdracht: 'berichten', bron, ok: true }, plat)));
     return Object.assign({ ok: true }, u, o && o.spoor ? { spoor } : {});
@@ -168,7 +184,7 @@ async function verlofA4(dag) {
 async function appVerlof(req, res, a, route, d) {
   if (!VL) return appWeiger(res, 404, 'Verlof zit niet in deze versie van de pod', 'verlof ontbreekt');
   if (!appTeller('verlof', 900, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens verlof');
-  const nu = new Date().toISOString(), vandaag = verlofDag(Date.now());
+  const vandaag = verlofDag(Date.now());
   try {
     if (route.indexOf('GET ') === 0) {
       const m = /^GET \/app\/verlof(?:\/([a-z0-9-]{2,60}))?(?:\/(20\d\d))?$/.exec(route), jr = m && /^20\d\d$/.test(m[1] || '') ? m[1] : m && m[2];
@@ -185,14 +201,7 @@ async function appVerlof(req, res, a, route, d) {
       res._app.reden = 'verlof a4';
       return appStuur(res, 200, { ok: true, naam: r.naam, bestand: r.id + '/1' });
     }
-    if (!appTeller('verlof_schrijf', 300, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens verlof schrijven');
-    const b = d && typeof d === 'object' ? d : {};
-    let r;
-    if (route === 'POST /app/verlof/regel') r = verlofDb((db) => VL.handRegel(db, b, vandaag, nu));
-    else if (route === 'POST /app/verlof/status') r = verlofDb((db) => { const x = VL.handStatus(db, b, nu), st = VL.metaLees(db, 'stand', null); if (VB && st) VL.samen(db, () => VB.netto(db, st.personen, nu)); return x; });   // staat het al in Nmbrs, dan telt het niet dubbel
-    else r = verlofDb((db) => VL.handCao(db, b, nu));
-    res._app.reden = route.replace('POST /app/', '').replace('/', ' ');
-    return appStuur(res, 200, { ok: true, id: r.id });
+    return appWeiger(res, 404, 'Verlof wijzigen gaat in Aurore', 'verlof onbekend');
   } catch (e) {
     if (e instanceof VL.Fout) return appWeiger(res, e.status, e.message, 'verlof ' + e.status);
     logError('verlof', e);
@@ -203,7 +212,7 @@ async function appVerlof(req, res, a, route, d) {
 //   {opdracht: stand | persoon (naam) | open, jaar?, dag?}   uren in uren (getal), niet in honderdsten
 const vlUren = (h) => Math.round(h) / 100;
 const vlRij = (x) => { const o = {}; ['begin', 'recht', 'opgebouwd', 'opgenomen', 'gepland', 'correctie', 'over', 'plb', 'overuren'].forEach((k) => { o[k] = vlUren(x[k]); }); return o; };
-const VL_NOOT = 'Uren. over = vakantie-uren die nog vrij te plannen zijn (begin + recht - opgenomen - gepland). opgebouwd = tot en met vandaag. Alleen Tolgaarde, vanaf 1-1-2027; iedereen begon toen op 0 (David 23-12-2026). Staat er een open punt bij, noem dat.';
+const VL_NOOT = 'Uren. Verlof komt alleen uit Aurore (de salarisadministratie, pakket Nmbrs). over = vakantie-uren die nog vrij te plannen zijn (begin + recht - opgenomen - gepland); het recht is berekend uit cao en rooster, want Aurore geeft geen saldo. opgebouwd = tot en met vandaag. verzoeken = aangevraagd in Aurore, of gezien in een bericht of het artsenrooster en niet teruggezien in Aurore (telt niet mee). Alleen Tolgaarde, vanaf 1-1-2027; iedereen begon toen op 0 (David 23-12-2026). Staat er een open punt bij, noem dat.';
 async function verlofSmal(d, wie) {
   if (!VL) return { status: 404, j: { ok: false, fout: 'verlof.js zit niet in deze release' } };
   const opdracht = String(d && d.opdracht || 'stand'), vandaag = verlofDag(Date.now());
@@ -224,6 +233,13 @@ async function verlofSmal(d, wie) {
       return { status: 200, j };
     } catch (e) { logError('verlof-mail', e); return { status: 500, j: { ok: false, fout: String(e.message).slice(0, 160) } }; }
   }
+  if (opdracht === 'site') {
+    if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer' } };
+    try {
+      const { beeld: b, zinnen } = verlofDb((db) => require('./verlof-beeld.js').beeld(db, { vandaag, nu: new Date().toISOString(), fout: (e) => logError('verlof-ruil', e) }));
+      return { status: 200, j: Object.assign({ ok: true }, verlofInfo(), { droog: { kB: Math.round(JSON.stringify(b).length / 1024), mensen: b.mensen.length, buiten: b.buiten.length, verlof: b.mensen.reduce((n, m) => n + m.verlof.length, 0), open_verlof: b.open.filter((x) => x.soort === 'verlof').length, open_ruil: b.open.filter((x) => x.soort === 'ruil').length, zinnen: Object.keys(zinnen).length, artsenrooster_tot: b.artsenrooster_tot } }) };
+    } catch (e) { logError('verlof-site', e); return { status: e.status || 500, j: { ok: false, fout: String(e.message).slice(0, 160) } }; }
+  }
   if (opdracht === 'ronde' || opdracht === 'a4') {
     if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer' } };
     if (opdracht === 'ronde') { const u = await verlofRonde('machinekamer'); return { status: u.ok ? 200 : u.reden === 'bezig' ? 409 : 502, j: u }; }
@@ -237,11 +253,11 @@ async function verlofSmal(d, wie) {
   try {
     return verlofDb((db) => {
       const s = VL.scherm(db, jaar, vandaag);
-      if (s.leeg) return { status: 409, j: { ok: false, fout: 'er is nog geen stand uit Nmbrs' } };
-      const kop = { ok: true, jaar, vandaag, nmbrs_op: s.nmbrs_op, link: VERLOF_LINK, noot: jaar < VL.START ? 'Vóór ' + VL.START + ' is er geen saldo: alleen wat er in Nmbrs staat (opgenomen, gepland, overuren).' : VL_NOOT };
-      const verzoeken = s.verzoeken.map((x) => ({ naam: x.naam, van: x.van, tot: x.tot, uren: vlUren(x.uren), soort: x.soorten, status: x.status, bron: x.bron, bron_op: x.bron_op, zin: x.zin || undefined, waarom: x.waarom || undefined })), punten = s.punten.map((x) => ({ naam: x.naam, tekst: x.tekst }));
-      if (opdracht === 'open') return { status: 200, j: Object.assign(kop, { verzoeken, punten }) };
-      if (opdracht === 'stand') return { status: 200, j: Object.assign(kop, { medewerkers: s.personen.map((x) => Object.assign({ naam: x.naam, uren_per_week: x.weekuren == null ? null : vlUren(x.weekuren) }, vlRij(x))), verzoeken, punten }) };
+      if (s.leeg) return { status: 409, j: { ok: false, fout: 'er is nog geen stand uit Aurore' } };
+      const kop = { ok: true, jaar, vandaag, nmbrs_op: s.nmbrs_op, link: verlofLink(), noot: jaar < VL.START ? 'Vóór ' + VL.START + ' is er geen saldo: alleen wat er in Aurore staat (opgenomen, gepland, overuren).' : VL_NOOT };
+      const kaalV = (l) => l.map((x) => Object.assign({}, x, { persoon: undefined })), verzoeken = s.verzoeken.map((x) => ({ naam: x.naam, van: x.van, tot: x.tot, uren: vlUren(x.uren), soort: x.soorten, soort_regel: x.wat || 'verlof', status: x.status, bron: x.bron, bron_op: x.bron_op, werkt_wel: x.wat === 'ruil' ? x.erbij.map((y) => y[0]) : undefined, zin: x.zin || undefined, waarom: x.waarom || undefined, persoon: x.persoon })), punten = s.punten.map((x) => ({ naam: x.naam, tekst: x.tekst }));
+      if (opdracht === 'open') return { status: 200, j: Object.assign(kop, { verzoeken: kaalV(verzoeken), genegeerd: s.genegeerd, punten }) };
+      if (opdracht === 'stand') return { status: 200, j: Object.assign(kop, { medewerkers: s.personen.map((x) => Object.assign({ naam: x.naam, uren_per_week: x.weekuren == null ? null : vlUren(x.weekuren) }, vlRij(x))), verzoeken: kaalV(verzoeken), genegeerd: s.genegeerd, punten }) };
       const z = String(d.naam || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       if (z.length < 2 || z.length > 80) return { status: 400, j: { ok: false, fout: 'naam nodig' } };
       const w = z.split(/[^a-z]+/).filter(Boolean), kaal = (n) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/);
@@ -249,8 +265,8 @@ async function verlofSmal(d, wie) {
       if (t.length !== 1) return { status: t.length ? 409 : 404, j: { ok: false, fout: t.length ? 'meer dan één treffer' : 'geen medewerker van Tolgaarde met die naam', namen: (t.length ? t : s.personen).map((x) => x.naam) } };
       const x = VL.detail(db, t[0].sleutel, jaar, vandaag), per = {};
       Object.keys(x.soorten).forEach((k) => { per[k] = {}; Object.keys(x.soorten[k]).forEach((v) => { per[k][v] = vlUren(x.soorten[k][v]); }); });
-      return { status: 200, j: Object.assign(kop, { medewerker: x.persoon.naam, uren_per_week: x.persoon.gem_weekuren == null ? null : vlUren(x.persoon.gem_weekuren), stand: vlRij(x.rij), per_soort: per, punten: x.punten.map((y) => y.tekst),
-        regels: x.regels.filter((r) => !r.tegen && !r.terug).slice(0, 80).map((r) => ({ van: r.van, tot: r.tot, uren: vlUren(r.uren), soort: r.soort, wat: r.wat, status: r.status, bron: r.bron, bron_op: r.bron_op, zin: r.zin || undefined })) }) };
+      return { status: 200, j: Object.assign(kop, { medewerker: x.persoon.naam, uren_per_week: x.persoon.gem_weekuren == null ? null : vlUren(x.persoon.gem_weekuren), stand: vlRij(x.rij), per_soort: per, punten: x.punten.map((y) => y.tekst), verzoeken: kaalV(verzoeken.filter((y) => y.persoon === t[0].sleutel)),
+        regels: x.regels.filter((r) => !r.tegen && !r.terug).slice(0, 80).map((r) => ({ van: r.van, tot: r.tot, uren: vlUren(r.uren), soort: r.soort, wat: r.wat, status: r.status, bron: r.bron === 'nmbrs' ? 'Aurore' : r.bron, bron_op: r.bron_op, zin: r.zin || undefined })) }) };
     });
   } catch (e) { logError('verlof-smal', e); return { status: 503, j: { ok: false, fout: 'verlof is nu niet te lezen' } }; }
 }
@@ -259,11 +275,12 @@ async function verlofSmal(d, wie) {
 // 24-12-2026, vraag-id 664c3f40, registerrij verlof-a4-cynthia). Regels en staat in verlof-mail.js; hier de klok en de aansluiting op de mailweg
 // van de pod (AI - Facturen-verzender bron verlof; concept via het mailluik). Uit: registerrij niet op aan, of het bestand VERLOF_DIR/a4-mail-uit.
 const VERLOF_REGISTER = process.env.TOESTEMMINGEN_PAD || '/opt/data/mk-scripts/toestemmingen.json';
+function verlofRegister(rij) { try { const r = JSON.parse(fs.readFileSync(VERLOF_REGISTER, 'utf8')).rijen; if (!Array.isArray(r)) return null; const x = r.filter((y) => y && y.id === rij); return x.length === 1 && x[0].status === 'aan' ? 'aan' : 'uit'; } catch (e) { return null; } }   // null = niet te lezen
 const verlofMailStand = { bezig: false, laatste: null, uitkomst: null, fouten: 0, box: {} };
 function verlofMailIo() {
   return {
     staat: VM.staat(VL, verlofDb, () => new Date().toISOString()),
-    register: () => { try { const r = JSON.parse(fs.readFileSync(VERLOF_REGISTER, 'utf8')).rijen; if (!Array.isArray(r)) return null; const x = r.filter((y) => y && y.id === VM.MAIL.registerrij); return x.length === 1 && x[0].status === 'aan' ? 'aan' : 'uit'; } catch (e) { return null; } },
+    register: () => verlofRegister(VM.MAIL.registerrij),
     stop: () => { try { return fs.existsSync(S.APP_UIT) || fs.existsSync(path.join(VERLOF_DIR, 'a4-mail-uit')); } catch (e) { return true; } },
     a4: async (dag) => { const { naam, g, r } = await verlofA4Pdf(dag, true); return { naam, buf: r.buf, vellen: r instanceof Error ? r.vellen : 1, nmbrs_op: g.nmbrs_op, restant: g.punten.some((x) => /^Restanten van /.test(x.naam)), sha256: crypto.createHash('sha256').update(r.buf).digest('hex') }; },
     gevonden: async (onderwerp) => {
@@ -305,6 +322,40 @@ async function verlofMailTik() {
     if (++verlofMailStand.fouten === 5) await verlofMailIo().box('ronde', 'de ronde faalde 5 keer op rij: ' + String(e && e.message || e).slice(0, 120));
   } finally { verlofMailStand.bezig = false; }
 }
+// ── wv5067: de klok van verlof.tolgaarde.nl. Elke 20 s de site (lezers, Negeer, Kijk nu; alles in verlof-site.js); Aurore elk uur van 8 t/m 19 op werkdagen, naast de ochtendronde. ──
+// Tot site.json er is slaapt alles hieronder. Noodstop: bestand VERLOF_DIR/site-uit (de site wordt leeg).
+const verlofKlok = () => { const [dag, tijd] = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).split(' '); return { dag, uur: Number(tijd.slice(0, 2)) }; };
+let verlofSite = null, verlofSiteCf = { op: 0, cfg: null };
+const verlofSiteNu = () => { if (Date.now() - verlofSiteCf.op > 60000) verlofSiteCf = { op: Date.now(), cfg: verlofSiteCfg() }; return verlofSiteCf.cfg; };
+if (VL && VS) verlofSite = VS.maak({
+  nu: () => Date.now(), vandaag: () => verlofDag(Date.now()), db: verlofDb, fout: logError,
+  mag: () => SERVER_ECHT === true && rolPrimair() && !!verlofSiteNu() && fs.existsSync(path.join(VERLOF_DIR, 'verlof.sqlite')),
+  uit: () => { try { return fs.existsSync(path.join(VERLOF_DIR, 'site-uit')); } catch (e) { return true; } },
+  register: () => verlofRegister(VS.REGISTERRIJ), ververs: () => verlofRonde('kijk-nu'),
+  d1: async (batch) => {
+    const r = await smalCf(SMAL_CF_BASIS + '/client/v4/accounts/' + SMAL_CF_ACCOUNT + '/d1/database/' + verlofSiteNu().d1 + '/query', { batch });
+    if (!(r.status === 200 && r.j && r.j.success === true && Array.isArray(r.j.result) && r.j.result.length === batch.length && r.j.result.every((x) => x && x.success !== false))) throw new Error('D1 gaf HTTP ' + r.status);   // nooit sql of waarden in de fout
+    return r.j.result.map((x) => ({ results: Array.isArray(x.results) ? x.results : [] }));
+  },
+  box: (tekst) => { try { S.ovisBoxRij('\n## [direct] ' + new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16) + ' — OVIS Verlof: verlof.tolgaarde.nl wordt niet bijgewerkt #ovis-verlof (pod, automatisch)\n- status: open\n- van: pod verlofSiteTik (server-delen/verlof.js)\n- gemeten: ' + String(tekst).replace(/[\r\n]+/g, ' ').slice(0, 200) + '\n- gevolg als er niets gebeurt: de site blijft op de laatste stand staan en zegt dat; na 24 uur ziet alleen David hem nog.\n- voorstel: POST /smal/verlof {opdracht: site} (API_SECRET) geeft de stand.\n'); } catch (e) { logError('verlof-site-box', e); } },
+});
+async function verlofSiteTik() {
+  if (!verlofSite || !verlofSiteNu() || !rolPrimair()) return;
+  await verlofSite.tik();
+  const k = verlofKlok();
+  if (k.uur < 8 || k.uur > 19 || VL.weekdag(k.dag) > 4 || VL.feest(k.dag) || Date.now() - verlofUurStand.poging < 55 * 60000) return;
+  const st = verlofDb((db) => VL.metaLees(db, 'stand', null));   // na een herstart: niet opnieuw als het net gelezen is
+  if (st && Date.now() - Date.parse(st.op) < 55 * 60000) { verlofUurStand.poging = Date.parse(st.op); return; }
+  await verlofRonde('uur');
+}
+function verlofInfo() {
+  const cfg = verlofSiteNu(), uit = { aan: false, site: !!cfg };
+  if (!cfg || !VL || !verlofSite || !fs.existsSync(path.join(VERLOF_DIR, 'verlof.sqlite'))) return uit;
+  try {
+    return Object.assign(uit, verlofSite.info(), verlofDb((db) => { const st = VL.metaLees(db, 'stand', null), l = require('./verlof-beeld.js').openLijst(db, { vandaag: verlofDag(Date.now()) }), ar = VL.metaLees(db, 'artsenrooster', null); return { aurore_op: st ? st.op : null, artsenrooster_op: ar ? ar.op : null, open: l.filter((x) => !x.genegeerd).length, genegeerd: l.filter((x) => x.genegeerd).length }; }));
+  } catch (e) { return Object.assign(uit, { fout: true }); }
+}
+if (SERVER_ECHT) setInterval(function () { verlofSiteTik().catch((e) => logError('verlof-site', e)); }, 20000).unref();
 if (SERVER_ECHT) setInterval(function () { verlofMailTik(); }, 10 * 60000).unref();
-  return { appVerlof, verlofBerichten, verlofMailInfo, verlofRonde, verlofSmal };
+  return { appVerlof, verlofBerichten, verlofInfo, verlofMailInfo, verlofRonde, verlofSmal };
 };

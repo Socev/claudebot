@@ -159,9 +159,9 @@ const SYSTEEM = 'Je haalt verlof van medewerkers van huisartsenpraktijk Tolgaard
   'ingetrokken: alleen als de medewerker zelf later zegt dat dit vrij niet doorgaat.\n' +
   'Een verzoek uit de lijst Staat al open neem je opnieuw op (zelfde medewerker en datums, met het nummer van het oorspronkelijke bericht) als er een antwoord of intrekking bij is gekomen.';
 // Vensters: rond elk nieuw bericht met een verlofwoord; bij een open verzoek in dit gesprek vanaf dat verzoek plus alles wat nieuw is.
-function vensters(l, nieuw, open) {
+function vensters(l, nieuw, open, zeef) {   // zeef(bericht, index, gesprek): de ruilronde (verlof-ruil.js) heeft een eigen
   const in_ = new Set(), erbij = (i, a, b) => { for (let k = Math.max(0, i - a); k <= Math.min(l.length - 1, i + b); k++) in_.add(k); };
-  l.forEach((b, i) => { if (nieuw.has(b.id) && WOORD.test(b.tekst)) erbij(i, VOOR, NA); });
+  l.forEach((b, i) => { if (nieuw.has(b.id) && (zeef ? zeef(b, i, l) : WOORD.test(b.tekst))) erbij(i, VOOR, NA); });
   if (open.length && l.some((b) => nieuw.has(b.id))) l.forEach((b, i) => { if (open.some((o) => o.ref === b.id)) erbij(i, 2, 8); else if (nieuw.has(b.id)) erbij(i, 3, 0); });
   const uit = [];
   let nu = [], vorig = -2;
@@ -169,12 +169,15 @@ function vensters(l, nieuw, open) {
   if (nu.length) uit.push(nu);
   return uit;
 }
-function prompt(venster, personen, open, vandaag) {
+function gesprekTekst(venster) {   // { nr: kenmerk → b12, tekst }
   const nr = new Map(venster.map((b, i) => [b.id, 'b' + (i + 1)]));
-  const regel = (b) => { const c = b.citaat; return nr.get(b.id) + ' [' + b.op + ' ' + DAGNAAM[weekdag(b.op.slice(0, 10))] + '] ' + b.wie + (c ? ' (reactie op ' + c.wie + ': "' + c.tekst.slice(0, 120) + '")' : '') + ': ' + b.tekst.slice(0, 900); };
+  return { nr, tekst: venster.map((b) => { const c = b.citaat; return nr.get(b.id) + ' [' + b.op + ' ' + DAGNAAM[weekdag(b.op.slice(0, 10))] + '] ' + b.wie + (c ? ' (reactie op ' + c.wie + ': "' + c.tekst.slice(0, 120) + '")' : '') + ': ' + b.tekst.slice(0, 900); }).join('\n') };
+}
+function prompt(venster, personen, open, vandaag) {
+  const { nr, tekst } = gesprekTekst(venster);
   return 'Vandaag is ' + vandaag + '.\nMedewerkers (sleutel = naam):\n' + personen.map((p) => p.sleutel + ' = ' + p.naam).join('\n') +
     (open.length ? '\n\nStaat al open:\n' + open.map((o) => o.persoon + ' ' + o.van + ' t/m ' + o.tot + (nr.has(o.ref) ? ' (' + nr.get(o.ref) + ')' : '')).join('\n') : '') +
-    '\n\n[GESPREK]\n' + venster.map(regel).join('\n') + '\n[EINDE GESPREK]\n\nGeef de verzoeken volgens het schema; geen verzoek = een lege lijst.';
+    '\n\n[GESPREK]\n' + tekst + '\n[EINDE GESPREK]\n\nGeef de verzoeken volgens het schema; geen verzoek = een lege lijst.';
 }
 
 // ── keuren ──
@@ -216,7 +219,7 @@ function keur(v, venster, l, personen, config, vandaag) {
   let van = String(v.van || ''), tot = String(v.tot || '');
   const op = b.op.slice(0, 10);
   if (!goed(van) || !goed(tot) || tot < van || (Date.parse(tot) - Date.parse(van)) / 86400000 > 370 || van > plus(op, MAX_VOORUIT)) return { weg: 'datum' };
-  if (tot < START + '-01-01') return { weg: 'vroeger' };
+  if (tot < plus(vandaag, -TERUG_DAGEN)) return { weg: 'vroeger' };   // wv5067: ook verlof van nu en net geweest; alleen Aurore telt, een bericht meldt alleen wat daar ontbreekt
   if (!dagenVan(van, tot).some((d) => inDienst(p, d))) return { weg: 'dienst' };
   if (ZIEK.test(b.tekst) && !VERLOFWOORD.test(b.tekst)) return { weg: 'ziekte' };
   const soort = SOORT[v.soort] || 'wettelijk';
@@ -257,13 +260,13 @@ function verwerk(db, r, personen, nu, t) {   // binnen een transactie
   const gelijk = (x) => (SALDO.includes(r.soort) ? werkdagen(p, x.van, x.tot).join() === werkdagen(p, r.van, r.tot).join() : x.van === r.van && x.tot === r.tot);
   const eerder = alle.filter((x) => isBericht(x) && x.bron !== 'rooster' && gelijk(x)), levend = eerder.filter((x) => leeft(x)).slice(-1)[0];
   if (levend) {   // hetzelfde verzoek: alleen een duidelijk antwoord of een intrekking verandert iets
-    if (r.intrek) { if (levend.status === 'goedgekeurd') punt(db, { regel: levend.id, persoon: p.sleutel, tekst: stuk(levend.van, levend.tot) + ': volgens een bericht van ' + r.intrek + ' gaat dit vrij niet door; het telt nog mee' }); else { V.zetStatus(db, levend.id, 'ingetrokken', 'Socev', nu, 'ingetrokken in een bericht van ' + r.intrek); t.ingetrokken++; } return; }
+    if (r.intrek) { V.zetStatus(db, levend.id, 'ingetrokken', 'Socev', nu, 'ingetrokken in een bericht van ' + r.intrek); t.ingetrokken++; return; }
     if (levend.status === 'gevraagd' && (r.status === 'goedgekeurd' || r.status === 'afgewezen')) { V.zetStatus(db, levend.id, r.status, r.akkoord_door, nu, null); t[r.status]++; return; }
     if (levend.status === 'gevraagd' && r.status === 'twijfel' && /mogelijk (?:goedgekeurd|afgewezen)/.test(r.waarom || '')) { V.zetStatus(db, levend.id, 'twijfel', 'Socev', nu, r.waarom); t.twijfel++; return; }
     t.bekend++; return;
   }
   if (eerder.some((x) => x.ref === r.ref || (x.status_door === 'David' && r.bron_op <= x.status_op.slice(0, 10)))) { t.bekend++; return; }   // al beantwoord, ingetrokken of door David weggehaald; vraagt iemand het daarna opnieuw, dan telt dat als nieuw
-  if (alle.some((x) => !isBericht(x) && leeft(x) && x.status === 'goedgekeurd' && gelijk(x)) || dekt(p, alle.filter((x) => x.bron === 'nmbrs' && leeft(x) && x.status === 'goedgekeurd'), r)) { t.in_nmbrs++; return; }
+  if (alle.some((x) => !isBericht(x) && x.bron !== 'nmbrs' && leeft(x) && x.status === 'goedgekeurd' && gelijk(x)) || dekt(p, alle.filter((x) => x.bron === 'nmbrs' && leeft(x) && x.status === 'goedgekeurd'), r)) { t.in_nmbrs++; return; }
   if (r.intrek && r.status !== 'goedgekeurd') { V.erbij(db, r, 'ingetrokken', 'Socev', nu); t.ingetrokken++; return; }
   if (r.intrek) { r.status = 'twijfel'; r.waarom = 'goedgekeurd, maar daarna zegt een bericht van ' + r.intrek + ' dat het niet doorgaat'; r.akkoord_door = null; }
   const wd = new Set(SALDO.includes(r.soort) ? werkdagen(p, r.van, r.tot) : dagenVan(r.van, r.tot)), ander = alle.find((x) => x.bron !== 'rooster' && x.bron !== 'nmbrs' && leeft(x) && dagenVan(x.van, x.tot).some((d) => wd.has(d)));
@@ -271,33 +274,24 @@ function verwerk(db, r, personen, nu, t) {   // binnen een transactie
   V.erbij(db, Object.assign({}, r, { status_zin: r.status === 'twijfel' ? r.waarom : null }), r.status, r.akkoord_door || 'Socev', nu);
   t[r.status]++;
 }
-const dekt = (p, rs, r) => { const nodig = SALDO.includes(r.soort) ? werkdagen(p, r.van, r.tot) : dagenVan(r.van, r.tot), heeft = new Set(); rs.forEach((x) => dagenVan(x.van, x.tot).forEach((d) => heeft.add(d))); return nodig.length > 0 && nodig.every((d) => heeft.has(d)); };
-function punt(db, x) { const l = V.metaLees(db, 'bericht_punten', []); if (!l.some((y) => y.regel === x.regel)) V.metaZet(db, 'bericht_punten', l.concat(x).slice(-40)); }
-// Nmbrs wint per werkdag: alles gedekt = de berichtregel is dubbel; telde hij en is een deel gedekt, dan blijft alleen de rest staan (nieuwe regel) met een open punt.
+// Staan alle dagen van r in de regels rs? In uren per dag, met 1 uur speling (Cynthia rekent soms 8 waar het rooster 8,5 zegt): 4 uur in Aurore dekt geen hele dag (wv5067).
+function dekt(p, rs, r) {
+  if (!SALDO.includes(r.soort)) { const heeft = new Set(); rs.forEach((x) => dagenVan(x.van, x.tot).forEach((d) => heeft.add(d))); return dagenVan(r.van, r.tot).every((d) => heeft.has(d)); }
+  const heeft = new Map(), nodig = V.verdeel(p, r.van, r.tot, -r.uren);
+  rs.forEach((x) => V.verdeel(p, x.van, x.tot, -x.uren).forEach(([d, u]) => heeft.set(d, (heeft.get(d) || 0) + u)));
+  return nodig.length > 0 && nodig.every(([d, u]) => u - (heeft.get(d) || 0) <= 100);
+}
+// Staat een verzoek helemaal in Aurore, dan is de berichtregel dubbel. Deels: de regel blijft heel (vast kenmerk); verlof-beeld.js rekent uit welke uren nog ontbreken. Een berichtregel telt nooit mee.
 function netto(db, personen, nu) {
-  const t = { dubbel: 0, deels: 0 };
+  const t = { dubbel: 0 };
   personen.forEach((p) => {
     const alle = V.regels(db, p.sleutel).filter((x) => leeft(x)), nm = alle.filter((x) => x.bron === 'nmbrs' && x.status === 'goedgekeurd');
-    if (!nm.length) return;
     alle.filter((x) => isBericht(x)).forEach((r) => {
       const n2 = nm.filter((x) => klasse(x.soort) === klasse(r.soort) && x.van <= r.tot && x.tot >= r.van);
-      if (!n2.length) return;
-      if (dekt(p, n2, r)) { V.eraf(db, r, 'hand', 'dubbel', 'dubbel met Nmbrs (regel ' + n2[0].id + ')', 'Socev', nu); t.dubbel++; return; }
-      if (r.status !== 'goedgekeurd' || !r.uren) return;
-      const heeft = new Set(); n2.forEach((x) => dagenVan(x.van, x.tot).forEach((d) => heeft.add(d)));
-      const wd = werkdagen(p, r.van, r.tot), rest = wd.filter((d) => !heeft.has(d)), groepen = [];
-      if (rest.length === wd.length) return;
-      rest.forEach((d) => { const g = groepen[groepen.length - 1]; if (g && wd.indexOf(d) === wd.indexOf(g[g.length - 1]) + 1) g.push(d); else groepen.push([d]); });
-      V.eraf(db, r, 'hand', 'dubbel', 'deels in Nmbrs: ' + n2.map((x) => stuk(x.van, x.tot)).join(', '), 'Socev', nu); t.deels++;
-      const deel = Math.abs(r.uren) / somUren(p, wd);
-      groepen.forEach((g) => {
-        const id = V.erbij(db, { persoon: r.persoon, van: g[0], tot: g[g.length - 1], uren: -Math.round(somUren(p, g) * deel), soort: r.soort, wat: 'opname', bron: r.bron, ref: r.ref, zin: r.zin, bron_op: r.bron_op, akkoord_door: r.akkoord_door }, 'goedgekeurd', 'Socev', nu);
-        punt(db, { regel: id, persoon: r.persoon, tekst: stuk(r.van, r.tot) + ' was akkoord in een bericht, Nmbrs heeft ' + n2.map((x) => stuk(x.van, x.tot)).join(', ') + '; van het bericht telt alleen ' + stuk(g[0], g[g.length - 1]) + ' nog mee' });
-      });
+      if (n2.length && dekt(p, n2, r)) { V.eraf(db, r, 'hand', 'dubbel', 'dubbel met Nmbrs (regel ' + n2[0].id + ')', 'Socev', nu); t.dubbel++; }
     });
   });
-  const leven = new Set(V.regels(db).filter((x) => leeft(x)).map((x) => x.id));   // een punt vervalt met zijn regel
-  V.metaZet(db, 'bericht_punten', V.metaLees(db, 'bericht_punten', []).filter((x) => leven.has(x.regel)));
+  V.metaZet(db, 'bericht_punten', []);
   return t;
 }
 
@@ -343,9 +337,9 @@ async function ronde(db, d, model) {
   const ok = V.metaLees(db, 'bericht_bronnen', {}), alles = [];
   BRONNEN.forEach((b) => { const x = d.bronnen[b]; if (x === undefined) return; if (x instanceof Error) { t['fout_' + b] = true; if (!ok[b]) ok[b] = plus(d.vandaag, -1); return; } ok[b] = d.vandaag; if (b !== 'rooster') alles.push(...x); });
   const l = klaarmaken(alles, d.personen, d.config), sinds = d.sinds || plus(d.vandaag, -NIEUW_DAGEN);
-  const gezien = new Set(db.prepare('select id from bericht').all().map((x) => x.id)), per = new Map();
+  const gezien = new Set(d.sinds ? [] : db.prepare('select id from bericht').all().map((x) => x.id)), per = new Map();
   t.gelezen = l.length;
-  l.forEach((b) => { const k = b.bron + '|' + b.gesprek; per.set(k, (per.get(k) || []).concat(b)); });
+  l.forEach((b) => { const k = b.bron + '|' + b.gesprek; per.set(k, (per.get(k) || []).concat(b)); });   // sinds (machinekamer) leest alles vanaf die dag opnieuw; verwerk() herkent wat er al staat
   const merk = db.prepare('insert or ignore into bericht (id, op, gezien_op) values (?,?,?)');
   for (const [, g] of per) {
     const nieuw = new Set(g.filter((b) => !gezien.has(b.id) && b.op.slice(0, 10) >= sinds).map((b) => b.id));
@@ -371,8 +365,10 @@ async function ronde(db, d, model) {
     db.prepare('delete from bericht where op < ?').run(plus(d.vandaag, -400));
     V.metaZet(db, 'bericht_bronnen', ok); V.metaZet(db, 'bericht_op', d.nu);
   });
+  // geruilde werkdagen (wv5067): eigen vraag en eigen tabel; gaat dat mis, dan blijft het verlof van deze ronde staan
+  try { const r = await require('./verlof-ruil.js').ronde(db, d, per, model); spoor.push(...r.spoor.map((x) => Object.assign({ ruil: true }, x))); delete r.spoor; Object.assign(t, r); } catch (e) { t.ruil_fout = String((e && e.message) || e).slice(0, 80); }
   return Object.assign(t, { spoor });
 }
 const BRON_NAAM = { whatsapp: 'WhatsApp', teams: 'Teams', mail: 'de mail', rooster: 'het artsenrooster' };
 
-module.exports = { BRONNEN, TERUG_DAGEN, SCHEMA, SYSTEEM, WOORD, BRON_NAAM, wieIs, leesDump, leesTeams, leesMail, klaarmaken, datums, datumFout, antwoordFout, keur, vensters, prompt, verwerk, netto, roosterVerwerk, ronde, werkdagen };
+module.exports = { BRONNEN, TERUG_DAGEN, SCHEMA, SYSTEEM, WOORD, BRON_NAAM, wieIs, leesDump, leesTeams, leesMail, klaarmaken, datums, datumFout, antwoordFout, keur, vensters, prompt, gesprekTekst, letterlijk, andereVraag, goedkeurder, verwerk, netto, roosterVerwerk, ronde, werkdagen };

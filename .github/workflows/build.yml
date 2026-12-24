@@ -604,6 +604,8 @@ jobs:
           node --no-warnings --test test/verlof.test.js
           node --no-warnings --test test/verlof-berichten.test.js
           node --no-warnings --test test/verlof-mail.test.js
+          node --no-warnings --test test/verlof-beeld.test.js
+          node --no-warnings --test test/verlof-ruil.test.js
           node --test test/cijfer-meester-model.test.js
           node --test test/holdinglener.test.js test/holdinglener-bank.test.js test/holdinglener-rente.test.js test/holdinglener-fase7.test.js test/holdinglener-leven.test.js test/holdinglener-nieuw.test.js test/holdinglener-rapport.test.js
       # Socev in Gmail en het voorstel per mail (wv5065: los van de stap server-delen; samen liepen ze onder last tegen de tijdgrens van twee minuten aan)

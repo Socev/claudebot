@@ -23,7 +23,7 @@ function start(met) {   // met: lijst delen die meegaan (de rest ontbreekt)
   for (const f of fs.readdirSync(repo)) if (!fs.existsSync(path.join(d, f)) && f !== 'server-delen' && f !== '.git') { try { fs.symlinkSync(path.join(repo, f), path.join(d, f)); } catch (e) {} }
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
   const poort = 20000 + Math.floor(Math.random() * 20000);
-  const env = Object.assign({}, process.env, { HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'),
+  const env = Object.assign({}, process.env, { HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), VERLOF_DIR: path.join(d, 'verlof'),
     APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'),
     TEL_UIT_BESTAND: path.join(d, 'tel-uit'), JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),
     RUNTIME_FILE: path.join(d, 'runtime.json'), CODEX_HOME: path.join(d, 'codex'), SLEUTELPORTAAL_SLEUTEL: path.join(d, 'geen.key'), UITROL_MARKER: path.join(d, 'uitrol-wacht'),
