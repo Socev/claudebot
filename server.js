@@ -7517,6 +7517,8 @@ async function appMemorylane(req, res, a, s, route, d) {
       if (u.status === 200) daarna();
       return antw(wat, u);
     }
+    // wv5085 (De straat): bij welk pand hoort deze herinnering; {pand: null} = Davids keuze weg. Alleen zijn eigen beeld, dus geen vingerafdruk en geen daarna()
+    if ((m = /^POST \/app\/memorylane\/h\/(h[0-9a-f]{16})\/pand$/.exec(route))) return antw('pand', memorylaneDelen.pand(m[1], d, toon));
     if ((m = /^POST \/app\/memorylane\/stuk\/(s[0-9a-f]{16})\/(opnemen|afwijzen|bewaren|weggooien)$/.exec(route))) {
       const u = memorylaneDelen.stukBesluit(m[1], m[2]);
       if (u.status === 200) daarna();

@@ -12,6 +12,7 @@ module.exports = function maak(S) {
 //   GET  /app/memorylane/lijst | /app/memorylane/h/<hid> | /app/memorylane/personen (wv2449, hoofdpersonen + geboortedatum; niet in de toonmodus)
 //   GET  /app/memorylane/h/<hid>/gevel/k (wv2314, de straat: miniatuur van de gevel, zonder fotolijst; toonmodus alleen toonbaar, anders 404)
 //   POST /app/memorylane/h/<hid>/titel {titel} · wanneer {van, tot} (wv2180) · tekst {tekst, soort} · categorie {categorie, gevoelig}
+//   POST /app/memorylane/h/<hid>/pand {pand: ouders|thuis|cafe|praktijk|station of null} (wv5085, De straat; niet in de toonmodus)
 //   POST /app/memorylane/stuk/<sid>/opnemen|afwijzen|bewaren|weggooien
 //   POST /app/memorylane/h/<hid>/verteller (verse vingerafdruk; 202, maakt op de achtergrond) · POST …/verteller/weg · GET …/verteller/<n> (wv2366)
 //   POST /app/memorylane/h/<hid>/verteller-verhaal {opnieuw?} (verse vingerafdruk; 202: eerst het vertelscript via Claude, dan ElevenLabs) ·
@@ -52,6 +53,8 @@ const memorylaneDelen = (function () {
       eleven: { sleutel: function () { return studioSleutel(); }, routerUrl: process.env.STUDIO_ROUTER_URL, credits: elevenCredits || undefined },
       // wv2484: het vertelscript voor "Als verhaal vertellen" via Claude (zelfde sleutel en SDK als het verhaal en de PDF-lezer)
       claude: { sleutel: pdfSleutel, sdk: pdfSdk },
+      // wv5085: De straat — beginindeling panden.json lezen, panden-nu.json schrijven voor de beeldmaker; een proefserver blijft van de echte map af
+      wereldBron: process.env.ML_WERELD_BRON || (SERVER_ECHT ? '/opt/data/ml-wereld/bron' : null),
       categorieen: HERINNERINGEN_MOD.CATEGORIEEN, onderhoudAan: function () { return onderhoud.stand().aan === true; }, nachtgrendel: function () { return ovisAms().uur === 1; },
       fout: logError, box: function (t) { ovisBoxRij(t); } });
   } catch (e) { logError('memorylane-delen', e); return null; }

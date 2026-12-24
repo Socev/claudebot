@@ -1057,3 +1057,98 @@ test('wv4117 (2C65): lijst geeft bij David de fotodagen uit het fotospoor; toonm
     for (const kr of M.PKRINGEN) for (const x of o.ml.publiekLijst(kr)) assert.ok(!(x.item && 'fotodagen' in x.item), 'bezoekers krijgen geen fotodagen (' + kr + ')');
   } finally { o.sluit(); }
 });
+
+// ── wv5085: De straat ──
+function straatOmgeving() {
+  const bron = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-panden-toets-'));
+  const o = omgeving({ wereldBron: bron }), t = '2026-10-31T10:00:00Z';
+  const ins = o.ing._db.prepare("INSERT INTO ml_herinnering (hid, soort, ref, categorie, gevoelig, status, aangemaakt, gewijzigd) VALUES (?, 'los', ?, ?, ?, ?, ?, ?)");
+  const zet = (n, cat, gev, status) => { const h = 'h' + String(n).padStart(16, '0'); ins.run(h, 'google:' + String(n).padStart(16, '0'), cat, gev || 0, status || 'actief', t, t); return h; };
+  return Object.assign(o, { bron, zet, pandVan: (h) => o.ml.lijst().body.herinneringen.find((x) => x.hid === h).pand,
+    begin: (j) => { fs.writeFileSync(path.join(bron, 'panden.json'), typeof j === 'string' ? j : JSON.stringify(j)); o.klok.t += 31000; },
+    kopie: () => JSON.parse(fs.readFileSync(path.join(bron, 'panden-nu.json'), 'utf8')),
+    klaar: () => { o.sluit(); fs.rmSync(bron, { recursive: true, force: true }); } });
+}
+
+test('wv5085 De straat: categorie, dan de beginindeling, dan Davids keuze; wissen valt terug; blijft staan na een herstart', () => {
+  const o = straatOmgeving();
+  try {
+    const van = { reizen: 'station', shizzle: 'cafe', gezin: 'thuis', familie: 'ouders', overig: 'thuis', prive: 'thuis' };
+    Object.keys(van).forEach((c, i) => { assert.strictEqual(o.pandVan(o.zet(i + 1, c, c === 'prive' ? 1 : 0)), van[c], c); });
+    const a = o.zet(20, 'reizen'), b = o.zet(21, null);
+    assert.strictEqual(o.pandVan(b), 'thuis', 'zonder categorie');
+    o.begin({ [a]: { pand: 'praktijk', twijfel: false }, [b]: { pand: 'paleis' }, geen_hid: { pand: 'cafe' } });
+    assert.strictEqual(o.pandVan(a), 'praktijk'); assert.strictEqual(o.pandVan(b), 'thuis', 'onbekend pand in de beginindeling telt niet');
+    const oud = o.ing._db.prepare('SELECT gewijzigd, categorie, kring_familie FROM ml_herinnering WHERE hid = ?').get(a);
+    assert.deepStrictEqual(o.ml.pand(a, { pand: 'ouders' }), { status: 200, body: { ok: true, pand: 'ouders' } });
+    assert.strictEqual(o.pandVan(a), 'ouders');
+    assert.deepStrictEqual({ ...o.ing._db.prepare('SELECT gewijzigd, categorie, kring_familie FROM ml_herinnering WHERE hid = ?').get(a) }, { ...oud }, 'niets anders verandert');
+    const m2 = M.maak({ db: o.ing._db, vault: o.vault, vv: VV, dir: o.hdir, marker: P, categorieen: H.CATEGORIEEN, nu: () => o.klok.t, wereldBron: o.bron });
+    assert.strictEqual(m2.lijst().body.herinneringen.find((h) => h.hid === a).pand, 'ouders');
+    assert.deepStrictEqual(o.ml.pand(a, { pand: null }).body, { ok: true, pand: 'praktijk' });
+    fs.unlinkSync(path.join(o.bron, 'panden.json')); o.klok.t += 31000;
+    assert.strictEqual(o.pandVan(a), 'station', 'zonder beginindeling de categorie');
+    assert.deepStrictEqual(o.fouten, []);
+  } finally { o.klaar(); }
+});
+
+test('wv5085 De straat: ongeldig 400, onbekend 404, toonmodus dicht; toonlijst en bezoekers krijgen geen pand', () => {
+  const o = straatOmgeving();
+  try {
+    const a = o.zet(1, 'gezin'), weg = o.zet(2, 'gezin', 0, 'weg');
+    for (const d of [{ pand: 'paleis' }, { pand: '' }, { pand: ['cafe'] }, { pand: 1 }, {}, null, undefined]) assert.strictEqual(o.ml.pand(a, d).status, 400);
+    for (const h of [weg, 'h00000000000000ff', '../x', null]) assert.strictEqual(o.ml.pand(h, { pand: 'cafe' }).status, 404);
+    assert.strictEqual(o.ml.pand(a, { pand: 'cafe' }, { toon: true }).status, 404);
+    assert.strictEqual(o.pandVan(a), 'thuis', 'niets bewaard');
+    o.ml.pand(a, { pand: 'cafe' }); o.ml.kring(a, { kring: 'familie', aan: true });
+    const t = o.ml.lijst({ toon: true }).body.herinneringen; assert.strictEqual(t.length, 1); assert.ok(!('pand' in t[0]));
+    assert.ok(!('pand' in o.ml.detail(a, { toon: true }).body.herinnering));
+    const p = o.ml.publiekLijst('familie').filter((x) => x.item); assert.strictEqual(p.length, 1); assert.ok(!('pand' in p[0].item) && !('pand' in p[0]));
+    const { ML_TOON_ROUTES } = (() => { const s = require('./server-bron.js').plat(); return { ML_TOON_ROUTES: new Function('return ' + /const ML_TOON_ROUTES = (\[[\s\S]*?\]);/.exec(s)[1])() }; })();
+    assert.ok(!ML_TOON_ROUTES.some((r) => r.test('POST /app/memorylane/h/' + a + '/pand')), 'de poort houdt de route in de toonmodus dicht');
+  } finally { o.klaar(); }
+});
+
+test('wv5085 De straat: een kapotte panden.json breekt de lijst niet, de laatste goede indeling blijft, één logregel zonder inhoud', () => {
+  const o = straatOmgeving();
+  try {
+    const a = o.zet(1, 'gezin');
+    o.begin('{"' + a + '": {"pa');
+    assert.strictEqual(o.pandVan(a), 'thuis'); o.klok.t += 31000; assert.strictEqual(o.pandVan(a), 'thuis');
+    assert.deepStrictEqual(o.fouten, ['ml-panden: panden.json onleesbaar']);
+    o.begin({ [a]: { pand: 'cafe' } }); assert.strictEqual(o.pandVan(a), 'cafe');
+    for (const x of ['[1, 2]', 'null', '{"kapot']) { o.begin(x); assert.strictEqual(o.pandVan(a), 'cafe', x); }
+    o.begin({ [a]: null }); assert.strictEqual(o.pandVan(a), 'thuis');
+  } finally { o.klaar(); }
+});
+
+test('wv5085 De straat: panden-nu.json volgt elke keuze en de tik, zonder restjes; lukt schrijven niet, dan blijft de keuze', async () => {
+  const o = straatOmgeving();
+  try {
+    const a = o.zet(1, 'gezin'), b = o.zet(2, 'reizen'); o.zet(3, 'gezin', 0, 'afgewezen'); o.zet(4, 'gezin', 0, 'samengevoegd'); o.zet(5, 'gezin', 0, 'weg');
+    o.ing._db.prepare("UPDATE ml_herinnering SET bij = ? WHERE status = 'samengevoegd'").run(a);
+    o.ml.pand(a, { pand: 'cafe' });
+    assert.deepStrictEqual(o.kopie(), { [a]: { pand: 'cafe' }, [b]: { pand: 'station' } });
+    const pad = path.join(o.bron, 'panden-nu.json'), ino = fs.statSync(pad).ino;
+    assert.strictEqual(fs.statSync(pad).mode & 0o777, 0o600);
+    await o.ml.tik(); assert.strictEqual(fs.statSync(pad).ino, ino, 'gelijk = niet opnieuw geschreven');
+    const c = o.zet(6, 'familie'); await o.ml.tik(); assert.deepStrictEqual(o.kopie()[c], { pand: 'ouders' }, 'nieuwe herinnering via de tik');
+    assert.deepStrictEqual(fs.readdirSync(o.bron), ['panden-nu.json']);
+    fs.rmSync(o.bron, { recursive: true });
+    assert.strictEqual(o.ml.pand(b, { pand: 'thuis' }).status, 200); await o.ml.tik();
+    assert.strictEqual(o.pandVan(b), 'thuis');
+    assert.deepStrictEqual(o.fouten.filter((x) => /^ml-panden/.test(x)).length, 1, 'één logregel, niet elke minuut');
+    assert.strictEqual(o.ml.info().panden.gekozen, 2); assert.strictEqual(o.ml.info().panden.kopie_fout, 'ENOENT');
+  } finally { o.klaar(); }
+});
+
+test('wv5085 server.js: POST …/pand komt met de toonmodus van dit apparaat bij de module uit', async () => {
+  const s = require('./server-bron.js').plat(), i = s.indexOf('async function appMemorylane('), e = s.indexOf('// ── einde MemoryLane delen ──', i); assert.ok(i > 0 && e > i);
+  const roep = [], nep = { pand: (...x) => { roep.push(x); return { status: 200, body: { ok: true, pand: 'cafe' } }; } };
+  const f = new Function('memorylaneDelen', 'mlHuis', 'memorylanePubliek', 'mlToonAan', 'appTeller', 'appStuur', 'appWeiger', 'logError', s.slice(i, e) + '\nreturn appMemorylane;')(nep, null, null, (id) => id === 'toon', () => true, (res, st, b) => ({ st, b }), (res, st) => ({ st }), () => {});
+  const r = 'POST /app/memorylane/h/h0000000000000001/pand', d = { pand: 'cafe' };
+  assert.deepStrictEqual(await f({}, { _app: {} }, { id: 'x' }, {}, r, d), { st: 200, b: { ok: true, pand: 'cafe' } });
+  await f({}, { _app: {} }, { id: 'toon' }, {}, r, d);
+  assert.deepStrictEqual(roep, [['h0000000000000001', d, { toon: false }], ['h0000000000000001', d, { toon: true }]]);
+  assert.strictEqual((await f({}, { _app: {} }, { id: 'x' }, {}, 'POST /app/memorylane/h/x/pand', d)).st, 404);
+});

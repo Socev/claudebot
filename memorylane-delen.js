@@ -113,6 +113,9 @@ function naamVoorReis(rel, i, tagLijst) {
 }
 
 const PKRINGEN = ['familie', 'shizzle'];   // wv2636: de kringen van memorylane.socev.dev
+// wv5085 (David 24-12-2026, De straat): bij welk pand een herinnering hoort. Davids keuze (kolom pand) wint, dan de beginindeling (panden.json),
+// dan de categorie; al het andere hangt thuis.
+const PANDEN = ['ouders', 'thuis', 'cafe', 'praktijk', 'station'], PAND_CAT = { reizen: 'station', shizzle: 'cafe', gezin: 'thuis', familie: 'ouders' };
 const HID_RE = /^h[0-9a-f]{16}$/, SID_RE = /^s[0-9a-f]{16}$/;
 const MAP = '20_Prive/Herinneringen/MemoryLane';
 const MAX_TEKST = 5000, MAX_TITEL = 120;
@@ -238,7 +241,7 @@ function hoofdpersonenLees(vault, vv) {
  * maak(o) → { lijst, detail, titel, tekst, categorie, stukBesluit, tik, info, kringen, … , _db }.
  * o = { db (intake._db), vault, vv (vault-veilig), dir (/opt/data/herinneringen), marker (patientpoort: beoordeel), geheimen() → [string],
  *       categorieen (herinneringen CATEGORIEEN), onderhoudAan() → bool, nachtgrendel() → bool, nu() → ms, box(tekst), fout(label, e),
- *       reisVandaag?() → 'JJJJ-MM-DD', immich?, video?, eleven?, claude?, verhaal? }
+ *       reisVandaag?() → 'JJJJ-MM-DD', immich?, video?, eleven?, claude?, verhaal?, wereldBron? (map met panden.json; de pod schrijft er panden-nu.json) }
  */
 // wv2636: de bezoekerslijst van memorylane.socev.dev (één vaultpagina, nooit namen of adressen in code). Tabel | Naam | Kring | Mailadressen | … |;
 // kring familie of shizzle; alle mailadressen uit de derde kolom. status uit de frontmatter (alleen 'bevestigd' telt voor de deur).
@@ -271,8 +274,8 @@ function maak(o) {
   // wv2636: kring per herinnering (familie, shizzle). NULL = het voorstel van de code; 0/1 = Davids keuze; kring_cat = de categorie op het moment
   // van die keuze (wordt de herinnering daarna gevoelig met een andere categorie, dan telt de keuze niet meer).
   { const kol = db.prepare('PRAGMA table_info(ml_herinnering)').all().map((r) => r.name);
-    // wv2732: bij = de herinnering waarbij deze is samengevoegd (status 'samengevoegd')
-    for (const k of ['kring_familie INTEGER', 'kring_shizzle INTEGER', 'kring_cat TEXT', 'bij TEXT']) if (kol.indexOf(k.split(' ')[0]) < 0) db.exec('ALTER TABLE ml_herinnering ADD COLUMN ' + k); }
+    // wv2732: bij = de herinnering waarbij deze is samengevoegd (status 'samengevoegd'); wv5085: pand = Davids eigen keuze in De straat (NULL = geen)
+    for (const k of ['kring_familie INTEGER', 'kring_shizzle INTEGER', 'kring_cat TEXT', 'bij TEXT', 'pand TEXT']) if (kol.indexOf(k.split(' ')[0]) < 0) db.exec('ALTER TABLE ml_herinnering ADD COLUMN ' + k); }
   const CAT = o.categorieen || {};
   const DIR = o.dir, WACHT = path.join(DIR, 'ml-wacht');
   for (const d of [DIR, WACHT]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); try { fs.chmodSync(d, 0o700); } catch (e) { /* niet van ons */ } }
@@ -307,6 +310,7 @@ function maak(o) {
     hCat: db.prepare('UPDATE ml_herinnering SET categorie = ?, gevoelig = ?, gewijzigd = ? WHERE hid = ?'),
     hKring: db.prepare('UPDATE ml_herinnering SET kring_familie = ?, kring_shizzle = ?, kring_cat = ?, gewijzigd = ? WHERE hid = ?'),
     hKringWis: db.prepare('UPDATE ml_herinnering SET kring_familie = NULL, kring_shizzle = NULL, kring_cat = NULL, gewijzigd = ? WHERE hid = ?'),
+    hPand: db.prepare('UPDATE ml_herinnering SET pand = ? WHERE hid = ?'),   // wv5085: gewijzigd blijft staan (raakt alleen Davids eigen straat)
     hGewijzigd: db.prepare('UPDATE ml_herinnering SET gewijzigd = ? WHERE hid = ?'),
     // wv2732: samenvoegen en losmaken (alleen vanuit de verwachte status)
     hBij: db.prepare('UPDATE ml_herinnering SET status = ?, bij = ?, gewijzigd = ? WHERE hid = ? AND status = ?'),
@@ -622,6 +626,7 @@ function maak(o) {
       if (V) { try { V.opruim((hid) => { const h = q.h.get(hid); return !!h && !vertellerNiet(h); }); } catch (e) { fout('ml-verteller', e); } }   // wv2366 (review MOET 2)
       if (S) { try { S.opruim((hid) => { const h = q.h.get(hid); return !!h && !vertellerNiet(h); }); } catch (e) { fout('ml-vertelscript', e); } }   // wv2484
       if (S) { try { const a = autoVertel(false); if (a && a.gestart) uit.vertelling = 1; } catch (e) { fout('ml-vertel-auto', e); } }   // wv2522
+      pandenKopie();   // wv5085
       uit.vault = naarVault();
       if (F) { try { const f = await fotoSync(false); if (f && (f.nieuw || f.overgenomen || f.weg || f.deel)) uit.albums = f.nieuw + f.overgenomen; } catch (e) { fout('ml-immich', e); } }
       return uit;
@@ -794,6 +799,59 @@ function maak(o) {
     if (h.soort !== 'reis') return null;
     try { const t = o.vv.lees(path.join(o.vault, h.ref), 'utf8'); return REIZEN.kaartPunt(REIZEN.plekkenVan(t)); } catch (e) { return null; }
   }
+  // ── wv5085: De straat ──
+  // De beginindeling {hid: {pand}} uit panden.json: hooguit elke 30 s kijken, alleen lezen als het bestand veranderde. Ontbreekt hij, dan leeg;
+  // onleesbaar (halverwege geschreven) = de laatste goede blijft gelden. Eén logregel per fout, nooit een hid.
+  let pandBegin = new Map(), pandStempel = null, pandNa = 0, pandKopieFout = null;
+  function beginPanden() {
+    if (!o.wereldBron || nu() < pandNa) return pandBegin;
+    pandNa = nu() + 30000;
+    let stempel = 'weg';
+    try {
+      const pad = path.join(o.wereldBron, 'panden.json'), st = fs.statSync(pad);
+      stempel = st.mtimeMs + '/' + st.size;
+      if (stempel === pandStempel) return pandBegin;
+      const j = JSON.parse(fs.readFileSync(pad, 'utf8'));
+      if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('vorm');
+      pandBegin = new Map(Object.entries(j).filter(([k, v]) => HID_RE.test(k) && v && PANDEN.indexOf(v.pand) >= 0).map(([k, v]) => [k, v.pand]));
+    } catch (e) {
+      if (e.code === 'ENOENT') pandBegin = new Map();
+      else if (stempel !== pandStempel) fout('ml-panden', new Error('panden.json onleesbaar'));   // geen e.message: JSON.parse citeert de inhoud
+    }
+    pandStempel = stempel;
+    return pandBegin;
+  }
+  function pandVan(h) {
+    if (PANDEN.indexOf(h.pand) >= 0) return h.pand;
+    return beginPanden().get(h.hid) || PAND_CAT[catVan(h).categorie] || 'thuis';
+  }
+  // Afgeleide kopie voor de beeldmaker (maak.py): panden-nu.json {hid: {pand}} van alles wat in Davids lijst staat; atomair, alleen als er iets
+  // veranderde. Mislukt het, dan gaat de keuze zelf gewoon door en probeert de volgende tik het weer.
+  function pandenKopie() {
+    if (!o.wereldBron) return;
+    const pad = path.join(o.wereldBron, 'panden-nu.json'), tmp = pad + '.' + rnd(6).toString('hex') + '.tmp';
+    try {
+      const uit = {};
+      for (const h of q.hAlle.all()) if (h.status !== 'afgewezen' && h.status !== 'samengevoegd') uit[h.hid] = { pand: pandVan(h) };
+      const t = JSON.stringify(uit);
+      let oud = null; try { oud = fs.readFileSync(pad, 'utf8'); } catch (e) { /* nog geen */ }
+      if (t !== oud) { fs.writeFileSync(tmp, t, { mode: 0o600, flag: 'wx' }); fs.renameSync(tmp, pad); }
+      pandKopieFout = null;
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch (x) { /* er was niets */ }
+      const c = String(e.code || 'fout'); if (c !== pandKopieFout) fout('ml-panden-nu', e); pandKopieFout = c;
+    }
+  }
+  // David verplaatst een herinnering naar een ander pand; null = zijn keuze weg. Alleen zijn eigen straat; naar buiten verandert er niets.
+  function pand(hid, d, opt) {
+    const h = opt && opt.toon ? null : vind(hid);
+    if (!h || h.status === 'weg') return { status: 404, body: { ok: false, fout: 'onbekend' } };
+    const p = d ? d.pand : undefined;
+    if (p !== null && PANDEN.indexOf(p) < 0) return { status: 400, body: { ok: false, fout: 'onbekend pand' } };
+    q.hPand.run(p, h.hid);
+    pandenKopie();
+    return { status: 200, body: { ok: true, pand: pandVan(q.h.get(h.hid)) } };
+  }
   // opt.toon (wv2306): de toonmodus van dit apparaat staat aan → alleen toonbare herinneringen, ingekort; geen gevoelige categorie in de lijst
   // wv3264 (risico 6 van het Levenskalender-ontwerp): duur van de lijst-aanroep, zichtbaar in /health (memorylane_delen.lijst_ms)
   const lijstDuur = { laatste: null, max: null, n: 0, op: null };
@@ -809,7 +867,7 @@ function maak(o) {
     const alle = q.hAlle.all().filter((h) => h.status !== 'afgewezen' && h.status !== 'samengevoegd' && (!toon || toonbaar(h))).map((h) => {
       if (toon) return toonKort(kort(h));
       const p = paginaLees(h.hid), x = sam(h, p), k = kort(h, p, x), kr = kringVan(h, k.titel);
-      return Object.assign(k, { kring: { familie: !!kr.familie, shizzle: !!kr.shizzle }, punt: puntVan(h), nieuw_op: h.aangemaakt || null, fotodagen: fotodagenVan(h) });
+      return Object.assign(k, { kring: { familie: !!kr.familie, shizzle: !!kr.shizzle }, punt: puntVan(h), nieuw_op: h.aangemaakt || null, fotodagen: fotodagenVan(h), pand: pandVan(h) });
     });
     alle.sort((a, b) => (a.datum < b.datum ? 1 : a.datum > b.datum ? -1 : a.hid < b.hid ? -1 : 1));
     if (toon) {
@@ -1476,9 +1534,10 @@ function maak(o) {
     const ks = Object.fromEntries(db.prepare('SELECT uitkomst, count(*) n FROM ml_koppel GROUP BY uitkomst').all().map((r) => [r.uitkomst, r.n]));
     return { lijst_ms: Object.assign({}, lijstDuur), herinneringen: q.hAlle.all().length, samengevoegd: q.hAlle.all().filter((h) => h.status === 'samengevoegd').length, koppel: ks, stukken: st, immich: F ? F.info() : null, video: VID ? VID.info() : null, verteller: V ? V.info() : null, vertelscript: S ? S.info() : null,
       vertel_auto: S ? { uit: fs.existsSync(AUTO_UIT), laatst: autoLaatst } : null,
+      panden: { gekozen: q.hAlle.all().filter((h) => h.pand).length, begin: beginPanden().size, kopie_fout: pandKopieFout },   // wv5085
       laatst };
   }
-  return { lijst, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, omslagen, inAlbum, albumMaken, reisKoppeling, fotoReizen,
+  return { lijst, pand, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, omslagen, inAlbum, albumMaken, reisKoppeling, fotoReizen,
     vertellerMaken, vertellerDeel, vertellerWeg, _V: V,
     vertelVerhaalMaken, vertelVerhaalDeel, vertelVerhaalWeg, _S: S, autoVertel,
     fotoSync, koppel, losmaken, hoofdpersonen, kring, kringVoorstelTerug, kringen, publiekLijst, magKring, tekstRaak: (l) => (l.some((t) => geheimRaak(t)) ? 'geheim' : markerRaak(l) ? 'marker' : null), _db: db, _F: F };
