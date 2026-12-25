@@ -72,6 +72,7 @@ const gmailOpdracht = (function () {
         kringBron: function (d) { return mailman && typeof mailman.kringBron === 'function' ? mailman.kringBron(d) : null; },
         conceptNa: gmailOpdrachtConceptNa,
         conceptUit: gmailConceptUit,
+        conceptWeg: function (pv, draad) { return S.gmailSpoor && S.gmailSpoor.conceptWeg ? S.gmailSpoor.conceptWeg.isWeg(pv, draad) : false; },   // wv5087 (server-delen/gmail-spoor.js), geladen na dit deel
         concept: function () { return S.gmailConcept || null; },   // wv5083: Zoek en maak concept met een open vraag (gmail-concept.js), geladen na dit deel
         bestanden: function (job) { const m = appBewaardVan(job); return m && Array.isArray(m.bestanden) ? m.bestanden.filter(function (b) { return b && !b.van && Number.isInteger(b.n); }) : []; },   // wv4967: wat de klus in Werkbestanden zette
         versVoorstel: function (r, v) { return mailVoorwerk && mailVoorwerk.voorstel ? mailVoorwerk.voorstel.vers(r.postvak, r.thread_id, v) : Promise.resolve({ ok: false, fout: 'het voorstel is niet te controleren' }); },   // wv4963: een voorstel dat moest wachten

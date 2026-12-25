@@ -581,7 +581,8 @@ function maak(o) {
    */
   function balkVan(r) {
     if (r.bron !== 'knop' || (r.status !== 'klaar' && r.status !== 'concept') || !(nu() - Date.parse(r.klaar) < AF_MS)) return null;
-    const c = json(r.af); let l = [];
+    let c = json(r.af), l = [];
+    if (c && typeof io.conceptWeg === 'function') try { if (io.conceptWeg(c.postvak || r.postvak, c.draad)) c = null; } catch (e) { fout('gmail-opdracht', e); }   // wv5087: met Terugdraaien weggehaald
     if (typeof io.bestanden === 'function') try { l = io.bestanden(r.job_id) || []; } catch (e) { fout('gmail-opdracht', e); }
     const b = l.length ? { id: r.job_id + '/' + l[0].n, naam: kort(l[0].naam, 120) } : null;
     if (c) {
@@ -697,13 +698,21 @@ function maak(o) {
     }
     for (const r of d.prepare("SELECT * FROM opdracht WHERE postvak = ? AND soort = 'vraag' AND thread_id = ? ORDER BY gezien DESC, id DESC LIMIT 5").all(postvak, String(draad))) uit.push(r);
     for (const r of d.prepare("SELECT * FROM opdracht WHERE postvak = ? AND soort = 'voorstel' AND thread_id = ? ORDER BY gezien DESC, id DESC LIMIT 3").all(postvak, String(draad))) uit.push(r);
-    return uit.map(function (r) {
+    return uit.filter(function (r) { return !(r.status === 'opgegeven' && r.reden === 'teruggedraaid'); }).map(function (r) {
       const o = knopUit(r);
       o.bron = r.bron === 'knop' ? 'knop' : 'label';
       const bk = balkVan(r); if (bk) o.balk = bk;
       if (r.status === 'klaar' || r.status === 'concept' || r.status === 'mislukt') { const u = r.uitkomst || uitkomstVan(r.job_id); if (u) { o.uitkomst = u; if (r.soort === 'vraag') { const a = VAK.schoon(u); if (a) { o.antwoord = a.tekst; o.kort = a.kort; } } } }
       return o;
     });
+  }
+  /*
+   * wv5087 — David haalde het concept in dit gesprek weg met Terugdraaien (concept-weg.js), of zette het terug. Een opdracht die op dat concept eindigde telt dan niet meer als gedaan: de knop kan
+   * weer, en Socev deed laat hem doorgestreept zien. Een uitgezochte vraag blijft beantwoord; alleen het concept erbij is weg.
+   */
+  function conceptTerug(postvak, draad, weg) {
+    return Number(weg ? open().prepare("UPDATE opdracht SET status = 'opgegeven', reden = 'teruggedraaid', keer = 0 WHERE postvak = ? AND thread_id = ? AND status = 'concept'").run(String(postvak), String(draad)).changes
+      : open().prepare("UPDATE opdracht SET status = 'concept', reden = 'klaar' WHERE id = (SELECT id FROM opdracht WHERE postvak = ? AND thread_id = ? AND status = 'opgegeven' AND reden = 'teruggedraaid' ORDER BY klaar DESC, id DESC LIMIT 1)").run(String(postvak), String(draad)).changes) || 0;
   }
   // Voor MailMan (CONCEPT_KLAAR): concepten die Socev op een label in een draad zette, op het binnengekomen bericht. → [{ gmail_id, draad, tijd }]
   function conceptKlaar() {
@@ -770,7 +779,7 @@ function maak(o) {
     for (const r of d.prepare("SELECT voorstel FROM opdracht WHERE postvak = ? AND soort = 'voorstel' AND status NOT IN ('mislukt', 'opgegeven')").all(String(postvak))) { const x = json(r.voorstel); if (x && x.id) v.add(x.id); }
     return { bezig: bezig, voorstel: v, vraagt: vraagt };
   }
-  return { voorstelRij, gedrukt, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
+  return { voorstelRij, conceptTerug, gedrukt, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
 }
 
 module.exports = { maak, VOORSTEL_SOORT, magTekenen, POSTVAKKEN, soortenVan, doelen, opdrachtTekst, kringKandidaat, kringLijst, KRING_DAG, SOORTEN, KNOP_SOORTEN, KNOP_DAG_MAX, QUERY, STATUS, TIK_MAX, DAG_MAX, POGINGEN, WEG_POGINGEN, OPNIEUW_MS, KEER_MAX };

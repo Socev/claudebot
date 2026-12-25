@@ -2,7 +2,7 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
@@ -198,9 +198,11 @@ const gmailDeed = (function () {
       boekhouder: function () { return gmailBoekhouder ? gmailBoekhouder.adres() : null; },
       ochtend: function () { return new Set(ochtend().map(function (r) { return r.status === 'klaar' && r.concept_id; }).filter(Boolean)); },
       naarStand: function (d) { return mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand(d) : null; },
-      conceptNog: function (pv, draad, na) { return gmailLijst ? gmailLijst.conceptNog(pv, draad, na) : null; } });
+      conceptNog: function (pv, draad, na) { return gmailLijst ? gmailLijst.conceptNog(pv, draad, na) : null; },
+      conceptStand: function (pv, draad) { return gmailSpoor && gmailSpoor.conceptWeg ? gmailSpoor.conceptWeg.stand(pv, draad) : null; } });   // wv5087: kan het concept weg, of terug (concept-weg.js)
   } catch (e) { logError('gmail-deed', e); return null; }
 })();
+if (gmailSpoor) gmailSpoor.metDeed(gmailDeed);   // wv5087: het label Socev volgt dezelfde bron
 // ── wv5075 (plan § 8): een dag met gebruik maar zonder lint in Gmail geeft één rij in de box van de machinekamer, nooit een melding aan David (gmail-lintwacht.js).
 const gmailLintwacht = (function () {
   try { return fs.existsSync(path.join(__dirname, 'gmail-lintwacht.js')) ? require(path.join(__dirname, 'gmail-lintwacht.js')).maak({ dir: GMAIL_EXT_DIR, box: ovisBoxRij, fout: logError }) : null; }
@@ -249,6 +251,7 @@ const gmailExt = (function () {
         vak: gmailVak,
         abonnement: gmailAbonnement,
         concept: gmailConcept || null,
+        conceptWeg: gmailSpoor && gmailSpoor.conceptWeg || null,
         knop: function (x) { return gmailOpdracht.knop(x); },
         stand: function (draad, pv) { return gmailOpdracht.stand(draad, pv); },
         voorstel: mailVoorwerk && mailVoorwerk.voorstel || null,
@@ -282,7 +285,7 @@ function appGmailBeheer(req, res, a, s, route, d) {
   try { u = gmailExt.beheer(soort, d, soort === 'koppel' ? appVersOk(a, s) : false); } catch (e) { logError('gmail-ext', e); return appWeiger(res, 500, 'fout op de pod', 'gmail-beheer uitzondering'); }
   return gmailExtStuur(res, u);
 }
-function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}, gmailPost ? { post: gmailPost.health() } : {}, gmailConcept ? { concept: { aan: gmailConcept.aan() } } : {}, gmailWacht ? { wacht: gmailWacht.health() } : {}) : { aan: false }; }
+function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}, gmailPost ? { post: gmailPost.health() } : {}, gmailConcept ? { concept: { aan: gmailConcept.aan() } } : {}, gmailWacht ? { wacht: gmailWacht.health() } : {}, gmailSpoor ? gmailSpoor.info() : {}) : { aan: false }; }
 function gmailExtBijgewerkt() { try { return gmailExt ? gmailExt.bijgewerkt() : null; } catch (e) { logError('gmail-ext', e); return null; } }   // wv5050: voor de controle op de kaart (vj-controle.js)
 // ── einde wv4900 ──
 // wv4944: ging deze factuur al uit Doktersmaten naar Exact? Alleen lezen, voor het factuurdetail; een fout = niets tonen.

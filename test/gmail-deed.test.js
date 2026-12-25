@@ -29,7 +29,7 @@ function opzet(o) {
     label: function (n, label, x) { return zet(m, 'label_staat', Object.assign({ postvak: 'gmail:david', gmail_id: G(n), thread_id: G(n), label, bron: 'mailman', gezet: '2026-12-24T08:00:00.000Z' }, x)); },
     zet: function (naam, tabel, r) { return zet(dbs[naam], tabel, r); },
     d: D.maak({ nu: function () { return s.t; }, fout: function (a, e) { s.fouten.push(e.message); }, db: function (naam) { if (s.stuk === naam) throw new Error(naam + ' stuk'); return dbs[naam]; },
-      register: function () { return o.reg; }, ochtend: function () { return new Set(o.ochtend); }, naarStand: function (x) { return { terug: o.terug[x.draad] || {} }; }, conceptNog: function () { return o.nog; } }) };
+      register: function () { return o.reg; }, ochtend: function () { return new Set(o.ochtend); }, naarStand: function (x) { return { terug: o.terug[x.draad] || {} }; }, conceptNog: function () { return o.nog; }, conceptStand: function (pv, draad) { return (o.cstand || {})[pv + ' ' + draad] || null; } }) };
   return h;
 }
 const plat = function (l) { return l.map(function (r) { return r.wat + (r.n ? ' x' + r.n : '') + (r.vanzelf ? ' ~' : '') + (r.weg ? ' [' + r.weg + ']' : '') + (r.terug ? ' <' : ''); }); };
@@ -148,4 +148,32 @@ test('middernacht in Nederland, ook rond de klokwissel', function () {
   const s = function (iso, terug) { return new Date(D.dagStart(Date.parse(iso), terug)).toISOString(); };
   assert.deepEqual([s('2026-12-24T14:00:00Z', 0), s('2026-12-23T23:30:00Z', 0), s('2026-12-24T14:00:00Z', 1)], ['2026-12-23T23:00:00.000Z', '2026-12-23T23:00:00.000Z', '2026-12-22T23:00:00.000Z']);
   assert.deepEqual([s('2027-03-28T12:00:00Z', 0), s('2027-03-29T12:00:00Z', 0), s('2027-03-29T12:00:00Z', 1), s('2026-10-26T12:00:00Z', 1)], ['2027-03-27T23:00:00.000Z', '2027-03-28T22:00:00.000Z', '2027-03-27T23:00:00.000Z', '2026-10-24T22:00:00.000Z']);
+});
+
+test('wv5087: concept van Socev: Terugdraaien bij het nieuwste, daarna doorgestreept met Terugzetten; oudere versies zeggen dat ze vervangen zijn', function () {
+  const reg = [{ thread_id: G(1), concept_id: 'r-1', aangemaakt: '2026-12-24T09:00:00.000Z', aan: 'a@voorbeeld.example', onderwerp: 'X' }, { thread_id: G(1), concept_id: 'r-1', aangemaakt: '2026-12-24T10:00:00.000Z', aan: 'a@voorbeeld.example', onderwerp: 'X', bron: 'vervang' }];
+  const cstand = { ['prive ' + G(1)]: { concept: 'r-1', gemaakt: '2026-12-24T10:00:00.100Z', kan: 'r-1' } }, h = opzet({ reg, cstand });
+  let l = h.d.toon('prive', G(1)).mail; assert.deepStrictEqual(plat(l), ['Concept vervangen <', 'Concept klaargezet']); assert.deepStrictEqual(l[0].terug, { soort: 'concept', id: 'r-1' }); assert.strictEqual(l[1].vast, 'vervangen');
+  cstand['prive ' + G(1)] = { concept: 'r-1', gemaakt: '2026-12-24T10:00:00.100Z', weg: '2026-12-24T13:00:00.000Z', her: 'r-1' };
+  l = h.d.toon('prive', G(1)).mail; assert.deepStrictEqual(plat(l)[0], 'Concept vervangen [teruggedraaid]'); assert.deepStrictEqual(l[0].her, { soort: 'concept', id: 'r-1' }); assert.match(l[0].uitleg, /morgen 14:00/); assert.strictEqual(h.d.toon('prive', G(1)).n, 1);
+  reg.push({ thread_id: G(1), concept_id: 'r-2', aangemaakt: '2026-12-24T13:30:00.000Z', aan: 'a@voorbeeld.example', onderwerp: 'X', bron: 'terugzet' }); cstand['prive ' + G(1)] = { concept: 'r-2', gemaakt: '2026-12-24T13:30:00.000Z', kan: 'r-2' };
+  assert.deepStrictEqual(plat(h.d.toon('prive', G(1)).mail), ['Concept teruggezet <', 'Concept vervangen [teruggedraaid]', 'Concept klaargezet']);
+  cstand['prive ' + G(1)] = { concept: 'r-2', gemaakt: '2026-12-24T13:30:00.000Z', niet: 'Er is iets veranderd.' }; l = h.d.toon('prive', G(1)).mail; assert.strictEqual(l[0].uitleg, 'Er is iets veranderd.'); assert.ok(!l[0].terug);
+  assert.deepStrictEqual(h.s.fouten, []);
+});
+test('wv5087: een teruggedraaide opdracht blijft doorgestreept staan, en een concept uit een vraag aan een ander telt mee in dat postvak', function () {
+  const cstand = {}, h = opzet({ cstand }), af = JSON.stringify({ draad: G(9), postvak: 'prive', aan: 'b@voorbeeld.example' });
+  h.zet('opdracht', 'opdracht', { soort: 'antwoord', thread_id: G(1), gmail_id: G(1), status: 'opgegeven', reden: 'teruggedraaid', gezien: '2026-12-24T09:00:00.000Z', gestart: '2026-12-24T09:00:00.000Z', klaar: '2026-12-24T09:01:00.000Z', bron: 'knop' });
+  h.zet('opdracht', 'opdracht', { soort: 'vraag', thread_id: G(2), gmail_id: G(2), postvak: 'doktersmaten', status: 'klaar', vraag: 'Stuur dit naar B', gezien: '2026-12-24T09:00:00.000Z', gestart: '2026-12-24T09:00:00.000Z', klaar: '2026-12-24T09:05:00.000Z', bron: 'knop', af });
+  assert.deepStrictEqual(plat(h.d.toon('prive', G(1)).mail), ['Concept klaargezet [teruggedraaid]']);
+  cstand['prive ' + G(9)] = { gemaakt: '2026-12-24T09:04:00.000Z', kan: 'r-9' };
+  const l = h.d.toon('doktersmaten', G(2)).mail; assert.deepStrictEqual(plat(l), ['Vraag beantwoord, concept klaargezet <']); assert.deepStrictEqual(l[0].terug, { soort: 'concept', id: 'r-9', postvak: 'prive' });
+});
+test('wv5087: spoor voor het label Socev: concept, Brain, Facturen en Exact; niet alleen een label, niet wat terug is, en nooit gokken bij een stuk logboek', function () {
+  const h = opzet({ reg: [{ thread_id: G(5), concept_id: 'r-5', aangemaakt: '2026-12-24T09:00:00.000Z', aan: 'a@voorbeeld.example' }] });
+  h.besluit(1); h.label(1, 'OVERIG'); h.besluit(2); h.label(2, 'INTAKE'); h.besluit(3); h.label(3, 'INTAKE');
+  h.zet('intake', 'stuk', { stuk_id: 'stk_2', bron: 'gmail:david', bron_id: G(2) }); h.zet('intake', 'live_stuk', { stuk_id: 'stk_2', staat: 'klaar' }); h.zet('intake', 'uitvoering', { stuk_id: 'stk_2', lens: 'kennis', doel: 'TG' });
+  const sinds = '2026-12-23T00:00:00.000Z';
+  assert.deepStrictEqual(h.d.spoor('prive', { sinds }).map(function (x) { return x.draad; }).sort(), [G(2), G(5)]); assert.strictEqual(h.d.spoor('prive', { sinds }).find(function (x) { return x.draad === G(2); }).gid, G(2));
+  assert.strictEqual(h.d.spoor('prive', { draad: G(5) }).length, 1); h.s.stuk = 'intake'; assert.throws(function () { h.d.spoor('prive', { draad: G(2) }); }, /niet te lezen/);
 });

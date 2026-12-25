@@ -177,6 +177,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'labels in Gmail zoals Socev ze zette', bron: 'server-delen/gmail-labels.js rolPrimair' },
   { id: 'gmail-wacht', klokken: ['server-delen/gmail-extensie.js:gmailWachtTik'], naam: 'Wacht op jou in Gmail (gesprekken in de inbox lezen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min, 06–23; hooguit 80 gesprekken per dag',
     model: 'claude-sonnet-5-6', hartslag: [], uitkomst: 'de lijst Wacht op jou boven de inbox in Gmail', bron: 'server-delen/gmail-extensie.js gmailWachtTik' },
+  { id: 'gmail-spoor', klokken: ['server-delen/gmail-spoor.js:gmailSpoorTik'], naam: 'Label Socev in Gmail, en kopieën van weggehaalde concepten opruimen', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; doet niets zolang de registerrij uit staat',
+    model: 'geen', hartslag: [], uitkomst: 'het grijze label Socev op een mail waar Socev iets mee deed', bron: 'server-delen/gmail-spoor.js gmailSpoorTik' },
   { id: 'gmail-lintwacht', klokken: ['server-delen/gmail-extensie.js:gmailLintwachtTik'], naam: 'Staat het Socev-lint nog in Gmail', soort: 'wachter', trigger: 'pod-tijdklok', rooster: 'elke 10 min; oordeel over de vorige dag vanaf 06:00',
     model: 'geen', hartslag: [], uitkomst: 'box-rij #gmail-lint, alleen als het lint een dag niet stond', bron: 'server-delen/gmail-extensie.js gmailLintwachtTik' },
   { id: 'gmail-ronde', klokken: ['server-delen/gmail-extensie.js:gmailRondeTik', 'server-delen/gmail-extensie.js:gmailRondeStuurTik'], naam: 'Doktersmaten-ronde (facturen voor Exact klaarzetten)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; versturen elke minuut (ook het getekende stuk uit Gmail, staat uit)',

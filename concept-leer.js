@@ -240,6 +240,7 @@ function maak(io) {
     // wv4965: bericht-id en bijlagenamen van het eigen concept; bijlagen van de nieuwe versie; auto = zonder kaart
     const kolom = function (tabel, naam, soort) { if (!db.prepare('PRAGMA table_info(' + tabel + ')').all().some(function (k) { return k.name === naam; })) db.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + naam + ' ' + soort); };
     kolom('concept', 'bericht_id', 'TEXT'); kolom('concept', 'bijlage_namen', 'TEXT');
+    kolom('concept', 'postvak', "TEXT NOT NULL DEFAULT 'prive'");   // wv5087: ook de concepten in Doktersmaten, alleen om ze op Davids druk weg te kunnen halen (concept-weg.js); leren en vervangen blijft privé
     kolom('vervang', 'bijlagen', 'TEXT'); kolom('vervang', 'auto', 'INTEGER NOT NULL DEFAULT 0'); kolom('vervang', 'oud_bericht', 'TEXT');
     return db;
   }
@@ -257,8 +258,8 @@ function maak(io) {
     const t = new Date(nu()).toISOString();
     const namen = Array.isArray(d.bijlage_namen) ? d.bijlage_namen.slice(0, BIJL_MAX).map(function (x) { return String(x).slice(0, 120); }) : [];
     const bid = /^[0-9a-f]{12,24}$/.test(String(d.bericht_id || '')) ? String(d.bericht_id) : null;
-    open().prepare(`INSERT OR REPLACE INTO concept (concept_id, draad, aangemaakt, aan, cc, onderwerp, tekst, bron, bijlagen, bijlage_namen, bericht_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, draad, t, str(d.aan, 500), str(d.cc, 1000), str(d.onderwerp, 300), tekst, /^[a-z-]{2,30}$/.test(String(d.bron || '')) ? d.bron : 'chat', Math.max(namen.length, Math.max(0, Math.min(10, Number(d.bijlagen) | 0))), JSON.stringify(namen), bid);
+    open().prepare(`INSERT OR REPLACE INTO concept (concept_id, draad, aangemaakt, aan, cc, onderwerp, tekst, bron, bijlagen, bijlage_namen, bericht_id, postvak) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, draad, t, str(d.aan, 500), str(d.cc, 1000), str(d.onderwerp, 300), tekst, /^[a-z-]{2,30}$/.test(String(d.bron || '')) ? d.bron : 'chat', Math.max(namen.length, Math.max(0, Math.min(10, Number(d.bijlagen) | 0))), JSON.stringify(namen), bid, d.postvak === 'doktersmaten' ? 'doktersmaten' : 'prive');
     return { ok: true, bewaard_tot: new Date(nu() + BEWAAR_MS).toISOString().slice(0, 10) };
   }
   // wv4965: direct na het registreren het bericht-id van dit concept vastleggen. Alleen als er precies één concept in de draad staat dat in alles
@@ -266,7 +267,7 @@ function maak(io) {
   // gewoon om de kaart. Hooguit 10 minuten na het bewaren: daarna kan "gelijk" ook een teruggedraaide bewerking zijn.
   async function merk(id) {
     const r = open().prepare('SELECT * FROM concept WHERE concept_id = ?').get(String(id || ''));
-    if (!r || r.bericht_id || nu() - Date.parse(r.aangemaakt) > MERK_MS) return false;
+    if (!r || r.bericht_id || r.postvak !== 'prive' || nu() - Date.parse(r.aangemaakt) > MERK_MS) return false;
     let g = null;
     try { g = await io.gesprek(r.draad); } catch (e) { g = null; }
     const c = eigenConcept(g, r);
@@ -324,7 +325,7 @@ function maak(io) {
     try {
       opruim();
       const t = nu();
-      const rijen = open().prepare('SELECT * FROM concept WHERE uitkomst IS NULL AND aangemaakt <= ? AND (gekeken IS NULL OR gekeken <= ?) ORDER BY aangemaakt LIMIT ?')
+      const rijen = open().prepare("SELECT * FROM concept WHERE uitkomst IS NULL AND postvak = 'prive' AND aangemaakt <= ? AND (gekeken IS NULL OR gekeken <= ?) ORDER BY aangemaakt LIMIT ?")
         .all(new Date(t - MIN_LEEFTIJD_MS).toISOString(), new Date(t - OPNIEUW_MS).toISOString(), RONDE_MAX);
       for (const r of rijen) {
         tel.gekeken++;
@@ -452,7 +453,7 @@ function maak(io) {
   async function vervangKan(draad) {
     if (!/^[0-9a-f]{12,24}$/.test(String(draad || ''))) return { kan: false, reden: 'geen_draad' };
     if (!vervangAan()) return { kan: false, reden: 'uit' };
-    const r = open().prepare("SELECT * FROM concept WHERE draad = ? AND aangemaakt >= ? AND vervangen_door IS NULL ORDER BY aangemaakt DESC LIMIT 1")
+    const r = open().prepare("SELECT * FROM concept WHERE draad = ? AND postvak = 'prive' AND aangemaakt >= ? AND vervangen_door IS NULL ORDER BY aangemaakt DESC LIMIT 1")
       .get(String(draad), new Date(nu() - BEWAAR_MS).toISOString());
     if (!r) return { kan: false, reden: 'geen_eigen' };
     let g = null;
@@ -596,6 +597,13 @@ function maak(io) {
     } catch (e) { fout('concept-leer-register', e); }
     return klaar(j.thread_id === v.draad ? 'vervangen' : 'vervangen_los', null, j.concept_id);
   }
+  // wv5087 (concept-weg.js): het nieuwste concept dat Socev in dit gesprek zette (of precies dit concept), zolang de tekst op de pod staat; null = niet van ons, of te oud
+  function eigen(postvak, w) {
+    const f = w.id ? ['concept_id = ?', String(w.id)] : ['draad = ?', String(w.draad)];
+    return open().prepare('SELECT * FROM concept WHERE postvak = ? AND ' + f[0] + ' AND aangemaakt >= ? AND vervangen_door IS NULL ORDER BY aangemaakt DESC LIMIT 1').get(String(postvak), f[1], new Date(nu() - BEWAAR_MS).toISOString()) || null;
+  }
+  // David haalde het concept weg met Terugdraaien: dat is geen stijlles, dus geen vergelijking meer
+  function weggehaald(id) { const r = open().prepare("SELECT * FROM concept WHERE concept_id = ? AND uitkomst IS NULL").get(String(id)); if (r) uitkomstZet(r, { uitkomst: 'niet_verstuurd', reden: 'teruggedraaid' }); }
   function vervangStand(draad) {
     const r = open().prepare('SELECT status, fout, gezet, klaar_op FROM vervang WHERE draad = ? ORDER BY gezet DESC LIMIT 1').get(String(draad || ''));
     return r ? { status: r.status, fout: r.fout || '', gezet: r.gezet, klaar_op: r.klaar_op || '' } : { status: 'geen' };
@@ -604,13 +612,13 @@ function maak(io) {
   function health() {
     try {
       const d = open(), per = {};
-      d.prepare('SELECT coalesce(uitkomst, \'open\') u, count(*) n FROM concept GROUP BY 1').all().forEach(function (r) { per[r.u] = r.n; });
+      d.prepare("SELECT coalesce(uitkomst, 'open') u, count(*) n FROM concept WHERE postvak = 'prive' GROUP BY 1").all().forEach(function (r) { per[r.u] = r.n; });
       const vv = {}; d.prepare('SELECT status, count(*) n FROM vervang GROUP BY 1').all().forEach(function (r) { vv[r.status] = r.n; });
       return { bewaard: Object.values(per).reduce(function (a, b) { return a + b; }, 0), per_uitkomst: per, kaarten: d.prepare('SELECT count(*) n FROM kaart').get().n,
         patronen_klaar: patronen().length, vervang_aan: vervangAan(), vervang_ruim: ['bijlagen', 'zonder-vraag'].filter(ruim), vervang: vv };
     } catch (e) { return { fout: true }; }
   }
-  return { bewaar, merk, ronde, opruim, patronen, kaart, kaartGezet, knop, vervangKan, vervangKaart, vervangKnop, vervangVoer, vervangStand, health, _db: open };
+  return { bewaar, merk, eigen, weggehaald, ronde, opruim, patronen, kaart, kaartGezet, knop, vervangKan, vervangKaart, vervangKnop, vervangVoer, vervangStand, health, _db: open };
 }
 
 module.exports = { maak, bijlagenLees, adressen, vergelijk, wijzigingen, schoon, zonderCitaat, zonderHandtekening, opbouw, gelijkenis, voorstelRegel, regelErin, regelEruit,

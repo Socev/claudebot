@@ -14,8 +14,12 @@
  * De grenzen (400 regels per dag, 400 mails per regel, 200 regels per gesprek) liggen ver boven wat er op een dag binnenkomt (± 60 mails); komt hij er toch overheen, dan zegt meer hoeveel er ontbreken.
  * n = precies het aantal regels dat nog geldt. Is een logboek niet te lezen, dan staat dat in mist: nooit een stille lege lijst.
  *
+ * wv5087 (stap 6): een concept van Socev kan weg zolang David het niet aanraakte (terug: { soort: 'concept', id }) en een dag lang terug (her); dat weet concept-weg.js. spoor() geeft de mails waar het
+ * label Socev op hoort (gmail-socevlabel.js): concept, in Brain, in Facturen, naar Exact of de boekhouder; niet een mail met alleen een label.
+ *
  * io = { nu, fout(soort, e), db(naam) → DatabaseSync of null (mailman | ronde | opdracht | intake | facturen), register() → regels van het conceptregister, ochtend() → Set concept-id's die het
- *   voorwerk van de ochtend zelf maakte, boekhouder() → het vaste adres of null (wv5078), naarStand({ draad, postvak }) → { terug: { brain, facturen } }, conceptNog(pv, draad, na) → true | false | null (null = niet bekend) }
+ *   voorwerk van de ochtend zelf maakte, boekhouder() → het vaste adres of null (wv5078), naarStand({ draad, postvak }) → { terug: { brain, facturen } }, conceptNog(pv, draad, na) → true | false | null (null = niet bekend),
+ *   conceptStand(pv, draad) → concept-weg.js stand, of null (staat uit, of niet van Socev) }
  */
 const PV = { prive: 'gmail:david', doktersmaten: 'gmail:groenhouten' }, ID_RE = /^[0-9a-f]{12,24}$/;
 const VANDAAG_MAX = 400, MAIL_MAX = 200, LEDEN_MAX = 400, EXACT_TERUG_MS = 10 * 60000;
@@ -26,6 +30,7 @@ const UIT = {
   inbox: 'Hij staat in Alle berichten; in Gmail zet je hem terug in je inbox.',
   concept: 'Weghalen doe je nog zelf: open het concept in Gmail en gooi het weg.',
   conceptWeg: 'Het concept staat er niet meer: verstuurd of weggegooid.',
+  conceptKan: 'Kan weg zolang jij er niets aan veranderde; daarna een dag lang terug te zetten.',
   exact: 'Het stuk ligt bij Exact; weghalen kan alleen daar.',
   verstuurd: 'De mail is verstuurd; dat is niet terug te halen.'
 };
@@ -63,14 +68,14 @@ function maak(io) {
     if (s.staat === 'twijfel' || s.staat === 'vastgehouden') return { uitleg: 'Wacht in Intake op jouw keuze.', link };
     if (u.lens === 'geen') return { uitleg: 'Socev bewaarde hem niet in Brain; in Intake geef je hem alsnog een plek.', link };
     if (u.lens !== 'kennis') return { uitleg: s.staat === 'klaar' ? 'Verwerkt in Intake.' : 'Ligt in Intake.', link };
-    return { uitleg: 'Staat in Brain' + (u.doel ? ' bij ' + (PLEK[u.doel] || u.doel) : '') + '. Niet bewaren kan in Intake.', link };
+    return { spoor: true, uitleg: 'Staat in Brain' + (u.doel ? ' bij ' + (PLEK[u.doel] || u.doel) : '') + '. Niet bewaren kan in Intake.', link };
   }
   const FAC_BRON = { prive: ['verzamelpostvak', 'intake:gmail:david'], doktersmaten: ['intake:gmail:groenhouten'] };
   function inFacturen(pv, gid) {
     const f = db('facturen').prepare(`SELECT f.id, f.status FROM factuur f JOIN bericht b ON b.id = f.bericht JOIN bron r ON r.id = b.bron WHERE b.message_id = ? AND r.naam IN (${FAC_BRON[pv].map(function () { return '?'; }).join(',')}) ORDER BY f.id`).all(gid, ...FAC_BRON[pv]);
     if (!f.length) return { uitleg: 'Nog niet ingelezen. Hoort hij er niet, zet hem straks in Facturen op Geen factuur.', link: { tekst: 'Open Facturen', factuur: '' } };
     if (f.every(function (x) { return x.status === 'geen_factuur'; })) return { weg: 'geen factuur', link: null };
-    return { uitleg: 'Staat in Facturen. Klopt dat niet, zet hem daar op Geen factuur.', link: { tekst: 'Open Facturen', factuur: f.find(function (x) { return x.status !== 'geen_factuur'; }).id } };
+    return { spoor: true, uitleg: 'Staat in Facturen. Klopt dat niet, zet hem daar op Geen factuur.', link: { tekst: 'Open Facturen', factuur: f.find(function (x) { return x.status !== 'geen_factuur'; }).id } };
   }
 
   // ── MailMan ──
@@ -133,7 +138,7 @@ function maak(io) {
       for (const r of bij('besluit x', filter(w, 'x.thread_id', 'x.' + kol), 'x.gmail_id, x.thread_id, x.' + kol + ' tijd')) if (r.tijd) uit.push(basis(r, { t: r.tijd, wat, groep: kol, uitleg }));
     for (const r of bij('ecobank_mail x', filter(w, 'b.thread_id', 'x.archief_tijd'), 'x.*')) if (r.archief_tijd) uit.push(basis(r, { t: r.archief_tijd, wat: 'Ecobank-melding uit je inbox', groep: 'ecobank', uitleg: UIT.inbox }));
     for (const r of bij('vanzelf_weg x', filter(w, 'x.thread_id', 'x.weg_tijd'), 'x.*')) if (r.weg_tijd) uit.push(basis(r, { t: r.weg_tijd, wat: 'Nieuwsbrief uit je inbox', groep: r.terug_tijd ? null : 'vanzelf', weg: r.terug_tijd ? 'teruggezet' : null, uitleg: UIT.inbox }));
-    for (const r of bij('verkoop x', filter(w, 'x.thread_id', 'x.verstuurd_tijd'), 'x.gmail_id, x.thread_id, x.verstuurd_tijd')) if (r.verstuurd_tijd) uit.push(basis(r, { t: r.verstuurd_tijd, wat: 'Naar Exact, verkoop', vast: 'staat in Exact', uitleg: UIT.exact }));
+    for (const r of bij('verkoop x', filter(w, 'x.thread_id', 'x.verstuurd_tijd'), 'x.gmail_id, x.thread_id, x.verstuurd_tijd')) if (r.verstuurd_tijd) uit.push(basis(r, { t: r.verstuurd_tijd, wat: 'Naar Exact, verkoop', spoor: true, vast: 'staat in Exact', uitleg: UIT.exact }));
     return uit;
   }
 
@@ -147,7 +152,7 @@ function maak(io) {
       const e = basis(r, { wat: 'Naar Exact, ' + r.doel + (STAND[r.hand] ? ', ' + STAND[r.hand][r.doel === 'verkoop' ? 1 : 0] : '') });
       if (r.status === 'wacht') Object.assign(e, { terug: { soort: 'exact', id: r.gmail_id }, uitleg: 'Gaat om ' + klok(r.stuur_na) + ' weg.' });
       else if (r.status === 'bezig') e.uitleg = 'Gaat nu weg.';
-      else if (r.status === 'verstuurd') Object.assign(e, { vast: 'staat in Exact', uitleg: UIT.exact });
+      else if (r.status === 'verstuurd') Object.assign(e, { spoor: true, vast: 'staat in Exact', uitleg: UIT.exact });
       else if (r.status === 'al_doorgestuurd') Object.assign(e, { vast: 'was er al', uitleg: 'Deze factuur was al doorgestuurd; Socev stuurde hem niet nog eens.' });
       else if (r.status === 'onzeker') Object.assign(e, { let: true, vast: 'onzeker', uitleg: 'Onzeker of deze wegging. Kijk in Verzonden; Socev stuurt hem niet opnieuw.' });
       else if (r.fout) Object.assign(e, { weg: 'niet verstuurd', uitleg: kort(r.fout, 160).replace(/^niet verstuurd:\s*/i, '').replace(/^./, function (c) { return c.toUpperCase(); }) });
@@ -180,8 +185,11 @@ function maak(io) {
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
       if (r.status === 'vraag') { let c = null; try { c = JSON.parse(r.concept || 'null'); } catch (x) { c = null; } uit.push(Object.assign(e, { wat: 'Concept, wacht op je antwoord', vast: 'nog niet in Gmail', uitleg: 'De vraag staat bij de mail: ' + kort(c && c.vraag && c.vraag.zin || '', 160) })); continue; }   // wv5083
       if (r.status === 'opgegeven' && r.reden === 'nieuwere druk') continue;
+      if (r.status === 'opgegeven' && r.reden === 'teruggedraaid') { uit.push(Object.assign(e, { wat: zin || w3[0], isConcept: true, weg: 'teruggedraaid' })); continue; }   // wv5087
+      const af = function () { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } return a && ID_RE.test(String(a.draad || '')) ? a : null; }, elders = function (a) { return Object.assign({ isConcept: true, cpv: a.postvak || pv, cdraad: a.draad }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); };
       if (r.status === 'concept') Object.assign(e, { wat: zin || w3[0], isConcept: true }, conceptUitleg(pv, r.thread_id, r.klaar), stuk ? { titel: 'Met jouw handtekening' } : {});
-      else if (r.status === 'klaar' && v && v.soort === 'boekhouder') { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } if (a && a.draad) Object.assign(e, { wat: w3b, isConcept: true }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); else e.wat = zin; }
+      else if (r.status === 'klaar' && v && v.soort === 'boekhouder') { const a = af(); if (a) Object.assign(e, { wat: w3b }, elders(a)); else e.wat = zin; }
+      else if (r.status === 'klaar' && af()) Object.assign(e, { wat: zin ? zin : w3[0] }, elders(af()));   // wv5087: het concept dat uit een vraag of uitzoekklus kwam staat er nu bij
       else if (r.status === 'klaar') Object.assign(e, { wat: zin || w3[1] }, r.soort === 'todo' || (v && (v.soort === 'taak' || v.soort === 'herinner')) ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
       else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' }, (r.soort === 'boekhouder' || r.concept) && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
       uit.push(e);
@@ -192,7 +200,7 @@ function maak(io) {
       const e = { t: r.gemaakt, draad: r.draad, gid: null, wie: '', titel: '', vanzelf: false, wat: 'Getekend stuk naar ' + aan.map(naamUit).join(', ') };
       if (r.status === 'wacht') Object.assign(e, { terug: { soort: 'post', id: r.id }, uitleg: 'Gaat om ' + klok(r.stuur_na) + ' weg.' });
       else if (r.status === 'bezig') e.uitleg = 'Gaat nu weg.';
-      else if (r.status === 'verstuurd') Object.assign(e, { vast: 'verstuurd', uitleg: UIT.verstuurd });
+      else if (r.status === 'verstuurd') Object.assign(e, { spoor: true, vast: 'verstuurd', uitleg: UIT.verstuurd });
       else if (r.status === 'onzeker') Object.assign(e, { let: true, vast: 'onzeker', uitleg: 'Onzeker of deze wegging. Kijk in Verzonden.' });
       else e.weg = /terug/.test(r.status) && !r.fout ? 'teruggedraaid' : 'niet verstuurd';
       uit.push(e);
@@ -208,9 +216,9 @@ function maak(io) {
       return r && ID_RE.test(String(r.thread_id || '')) && (r.postvak === 'doktersmaten') === (pv === 'doktersmaten') && Date.parse(r.aangemaakt) > 0 && (w.draad ? r.thread_id === w.draad : r.aangemaakt >= w.sinds);
     }).filter(function (r) {
       const t = Date.parse(r.aangemaakt);
-      return !ops.some(function (o) { return (o.job && o.job === r.klus) || (!r.klus && o.isConcept && o.draad === r.thread_id && t >= Date.parse(o.van) - 60000 && t <= Date.parse(o.t) + 120000); });
+      return r.bron === 'terugzet' || !ops.some(function (o) { return (o.job && o.job === r.klus) || (!r.klus && o.isConcept && o.draad === r.thread_id && t >= Date.parse(o.van) - 60000 && t <= Date.parse(o.t) + 120000); });
     }).map(function (r) {
-      return Object.assign({ t: r.aangemaakt, draad: r.thread_id, gid: null, wie: kort(r.wie, 60), aan: r.aan, isConcept: true, titel: kort(r.onderwerp, 160), wat: r.bron === 'vervang' ? 'Concept vervangen' : boek && String(r.aan || '').toLowerCase().includes(boek) ? w3b : 'Concept klaargezet',
+      return Object.assign({ t: r.aangemaakt, draad: r.thread_id, gid: null, wie: kort(r.wie, 60), aan: r.aan, isConcept: true, titel: kort(r.onderwerp, 160), bron: r.bron, wat: r.bron === 'vervang' ? 'Concept vervangen' : r.bron === 'terugzet' ? 'Concept teruggezet' : boek && String(r.aan || '').toLowerCase().includes(boek) ? w3b : 'Concept klaargezet',
         vanzelf: /-auto$/.test(String(r.soort || '')) || r.bron === 'pot-verzend' || och.has(r.concept_id) }, conceptUitleg(pv, r.thread_id, r.aangemaakt));
     });
   }
@@ -222,7 +230,7 @@ function maak(io) {
       const f = filter(w, 'b.draad_id', tijd);
       return d.prepare(`SELECT ${kolommen}, ${tijd} tijd, f.id fid, f.leverancier_naam, b.message_id, b.draad_id, b.onderwerp, b.afzender FROM ${tabel} x JOIN factuur f ON f.id = x.factuur JOIN bericht b ON b.id = f.bericht JOIN bron r ON r.id = b.bron WHERE ${ok} AND r.naam IN (${vr}) AND ${f[0]}`).all(...b, f[1]);
     };
-    const rij = function (r, o) { return Object.assign({ t: r.tijd, draad: r.draad_id, gid: r.message_id, wie: kort(r.leverancier_naam, 60) || naamUit(r.afzender), titel: kort(r.onderwerp, 160), link: { tekst: 'Open Facturen', factuur: r.fid } }, o); };
+    const rij = function (r, o) { return Object.assign({ t: r.tijd, draad: r.draad_id, gid: r.message_id, wie: kort(r.leverancier_naam, 60) || naamUit(r.afzender), titel: kort(r.onderwerp, 160), spoor: true, link: { tekst: 'Open Facturen', factuur: r.fid } }, o); };
     for (const r of haal('opdracht', 'x.modus, x.aangemaakt_door, x.doeladres', 'x.verzend_reservering_op', "x.status = 'gelukt' AND x.verzend_reservering_op IS NOT NULL")) {
       const naar = /exactonline/i.test(r.doeladres) ? 'Exact' : 'de boekhouder';
       uit.push(rij(r, Object.assign({ vanzelf: !/^david/i.test(String(r.aangemaakt_door || '')) }, r.modus === 'concept' ? { wat: 'Concept naar ' + naar + ' klaargezet', vast: 'weg te gooien in Gmail', uitleg: 'Weghalen doe je zelf in Concepten.' } : { wat: 'Factuur naar ' + naar + ' gestuurd', uitleg: naar === 'Exact' ? UIT.exact : UIT.verstuurd })));
@@ -231,6 +239,28 @@ function maak(io) {
     return uit;
   }
 
+  // wv5087: per gesprek hoort Terugdraaien of Terugzetten bij het nieuwste concept; een oudere versie is vervangen of was teruggedraaid
+  function conceptTerug(pv, uit) {
+    const per = new Map();
+    for (const x of uit) if (x.isConcept) { const k = (x.cpv || pv) + ' ' + (x.cdraad || x.draad); if (!per.has(k)) per.set(k, []); per.get(k).push(x); }
+    for (const l of per.values()) {
+      l.sort(function (a, b) { return String(b.t).localeCompare(String(a.t)); });
+      l.forEach(function (x, i) { const n = i && l[i - 1].bron; if (x.weg || !n) return; if (n === 'terugzet') Object.assign(x, { weg: 'teruggedraaid' }); else if (n === 'vervang') Object.assign(x, { vast: 'vervangen', uitleg: 'Er kwam een nieuwere versie voor in de plaats.' }); });
+      const x = l[0], draad = x.cdraad || x.draad; let s = null; try { s = io.conceptStand ? io.conceptStand(x.cpv || pv, draad) : null; } catch (e) { io.fout('gmail-deed', e); }
+      if (!s || Date.parse(x.t) < Date.parse(s.gemaakt) - 5000) continue;
+      if (s.weg) Object.assign(x, { weg: 'teruggedraaid', uitleg: s.her ? 'Terugzetten kan tot ' + (dagVan(Date.parse(s.weg) + 86400000) === dagVan(nu()) ? 'vandaag ' : 'morgen ') + klok(Date.parse(s.weg) + 86400000) + '.' : '', her: s.her ? Object.assign({ soort: 'concept', id: s.her }, x.cpv && x.cpv !== pv ? { postvak: x.cpv } : {}) : null });
+      else if (x.weg || x.vast === 'concept weg') continue;
+      else if (s.kan) { Object.assign(x, { terug: Object.assign({ soort: 'concept', id: s.kan }, x.cpv && x.cpv !== pv ? { postvak: x.cpv } : {}), uitleg: UIT.conceptKan }); delete x.vast; }
+      else if (s.bezig) x.uitleg = 'Socev is ermee bezig.';
+      else if (s.niet) x.uitleg = s.niet;
+    }
+  }
+  // wv5087: de gesprekken waar het label Socev op hoort. Voor één gesprek moet elk logboek te lezen zijn, anders zou het label er ten onrechte af gaan.
+  function spoor(pv, w) {
+    if (!geldig(pv, w.draad)) return [];
+    const h = haal(pv, w); if (w.draad && h.mist.length) throw new Error('niet te lezen: ' + h.mist.join(', '));
+    return h.l.filter(function (x) { return (x.spoor || x.isConcept) && !x.weg && !x.bezig && ID_RE.test(String(x.draad || '')); }).map(function (x) { return { draad: x.draad, gid: x.gid && ID_RE.test(String(x.gid)) ? x.gid : null, t: x.t }; });
+  }
   function haal(pv, w) {
     const uit = [], mist = [], doe = function (naam_, f) { try { const l = f(); for (const x of l) uit.push(x); return l; } catch (e) { io.fout('gmail-deed', e); mist.push(naam_); return []; } };
     doe('MailMan', function () { return uitMailman(pv, w); });
@@ -238,6 +268,7 @@ function maak(io) {
     const ops = doe('de knoppen', function () { return uitOpdracht(pv, w); });
     doe('concepten', function () { return uitRegister(pv, w, ops); });
     doe('Facturen', function () { return uitFacturen(pv, w); });
+    conceptTerug(pv, uit);
     // het label CONCEPT_KLAAR hoort bij het concept: staat dat er al, dan niet nog een regel
     const metConcept = new Set(uit.filter(function (x) { return x.isConcept; }).map(function (x) { return x.draad; }));
     for (let i = uit.length - 1; i >= 0; i--) if (uit[i].groep === 'label CONCEPT_KLAAR' && metConcept.has(uit[i].draad)) uit.splice(i, 1);
@@ -251,7 +282,7 @@ function maak(io) {
   }
   function rij(x) {
     const r = { id: '', t: x.t, wat: x.wat, draad: x.draad, wie: x.wie || '', titel: x.titel || '', vanzelf: !!x.vanzelf };
-    for (const k of ['terug', 'weg', 'vast', 'uitleg', 'link', 'let', 'bezig']) if (x[k]) r[k] = x[k];
+    for (const k of ['terug', 'her', 'weg', 'vast', 'uitleg', 'link', 'let', 'bezig']) if (x[k]) r[k] = x[k];
     if (r.weg) { delete r.terug; delete r.vast; }
     return r;
   }
@@ -299,6 +330,6 @@ function maak(io) {
     const h = haal(pv, draad ? { draad: String(draad) } : { sinds: new Date(dagStart(nu(), 0)).toISOString() });
     return { n: telt(draad ? perMail(h.l) : bundel(h.l)), loopt: lopend(pv, draad) };
   }
-  return { toon, tel };
+  return { toon, tel, spoor };
 }
 module.exports = { maak, dagStart, naamUit, PV };

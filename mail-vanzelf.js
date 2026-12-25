@@ -19,6 +19,7 @@ const DAGEN = 14;
 const DM = 'gmail:groenhouten', PRIVE = 'gmail:david';
 
 // groep: opruimen (labels, gelezen, archief) · concept (klaarzetten, David verstuurt) · versturen (vaste adressen) · knop (alleen na zijn druk)
+// pas: true = pas in de lijst als de registerrij er is (tot dan staat hij bij 'gebouwd maar uit')
 // uit: mailman = de schakelaars van MailMan staan op dezelfde plek in de app; facturen = per leverancier in Facturen; vraag = vraag Socev
 const REGELS = [
   { id: 'label-prive', groep: 'opruimen', wat: 'Elke nieuwe mail krijgt een label, zoals INTAKE, FACTUUR, NIEUWSBRIEF of TODO', postvak: 'Privé', rij: 'mailman-prive-labels', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'besluit'"); }, aan: function (t) { return t.live(PRIVE); } },
@@ -32,6 +33,7 @@ const REGELS = [
   { id: 'factuur-terug', groep: 'opruimen', wat: 'Factuurmail komt terug in je inbox als hij privé en onbetaald is, of geen factuur', postvak: 'Privé', rij: 'mailman-prive-gelezen-archief-factuur', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'terug'"); }, aan: function (t) { return t.live(PRIVE); } },
   { id: 'ecobank', groep: 'opruimen', wat: 'Transactiemeldingen van Ecobank worden gelezen gezet en gaan uit je inbox', postvak: 'Privé', rij: 'ecobank-archief', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'ecobank'"); }, aan: function (t) { return t.live(PRIVE); } },
   { id: 'concept-klaar', groep: 'opruimen', wat: 'Het label CONCEPT_KLAAR op een gesprek waarin een concept klaarstaat', postvak: 'Privé', rij: 'concept-klaar', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'concept'"); }, aan: function (t) { return t.live(PRIVE); } },
+  { id: 'socev-label', groep: 'opruimen', pas: true, wat: 'Het grijze label Socev op een mail waar Socev iets mee deed (concept, Brain, Facturen, Exact, boekhouder)', postvak: 'Beide', rij: 'gmail-label-socev', uit: 'vraag', eenheid: 'gesprek', tel: function (t) { return t.socevlabel(); } },
   { id: 'volgt', groep: 'opruimen', wat: 'Het verborgen label Socev-volgt op een gesprek waarin Socev op antwoord wacht', postvak: 'Privé', rij: null, sinds: '2026-10-26', akkoord: 'op jouw verzoek van 26 oktober', uit: 'vraag', eenheid: 'gesprek', nuTekst: 'nu gevolgd', tel: function (t) { return t.volgt(); } },
 
   { id: 'kring', groep: 'concept', wat: 'Mail van een vaste kring (je vader, de boekhouder, Aurore, de praktijkmanager, de maten): Socev zet een antwoord klaar', postvak: 'Privé', rij: 'mail-vaste-kring', sinds: '2026-12-09', akkoord: 'gebouwd op 9 december; je hebt hier nooit apart Ja op gezegd', nooit: true, uit: 'vraag', eenheid: 'concept', tel: function (t) { return t.kring(); }, aan: function (t) { return t.kringAan(); } },
@@ -52,6 +54,7 @@ const REGELS = [
 
   { id: 'dm-exact', groep: 'knop', wat: 'Naar Exact: de factuur gaat na 10 minuten naar de boekhouding van de maatschap', postvak: 'Doktersmaten', rij: 'doktersmaten-ronde', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.ronde("SELECT count(*) n FROM verzending WHERE status = 'verstuurd' AND klaar >= ?"); } },
   { id: 'dm-labels', groep: 'knop', wat: 'Factuurlabels omzetten, en betaalde mail uit de inbox', postvak: 'Doktersmaten', rij: 'doktersmaten-ronde', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.ronde("SELECT count(*) n FROM handeling WHERE status = 'gezet' AND gemaakt >= ?"); } },
+  { id: 'concept-weg', groep: 'knop', pas: true, wat: 'Terugdraaien of Terugzetten: een eigen concept van Socev weg, of binnen een dag terug', postvak: 'Beide', rij: 'mailconcept-weghalen', uit: 'vraag', eenheid: 'keer', tel: function (t) { return t.conceptweg(); } },
   { id: 'inkoop-knop', groep: 'knop', wat: 'Bevestig en verstuur in Facturen', postvak: 'Privé', rij: 'inkoop-direct-knop', uit: 'vraag', eenheid: 'mail', tel: function (t) { return t.fac("SELECT count(*) n FROM opdracht WHERE status = 'gelukt' AND modus = 'versturen' AND direct_knop = 1 AND bijgewerkt_op >= ?"); } },
 ];
 // Gebouwd maar uit: alleen de naam, met de stand uit het register
@@ -59,6 +62,8 @@ const UIT_RIJEN = [
   { rij: 'nieuwsbrieven-wegzetten', wat: 'nieuwsbrieven vanzelf uit je inbox' },
   { rij: 'doktersmaten-verkoop', wat: 'verkoopfacturen van Doktersmaten vanzelf naar Exact' },
   { rij: 'gmail-getekend-versturen', wat: 'een getekend stuk terugmailen op jouw knop' },
+  { rij: 'gmail-label-socev', wat: 'een label Socev op mail waar Socev iets mee deed' },
+  { rij: 'mailconcept-weghalen', wat: 'een eigen concept van Socev weghalen op jouw druk' },
   { rij: 'mail-app-prive-op-tik', wat: 'de knoppen van het oude Mail-scherm' },
 ];
 
@@ -72,6 +77,8 @@ const SCHRIJFT = {
   gpBkDT6SAl9TCXxM: ['Concept op zijn plek', 'Oud concept terugzetten', 'Proefconcept weg'],                                         // Mailconcept vervangen
   MiWuPjabqip7dCNo: ['Gmail concept met bijlagen', 'Gmail concept (pot)', 'Gmail concept (pot, zonder bijlage)', 'Verstuur concept'],   // Facturen-verzender
   TZlV4BnfGZTe3ZlZ: ['Labels zetten', 'Versturen'],                                                                                  // Doktersmaten naar Exact
+  nswuHzGv7uV50iQo: ['Concept weghalen', 'Concept terugzetten', 'Label maken', 'Label zetten'],                                             // Socev-lint in Gmail (privé), wv5087
+  dAsuhO7DTzGWDcnC: ['Concept weghalen', 'Concept terugzetten', 'Label maken', 'Label zetten'],                                             // Socev-lint in Gmail (Doktersmaten), wv5087
   JD0yNxPq79jXk25J: ['Wijzig gesprek'],                                                                                              // lees-luik: mail_wijzig, alleen met een pas van de pod (route dicht sinds wv5044)
 };
 const GMAIL_STANDAARD = { message: 'send', draft: 'create', thread: 'getAll', label: 'getAll' };
@@ -124,6 +131,8 @@ function maak(io) {
       kring: async function () { return een(await io.opdracht("SELECT count(*) n FROM opdracht WHERE soort = 'kring' AND status = 'concept' AND coalesce(klaar, gezien) >= ?", [sinds])); },
       kringAan: async function () { const k = await io.kring(); return !!(k && k.aan); },
       vervang: async function () { return een(await io.concepten("SELECT count(*) n FROM vervang WHERE status LIKE 'vervangen%' AND auto = 1 AND coalesce(klaar_op, gezet) >= ?", [sinds])); },
+      socevlabel: async function () { return een(await io.socevlabel("SELECT count(*) n FROM label WHERE uitkomst = 'gezet' AND op >= ?", [sinds])); },
+      conceptweg: async function () { return een(await io.conceptweg("SELECT count(*) n FROM weg WHERE weg_op >= ?", [sinds])); },
       conceptregister: async function (soort) { return (await io.conceptregister()).filter(function (r) { return r && r.soort === soort && String(r.aangemaakt || '') >= sinds; }).length; },
       ochtend: async function () { return (await io.ochtendlog()).filter(function (r) { return r && r.status === 'klaar' && r.concept_id && Date.parse(r.tijd) >= Date.parse(sinds); }).length; },
       verwerkt: async function (account) { return een(await io.databank("select count(distinct thread_id) as n from secondbrain.mail_verwerkt where account = '" + (account === 'david' ? 'david' : 'groenhouten') + "' and verwerkt_op > now() - interval '" + DAGEN + " days'")); },
@@ -132,7 +141,7 @@ function maak(io) {
       volgt: async function () { const j = await io.volgt(); return j && j.ok === true && Array.isArray(j.draden) ? j.draden.length : NaN; },
     };
     // de regels los van elkaar: eentje die hapert laat de rest staan
-    const regels = await Promise.all(REGELS.map(async function (r) {
+    const regels = await Promise.all(REGELS.filter(function (r) { return !r.pas || !!rijVan(r.rij); }).map(async function (r) {
       const rij = rijVan(r.rij);
       let n = null, aan = rij ? rij.status === 'aan' : true;
       try { const x = await r.tel(t); n = Number.isFinite(x) ? x : null; } catch (e) { fout('mail-vanzelf-' + r.id, e); }
