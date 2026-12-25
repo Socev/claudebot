@@ -27,7 +27,7 @@ const API = 'https://api.anthropic.com';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 16000;
 const MAX_TEKST = 60000, MAX_ZIN = 500, MIN_ZIN = 3, MAX_WIJZIGINGEN = 40, MAX_UITLEG = 300, DAG_MAX = 60, TIJD_MS = 90 * 1000;
-const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (zoals memorylane-vertelscript.js)
+const PRIJS = { in: 2, uit: 10, cache_lezen: 0.10, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (zoals memorylane-vertelscript.js)
 const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5 };
 
 const SCHEMA = {

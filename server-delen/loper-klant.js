@@ -442,6 +442,10 @@ function runClaude(prompt, sessionId, outdir, cwd, model, opts) {
     // wv781: account 2 (tweede abonnement) alleen voor agents en alleen als het mag; anders blijft het token van account 1 staan.
     const account = kiesAccount(opts);
     if (account === 2) env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_OAUTH_TOKEN_2 || S.account2.waarde;
+    // wv5152: sinds CLI 2.1.341 stopt claude -p bij --resume van een sessie die op een ander abonnement begon ("This session was started
+    // with …"). Hervatten over de abonnementen heen is hier de bedoeling (terugval in runBrein, eindcontrole na een accountwissel). Als
+    // omgevingsnaam en niet als vlag --allow-account-switch: een oudere CLI (terugrol van het image) kent de vlag niet en zou niet starten.
+    if (sessionId) env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = '1';
     delete env.CLAUDE_OAUTH_TOKEN_2;   // Fable wv781 #7: het tweede token nooit als losse naam in een kindomgeving
     progress.account = account;
     // detached: eigen procesgroep, zodat een kill ook MCP-servers en

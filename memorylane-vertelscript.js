@@ -33,7 +33,7 @@ const MODEL = 'claude-sonnet-5-6';
 const API = 'https://api.anthropic.com';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 8000;
-const PRIJS = { in: 2, uit: 10, cache_lezen: 0.20, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (gelijk aan herinneringen-verhaal.js)
+const PRIJS = { in: 2, uit: 10, cache_lezen: 0.10, cache_schrijven: 2.5 };   // Sonnet 5.6 per miljoen (gelijk aan herinneringen-verhaal.js)
 const DUURST = { in: 10, uit: 50, cache_lezen: 1, cache_schrijven: 12.5 };
 const SCHATTING_EUR = 0.10;   // ruime schatting van twee Claude-aanroepen voor het plafond vooraf
 const MAX_WEG = 0.3, LENGTE_FACTOR = 1.3, LENGTE_EXTRA = 20;

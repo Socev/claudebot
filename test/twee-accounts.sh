@@ -25,7 +25,7 @@ const tok = process.env.CLAUDE_CODE_OAUTH_TOKEN || '';
 const acc = tok.indexOf('NEP2') > 0 ? 2 : (tok.indexOf('NEP1') > 0 ? 1 : 0);
 const sleutel = (/SLEUTEL:([a-z0-9]+)/.exec(prompt) || [])[1] || 'x';
 const W = ${JSON.stringify(W)};
-fs.appendFileSync(path.join(W, 'spawns.log'), JSON.stringify({ sleutel, acc, sid, resume: a.includes('--resume'), pod: /tweede abonnement/.test(prompt) }) + '\\n');
+fs.appendFileSync(path.join(W, 'spawns.log'), JSON.stringify({ sleutel, acc, sid, resume: a.includes('--resume'), wissel: process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG || '', pod: /tweede abonnement/.test(prompt) }) + '\\n');
 const proj = path.join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 fs.mkdirSync(proj, { recursive: true });
 fs.appendFileSync(path.join(proj, sid + '.jsonl'), JSON.stringify({ type: 'user', message: { role: 'user', content: 'opdracht' } }) + '\\n');
@@ -131,6 +131,8 @@ function stop(srv) { try { process.kill(-srv.p.pid, 'SIGKILL'); } catch (e) {} }
     const sl = spawns().filter((x) => x.sleutel === 'll');
     toets('D eerst account 2, dan account 1', sl.length >= 2 && sl[0].acc === 2 && sl[1].acc === 1, JSON.stringify(sl));
     toets('D terugval hervat dezelfde sessie met podregel', sl.length >= 2 && sl[1].resume === true && sl[1].sid === sl[0].sid && sl[1].pod === true);
+    // wv5152: CLI >= 2.1.341 weigert een sessie van het andere abonnement te hervatten, tenzij de omgeving het toestaat; een verse start krijgt de naam niet
+    toets('D hervatten over de abonnementen heen mag (accountdialoog uit), verse start niet', sl.length >= 2 && sl[1].wissel === '1' && sl[0].wissel === '', JSON.stringify(sl));
     toets('D rapport ok na terugval', rl && rl.ok === true, rl && String(rl.output || '').slice(0, 80));
     h = await req(s, 'GET', '/health');
     toets('D account 2 daarna dicht (bezwaar2)', h.accounts && /dicht na limiet/.test(String(h.accounts.bezwaar2)), String(h.accounts && h.accounts.bezwaar2));
