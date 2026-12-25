@@ -81,3 +81,13 @@ test('label Socev: erop per gesprek, één keer; weg als alles is teruggedraaid;
   await L.tik(); assert.strictEqual(s.calls[3], 'prive label_weg 1'); await L.tik(); assert.strictEqual(s.calls.length, 4);
   s.uit = { status: 500, j: null }; s.sp.prive = [{ draad: G(4), gid: null, t: '2026-12-24T09:55:00.000Z' }]; for (let i = 0; i < 8; i++) await L.tik(); assert.strictEqual(s.calls.length, 4 + 5); assert.ok(L.health().laatste_fout);
 });
+
+test('Codex: twee tabbladen zetten nooit twee concepten terug in één gesprek; een leesfout verbergt een kopie niet; onzeker staat er als onzeker', async function () {
+  const h = opzet(), a = h.maakC(1); await h.w.weg('prive', a); h.s.t += 1000; h.concept.bewaar({ concept_id: 'r-200001', draad: G(1), aan: 'p@voorbeeld.example', onderwerp: 'Re: Offerte', tekst: 'Tweede versie.', bron: 'chat', bericht_id: G(601) }); h.s.gmail.set('r-200001', { draad: G(1), bericht: G(601), raw: 'VHdlZWRl'.repeat(8) });
+  await h.w.weg('prive', 'r-200001'); assert.strictEqual(h.s.gmail.size, 0);
+  const u = await Promise.all([h.w.terug('prive', a), h.w.terug('prive', 'r-200001')]); assert.deepStrictEqual(u.map(function (x) { return x.j.reden || 'ok'; }).sort(), ['loopt', 'ok']); assert.strictEqual(h.s.gmail.size, 1);
+  const b = h.maakC(2); h.s.stuur = async function (x) { if (x.opdracht === 'weg') { h.s.gmail.delete(x.concept_id); return { status: 502, j: null }; } if (x.opdracht === 'kijk') return { status: 0, j: null }; };
+  assert.strictEqual((await h.w.weg('prive', b)).j.reden, 'onzeker'); assert.match(h.w.stand('prive', G(2)).onzeker, /Onzeker/);
+  h.s.stuur = async function () { return { status: 200, j: { ok: false, reden: 'lezen', veranderd: false } }; }; assert.strictEqual((await h.w.weg('prive', b)).j.reden, 'lezen'); assert.match(h.w.stand('prive', G(2)).onzeker, /Onzeker/); h.s.stuur = null;
+  assert.strictEqual((await h.w.weg('prive', b)).j.ok, true); assert.strictEqual((await h.w.terug('prive', b)).j.ok, true);
+});

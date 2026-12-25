@@ -30,6 +30,7 @@ const ZIN = {
   kopie: 'De kopie op de pod lukte niet; er is niets veranderd.',
   mislukt: 'Weghalen lukte niet; het concept staat er nog.',
   onzeker: 'Onzeker of het concept weg is; kijk onder de mail.',
+  onzeker_opnieuw: 'Onzeker of het concept weg is. Druk nog eens, dan kijkt Socev opnieuw.',
   te_laat: 'Terugzetten kan een dag lang; die is voorbij.',
   weg_onbekend: 'Dit concept is niet door Socev weggehaald.',
   bestaand: 'Er staat al een ander concept in dit gesprek; verstuur dat eerst of gooi het weg.',
@@ -57,11 +58,12 @@ function maak(io) {
   const aan = function () { try { return io.aan() === true; } catch (e) { return false; } };
   const nee = function (reden) { return { status: 409, j: { ok: false, reden, fout: ZIN[reden] } }; };
   const vraag = async function (pv, body) { try { const a = await io.luik(pv, body); return a && isObj(a.j) ? a : { status: a && a.status || 0, j: {} }; } catch (e) { io.fout('concept-weg', e); return { status: 0, j: {} }; } };
-  const rijVan = function (pv, concept_id, gemaakt) { return open().prepare('SELECT * FROM weg WHERE postvak = ? AND concept_id = ? AND gemaakt = ? ORDER BY id DESC LIMIT 1').get(pv, concept_id, gemaakt) || null; };
+  // De laatste poging die telt; een mislukte (er is dan niets veranderd) mag een eerdere met een kopie nooit verbergen (Codex MOET 2)
+  const rijVan = function (pv, concept_id, gemaakt) { return open().prepare('SELECT * FROM weg WHERE postvak = ? AND concept_id = ? AND gemaakt = ? AND status <> \'mislukt\' ORDER BY id DESC LIMIT 1').get(pv, concept_id, gemaakt) || null; };
   const zet = function (id, o) { const k = Object.keys(o); open().prepare('UPDATE weg SET ' + k.map(function (x) { return x + ' = ?'; }).join(', ') + ' WHERE id = ?').run(...k.map(function (x) { return o[x]; }), id); };
   /*
    * Wat er bij dit gesprek (of dit concept) kan: null = niets te zeggen (staat uit, of geen concept van Socev); { kan: id } = Terugdraaien; { weg: op, her: id | null } = weggehaald, her = kan nog terug;
-   * { bezig: true }; { niet: zin } = het staat er, maar Socev blijft eraf. Alleen uit de eigen gegevens: of David er iets aan veranderde ziet Gmail pas bij de druk.
+   * { bezig: true }; { kan, onzeker: zin } = een vorige druk gaf geen duidelijk antwoord, nog eens drukken kijkt opnieuw; { niet: zin } = het staat er, maar Socev blijft eraf. Alleen uit de eigen gegevens: of David er iets aan veranderde ziet Gmail pas bij de druk.
    */
   function stand(pv, draad) {
     const c = io.concept.eigen(pv, { draad }), d = open(), l = d.prepare("SELECT * FROM weg WHERE postvak = ? AND (draad = ? OR nieuw_draad = ?) AND status NOT IN ('mislukt', 'terug') ORDER BY id DESC LIMIT 1").get(pv, draad, draad);
@@ -70,6 +72,7 @@ function maak(io) {
       if (l.status === 'terug_bezig') return nu() - Date.parse(l.terug_op) < BEZIG_MS ? { bezig: true, concept: l.concept_id, gemaakt: l.gemaakt } : { niet: ZIN.terug_onzeker, concept: l.concept_id, gemaakt: l.gemaakt };
       if (l.status === 'terug_onzeker') return { niet: ZIN.terug_onzeker, concept: l.concept_id, gemaakt: l.gemaakt };
       if (l.status === 'bezig' && nu() - Date.parse(l.gedrukt) < BEZIG_MS) return { bezig: true, concept: l.concept_id, gemaakt: l.gemaakt };
+      if (aan() && c && c.concept_id === l.concept_id) return { kan: l.concept_id, onzeker: ZIN.onzeker_opnieuw, concept: l.concept_id, gemaakt: l.gemaakt };   // onzeker, of de pod herstartte halverwege
     }
     if (!c || !aan()) return null;
     const b = { concept: c.concept_id, gemaakt: c.aangemaakt };
@@ -88,7 +91,7 @@ function maak(io) {
     const c = CID.test(String(id || '')) ? io.concept.eigen(pv, { id }) : null;
     if (!c) return nee('geen_eigen');
     if (!ID.test(String(c.bericht_id || ''))) return nee('onbekend');
-    const oud = rijVan(pv, c.concept_id, c.aangemaakt), sleutel = pv + ' ' + c.concept_id;
+    const oud = rijVan(pv, c.concept_id, c.aangemaakt), sleutel = pv + ' ' + c.draad;   // per gesprek: weghalen en terugzetten lopen nooit door elkaar
     if (oud && (oud.status === 'weg' || oud.status === 'terug')) return { status: 200, j: { ok: true, al: true } };
     if (bezig.has(sleutel) || (oud && oud.status === 'bezig' && nu() - Date.parse(oud.gedrukt) < BEZIG_MS)) return nee('loopt');
     bezig.add(sleutel);
@@ -113,6 +116,7 @@ function maak(io) {
       const f = fs.openSync(kopiePad(id), 'w', 0o600); try { fs.writeSync(f, raw); fs.fsyncSync(f); } finally { fs.closeSync(f); }
       if (crypto.createHash('sha256').update(fs.readFileSync(kopiePad(id))).digest('hex') !== sha) throw new Error('kopie wijkt af');
       zet(id, { sha });
+      if (eerder) { kopieWeg(eerder.id); zet(eerder.id, { status: 'mislukt', reden: 'opnieuw' }); }   // het concept staat er aantoonbaar nog, en de nieuwe kopie is binnen
     } catch (e) { io.fout('concept-weg', e); kopieWeg(id); zet(id, { status: 'mislukt', reden: 'kopie' }); return nee('kopie'); }
     const a = await vraag(pv, Object.assign({ opdracht: 'weg' }, w));
     if (a.status === 200 && a.j.ok === true && a.j.weg === true) return klaar(pv, c, id);
@@ -147,6 +151,13 @@ function maak(io) {
     if (r.status === 'terug_bezig') return nee(nu() - Date.parse(r.terug_op) < BEZIG_MS ? 'loopt' : 'terug_onzeker');
     if (r.status !== 'weg') return nee('weg_onbekend');
     if (nu() - Date.parse(r.weg_op) >= TERUG_MS) return nee('te_laat');
+    // Eén tegelijk per gesprek, ook na een onduidelijk antwoord: anders zien twee tabbladen allebei een leeg gesprek en komen er twee concepten (Codex MOET 1)
+    const sleutel = pv + ' ' + r.draad, buur = open().prepare("SELECT 1 FROM weg WHERE postvak = ? AND draad = ? AND id <> ? AND status IN ('terug_bezig', 'terug_onzeker') AND terug_op > ?").get(pv, r.draad, r.id, iso(nu() - BEZIG_MS));
+    if (bezig.has(sleutel) || buur) return nee('loopt');
+    bezig.add(sleutel);
+    try { return await zetTerug(pv, r); } finally { bezig.delete(sleutel); }
+  }
+  async function zetTerug(pv, r) {
     let raw = ''; try { raw = fs.readFileSync(kopiePad(r.id), 'utf8'); } catch (e) { io.fout('concept-weg', e); }
     if (!raw || crypto.createHash('sha256').update(raw).digest('hex') !== r.sha) return nee('terug_mislukt');
     if (Number(open().prepare("UPDATE weg SET status = 'terug_bezig', terug_op = ? WHERE id = ? AND status = 'weg'").run(iso(), r.id).changes) !== 1) return nee('loopt');

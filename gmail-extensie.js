@@ -318,7 +318,7 @@ function maak(o) {
     if (vr && io.post) try { ps = io.post.stand(pv, io.rij(pv, draad, vr.nr)); } catch (e) { fout('gmail-ext', e); }
     if (st.some(function (y) { return y.soort === 'voorstel' && y.status === 'concept'; })) c = true;
     const ab = abo(draad, pv, ber, st); let cw = null;
-    if (io.conceptWeg) try { const s = io.conceptWeg.stand(pv, draad); cw = s && s.kan && (c || (bh && bh.stand === 'concept')) && !(io.lijst && io.lijst.conceptNog && io.lijst.conceptNog(pv, draad, s.gemaakt) === false) ? { kan: s.kan } : s && s.her ? { her: s.her, op: s.weg } : null; } catch (e) { fout('concept-weg', e); }
+    if (io.conceptWeg) try { const s = io.conceptWeg.stand(pv, draad); cw = s && s.kan && (c || (bh && bh.stand === 'concept')) && !(io.lijst && io.lijst.conceptNog && io.lijst.conceptNog(pv, draad, s.gemaakt) === false) ? Object.assign({ kan: s.kan }, s.onzeker ? { onzeker: s.onzeker } : {}) : s && s.her ? { her: s.her, op: s.weg } : null; } catch (e) { fout('concept-weg', e); }
     return { ok: true, bekend: true, postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], draad, opzeggen: ab === true ? { zin: 'Uitzoeken hoe ik dit opzeg', vraag: ABO_VRAAG } : null, socev: socevRegel(l), concept: c, concept_weg: cw, opdrachten: st, voorstel: v.bezig ? { bezig: true } : v.voorstellen[0] || null, voorstellen: v.voorstellen, tip: v.tip, boekhouder: bh && !bh.leest ? bh : null, post: ps,
       naar: n, deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig) || ab === null || !!(bh && bh.leest), exact: x };
   }

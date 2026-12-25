@@ -250,7 +250,7 @@ function maak(io) {
       if (!s || Date.parse(x.t) < Date.parse(s.gemaakt) - 5000) continue;
       if (s.weg) Object.assign(x, { weg: 'teruggedraaid', uitleg: s.her ? 'Terugzetten kan tot ' + (dagVan(Date.parse(s.weg) + 86400000) === dagVan(nu()) ? 'vandaag ' : 'morgen ') + klok(Date.parse(s.weg) + 86400000) + '.' : '', her: s.her ? Object.assign({ soort: 'concept', id: s.her }, x.cpv && x.cpv !== pv ? { postvak: x.cpv } : {}) : null });
       else if (x.weg || x.vast === 'concept weg') continue;
-      else if (s.kan) { Object.assign(x, { terug: Object.assign({ soort: 'concept', id: s.kan }, x.cpv && x.cpv !== pv ? { postvak: x.cpv } : {}), uitleg: UIT.conceptKan }); delete x.vast; }
+      else if (s.kan) { Object.assign(x, { terug: Object.assign({ soort: 'concept', id: s.kan }, x.cpv && x.cpv !== pv ? { postvak: x.cpv } : {}), uitleg: s.onzeker || UIT.conceptKan }); if (s.onzeker) x.let = true; delete x.vast; }
       else if (s.bezig) x.uitleg = 'Socev is ermee bezig.';
       else if (s.niet) x.uitleg = s.niet;
     }

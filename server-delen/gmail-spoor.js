@@ -27,7 +27,7 @@ const conceptWeg = (function () {
     const M = require(path.join(__dirname, 'concept-weg.js'));
     return M.maak({ dir: CONCEPT_LEER_DIR, fout: logError, log: function (r) { schrijfLog(S.nu() + ' ' + r); }, concept: conceptLeer, luik: spoorLuik, register: potVzRegister,
       aan: function () { return spoorAan(M.REGISTER_RIJ); },
-      weg: function (pv, draad) { gmailOpdracht.conceptTerug(pv, draad, true); }, terug: function (pv, draad) { gmailOpdracht.conceptTerug(pv, draad, false); } });
+      weg: function (pv, draad) { gmailOpdracht.conceptTerug(pv, draad, true); if (socevLabel) socevLabel.bekijk(pv, draad); }, terug: function (pv, draad) { gmailOpdracht.conceptTerug(pv, draad, false); } });
   } catch (e) { logError('concept-weg', e); return null; }
 })();
 let spoorDeed = null;   // gmail-deed.js, gezet door server-delen/gmail-extensie.js

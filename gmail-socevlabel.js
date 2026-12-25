@@ -12,7 +12,7 @@
  * io = { dir, nu(), fout(soort, e), log(regel), aan() → bool, spoor(postvak, { sinds } | { draad }) → [{ draad, gid, t }], luik(postvak, body) → Promise<{ status, j }> }
  */
 const fs = require('fs'), path = require('path');
-const REGISTER_RIJ = 'gmail-label-socev', POSTVAKKEN = ['prive', 'doktersmaten'], PER_KEER = 20, POGINGEN = 5, DAG = 86400000, ERAF_MS = 3 * DAG;
+const REGISTER_RIJ = 'gmail-label-socev', POSTVAKKEN = ['prive', 'doktersmaten'], PER_KEER = 20, POGINGEN = 5, DAG = 86400000, NALOOP = 10;
 
 function maak(io) {
   const nu = io.nu || Date.now, iso = function (ms) { return new Date(ms == null ? nu() : ms).toISOString(); };
@@ -23,7 +23,7 @@ function maak(io) {
     fs.mkdirSync(io.dir, { recursive: true, mode: 0o700 });
     db = new DatabaseSync(f); try { fs.chmodSync(f, 0o600); } catch (e) { /* ander bestandssysteem */ }
     // tot = het nieuwste wat Socev met dit gesprek deed toen het label erop ging; uitkomst: gezet | geen (niets om op te zetten) | eraf
-    db.exec('CREATE TABLE IF NOT EXISTS label (postvak TEXT NOT NULL, draad TEXT NOT NULL, tot TEXT NOT NULL, op TEXT NOT NULL, uitkomst TEXT NOT NULL, pogingen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (postvak, draad))');
+    db.exec('CREATE TABLE IF NOT EXISTS label (postvak TEXT NOT NULL, draad TEXT NOT NULL, tot TEXT NOT NULL, op TEXT NOT NULL, uitkomst TEXT NOT NULL, pogingen INTEGER NOT NULL DEFAULT 0, gekeken TEXT NOT NULL DEFAULT \'\', PRIMARY KEY (postvak, draad))');
     return db;
   }
   const aan = function () { try { return io.aan() === true; } catch (e) { return false; } };
@@ -33,7 +33,8 @@ function maak(io) {
     const per = new Map(), d = open(), rij = d.prepare('SELECT * FROM label WHERE postvak = ? AND draad = ?');
     for (const x of io.spoor(pv, { sinds: gisteren() })) { const p = per.get(x.draad); if (!p || x.t > p.t) per.set(x.draad, { draad: x.draad, gid: x.gid || (p && p.gid) || null, t: x.t }); else if (!p.gid && x.gid) p.gid = x.gid; }
     const erop = Array.from(per.values()).filter(function (x) { const r = rij.get(pv, x.draad); return !r || (r.uitkomst === 'mis' ? r.pogingen < POGINGEN || x.t > r.tot : x.t > r.tot); });
-    const eraf = d.prepare("SELECT draad FROM label WHERE postvak = ? AND uitkomst = 'gezet' AND op >= ?").all(pv, iso(nu() - ERAF_MS)).filter(function (r) { return !per.has(r.draad) && !io.spoor(pv, { draad: r.draad }).length; });
+    // Moet het er ergens af? Per ronde de tien die het langst niet bekeken zijn: zo komt elk label binnen een dag langs, hoe oud ook; wat David net terugdraaide staat vooraan (bekijk).
+    const eraf = d.prepare("SELECT draad FROM label WHERE postvak = ? AND uitkomst = 'gezet' ORDER BY gekeken, op LIMIT ?").all(pv, NALOOP).filter(function (r) { const over = per.has(r.draad) || io.spoor(pv, { draad: r.draad }).length > 0; if (over) d.prepare('UPDATE label SET gekeken = ? WHERE postvak = ? AND draad = ?').run(iso(), pv, r.draad); return !over; });
     return { erop: erop.sort(function (a, b) { return a.t < b.t ? -1 : 1; }).slice(0, PER_KEER), eraf: eraf.slice(0, PER_KEER) };
   }
   const zet = function (pv, draad, tot, uitkomst) {
@@ -61,7 +62,8 @@ function maak(io) {
     } catch (e) { io.fout('gmail-socevlabel', e); laatsteFout = iso() + ' fout'; } finally { bezig = false; }
     return tel;
   }
+  function bekijk(pv, draad) { open().prepare("UPDATE label SET gekeken = '' WHERE postvak = ? AND draad = ?").run(String(pv), String(draad)); }   // iets is teruggedraaid: de volgende ronde eerst dit gesprek
   function health() { try { const p = {}; for (const r of open().prepare('SELECT postvak, uitkomst, count(*) n FROM label WHERE op >= ? GROUP BY 1, 2').all(iso(nu() - 7 * DAG))) p[r.postvak + ' ' + r.uitkomst] = r.n; return { aan: aan(), d7: p, laatste_fout: laatsteFout }; } catch (e) { return { fout: true }; } }
-  return { tik, nodig, health, _db: open };
+  return { tik, nodig, bekijk, health, _db: open };
 }
 module.exports = { maak, REGISTER_RIJ, PER_KEER };
