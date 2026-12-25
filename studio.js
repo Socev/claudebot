@@ -101,6 +101,7 @@ const OBJECT_INFO_MS = 10 * 60 * 1000;
 const COMFY_WACHT_MAX_MS = 30 * 60 * 1000;    // zo lang wacht een taak op een lege ComfyUI-wachtrij / genoeg vrij VRAM
 const COMFY_WACHT_STAP_MS = 15 * 1000;
 const COMFY_FREE_NA_MS = 10 * 60 * 1000;
+const COMFY_HARTSLAG_MS = 10 * 60 * 1000;     // wv5167
 const POLL_MS = 3000;
 // ── Veldsoort 'beeld' (wv2482, fotoherstel fase 1, 7-11-2026; ontwerp "Studio - fotoherstel op Olares (ontwerp 5-11-2026)" § 7) ──
 // De app zet de foto via de bestaande /app/upload/<beurt>/<n> klaar en noemt in maak alleen { n }; server.js geeft hem via ctx.neemUpload.
@@ -494,6 +495,42 @@ function flowToets(api, info, opties) {
   if (tekst) return tekstKnopen.length === 1 ? { prompt: uit, tekst_knopen: tekstKnopen } : { fout: 'de tekstflow moet precies één tekstuitvoer hebben' };
   if (svg) return svgKnopen.length === 1 ? { prompt: uit, svg_knopen: svgKnopen } : { fout: 'de SVG-flow moet precies één SVG-uitvoer hebben' };
   return ws ? { prompt: uit, ws_knopen: wsKnopen } : { prompt: uit };
+}
+
+// wv5167 (26-12-2026): elke bijwerking van ComfyUI wist het gezichtsmodel (facerestore_cf leest alleen ComfyUI's eigen map), en dan weigerde
+// de knopentoets Opknappen en Inkleuren helemaal, ook met Gezichten op "uit" (de standaard). Alleen voor flows met die knoop: een schakelknoop met
+// een vaste stand wordt vervangen door de gekozen kant, en wat daarna nergens meer aan hangt gaat eruit. Zo vraagt "uit" het model niet.
+// Uitvoerknopen (waar in de flow niets naar verwijst) blijven altijd staan. Geeft een nieuwe api; de invoer blijft ongemoeid.
+const GEZICHT_KNOOP = 'FaceRestoreModelLoader';
+function isLink(w, api) { return Array.isArray(w) && w.length === 2 && typeof w[0] === 'string' && Number.isInteger(w[1]) && Object.hasOwn(api, w[0]); }
+function gezichtSnoei(api) {
+  if (!api || typeof api !== 'object' || Array.isArray(api)) return api;
+  const ids = Object.keys(api);
+  if (ids.some(function (id) { return !api[id] || !api[id].inputs || typeof api[id].inputs !== 'object'; })) return api;   // onvolledig: flowToets zegt het
+  if (!ids.some(function (id) { return api[id].class_type === GEZICHT_KNOOP; })) return api;
+  const naar = function (w, diep) {
+    if (!isLink(w, api) || diep > 20) return w;
+    const n = api[w[0]];
+    if (n.class_type !== 'ComfySwitchNode' || typeof n.inputs.switch !== 'boolean' || w[1] !== 0) return w;
+    const kant = n.inputs.switch ? n.inputs.on_true : n.inputs.on_false;
+    return isLink(kant, api) ? naar(kant, diep + 1) : w;
+  };
+  const doel = {};
+  ids.forEach(function (id) { Object.values(api[id].inputs).forEach(function (w) { if (isLink(w, api)) doel[w[0]] = true; }); });
+  const uit = {}, rij = ids.filter(function (id) { return !doel[id]; });
+  while (rij.length) {
+    const id = rij.pop();
+    if (Object.hasOwn(uit, id)) continue;
+    const inputs = {};
+    Object.keys(api[id].inputs).forEach(function (k) { const w = naar(api[id].inputs[k], 0); inputs[k] = w; if (isLink(w, api)) rij.push(w[0]); });
+    uit[id] = Object.assign({}, api[id], { inputs: inputs });
+  }
+  return Object.keys(uit).length ? uit : api;
+}
+// Staat het gezichtsmodel van deze flow niet (meer) in ComfyUI? Dan zeggen wat wél werkt in plaats van een knoopnummer.
+function gezichtFout(api, info) {
+  const mist = Object.keys(api || {}).some(function (id) { const n = api[id]; return n && n.class_type === GEZICHT_KNOOP && n.inputs && info && Object.hasOwn(info, GEZICHT_KNOOP) && !!veldToets(GEZICHT_KNOOP, 'model_name', n.inputs.model_name, info); });
+  return mist ? 'Gezichten bijwerken kan nu niet: het model daarvoor is weg na een bijwerking van ComfyUI. Zet Gezichten op "uit"; de rest werkt gewoon. Er is niets gestart.' : null;
 }
 
 function hex16() { return crypto.randomBytes(8).toString('hex'); }
@@ -2159,7 +2196,7 @@ function maak(deps) {
         if (o && o.voorbewerking) voorbewerking = o.voorbewerking;   // wv2679
       }
     }
-    return { api: kopie, voorbewerking: voorbewerking };
+    return { api: gezichtSnoei(kopie), voorbewerking: voorbewerking };   // wv5167
   }
   // Alleen de toets (ook voor de machinekamer bij het nakijken van een nieuwe flow): geeft null of de reden.
   async function toetsFlow(api) {
@@ -2192,6 +2229,8 @@ function maak(deps) {
     if (v.fout) return { fout: v.fout };
     let info;
     try { info = await objectInfo(); } catch (e) { return { fout: foutTekst(e.message) }; }
+    const gf = gezichtFout(v.api, info);   // wv5167
+    if (gf) return { fout: gf };
     // wv2983: een fotoflow stuurt zijn resultaat over de websocket als ComfyUI SaveImageWebsocket kent (niets in de tijdelijke map)
     // wv2984: een geheugen-taak (Imagine) alleen zo; zonder die knoop geen terugval op de Preview-weg
     const tekstTaak = !!t.geheugen && t.uitvoer === 'tekst';   // wv3044: opdracht uitbreiden (tekst over de websocket, geen beeld)
@@ -2823,7 +2862,18 @@ function maak(deps) {
   }
 
   // GPU teruggeven (§ 5.3 stap 8): 10 min na de laatste Studio-taak in ComfyUI, alleen bij een lege rij, één keer.
+  // wv5167: levensteken van de beeldmaker. Na een bijwerking in de Olares Market start het ComfyUI-proces niet vanzelf (gemeten 25-11 en 25-12)
+  // en niemand merkte het. Elke 10 min: antwoordt /system_stats echt als ComfyUI, dan een hartslag "comfyui"; blijft die 30 min uit, dan zet
+  // AI - Stiltewachter (rij hartslag-comfyui, elk uur) één regel in Meldingen. Een uitgezette ComfyUI geeft 503, dus geen stempel.
+  async function comfyLeeft() {
+    if (typeof deps.hartslag !== 'function' || !deps.primair() || klok() - (st.comfyHartslag || 0) < COMFY_HARTSLAG_MS) return;
+    let j;
+    try { j = await (await comfyGet('/system_stats')).json(); } catch (e) { return; }   // uit of onbereikbaar: volgende minuut opnieuw
+    if (!j || !j.system || !j.system.comfyui_version) return;
+    try { await deps.hartslag(); st.comfyHartslag = klok(); } catch (e) { fout('studio-hartslag', e); st.comfyHartslag = klok() - COMFY_HARTSLAG_MS + 5 * 60 * 1000; }
+  }
   async function vrijRonde() {
+    comfyLeeft().catch(function () {});   // wv5167
     try { splatRonde(); } catch (e) { fout('studio-splat-ronde', e); }   // wv3272
     // wv2482: staat er nog een foto in ComfyUI (1×1 mislukt of pod herstart midden in een taak), dan eerst die leegmaken
     if (!st.bezig && fs.existsSync(VUIL)) { if (await comfyLeeg()) { zetVuil(false); log('studio comfy-invoer alsnog leeggemaakt'); } }
@@ -3467,6 +3517,7 @@ function maak(deps) {
     teller: stand,
     health: function () { return { taken_vandaag: vandaagN(), bezig: !!st.bezig, in_rij: st.rij.length, splat: SP ? { hangt: !!st.splatHangt } : null }; },
     toetsFlow: toetsFlow,
+    _comfyLeeft: comfyLeeft,   // wv5167: alleen de toets
     _vrijRonde: vrijRonde,   // wv2482: alleen de toets (anders elke minuut via de timer)
     // wv2984: OVIS Imagine (geheugen-taken; incognito)
     maakGeheugen: maakGeheugen, geheugenTaak: function (id) { const t = st.geheugen.find(function (x) { return x.id === id; }); return t ? geheugenUit(t) : null; },
@@ -3482,4 +3533,4 @@ function maak(deps) {
   };
 }
 
-module.exports = { maak: maak, flowToets: flowToets, knoopToets: knoopToets, KNOPEN: KNOPEN, GRENS: GRENS, BEELD: BEELD, VIDEO: VIDEO };
+module.exports = { maak: maak, gezichtSnoei: gezichtSnoei, gezichtFout: gezichtFout, flowToets: flowToets, knoopToets: knoopToets, KNOPEN: KNOPEN, GRENS: GRENS, BEELD: BEELD, VIDEO: VIDEO };

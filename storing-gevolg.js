@@ -118,6 +118,7 @@ const GEVOLG = {
   'hartslag-bank': { naam: 'Bank-ronde', raakt_dag: false, inhaal: 'vanzelf', gevolg: 'Nieuwe banktransacties komen later in je overzichten.' },
   'hartslag-paypal': { naam: 'PayPal-ronde', raakt_dag: false, inhaal: 'vanzelf', gevolg: 'Nieuwe PayPal-betalingen komen later in je overzichten.' },
   'hartslag-harvester': { naam: 'Harvester-ronde', raakt_dag: false, inhaal: 'nodig', gevolg: 'Niets dat je merkt; de oogst van nieuwe bronnen voor de Second Brain schuift op.' },
+  'hartslag-comfyui': { naam: 'Beeldmaker (ComfyUI)', raakt_dag: false, inhaal: 'hoeft-niet', gevolg: 'Studio en Imagine maken geen beelden zolang ComfyUI uit staat. Zet hem aan in de ComfyUI Launcher op Olares.' },   // wv5167
   'hartslag-syncthing': { naam: 'Syncthing', raakt_dag: true, geduld_uur: 6, inhaal: 'vanzelf', gevolg: 'Wijzigingen in je Second Brain komen later aan op de Synology en je pc\'s.' },
 };
 

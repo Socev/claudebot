@@ -137,6 +137,8 @@ const POD = [
     bron: 'bouwplan uitwijk § 4.3 en § 13.7; uitwijk-cred.js en uitwijk-sleutelkopie.js (nachtketen)' },
   { id: 'syncthing', klokken: ['server-delen/syncthing.js:stMeet'], naam: 'Syncthing (vault ↔ thuis, laptop, werk-pc)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 30 min',
     model: 'geen', hartslag: ['syncthing'], uitkomst: 'vault op de apparaten', uitzetbaar: false, bron: 'server.js (wv1277)' },
+  { id: 'comfyui', naam: 'Beeldmaker (ComfyUI op Olares)', soort: 'routine', trigger: 'pod', rooster: 'stempel elke 10 min zolang hij draait',
+    model: 'geen', hartslag: ['comfyui'], uitkomst: 'Studio en Imagine kunnen beelden maken; blijft het stempel uit, dan een regel in Meldingen', uitzetbaar: false, bron: 'studio.js comfyLeeft (wv5167)' },
   { id: 'pot-verzending', klokken: ['server.js:potVzTik'], naam: 'POT-verzending (SLOEL-nota\'s)', soort: 'routine', trigger: 'pod', rooster: 'op de verzenddatum die David koos',
     model: 'geen', hartslag: [], uitkomst: 'één mail per nota naar het factuuradres (grondwet 1, uitzondering)', bron: 'server.js potVzTik' },
   { id: 'app-meldingen', klokken: ['server-delen/meldingen-fase3.js:appPushMeldTik'], naam: 'App-seintjes', soort: 'routine', trigger: 'pod', rooster: 'doorlopend',

@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_BESTANDEN_DIR, APP_DAG_RE, APP_UPLOAD_BESTAND_MAX, APP_UPLOAD_MAX_N, appBewaar, appBewaardVan, appPushAlle, appPushMag, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appVersOk, appWeiger, bandjesKaartStraks, fs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel } = S;
+  const { SERVER_ECHT, appSbRpc, APP_BESTANDEN_DIR, APP_DAG_RE, APP_UPLOAD_BESTAND_MAX, APP_UPLOAD_MAX_N, appBewaar, appBewaardVan, appPushAlle, appPushMag, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appVersOk, appWeiger, bandjesKaartStraks, fs, logError, path, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): bandjes, immichMl, nu, werkerBoxRij
 // ── Studio (wv707, fase 1, 21-10-2026; bouwplan "Studio - ComfyUI in de Socev-app (bouwplan 21-10-2026)") ──
 // Tab Studio in de app: flows kiezen en maken (beeld via FlowStudio/Router, proefbandje via Piper; ComfyUI rechtstreeks als
@@ -57,6 +57,7 @@ const studio = (function () {
   try {
     return require(p).maak({ dir: STUDIO_DIR, bewaar: appBewaar, primair: function () { return rolPrimair(); }, sleutel: studioSleutel, credits: elevenCredits || undefined,
       comfySleutel: comfySleutel,   // wv4651
+      hartslag: SERVER_ECHT === true ? function () { return appSbRpc('mk_hartslag_stempel', { p_component: 'comfyui', p_gemeten_rijen: 1, p_bevindingen: 0 }); } : null,   // wv5167
       routerUrl: process.env.STUDIO_ROUTER_URL, comfyUrl: process.env.STUDIO_COMFY_URL, flowstudioUrl: process.env.STUDIO_FLOWSTUDIO_URL,   // wv736: geheugencontrole
       piper: process.env.STUDIO_PIPER_BIN ? { bin: process.env.STUDIO_PIPER_BIN, model: process.env.STUDIO_PIPER_MODEL, data: process.env.STUDIO_PIPER_DATA } : null,
       log: function (r) { schrijfLog(S.nu() + ' ' + r); }, fout: logError,
