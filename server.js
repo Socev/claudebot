@@ -4019,7 +4019,7 @@ async function appFinPotje(req, res, a, d) {
 
 // ── gezondheid: verhuisd naar server-delen/gezondheid.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const gezondheidDeel = laadDeel('gezondheid', { AN, APP_DATA, appLeesStreng, appSchrijfJson, appStuur, appWeiger, fs, logError, loketMeld, ovisAms, path, require, podMap: __dirname });
-const { appGezondheid, gezondheidInfo, gezondheidWeekStap } = gezondheidDeel;
+const { appGezondheid, appGezondheidFiguur, gezondheidInfo, gezondheidWeekStap } = gezondheidDeel;
 
 // ── wv787: POT-afschriften (App POT-afschriften; bouwplan vault 01_Ontwikkeling/POT-afschriften - bouwplan (App, 22-10-2026).md) ──
 // WAAROM. David 22-10-2026: "een functie … die 1x per maand én op verzoek de transacties in de gewenste formaten naar de boekhouder
@@ -5077,6 +5077,7 @@ function handleApp(req, res) {
         if (route === 'POST /app/financien/oppak') return appFinOppak(req, res, a, d);   // wv3925 (2C78 d): "Ik wil dit" = punt in Voor jou
         if (route === 'POST /app/financien/gezien') return appFinGezien(req, res, a, d);   // wv3924 (2C51): bezoek aan Overzicht (voor "nieuw sinds je laatste bezoek")
         if (['POST /app/financien/corrigeer', 'POST /app/financien/herstel', 'POST /app/financien/naam', 'POST /app/financien/regels'].indexOf(route) >= 0) return appFinCorrigeer(req, res, a, d, route);   // wv2717: zelf corrigeren
+        if (route === 'GET /app/gezondheid/figuur' || route === 'GET /app/gezondheid/figuur/model') return typeof appGezondheidFiguur === 'function' ? appGezondheidFiguur(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'gezondheid');   // wv5130: David in 3D (alleen lezen, alleen van de pod)
         if (route === 'GET /app/gezondheid' || route === 'GET /app/gezondheid/genoom') return typeof appGezondheid === 'function' ? appGezondheid(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'gezondheid');   // wv937: App Gezondheid (alleen lezen)
         if (route.indexOf('GET /app/pot/') === 0) return typeof appPot === 'function' ? appPot(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'pot');   // wv1894: OVIS POT (P1: lezen)
         if (route.indexOf('POST /app/pot/') === 0) return appWeiger(res, 404, 'het oude POT-scherm is weg; schrijven doe je op pot.socev.dev', 'pot schrijven weg');   // wv4140 (A23/C58): de schrijfroutes van wv1933 zijn weg

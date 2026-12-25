@@ -234,16 +234,35 @@ const srv = http.createServer(function (req, res) {
   const a0 = src.indexOf('let appGezMod;'), b0 = src.indexOf('// ── wv787: POT-afschriften', a0);
   // wv1051 bracht APP_PRIVE_MODULES buiten dit blok; de echte regel meenemen (CI 274/275 rood op ReferenceError). wv3446: afscherm-schakelaar weg
   const prive = (src.match(/^const APP_PRIVE_MODULES = [^\n]*/m) || [''])[0] + '\n';
-  const blok = prive + src.slice(a0, b0) + '\nthis.appGezondheid = appGezondheid; this.gezondheidInfo = gezondheidInfo; this.gezondheidWeekStap = gezondheidWeekStap;';
+  const blok = prive + src.slice(a0, b0) + '\nthis.appGezondheid = appGezondheid; this.appGezondheidFiguur = appGezondheidFiguur; this.gezondheidInfo = gezondheidInfo; this.gezondheidWeekStap = gezondheidWeekStap;';
   let antw = [];
   let nep = { aanroepen: 0, volgende: null };
   const ctx = { require: function (p) { if (/gezondheid-app\.js$/.test(p)) return { maak: function () { return {
     overzicht: async function () { nep.aanroepen++; return nep.volgende; }, genoom: async function () { nep.aanroepen++; return nep.volgende; }, health: function () { return { aan: true }; } }; } }; return require(p); },
-    path: path, fs: { existsSync: function () { return true; } }, __dirname: __dirname, process: { env: {} }, logError: function () {}, Date: Date, Object: Object, Error: Error, JSON: JSON,
+    path: path, fs: { existsSync: function () { return true; } }, __dirname: __dirname, process: { env: {} }, logError: function () {}, Date: Date, Object: Object, Error: Error, JSON: JSON, Number: Number, Array: Array, Buffer: Buffer,
     appStuur: function (res, st, o) { antw.push({ st: st, o: o }); }, appWeiger: function (res, st, f, reden) { res._app.reden = reden; antw.push({ st: st, o: { ok: false, fout: f } }); } };
   vm.createContext(ctx); vm.runInContext(blok, ctx);
   const res = () => ({ _app: {} });
   let rs = res();
+  // wv5130: de 3D-figuur komt van de pod, met vaste namen; zonder bestanden versie null; een link of rare inhoud telt niet
+  {
+    const os = require('os'), echt = require('fs'), map = echt.mkdtempSync(path.join(os.tmpdir(), 'figuur-'));
+    const oudFs = ctx.fs, oudEnv = ctx.process; ctx.fs = echt; ctx.process = { env: { GEZ_FIGUUR_MAP: map } }; ctx.Number = Number; ctx.Array = Array;
+    const fig = async (r) => { antw = []; ctx.appGezondheidFiguur({}, res(), { soort: 'mee' }, r); return antw[0]; };
+    let x = await fig('GET /app/gezondheid/figuur');
+    toets('wv5130: geen figuur = 200 met versie null', x.st === 200 && x.o.ok && x.o.versie === null, x);
+    echt.writeFileSync(path.join(map, 'figuur.json'), JSON.stringify({ versie: 'abc123', plekken: { knie: [38, 71], 'x/../y': [1, 2], hart: ['a', 2] } }));
+    echt.writeFileSync(path.join(map, 'beeld.webp'), 'beeld'); echt.writeFileSync(path.join(map, 'model.bin'), 'model');
+    x = await fig('GET /app/gezondheid/figuur');
+    toets('wv5130: beeld en alleen geldige plekken', x.o.versie === 'abc123' && JSON.stringify(x.o.plekken) === '{"knie":[38,71]}' && x.o.beeld === 'data:image/webp;base64,' + Buffer.from('beeld').toString('base64') && !x.o.model, x.o);
+    x = await fig('GET /app/gezondheid/figuur/model');
+    toets('wv5130: model apart, zonder beeld', x.o.model === Buffer.from('model').toString('base64') && !x.o.beeld);
+    echt.writeFileSync(path.join(map, 'model.bin'), 'model twee'); x = await fig('GET /app/gezondheid/figuur/model');
+    toets('wv5130: nieuw bestand = nieuwe inhoud', x.o.model === Buffer.from('model twee').toString('base64'));
+    echt.unlinkSync(path.join(map, 'model.bin')); echt.symlinkSync('/etc/hostname', path.join(map, 'model.bin')); x = await fig('GET /app/gezondheid/figuur/model');
+    toets('wv5130: een link wordt niet gevolgd', x.o.versie === null && !x.o.model, x.o);
+    echt.rmSync(map, { recursive: true, force: true }); ctx.fs = oudFs; ctx.process = oudEnv; antw = [];
+  }
   // wv1901 (David 28-10: "op ALLE pc's toegang tot ALLES"): ook op een vaste plek de gegevens
   nep.volgende = { status: 200, j: { ok: true, metingen: [7], fouten: [] } };
   await ctx.appGezondheid({}, rs, { soort: 'vast' }, 'GET /app/gezondheid');

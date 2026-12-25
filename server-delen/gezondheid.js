@@ -51,6 +51,42 @@ async function appGezondheid(req, res, a, route) {
   if (route === 'GET /app/gezondheid') gezondheidTellerNul();
   return appStuur(res, 200, Object.assign({}, r.j, { vaste_plek: false, bijgewerkt: new Date(nu).toISOString() }));
 }
+// wv5130 (David 25-12-2026: "een 3D-render van mij, waaraan idd zaken gekoppeld zijn"): zijn 3D-figuur. De bestanden (stilstaand beeld, model,
+// plekken) maakt de videokaart eenmalig; ze staan alleen op de pod (/opt/data/david-3d/uit, 0700) en gaan alleen langs deze route naar zijn
+// ingelogde app: nooit in een repo of in de uitgave van de app. Vaste bestandsnamen, geen pad of naam uit het verzoek. Als JSON met base64,
+// omdat de Pages Function alleen JSON van de pod doorlaat. Geen figuur = versie null: de app toont dan de neutrale figuur.
+const GEZ_FIGUUR_MAX = 8 * 1024 * 1024;
+let gezFiguurKlaar = null;   // { sleutel, versie, plekken, beeld, model } zolang de bestanden niet veranderen
+function gezFiguurLees(naam, max) {
+  const map = process.env.GEZ_FIGUUR_MAP || '/opt/data/david-3d/uit';
+  const fd = fs.openSync(path.join(map, naam), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size < 1 || st.size > max) throw new Error('figuur ' + naam);
+    return { sleutel: naam + ':' + st.size + ':' + st.mtimeMs, inhoud: function () { return fs.readFileSync(fd); }, dicht: function () { fs.closeSync(fd); } };
+  } catch (e) { fs.closeSync(fd); throw e; }
+}
+function appGezondheidFiguur(req, res, a, route) {
+  const model = route === 'GET /app/gezondheid/figuur/model';
+  res._app.reden = 'gezondheid figuur' + (model ? ' model' : '');
+  const open = [];
+  try {
+    for (const b of [['figuur.json', 65536], ['beeld.webp', 262144], ['model.bin', GEZ_FIGUUR_MAX]]) open.push(gezFiguurLees(b[0], b[1]));
+    const sleutel = open.map(function (o) { return o.sleutel; }).join('|');
+    if (!gezFiguurKlaar || gezFiguurKlaar.sleutel !== sleutel) {
+      const j = JSON.parse(open[0].inhoud().toString('utf8'));
+      if (!j || typeof j.versie !== 'string' || !/^[a-z0-9]{6,20}$/.test(j.versie) || !j.plekken || typeof j.plekken !== 'object') throw new Error('figuur.json');
+      const plekken = {};
+      for (const k of Object.keys(j.plekken)) { const p = j.plekken[k]; if (/^[a-z]{2,16}$/.test(k) && Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) plekken[k] = [p[0], p[1]]; }
+      gezFiguurKlaar = { sleutel: sleutel, versie: j.versie, plekken: plekken, beeld: 'data:image/webp;base64,' + open[1].inhoud().toString('base64'), model: open[2].inhoud().toString('base64') };
+    }
+    const f = gezFiguurKlaar;
+    return appStuur(res, 200, model ? { ok: true, versie: f.versie, model: f.model } : { ok: true, versie: f.versie, plekken: f.plekken, beeld: f.beeld });
+  } catch (e) {
+    if (!e || e.code !== 'ENOENT') { logError('gezondheid-figuur', new Error('niet te lezen')); res._app.reden += ' weg'; }
+    return appStuur(res, 200, { ok: true, versie: null });
+  } finally { for (const o of open) o.dicht(); }
+}
 // wv3936 (besluitenpagina nr 164 = 2C64, David Ja 22-11): Gezondheid "Deze week". Nachtketenstap gezondheid-week (06:30, primaire kant,
 // vóór apps-editie van 06:50): de pod rekent (gezondheid.week(), geen taalmodel) en meldt alleen bij een NIEUWE afwijking (een soort die
 // in de 7 dagen ervoor niet gemeld is) één editie-regel in het loket (app gezondheid → "Uit je Apps" in het ochtendbericht) en een teller
@@ -79,5 +115,5 @@ async function gezondheidWeekStap(ctx, opt) {
   appSchrijfJson(o.bestand || gezWeekBestand(), { dag: dag, op: new Date().toISOString(), gemeld: k.gemeld, afwijkingen: dw.afwijkingen, nieuw: k.nieuw, editie: k.nieuw.length > 0 && !laat });
   return { ok: true, detail: { afwijkingen: dw.afwijkingen.length, nieuw: k.nieuw.length, te_laat: laat || undefined } };
 }
-  return { appGezondheid, gezondheidInfo, gezondheidWeekStap };
+  return { appGezondheid, appGezondheidFiguur, gezondheidInfo, gezondheidWeekStap };
 };
