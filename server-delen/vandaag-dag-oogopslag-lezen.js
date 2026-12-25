@@ -280,13 +280,23 @@ function appWeerNu(nu) {
     return { soort: w.soort, temp: typeof w.temp === 'number' && isFinite(w.temp) ? Math.round(w.temp) : null };
   } catch (e) { return null; }
 }
-async function appVandaagRoute(req, res, a) {
+// wv5104 (David 25-12-2026: "Perfectioneer laadtijden"): de agenda, de concepten en het actielijstje halen we live op en dat kost 1,4 s (gemeten).
+// GET /app/vandaag/snel geeft meteen wat de pod het laatst van vandaag las (geen aanroep naar buiten, geen nieuw ophalen), met oud: true en het
+// tijdstip in bijgewerkt; de app toont dat tot het gewone antwoord er is. Niets van vandaag = leeg: true, zonder gegevens.
+function appVandaagLaatst(nu) {
+  const c = appStaat.vandaag;
+  return c && c.data && c.data.vandaag === appYmd(nu || Date.now()) ? c.data : null;
+}
+async function appVandaagRoute(req, res, a, snel) {
   res._app.stil = true;   // de app leest bij openen en op Ververs
   let d;
-  try { d = await appVandaag(); } catch (e) { logError('app-vandaag', e); return appWeiger(res, 503, 'je dag is nu niet te lezen', 'vandaag fout'); }
+  if (snel) {
+    d = appVandaagLaatst();
+    if (!d) return appStuur(res, 200, { ok: true, leeg: true });
+  } else try { d = await appVandaag(); } catch (e) { logError('app-vandaag', e); return appWeiger(res, 503, 'je dag is nu niet te lezen', 'vandaag fout'); }
   appStuur(res, 200, { ok: true, vandaag: d.vandaag, morgen: d.morgen, agenda: d.agenda,
     acties: appActiesNu(d.acties), concepten: d.concepten, voorwerk: d.voorwerk,
-    fouten: d.fouten, bijgewerkt: new Date(d.op).toISOString(), dagplan: typeof S.dagplanStand === 'function' ? S.dagplanStand() : null, weer: appWeerNu() });   // wv3906: vers, buiten de cache
+    fouten: d.fouten, bijgewerkt: new Date(d.op).toISOString(), dagplan: typeof S.dagplanStand === 'function' ? S.dagplanStand() : null, weer: appWeerNu(), ...(snel ? { oud: true } : {}) });   // wv3906: vers, buiten de cache
 }
-  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagRoute, appWeerNu, appWebhookUrl, appYmd, appYmdPlus };
+  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagLaatst, appVandaagRoute, appWeerNu, appWebhookUrl, appYmd, appYmdPlus };
 };

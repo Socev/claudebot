@@ -16,6 +16,7 @@ function maak(o) {
     appStuur: function (res, st, j) { res.st = st; res.j = j; },
     appWeiger: function (res, st, m) { res.st = st; res.j = { ok: false, fout: m }; },
     appYmd: ymdNL,
+    appVandaagLaatst: function () { return null; },
     appVandaag: async function () { if (o.vandaagFout) throw new Error('weg'); return { acties: o.acties === undefined ? ACTIES(vandaag) : o.acties }; },
     appActiesNu: function (a) { return a; },
     appVjPunten: async function () { if (o.vjFout) throw new Error('weg'); return KAARTEN; },
@@ -36,7 +37,7 @@ function maak(o) {
     require: function (m) { return require(path.join(ROOT, m)); },
     podMap: ROOT,
   };
-  return { deel: require('../server-delen/nu-pagina.js')(S), rpc: rpc, vandaag: vandaag };
+  return { deel: require('../server-delen/nu-pagina.js')(S), rpc: rpc, vandaag: vandaag, S: S };
 }
 const ACTIES = function (v) {
   return {
@@ -160,4 +161,22 @@ test('/smal/nu: blok nu volgt de app; vast blok rit ook zonder Onderweg-rit; all
   assert.strictEqual(nu.j.gevraagd, 'nu');
   const fout = await maak({}).deel.appNuSmal({ blok: 'zolder' });
   assert.strictEqual(fout.status, 400);
+});
+// wv5104: GET /app/nu/snel = het laatst gelezene van vandaag, zonder één nieuwe aanroep; niets van vandaag = leeg
+test('snel: laatst gelezen lijstje en moment, geen nieuwe aanroep; leeg als er niets van vandaag is', async function () {
+  const m = maak({ dienst: true });
+  const r0 = { _app: {} };
+  await m.deel.appNuRoute({}, r0, null, true);
+  assert.deepEqual(r0.j, { ok: true, leeg: true });
+  const vol = { _app: {} };
+  await m.deel.appNuRoute({}, vol, null);
+  const n = m.rpc.length;
+  m.S.appVandaagLaatst = function () { return { acties: ACTIES(m.vandaag) }; };
+  m.S.appVandaag = function () { throw new Error('mag niet'); };
+  const snel = { _app: {} };
+  await m.deel.appNuRoute({}, snel, null, true);
+  assert.equal(m.rpc.length, n);
+  assert.equal(snel.j.oud, true);
+  assert.deepEqual(snel.j.punten, vol.j.punten);
+  assert.equal(vol.j.oud, undefined);
 });

@@ -9,7 +9,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { appStaat, appStuur, logError } = S;
-  // via S.<naam> (bestaat pas later in server.js): appActiesNu, appSbRpc, appVandaag, appVjGroepVelden, appVjIsSocev, appVjKort, appVjPunten, appVjSplitsing, appVjTerugMs, appVjVerplaatst, appVjZichtbaar, appWeiger, appYmd, telRitNu
+  // via S.<naam> (bestaat pas later in server.js): appActiesNu, appSbRpc, appVandaag, appVandaagLaatst, appVjGroepVelden, appVjIsSocev, appVjKort, appVjPunten, appVjSplitsing, appVjTerugMs, appVjVerplaatst, appVjZichtbaar, appWeiger, appYmd, telRitNu
 let NU_BLOK_MOD = null, NU_DAGBEELD = null;
 const nuBlok = function () { return NU_BLOK_MOD || (NU_BLOK_MOD = require('./nu-blok.js')); };
 const nuDagBeeld = function () { if (!NU_DAGBEELD) NU_DAGBEELD = require('./weer-ochtend.js')._intern.dagBeeld; return NU_DAGBEELD; };
@@ -94,15 +94,18 @@ function appNuKaarten(punten, vandaag, nu, apparaat) {
 
 // wv4793: alles wat op David wacht (actielijstje + open kaarten), met het moment en de rit; gedeeld door GET /app/nu, het Voor jou-seintje
 // (11:30/16:30, de eerste drie punten) en de rit-ronde. Een bron die niet te lezen is, staat in fouten (kaarten null = niet te lezen).
-async function appNuVerzamel(nu, apparaat) {
+// snel (wv5104): het actielijstje zoals de pod het vandaag het laatst las en het laatst bekende moment, zonder nieuwe aanroep; null = er is nog niets van vandaag
+async function appNuVerzamel(nu, apparaat, snel) {
   const vandaag = S.appYmd(nu);
   const fouten = [];
   let acties = null, kaarten = [], moment = { praktijkdag: false, praktijk: null, bron: 'onbekend', opWerk: false, rooster: 'onbekend', dienst: null }, rit = { rijdt: null };
+  const laatst = snel ? S.appVandaagLaatst(nu) : null;
+  if (snel && !(laatst && laatst.acties && appStaat.nuMoment && appStaat.nuMoment.vandaag === vandaag)) return null;
   await Promise.all([
-    S.appVandaag().then(function (d) { acties = S.appActiesNu(d.acties); if (!d.acties) fouten.push('het actielijstje is nu niet te lezen'); },
+    (snel ? Promise.resolve(laatst) : S.appVandaag()).then(function (d) { acties = S.appActiesNu(d.acties); if (!d.acties) fouten.push('het actielijstje is nu niet te lezen'); },
       function (e) { logError('app-nu', e); fouten.push('het actielijstje is nu niet te lezen'); }),
     S.appVjPunten().then(function (l) { kaarten = l; }, function (e) { logError('app-nu', e); kaarten = null; fouten.push('Voor jou is nu niet te lezen'); }),
-    appNuMoment(vandaag).then(function (m) { moment = m; }, function (e) { logError('app-nu', e); }),
+    (snel ? Promise.resolve(appStaat.nuMoment.data) : appNuMoment(vandaag)).then(function (m) { moment = m; }, function (e) { logError('app-nu', e); }),
   ]);
   try { rit = S.telRitNu() || rit; } catch (e) { logError('app-nu', e); }
   const alle = appNuActies(acties).map(function (p, i) { return Object.assign(p, { volg: 1000 + i }); })
@@ -118,10 +121,11 @@ function appNuBlok(v, k, rijdt) {
   return r;
 }
 
-async function appNuRoute(req, res, a) {
+async function appNuRoute(req, res, a, snel) {
   res._app.stil = true;   // de app leest bij openen en op Ververs
   const nu = Date.now();
-  const v = await appNuVerzamel(nu, a && a.id);
+  const v = await appNuVerzamel(nu, a && a.id, snel);
+  if (!v) return appStuur(res, 200, { ok: true, leeg: true });   // wv5104: GET /app/nu/snel, nog niets van vandaag
   const k = v.klok, moment = v.moment, vandaag = v.vandaag;
   let r;
   try { r = appNuBlok(v, k); } catch (e) { logError('app-nu', e); return S.appWeiger(res, 503, 'je lijst is nu niet in te delen', 'nu indeel'); }
@@ -135,7 +139,7 @@ async function appNuRoute(req, res, a) {
   appStuur(res, 200, { ok: true, blok: r.blok, naam: r.naam,
     vandaag: vandaag, praktijkdag: moment.praktijkdag, praktijkdag_bron: moment.bron, rijdt: v.rit.rijdt === true,
     kopjes: nuBlok().KOPJES, volgorde: nuBlok().KOPJE_VOLGORDE, punten: r.punten.map(vorm), overig: r.overig.map(vorm), ook: r.ook,
-    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: v.fouten, bijgewerkt: new Date(nu).toISOString() });
+    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: v.fouten, bijgewerkt: new Date(nu).toISOString(), ...(snel ? { oud: true } : {}) });
 }
 // wv4793 (ontwerp § 4 Onderweg): de route- en belpunten uit het actielijstje voor de rit-ronde (nu-blok: thuisblok rit), open en niet
 // afgehandeld. Elk punt krijgt een vast getal-id (Onderweg 6.8 neemt alleen een positief getal) en een tekst_id over de hele regel;
