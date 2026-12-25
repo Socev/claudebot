@@ -232,7 +232,7 @@ function maak(o) {
     if (v.fout) return { ok: false, fout: v.fout };
     const t0 = Date.now();
     const [lijst, tijdlijn, promedico] = await Promise.all([
-      o.agenda({ actie: 'agenda', start: plusDagen(v.dag, -1), end: v.dag, met_hagro: true, met_diensten: true }).then(function (r) {
+      o.agenda({ actie: 'agenda', start: plusDagen(v.dag, -1), end: plusDagen(v.dag, 1), met_hagro: true, met_diensten: true }).then(function (r) {
         if (DIENST) return DIENST.splits(r);
         return { events: !r || !Array.isArray(r.events) || r.fout || (Array.isArray(r.fouten) && r.fouten.length) ? null : r.events, diensten: null };
       }).catch(function () { return { events: null, diensten: null }; }),

@@ -64,6 +64,7 @@ x = n('2027-01-08T22:00', '2027-01-08T23:30'); toets('vr 22:00–23:30 raakt de 
 x = n('2027-01-08T20:00', '2027-01-08T22:15'); toets('vr tot 22:15: krap', x.kern === 'krap: om 22:45 begint je nachtdienst', x);
 x = n('2027-01-08T19:00', '2027-01-08T20:30'); toets('vr 19:00: dienst erbij, geen kern', !/dienst/.test(x.kern) && /· daarna nachtdienst vanaf 22:45/.test(x.regel), x);
 x = n('2027-01-08T09:00', '2027-01-08T10:00'); toets('vr 09:00: geen regel', !/dienst/.test(x.regel), x);
+x = n('2027-01-12T22:00', '2027-01-12T23:30', { diensten: post([dienst('2027-01-13T00:15:00+01:00', '2027-01-13T08:00:00+01:00')]), events: [Object.assign(ev('David', 'Morgen', '09:00', '10:00'), { start: '2027-01-13T09:00:00+01:00', einde: '2027-01-13T10:00:00+01:00' })] }); toets('dienst net na middernacht telt; de afspraak van morgen niet', /^krap: om 00:15/.test(x.kern) && !/Morgen/.test(x.regel), x);
 x = n('2027-01-09', ''); toets('hele zaterdag', x.kern === 'je hebt nachtdienst tot 08:00', x);
 x = n('2027-01-10T09:00', '2027-01-10T10:00'); toets('zondag: geen regel', !/dienst/.test(x.regel), x);
 x = n('2027-01-09T09:00', '2027-01-09T10:00', { events: [Object.assign(ev('David', 'Kapper', '09:00', '10:00'), { start: '2027-01-09T09:00:00+01:00', einde: '2027-01-09T10:00:00+01:00' })] }); toets('botsing én nacht: allebei', /^botsing met "Kapper"/.test(x.kern) && /je hebt nachtdienst tot 08:00/.test(x.regel), x);
@@ -94,7 +95,7 @@ toets('plaats: laatste plaatsnaam telt', M.plaatsVan('Amersfoortseweg 10, Leusde
 let gevraagd = null;
 const luik = (antwoord) => async (b) => { gevraagd = b; if (antwoord instanceof Error) throw antwoord; return antwoord; };
 let N = M.maak({ agenda: luik({ events: [NACHT] }), rpc: async () => [], leesPromedico: () => null, B });
-let y = await N.narekenen({ start: '2027-01-09T09:00' }, NU); toets('maak: vraagt de avond ervoor en de diensten', gevraagd.start === '2027-01-08' && gevraagd.met_diensten === true && y.kern === 'je hebt nachtdienst tot 08:00', [gevraagd, y]);
+let y = await N.narekenen({ start: '2027-01-09T09:00' }, NU); toets('maak: vraagt de avond ervoor en de diensten', gevraagd.start === '2027-01-08' && gevraagd.end === '2027-01-10' && gevraagd.met_diensten === true && y.kern === 'je hebt nachtdienst tot 08:00', [gevraagd, y]);
 N = M.maak({ agenda: luik(new Error('weg')), rpc: async () => [], leesPromedico: () => null, B });
 y = await N.narekenen({ start: '2027-01-09T16:00' }, NU); toets('maak: luik weg → niet zeker', /^niet zeker: agenda's, je diensten op de huisartsenpost niet te lezen/.test(y.kern), y);
 let A = D.maakApp({ agenda: luik({ events: [NACHT, ev('David', 'x', '10:00', '11:00')] }) });
