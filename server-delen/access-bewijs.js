@@ -166,9 +166,16 @@ function appNieuweSessie(apparaat, credentialId, sleutel) {
   S.appSessiesBewaar();
   return { w: id, s: Math.floor((APP_SESSIE_DAG ? APP_SESSIE_DAG_MAX_MS : APP_SESSIE_REIST_MAX_MS) / 1000) };   // wv4738: cookie tot na middernacht
 }
+// wv5100: sleutel voor het plaatselijke schermbeeld in de browser (App.tsx/kopie.ts): na een weggegooid tabblad staat het scherm er meteen weer.
+// Hij komt uit het sessiecookie (httpOnly, script ziet het niet) en gaat alleen mee aan wie nu een geldige sessie heeft: zonder sessie (slot,
+// uitloggen, na middernacht, ingetrokken) is een bewaard beeld niet meer te openen. Een nieuwe vingerafdruk geeft een nieuwe sleutel.
+function appKopieSleutel(cookie) {
+  const c = String(cookie || '');
+  return /^[a-f0-9]{64}$/.test(c) ? crypto.createHmac('sha256', Buffer.from(c, 'hex')).update('ovis-schermbeeld-v1').digest('base64') : null;
+}
 function appSessiesWeg(apparaatId) {
   Object.keys(appStaat.sessies).forEach(function (h) { if (appStaat.sessies[h].apparaat === apparaatId) delete appStaat.sessies[h]; });
   S.appSessiesBewaar();
 }
-  return { APP_SESSIE_DAG, APP_SESSIE_DAG_MAX_MS, appAccessOk, appApparaat, appBody, appCerts, appGlijd, appNieuweSessie, appSessie, appSessieTot, appSessiesWeg };
+  return { APP_SESSIE_DAG, APP_SESSIE_DAG_MAX_MS, appAccessOk, appApparaat, appBody, appCerts, appGlijd, appKopieSleutel, appNieuweSessie, appSessie, appSessieTot, appSessiesWeg };
 };

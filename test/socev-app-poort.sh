@@ -747,8 +747,19 @@ async function bewijs(o) {
     r = await vraag('GET', '/app/status', undefined, { pot: X.jar });
     toets('3 status: apparaat + sessie, koppelen dicht', r.j.koppelen_open === false && r.j.sessie === true && r.j.apparaat.id === reg.apparaten[0].id, JSON.stringify(r.j));
 
+    // wv5100: sleutel voor het schermbeeld alleen met een lopende sessie; start zonder vingerafdruk geeft één auditregel
+    const kop1 = r.j.kopie, stil5100 = await vraag('GET', '/app/status', undefined, { pot: pot() });
+    toets('3 wv5100 status: beeldsleutel (32 byte) met sessie, gelijk bij herhalen, niet het cookie; zonder sessie null', Buffer.from(kop1 || '', 'base64').length === 32 && (await vraag('GET', '/app/status', undefined, { pot: X.jar })).j.kopie === kop1 && Buffer.from(kop1, 'base64').toString('hex') !== X.jar.sessie && stil5100.j.kopie === null, JSON.stringify([kop1, stil5100.j]));
+    r = await vraag('POST', '/app/start', { start_reden: { nav: 'reload', wasDiscarded: true, pcslot: 'granted', tab: 'zelfde', weg_min: 3, ms: 812, kopie: true, eigen: 'nacht', x: 'vrije tekst' } }, { pot: X.jar });
+    const st5100 = () => fs.readFileSync(path.join(DATA, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((q) => q.route === '/app/start');
+    toets('3 wv5100 start: één auditregel met reden, geen vrije tekst', r.status === 200 && st5100().length === 1 && st5100()[0].reden === 'start nav=reload weggegooid=ja pcslot=granted tab=zelfde weg_min=3 ms=812 beeld=ja eigen=nacht', JSON.stringify([r.status, st5100()]));
+    r = await vraag('POST', '/app/start', { start_reden: { nav: 'reload' } }, { pot: pot() });
+    toets('3 wv5100 start zonder sessie: 401', r.status === 401, String(r.status));
+
     // ── 4. openen met de vingerafdruk ──
     await vraag('POST', '/app/uitloggen', {}, { pot: X.jar });
+    r = await vraag('GET', '/app/apparaten', undefined, { pot: X.jar });
+    toets('4 wv5100: na uitloggen geen beeldsleutel', (await vraag('GET', '/app/status', undefined, { pot: X.jar })).j.kopie == null);
     r = await vraag('GET', '/app/apparaten', undefined, { pot: X.jar });
     toets('4 na uitloggen -> 401', r.status === 401 && X.jar.sessie === '');
     {

@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_CODE_INTERVAL_MS, APP_CODE_MS, APP_CODE_PER_DAG, APP_CODE_POGINGEN, APP_DATA, APP_STAAT, appApparaat, appBeschrijf, appBindingCheck, appBindingModus, appBindingTekst, appGelijk, appKoppelOpen, appLeesStreng, appSchrijfJson, appSessie, appSha, appStaat, appStuur, appTelegram, appWebauthn, appWeiger, crypto, logError, ovisBoxRij, path } = S;
+  const { APP_CODE_INTERVAL_MS, APP_CODE_MS, APP_CODE_PER_DAG, APP_CODE_POGINGEN, APP_DATA, APP_STAAT, appApparaat, appBeschrijf, appBindingCheck, appBindingModus, appBindingTekst, appGelijk, appKopieSleutel, appKoppelOpen, appLeesStreng, appSchrijfJson, appSessie, appSha, appStaat, appStuur, appTelegram, appWebauthn, appWeiger, crypto, logError, ovisBoxRij, path } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): HERINNERINGEN_DIR, appAanvraagMogelijk, appAanvraagUit, appAanvraagVan, appHerstelActief
 // ── routes ──
 // wv2306 (MemoryLane R3, § 13.2): toonmodus per apparaat (blijft aan na herladen, slot of herstart van app en pod). Op schijf alleen
@@ -67,6 +67,7 @@ async function appStatus(req, res, reg, lichaam) {
     aanvraag: k ? S.appAanvraagUit(k) : null, apparaat: a ? { id: a.id, naam: a.naam, soort: a.soort, vaste_plek: a.vaste_plek || null, goedkeurder: a.goedkeurder === true } : null,
     herstelcode_nodig: appKoppelOpen(reg) && S.appHerstelActief(reg),   // wv135: veld naast de koppelcode (alleen telefoon)
     sessie: !!s, sessie_tot: s ? new Date(s.tot).toISOString() : null, passkey_klaar: !!appWebauthn(),
+    kopie: s ? appKopieSleutel(req.headers['x-app-sessie']) : null,   // wv5100
     sessie_rest_s: s ? Math.max(0, Math.floor((s.tot - Date.now()) / 1000)) : null,   // wv205: resttijd, los van de klok van het apparaat
     binding: bu && bu.u !== 'ok' ? (bu.u === 'fout' ? bu.r : 'ontbreekt') : null,
     toon: !!(a && mlToonAan(a.id)) });   // wv2306: MemoryLane-toonmodus op dit apparaat (de app opent dan alleen MemoryLane)

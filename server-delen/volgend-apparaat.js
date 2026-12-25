@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_AANVRAAG_MAX_MS, APP_AANVRAAG_MS, APP_AANVRAAG_PER_DAG, APP_APPARAAT_COOKIE_S, APP_CODE_POGINGEN, APP_HEROPEND, APP_HERSTEL_PER_DAG, APP_HERSTEL_VERVALT, APP_HERSTEL_WACHT_MS, APP_PLEKKEN, APP_REGISTER, APP_TRANSPORTS, APP_UITDAGING_MS, appApparaat, appAudit, appBeschrijf, appBindingModus, appBindingOk, appBindingTel, appConfig, appGelijk, appHerstelKoppel, appHerstelMaak, appHerstelToon, appHerstelVervaltGezien, appHerstelVervaltOpen, appHerstelVervaltWeg, appKoppelCheck, appKoppelOpen, appNaam, appNieuweSessie, appRegister, appSchrijfJson, appSha, appSleutelLees, appSleutelUitdaging, appStaat, appStuur, appSysteem, appTelefoon, appTelegram, appTijdslot, appWebauthn, appWeiger, crypto, fs, logError } = S;
+  const { APP_AANVRAAG_MAX_MS, APP_AANVRAAG_MS, APP_AANVRAAG_PER_DAG, APP_APPARAAT_COOKIE_S, APP_CODE_POGINGEN, APP_HEROPEND, APP_HERSTEL_PER_DAG, APP_HERSTEL_VERVALT, APP_HERSTEL_WACHT_MS, APP_PLEKKEN, APP_REGISTER, APP_TRANSPORTS, APP_UITDAGING_MS, appApparaat, appAudit, appBeschrijf, appBindingModus, appBindingOk, appBindingTel, appConfig, appGelijk, appHerstelKoppel, appHerstelMaak, appHerstelToon, appHerstelVervaltGezien, appHerstelVervaltOpen, appHerstelVervaltWeg, appKoppelCheck, appKopieSleutel, appKoppelOpen, appNaam, appNieuweSessie, appRegister, appSchrijfJson, appSha, appSleutelLees, appSleutelUitdaging, appStaat, appStuur, appSysteem, appTelefoon, appTelegram, appTijdslot, appWebauthn, appWeiger, crypto, fs, logError } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): appNoodDichtTot, appNoodUit, appNoodWwUit, appPlekKeus, appPlekTekst, appSlot
 // ── fase 2: volgend apparaat via een aanvraag, goedgekeurd op een meereizend apparaat (Fable-review 7-10 #3) ──
 // Precies één open aanvraag tegelijk, met een eigen willekeurig id; de goedkeuring noemt dat id, dus raakt alleen de
@@ -307,7 +307,18 @@ function appStartReden(x) {
     ' pcslot=' + kies(x.pcslot, ['granted', 'prompt', 'denied', 'kan-niet']) +
     ' tab=' + kies(x.tab, ['zelfde', 'nieuw']) +
     ' weg_min=' + (w === null ? '-' : String(w)) +
-    ' eigen=' + (x.eigen === undefined || x.eigen === null ? '-' : kies(x.eigen, ['versie', 'access']));
+    // wv5100: hoe lang tot er iets stond, en of dat het bewaarde schermbeeld was (alleen als de app het meegeeft)
+    (Number.isInteger(x.ms) && x.ms >= 0 ? ' ms=' + Math.min(x.ms, 600000) : '') +
+    (typeof x.kopie === 'boolean' ? ' beeld=' + (x.kopie ? 'ja' : 'nee') : '') +
+    ' eigen=' + (x.eigen === undefined || x.eigen === null ? '-' : kies(x.eigen, ['versie', 'nacht', 'moet', 'stuk', 'opnieuw', 'access']));
+}
+// App: POST /app/start {start_reden} (wv5100, David 25-12: "Voorkom refreshes"). Eén auditregel per paginalading waar de sessie nog liep; met een
+// vingerafdruk staat dezelfde regel al bij passkey/opties. Tellen: grep 'start nav=' in audit.jsonl. Geen invoer van David (verlengt niets).
+function appStart(req, res, d) {
+  const sr = appStartReden(d.start_reden);
+  if (!sr) return appWeiger(res, 400, 'ongeldig verzoek', 'start');
+  res._app.reden = sr;
+  appStuur(res, 200, { ok: true });
 }
 // wv316: d.apparaatsleutel lezen. null = geen sleutel (mag in 'meten'), false = al geweigerd (400). Telt per apparaat mee.
 function appSleutelUitVerzoek(res, d, apparaatId) {
@@ -362,7 +373,7 @@ async function appPasskeyBevestig(req, res, reg, d) {
   res._app.reden = 'bevestigd' + (u.sleutel ? ' (apparaatsleutel)' : ' (zonder apparaatsleutel)');
   const sessie = appNieuweSessie(x, antw.id, u.sleutel || null);   // wv316: alleen de sleutel uit de eigen uitdaging, nooit uit deze body
   // wv205: tot wanneer deze vingerafdruk geldt; de app vraagt hem op een meereizend apparaat pas daarna opnieuw (de pod blijft rechter)
-  appStuur(res, 200, { ok: true, apparaat: { id: x.id, naam: x.naam, soort: x.soort, vaste_plek: x.vaste_plek || null, goedkeurder: x.goedkeurder === true },
+  appStuur(res, 200, { ok: true, apparaat: { id: x.id, naam: x.naam, soort: x.soort, vaste_plek: x.vaste_plek || null, goedkeurder: x.goedkeurder === true }, kopie: appKopieSleutel(sessie.w),
     sessie_tot: new Date(appStaat.sessies[appSha(sessie.w)].tot).toISOString(), sessie_rest_s: Math.floor((appStaat.sessies[appSha(sessie.w)].tot - Date.now()) / 1000) }, { sessie: sessie });
 }
 
@@ -412,5 +423,5 @@ function appHerstelBevestigd(req, res, reg, a, d) {
   res._app.reden = 'herstelcode opgeschreven';
   appStuur(res, 200, { ok: true, herstel: appHerstelUit(vers) });
 }
-  return { appAanvraagGeldig, appAanvraagLijst, appAanvraagMogelijk, appAanvraagUit, appAanvraagVan, appApparatenLijst, appGoedkeurder, appGoedkeurderFout, appHerstelBevestigd, appHerstelNieuw, appHerstelUit, appKoppelAanvraag, appKoppelGoedkeur, appKoppelOpties, appKoppelRegistreer, appKoppelStand, appNoodApparaat, appNoodLoopt, appPasskeyBevestig, appPasskeyOpties, appSysteemVan, appVersOk };
+  return { appAanvraagGeldig, appAanvraagLijst, appAanvraagMogelijk, appAanvraagUit, appAanvraagVan, appApparatenLijst, appGoedkeurder, appGoedkeurderFout, appHerstelBevestigd, appHerstelNieuw, appHerstelUit, appKoppelAanvraag, appKoppelGoedkeur, appKoppelOpties, appKoppelRegistreer, appKoppelStand, appNoodApparaat, appNoodLoopt, appPasskeyBevestig, appPasskeyOpties, appStart, appSysteemVan, appVersOk };
 };
