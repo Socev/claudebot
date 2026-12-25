@@ -171,12 +171,13 @@ test('snel: laatst gelezen lijstje en moment, geen nieuwe aanroep; leeg als er n
   const vol = { _app: {} };
   await m.deel.appNuRoute({}, vol, null);
   const n = m.rpc.length;
-  m.S.appVandaagLaatst = function () { return { acties: ACTIES(m.vandaag) }; };
+  m.S.appVandaagLaatst = function () { return { acties: ACTIES(m.vandaag), op: 1000 }; };
   m.S.appVandaag = function () { throw new Error('mag niet'); };
   const snel = { _app: {} };
   await m.deel.appNuRoute({}, snel, null, true);
   assert.equal(m.rpc.length, n);
   assert.equal(snel.j.oud, true);
+  assert.equal(snel.j.bijgewerkt, new Date(1000).toISOString());   // de leestijd, niet nu
   assert.deepEqual(snel.j.punten, vol.j.punten);
   assert.equal(vol.j.oud, undefined);
 });

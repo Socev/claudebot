@@ -94,7 +94,8 @@ function appNuKaarten(punten, vandaag, nu, apparaat) {
 
 // wv4793: alles wat op David wacht (actielijstje + open kaarten), met het moment en de rit; gedeeld door GET /app/nu, het Voor jou-seintje
 // (11:30/16:30, de eerste drie punten) en de rit-ronde. Een bron die niet te lezen is, staat in fouten (kaarten null = niet te lezen).
-// snel (wv5104): het actielijstje zoals de pod het vandaag het laatst las en het laatst bekende moment, zonder nieuwe aanroep; null = er is nog niets van vandaag
+// snel (wv5104): het actielijstje zoals de pod het vandaag het laatst las en het laatst bekende moment, zonder nieuwe aanroep naar buiten; de kaarten komen zoals altijd
+// uit appVjPunten (databank met eigen geheugen, 36 ms); null = er is nog niets van vandaag
 async function appNuVerzamel(nu, apparaat, snel) {
   const vandaag = S.appYmd(nu);
   const fouten = [];
@@ -110,7 +111,7 @@ async function appNuVerzamel(nu, apparaat, snel) {
   try { rit = S.telRitNu() || rit; } catch (e) { logError('app-nu', e); }
   const alle = appNuActies(acties).map(function (p, i) { return Object.assign(p, { volg: 1000 + i }); })
     .concat(kaarten ? appNuKaarten(kaarten, vandaag, nu, apparaat) : []);
-  return { vandaag: vandaag, alle: alle, kaarten: kaarten, moment: moment, rit: rit, fouten: fouten, klok: appNuKlok(nu) };
+  return { vandaag: vandaag, alle: alle, kaarten: kaarten, moment: moment, rit: rit, fouten: fouten, klok: appNuKlok(nu), gelezen: laatst ? laatst.op : nu };
 }
 // Het blok van een tijdstip (klok k) en de indeling erin
 function appNuBlok(v, k, rijdt) {
@@ -139,7 +140,7 @@ async function appNuRoute(req, res, a, snel) {
   appStuur(res, 200, { ok: true, blok: r.blok, naam: r.naam,
     vandaag: vandaag, praktijkdag: moment.praktijkdag, praktijkdag_bron: moment.bron, rijdt: v.rit.rijdt === true,
     kopjes: nuBlok().KOPJES, volgorde: nuBlok().KOPJE_VOLGORDE, punten: r.punten.map(vorm), overig: r.overig.map(vorm), ook: r.ook,
-    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: v.fouten, bijgewerkt: new Date(nu).toISOString(), ...(snel ? { oud: true } : {}) });
+    open: r.punten.filter(function (p) { return !p.af; }).length, fouten: v.fouten, bijgewerkt: new Date(snel ? v.gelezen : nu).toISOString(), ...(snel ? { oud: true } : {}) });
 }
 // wv4793 (ontwerp § 4 Onderweg): de route- en belpunten uit het actielijstje voor de rit-ronde (nu-blok: thuisblok rit), open en niet
 // afgehandeld. Elk punt krijgt een vast getal-id (Onderweg 6.8 neemt alleen een positief getal) en een tekst_id over de hele regel;
