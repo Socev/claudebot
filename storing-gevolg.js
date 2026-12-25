@@ -96,6 +96,7 @@ const GEVOLG = {
   L2ODO5KsHlwiw4x1: { naam: 'Voorwerk-blok', raakt_dag: false, inhaal: 'nodig', gevolg: 'Een onderdeel van het klaargezette werk ontbreekt.' },
   QsoEDYT0T6yra1iK: { naam: 'Injectielabel (pod)', raakt_dag: false, inhaal: 'vanzelf', gevolg: 'Niets dat je merkt; een veiligheidscontrole op een stuk loopt later.' },
   '9a6vZy16RncxlQ8A': { naam: 'Injectielabel (Jev)', raakt_dag: false, inhaal: 'vanzelf', gevolg: 'Niets dat je merkt; een veiligheidscontrole op een mail loopt later.' },
+  '5lBV2wlD8Y1wllqo': { naam: 'Gmail-haal (teller)', raakt_dag: true, geduld_uur: 1, inhaal: 'vanzelf', gevolg: 'Socev kan even niet in je mail zoeken; het zegt dat erbij.' },
   Pxl1HeB7woGqcXzF: { naam: 'Injectie-canary', raakt_dag: false, inhaal: 'hoeft-niet', gevolg: 'Niets dat je merkt; een proef van de veiligheidscontrole viel uit.' },
   u2XdwcstzRuzb0nC: { naam: 'OCR-gateway', raakt_dag: false, inhaal: 'nodig', gevolg: 'De tekst uit een gescand stuk is mogelijk niet uitgelezen.' },
   SubbVZFYvCRVxjKH: { naam: 'Inhaalslag', raakt_dag: false, inhaal: 'vanzelf', gevolg: 'Niets dat je merkt; mislukte nachtklussen worden later ingehaald.' },
