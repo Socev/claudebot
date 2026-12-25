@@ -54,7 +54,7 @@ const VAN_ANDEREN = /^(?:30_Conversaties|raw_input)(?:\/|$)/;
 function maakLuik(io, o) {
   o = o || {};
   const nu = typeof io.nu === 'function' ? io.nu : Date.now, slot = o.slot && Number.isFinite(Date.parse(o.slot.tot)) ? { t: Date.parse(o.slot.tot), draad: s(o.slot.draad) } : null;
-  const stukken = new Map(), log = [], mails = new Map(), tel = { aanroepen: 0, stukken: 0, lijsten: 0, tegengehouden: 0, geweigerd: 0 };
+  const stukken = new Map(), lijsten = [], log = [], mails = new Map(), tel = { aanroepen: 0, stukken: 0, lijsten: 0, tegengehouden: 0, geweigerd: 0 };
   const magMail = function (m) { return !slot || ((Date.parse(m.datum) || Infinity) < slot.t && s(m.thread_id) !== slot.draad); };
   // Eén stuk vastleggen. x = { soort, naam, datum?, eigen?, id? (gmail), postvak?, draad?, pad?, bijlage? } → { id, tekst voor het model }
   function leg(x, tekst) {
@@ -74,7 +74,7 @@ function maakLuik(io, o) {
     await Promise.all((pv ? [pv] : ['prive', 'doktersmaten']).map(async function (p) { try { for (const m of await io.mailZoek(p, q + ' -in:drafts' + voor, MAIL_MAX) || []) if (m && ID.test(s(m.id)) && magMail(m)) l.push({ m: m, pv: p }); } catch (e) { l.fout = true; } }));
     const uitL = l.sort(function (a, b) { return (Date.parse(b.m.datum) || 0) - (Date.parse(a.m.datum) || 0); }).slice(0, MAIL_MAX + 4); uitL.fout = l.fout; return uitL;
   }
-  const lijst = function (naam, l) { if (tel.lijsten >= LIJSTEN_MAX) return 'grens: genoeg gezocht; schrijf het concept met wat je hebt.'; tel.lijsten++; return l.length ? naam + '\n' + l.join('\n') : null; };
+  const lijst = function (naam, l) { if (tel.lijsten >= LIJSTEN_MAX) return 'grens: genoeg gezocht; schrijf het concept met wat je hebt.'; tel.lijsten++; if (l.length) lijsten.push(l.join('\n')); return l.length ? naam + '\n' + l.join('\n') : null; };
   const DICHT = 'niet beschikbaar: hiervan is de stand van toen niet bekend';
   const ACTIES = {
     vault_zoek: async function (a) {
@@ -136,7 +136,8 @@ function maakLuik(io, o) {
   // Voor de start: het gesprek zelf en de nieuwste mails eromheen zijn ook stukken, met dezelfde nummering
   function vooraf(m, pv, kort) { mails.set(s(m.id), Object.assign({}, m, { postvak: pv })); const t = s(m.tekst); const r = leg(mailStuk(m, pv), mailTekst(Object.assign({}, m, { tekst: kort && t.length > kort ? t.slice(0, kort) + '\n[…]' : t }))); return r ? r.tekst + ((m.bijlagen || []).length ? '\nBijlagen bij deze mail (id ' + m.id + '): ' + m.bijlagen.join(' · ') : '') : ''; }
   function eigenWoorden(naam, tekst) { const r = leg({ soort: 'david', naam: naam, eigen: true }, tekst); return r ? r.tekst : ''; }
-  return { roep, stukken, log, tel, vooraf, eigenWoorden, zoekMail, regel };
+  function voorafStuk(x, tekst) { const r = leg(x, tekst); return r ? r.tekst : ''; }   // wv5107: het begin van een bijlage dat de pod al las (gmail-snel.js)
+  return { roep, stukken, lijsten, log, tel, vooraf, voorafStuk, eigenWoorden, zoekMail, regel };
 }
 if (require.main === module) relay(TOOLS, 'gmail-concept');
 module.exports = { maakLuik, padOk, adres, eigenDeel, TOOLS, _grenzen: { STUK_MAX, STUKKEN_MAX, AANROEPEN_MAX } };

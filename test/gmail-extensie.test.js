@@ -187,6 +187,24 @@ test('vraag: per vraag één opdracht, tekst in de opdracht; geen plek = wacht',
   assert.strictEqual(st.j.opdrachten[0].vraag, 'Wat wil deze afzender van mij?');
 });
 
+test('snel antwoord (wv5107): de lezer begint samen met de poort; laat die iets anders toe dan uitzoeken, dan stopt hij; stroom = meteen terug, zonder stroom wacht de pod even', async function () {
+  const o = opzet(), paar = await sleutelpaar(), id = await koppel(o, paar), runs = [], SN = require(path.join(ROOT, 'gmail-snel.js')), LU = require(path.join(ROOT, 'gmail-concept-luik.js')); let w = null, poort = 0, gelegd = 0;
+  const luikIo = { eigenAdres: function () { return false; }, mailZoek: async function () { return []; } };
+  const snel = SN.maak({ fout: function () {}, log: function () {}, aan: function () { return true; }, eigenAdres: luikIo.eigenAdres, gesprek: async function () { gelegd++; return { berichten: [{ id: BERICHT, thread_id: DRAAD, van: 'a@b.test', aan: 'x', datum: '2026-12-20', onderwerp: 'Proef', tekst: 'Het kost 12 euro.', labels: [], bijlagen: [] }] }; }, stukken: async function () { return []; }, luik: function () { return LU.maakLuik(luikIo, {}); }, link: function () { return 'https://mail.google.com/'; },
+    draai: function (x, op) { const r = { op, gestopt: false }; r.klaar = new Promise(function (k) { r.af = k; }); runs.push(r); return { klaar: r.klaar, stop: function () { r.gestopt = true; r.af({ ok: false }); } }; } });
+  o.io.snel = snel; o.opdracht.metSnel(snel); o.io.vak = { weeg: async function () { poort++; await new Promise(function (k) { setTimeout(k, 900); }); return w; } };
+  const vraag = function (v, x) { return roep(o, paar, 'doe', Object.assign({ ext: id, account: PRIVE, draad: DRAAD, knop: 'vraag', vraag: v }, x)); };
+  w = { doen: ['uitzoeken'], zelf: [], zin: 'uitzoeken wat het kost', door: 'model' };
+  let r = await vraag('wat kost het?', { stroom: true }); assert.strictEqual(runs.length, 1, 'begon al tijdens de poort'); assert.strictEqual(r.j.draad.volg_ms, 700); assert.strictEqual(r.j.draad.opdrachten[0].fase, 'lezen'); assert.strictEqual(o.starts.length, 0);
+  runs[0].op.tekst('Het kost 12'); let d = (await roep(o, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD, stroom: true })).j; assert.strictEqual(d.opdrachten[0].tussen, 'Het kost 12');
+  const t0 = Date.now(); setTimeout(function () { runs[0].af({ ok: true, tekst: 'Het kost 12 euro.' }); }, 300); d = (await roep(o, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD })).j;   // een extensie van voor 0.13
+  assert.ok(Date.now() - t0 >= 250); assert.deepStrictEqual([d.opdrachten[0].status, d.opdrachten[0].antwoord, d.volg_ms], ['klaar', 'Het kost 12 euro.', null]);
+  setTimeout(function () { runs[1].af({ ok: true, tekst: 'Van a@b.test, op 20 december.' }); }, 1200); r = await vraag('van wie is dit?'); assert.strictEqual(r.j.draad.opdrachten[0].antwoord, 'Van a@b.test, op 20 december.', 'zonder stroom staat het antwoord er in één keer');
+  w = { doen: ['concept'], zelf: [], zin: 'een antwoord klaarzetten', door: 'model' }; r = await vraag('zeg maar ja'); assert.strictEqual(runs[2].gestopt, true); assert.strictEqual(o.starts.length, 1, 'een concept maakt de agent');
+  r = await vraag('Zoek dieper.'); assert.strictEqual(o.starts.length, 2); assert.match(o.starts[1].prompt, /van wie is dit\? \(zoek dieper\)/); assert.strictEqual(runs.length, 3, 'nu meteen de agent'); assert.strictEqual(poort, 3);
+  w = { doen: [], zelf: ['betalen'], zin: '', door: 'model' }; r = await vraag('betaal dit'); assert.strictEqual(runs[3].gestopt, true); assert.strictEqual(o.starts.length, 2); assert.match(r.j.vak.zeg, /Betalen doe jij/); assert.strictEqual(gelegd, 1); assert.strictEqual(poort, 4);
+});
+
 test('open vak (wv5076): uitzoeken gaat door, wat iets verandert start niets en krijgt de knop; opzeggen bij een abonnement', async function () {
   const o = opzet(), paar = await sleutelpaar(), id = await koppel(o, paar); let w = null, abo = null;
   o.io.vak = { weeg: async function () { return w; } }; o.io.abonnement = { toon: function () { return abo; } };

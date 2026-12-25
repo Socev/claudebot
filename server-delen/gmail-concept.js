@@ -11,6 +11,7 @@ const GMAIL_CONCEPT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opd
 const KAN = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
 const extVan = function (n) { return (/\.([a-z0-9]{2,5})$/i.exec(String(n || '')) || ['', ''])[1].toLowerCase(); }, postvakLog = { prive: 'gmail:david', doktersmaten: 'gmail:groenhouten' };
 const rekening = function (pv) { return pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}; };
+let gmailLees = null;   // wv5107: hetzelfde lezen (gesprek, luik, bijlagen) voor het snelle antwoord (server-delen/gmail-snel.js); los van de schakelaar van het concept
 const gmailConcept = (function () {
   try {
     if (!gmailOpdracht || !gmailVoorstelIo || !mailman || typeof voorwerkOnderzoek !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-concept.js')) || !fs.existsSync(path.join(__dirname, 'gmail-concept-luik.js'))) return null;
@@ -46,6 +47,7 @@ const gmailConcept = (function () {
       vaultTijd: async function (p) { return fs.statSync(path.join(VAULT, p)).mtimeMs; }, vaultLees: basis.vaultLees,
       agenda: async function (van, tot) { const j = await appAgendaApi({ actie: 'agenda', start: van, end: new Date(Date.parse(tot) + 86400000).toISOString().slice(0, 10) }); return (j && Array.isArray(j.events) ? j.events : []).filter(function (e) { return e && e.status !== 'cancelled'; }).map(function (e) { return { titel: e.titel, start: e.start, einde: e.einde, agenda: e.kalender, plek: e.locatie, updated: e.updated }; }); },
       contact: basis.contact, facturen: basis.facturen, nmbrs: basis.nmbrs };
+    gmailLees = { gesprek: gesprek, luik: function (slot) { return L.maakLuik(luikIo, { slot: slot }); }, io: luikIo, eigenAdres: eigenAdres };
     function stem(van, slot) {
       let gids = '', prof = '', corr = ''; const M = require(path.join(__dirname, 'mailvoorwerk.js'));
       try { gids = String(mailStemGids() || '').slice(0, 20000); } catch (e) { logError('gmail-concept', e); }
@@ -98,5 +100,5 @@ async function gmailConceptProef(d) {
   try { return { status: 200, j: await gmailConcept.proef({ pv: d.postvak, draad: String(d.draad), tot: new Date(d.tot).toISOString() }) }; } catch (e) { logError('gmail-concept-proef', e); return { status: 500, j: { ok: false, fout: 'proef mislukt' } }; }
 }
 // ── einde wv5083 ──
-  return { gmailConcept, gmailConceptProef };
+  return { gmailConcept, gmailConceptProef, gmailLees };
 };

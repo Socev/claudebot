@@ -13,7 +13,7 @@ const tmp = function () { return fs.mkdtempSync(path.join(os.tmpdir(), 'voorstel
 const D1 = '18c7a2b3c4d5e6f7', B1 = '18c7a2b3c4d5e6f9', B0 = '18c7a2b3c4d5e6f1';
 const ber = function (o) { return Object.assign({ id: B1, van: 'Piet Proef <piet@voorbeeld.nl>', aan: 'David Schaap <d@voorbeeld.nl>', cc: '', datum: '2026-12-17', onderwerp: 'Overeenkomst', tekst: 'Dag David, stuur je mij de definitieve versie met jouw handtekening erop weer toe?', eigen: false, concept: false, bijlagen: ['Overeenkomst 2026.pdf'] }, o || {}); };
 const gesprek = function (o) { return { postvak: 'prive', berichten: [ber(o)] }; };
-const goed = { soort: 'teken', zin: 'Teken de overeenkomst en stuur hem terug naar Piet', bijlage: 'Overeenkomst 2026.pdf', stappen: ['Zet je handtekening op de overeenkomst'], bewijs: 'stuur je mij de definitieve versie met jouw handtekening erop weer toe' };
+const goed = { soort: 'teken', zin: 'Teken de overeenkomst en stuur hem terug naar Piet', bijlage: 'Overeenkomst 2026.pdf', zeker: 90, stappen: ['Zet je handtekening op de overeenkomst'], bewijs: 'stuur je mij de definitieve versie met jouw handtekening erop weer toe' };
 
 test('keur: een goed voorstel komt erdoor, met de bijlage uit het gesprek', function () {
   const u = V.keur(goed, gesprek());
@@ -77,7 +77,7 @@ test('bij openen: eerst bezig, dan het voorstel; ook als MailMan de mail nog nie
   await b.m._maakVoor(b.z, 'open'); assert.strictEqual(b.st.roep, 1); assert.strictEqual(een(b).soort, 'teken');
 });
 test('zonder model overgeslagen: injectie, gaat al naar Facturen, nieuwsbrief, factuur in de ronde', async function () {
-  for (const o of [{ zaak: { injectie: 0.7 } }, { zaak: { laag: 'weg' } }, { zaak: { afmeld: true, actie: 0.2 } }, { zaak: { postvak: 'doktersmaten', laag: null }, factuur: true }]) {
+  for (const o of [{ zaak: { injectie: 0.7 } }, { zaak: { laag: 'weg', actie: 0.2 } }, { zaak: { afmeld: true, actie: 0.2 } }, { zaak: { postvak: 'doktersmaten', laag: null }, factuur: true }]) {
     const b = bak(o); await b.m.tik(); assert.strictEqual(b.m.toon(b.z.postvak, D1, B1), null, JSON.stringify(o)); assert.strictEqual(b.st.roep, 0);
   }
 });
@@ -90,11 +90,34 @@ test('gaat al vanzelf: niet vooraf, wel als David hem opent, en dan niet wat al 
   const b = bak({ zaak: { laag: 'socev', vanzelf: 'Facturen' }, lijst: [fac, goed] }); await b.m.tik(); assert.strictEqual(b.st.roep, 0);
   assert.ok(b.m.toon('prive', D1, B1).bezig); await b.m._maakVoor(b.z, 'open'); assert.match(b.st.vraag, /^Gaat al vanzelf naar Facturen\.\n/); assert.deepStrictEqual(b.m.toon('prive', D1, B1).lijst.map(function (x) { return x.soort; }), ['teken']);
 });
+test('wv5107: te onzeker komt niet op de knop, datums en reeksen kloppen, betalen van een factuur is geen taak', function () {
+  const x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet', bijlage: '', zeker: 90, bewijs: goed.bewijs }, o); }, g = gesprek(), n = function (l) { return V.keurAlle({ voorstellen: l }, g).uit.map(function (y) { return y.soort; }); };
+  assert.deepStrictEqual(n([x({ zeker: 59 })]), []); assert.deepStrictEqual(n([x({ zeker: 60 })]), ['antwoord']);
+  assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 74 })]), ['antwoord'], 'het tweede moet zekerder zijn'); assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 75 })]), ['antwoord', 'taak']);
+  const m = function (tekst, zin, extra) { return V.keur({ soort: 'afspraak', zin, knop: '', bijlage: '', zeker: 90, bewijs: tekst.slice(0, 50) }, Object.assign(gesprek({ tekst }), extra)); };
+  assert.strictEqual(m('Uw afspraak is op maandag 14 december 2026 om 15:00 uur', 'Zet de afspraak van 14 december 15:00 in je agenda').ok, true, '"december 15:00" is geen 15 december');
+  assert.strictEqual(m('Verleng de toegang tot de koppeling voor 21-12-2026', 'Zet de koppeling verlengen op 21-12 in je agenda').ok, true);
+  assert.strictEqual(m('Your reservation is confirmed from 19 Dec 2026 to 21 Dec 2026', 'Zet hotel Luna 19-21 december in je agenda').ok, true); assert.strictEqual(m('Your reservation is confirmed from 19 Dec 2026 to 22 Dec 2026', 'Zet hotel Luna 19-21 december in je agenda').reden, 'getal');
+  assert.strictEqual(V.keur(x({ soort: 'taak', zin: 'Maak een taak: factuur van Piet betalen' }), Object.assign(gesprek(), { vanzelf: 'Facturen' })).reden, 'gaat vanzelf');
+});
+test('wv5107: opent David een mail die MailMan wegzette, dan kijkt Socev toch als er iets te doen lijkt; in Doktersmaten altijd; een nieuwsbrief nooit', function () {
+  assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9 }, false), 'niets te doen'); assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9 }, true), null); assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9, afmeld: true }, true), 'niets te doen');
+  assert.strictEqual(V.stilDoor({ postvak: 'doktersmaten', afmeld: true, actie: 0.1 }, true), null); assert.strictEqual(V.stilDoor({ postvak: 'doktersmaten', afmeld: true, actie: 0.1 }, false), 'niets te doen');
+});
+test('wv5107: zegt de mail zelf weinig, dan leest Socev het begin van de bijlage mee, en dat telt als bewijs', async function () {
+  const g = gesprek({ tekst: 'Zie bijlage.' }); assert.strictEqual(V.wilStukken(g.berichten[g.berichten.length - 1]), true); assert.strictEqual(V.wilStukken(Object.assign({}, g.berichten[g.berichten.length - 1], { tekst: 'Een lange mail. '.repeat(60) })), false);
+  g.berichten[g.berichten.length - 1].stukken = [{ naam: 'Overeenkomst 2026.pdf', tekst: 'Wij verzoeken u dit formulier voor 12 maart 2027 terug te sturen.' }];
+  assert.match(V.vraag(g, '2026-12-22'), /Begin van bijlage "Overeenkomst 2026.pdf"\]\nWij verzoeken/);
+  assert.strictEqual(V.keur({ soort: 'taak', zin: 'Maak een taak: formulier terug voor 12 maart 2027', knop: '', bijlage: '', zeker: 80, bewijs: 'Wij verzoeken u dit formulier voor 12 maart 2027 terug te sturen' }, g).ok, true);
+  const { icsRegel } = require('../mail-ics.js'), { stukTekst } = require('../mail-stuk.js'), ics = 'BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VTIMEZONE\nBEGIN:STANDARD\nDTSTART:16010101T030000\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nDTSTART;TZID=W. Europe Standard Time:20270114T193000\nDTEND;TZID=W. Europe Standard Time:20270114T210000\nSUMMARY:Overleg\\, regio\nLOCATION:Marcuskerk\nEND:VEVENT\nEND:VCALENDAR';
+  assert.strictEqual(icsRegel(ics), 'Agenda-uitnodiging: Overleg, regio, donderdag 14 januari 2027 om 19:30 tot 21:00 uur, plek: Marcuskerk.'); assert.strictEqual(icsRegel(ics.replace(/W\. Europe Standard Time/g, 'Pacific Standard Time')), null, 'liever niets dan een verkeerde tijd');
+  assert.match(icsRegel('BEGIN:VEVENT\nDTSTART:20270701T120000Z\nSUMMARY:X\nEND:VEVENT'), /donderdag 1 juli 2027 om 14:00 uur/); assert.match(await stukTekst('x.ics', Buffer.from(ics)), /^Agenda-uitnodiging/); assert.strictEqual(await stukTekst('x.txt', Buffer.from('a'.repeat(3000)), { max: 100 }), 'a'.repeat(100) + ' […]'); assert.strictEqual(await stukTekst('x.bin', Buffer.from('abc')), '');
+});
 test('hooguit twee, elk met eigen id, korte knoptekst en zekerheid; Exact komt nooit als voorstel (wv5078)', async function () {
-  const bew = 'stuur je mij de definitieve versie met jouw handtekening', x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet over 2026', bijlage: '', zeker: 40, bewijs: bew }, o); };
-  const b = bak({ lijst: [x({ soort: 'exact', zin: 'Stuur de factuur van Piet naar Exact' }), Object.assign({ knop: 'Teken en antwoord Piet', zeker: 88 }, goed), x({}), x({ soort: 'taak', zin: 'Bel Piet over de overeenkomst' })],
+  const bew = 'stuur je mij de definitieve versie met jouw handtekening', x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet over 2026', bijlage: '', zeker: 80, bewijs: bew }, o); };
+  const b = bak({ lijst: [x({ soort: 'exact', zin: 'Stuur de factuur van Piet naar Exact' }), Object.assign({}, goed, { knop: 'Teken en antwoord Piet', zeker: 88 }), x({}), x({ soort: 'taak', zin: 'Bel Piet over de overeenkomst' })],
     gewoonte: { tik: async function () {}, stand: function () { return {}; }, zin: function (y) { b.st.gew = y; return 'Eerder bij deze afzender (3 mails): 3 keer beantwoord.'; } } });
-  await b.m.tik(); const t = b.m.toon('prive', D1, B1), l = t.lijst; assert.strictEqual(l.length, 2); assert.deepStrictEqual(l.map(function (y) { return [y.soort, y.knop, y.zeker]; }), [['teken', 'Teken en antwoord Piet', 88], ['antwoord', 'Antwoord Piet over 2026', 40]]);
+  await b.m.tik(); const t = b.m.toon('prive', D1, B1), l = t.lijst; assert.strictEqual(l.length, 2); assert.deepStrictEqual(l.map(function (y) { return [y.soort, y.knop, y.zeker]; }), [['teken', 'Teken en antwoord Piet', 88], ['antwoord', 'Antwoord Piet over 2026', 80]]);
   assert.match(b.st.vraag, /^Eerder bij deze afzender \(3 mails\)/); assert.match(t.gewoonte, /3 keer beantwoord/); assert.match(b.st.gew.van, /Piet Proef/);
   for (const y of l) assert.strictEqual(b.m.vind('prive', D1, y.id, B1).zin, y.zin); assert.notStrictEqual(l[0].id, l[1].id); assert.strictEqual(b.m.kijk('prive', D1, B1).soort, 'teken');
   const g = gesprek(), k = function (knop) { return V.keur(x({ knop }), g).v.knop; };
@@ -108,7 +131,7 @@ test('een voorstel van voor wv5078 blijft staan; "geen" van de oude prompt wordt
   oud('geen', 'david_laatste'); assert.strictEqual(b.m.toon('prive', D1, B1), null);
 });
 test('leeg krijgt één herkansing (wv5051): daarna een voorstel, of voorgoed stil', async function () {
-  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt, versie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
+  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt, versie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
   await b.m.tik(); assert.strictEqual(b.st.roep, 1);
   zet('oud', 1); await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m._rij('prive', D1, B1).status, 'klaar');
   zet('oud', 1); assert.ok(b.m.toon('prive', D1, B1).bezig);

@@ -77,6 +77,18 @@ async function gesprek(pv, draad) {
   }
   return { berichten: uit };
 }
+// wv5107: het begin van de eerste twee bijlagen als tekst (mail-stuk.js), voor een mail die zelf weinig zegt. Hooguit 12 s; wat er dan niet is, ontbreekt gewoon. Een uitnodiging heet bij het luik soms attachment_0.
+const stukLezer = fs.existsSync(path.join(__dirname, 'mail-stuk.js')) && fs.existsSync(path.join(__dirname, 'mail-ics.js')) ? require(path.join(__dirname, 'mail-stuk.js')).stukTekst : null;
+async function stukBytes(pv, id, naam) {
+  const haal = async function (n) { try { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: String(id), naam: n }, account(pv))); return r && r.bytes || null; } catch (e) { return null; } };
+  return await haal(naam) || (/\.ics$/i.test(naam) ? haal('attachment_0') : null);
+}
+async function stukken(pv, b, o) {
+  if (!stukLezer) return [];
+  const uit = [], werk = Promise.all(b.bijlagen.slice(0, 2).map(async function (naam, i) { const buf = await stukBytes(pv, b.id, naam), t = buf ? await stukLezer(naam, buf, o) : ''; if (t) uit[i] = { naam: naam, tekst: t }; }));
+  let tm; await Promise.race([werk, new Promise(function (k) { tm = setTimeout(k, 12000); })]); clearTimeout(tm);
+  return uit.filter(Boolean);
+}
 const gmailVoorstelIo = !mailman || typeof mailman.voorwerkBron !== 'function' || typeof mailman.postvakBerichten !== 'function' || !fs.existsSync(path.join(__dirname, 'mail-voorstel.js')) ? null : {
   aan: function () { try { const j = JSON.parse(fs.readFileSync(path.join(S.MAILMAN_DIR, 'voorwerk.json'), 'utf8')); return !!j && j.voorstel !== false; } catch (e) { return false; } },
   lijst: function (sinds) {
@@ -88,7 +100,7 @@ const gmailVoorstelIo = !mailman || typeof mailman.voorwerkBron !== 'function' |
     if (pv === 'doktersmaten') return dmZaak(mailman.postvakBerichten({ postvak: DM_POSTVAK, draad: draad }));
     const z = mailman.voorwerkBron({ draad: draad })[0]; return z ? prive(z) : null;
   },
-  gesprek: gesprek, gewoonteIo: gewoonteIo,
+  gesprek: gesprek, gewoonteIo: gewoonteIo, stukken: stukken,
   factuur: function (draad) { return typeof S.gmailIsFactuur === 'function' ? S.gmailIsFactuur(draad) : false; },
   // Alleen Doktersmaten (privé leest het hele gesprek): zoekt in Gmail zelf op onderwerp vanaf het bekende bericht. Dat bericht moet er zelf bij zitten, anders is de zoekvraag niet te vertrouwen.
   nieuwerBericht: async function (pv, draad, id) {

@@ -199,6 +199,7 @@ async function smalActie(actie, d, wie) {
     return S.HOMEY_POD.homeyLampSmal(d, wie);
   }
   if (actie === 'tibber') return S.tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
+  if (actie === 'gmail-vakproef') return !wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer (API_SECRET)' } } : S.gmailVakProef ? S.gmailVakProef(d) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv5107: meting van het snelle antwoord, schrijft niets
   if (actie === 'gmail-conceptproef') return !wie || !wie.mk ? { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer (API_SECRET)' } } : S.gmailConceptProef ? S.gmailConceptProef(d) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv5083: meting van Zoek en maak concept, schrijft niets
   if (actie === 'nmbrs') return S.nmbrsSmal(d, wie);   // wv2797: Nmbrs (salarisadministratie), alleen API_SECRET (zie nmbrsSmal)
   if (actie === 'ah') return typeof S.ahSmal === 'function' ? S.ahSmal(d, wie) : { status: 404, j: { ok: false, fout: 'niet in deze release' } };   // wv2703: AH-kassabonnen (stand, ronde), alleen API_SECRET; wv4554: bonnen/bon/producten/maand ook met de Socev-sleutel (alleen lezen)

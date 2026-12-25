@@ -34,6 +34,9 @@
  * NAAR BOEKHOUDER (wv5078, 0.9): soort 'boekhouder' in dezelfde tabel is van gmail-boekhouder.js (de pod zet het concept zelf klaar, geen agent); hier telt hij nergens in mee.
  * CONCEPT MET OPEN VRAAG (wv5083, 0.10): staat gmail-concept.js aan, dan gaan Zoek en maak concept en een antwoord-voorstel niet naar een agent maar naar een lezer zonder schrijfrechten (io.concept);
  * status 'vraag' = er wacht één vraag op David en er staat nog niets in Gmail. Staat het uit, dan alles zoals het was. De drie regels gaan dan ook mee met elke agent die een concept mag zetten.
+ * SNEL ANTWOORD (wv5107): laat de poort van het vak alleen uitzoeken toe en staat gmail-snel.js aan, dan beantwoordt een lezer de vraag binnen seconden (job_id 'snel'). Gaat hij zoeken, dan start
+ * naarAgent() de agent op dezelfde rij en staat het snelle antwoord er tot die klaar is (voorstel.eerst; de stand geeft fase, bezig en tussen). Een extensie die dat niet kent (zonder stroom) krijgt bij
+ * zoeken alleen de agent, zoals het was. Mislukt de agent, dan blijft het snelle antwoord het antwoord.
  * PUUR waar het kan: soortenVan, doelen, opdrachtTekst. Alles naar buiten via io (server.js).
  */
 const fs = require('fs');
@@ -336,6 +339,7 @@ function maak(o) {
   const fout = typeof o.fout === 'function' ? o.fout : function () {};
   const log = typeof o.log === 'function' ? o.log : function () {};
   const Z = o.zoek || require(path.join(__dirname, 'gmail-zoek.js'));
+  let snel = null;   // wv5107: gmail-snel.js, komt later (metSnel)
   let db = null, bezig = false, laatst = { tik: null, fout: null, zoek: null };
   function open() {
     if (db) return db;
@@ -397,6 +401,7 @@ function maak(o) {
   function afloop() {
     const d = open();
     for (const r of d.prepare("SELECT * FROM opdracht WHERE status = 'loopt' AND soort <> 'boekhouder'").all()) {
+      if (r.job_id === 'snel') { if (!(snel && snel.loopt(r.id))) d.prepare("UPDATE opdracht SET status = 'mislukt', klaar = ?, reden = 'kwijt', uitkomst = ? WHERE id = ? AND status = 'loopt'").run(iso(), 'Socev startte net opnieuw op; stel je vraag nog eens.', r.id); continue; }   // wv5107: leeft in het geheugen van de pod
       if (r.concept) { const c = conceptWeg(); if (c) c.stand(r); continue; }   // wv5083: geen agent, de pod houdt hem zelf bij
       let st = null;
       try { st = r.job_id ? io.agentStand(r.job_id) : (nu() - Date.parse(r.gestart) < 5 * 60000 ? 'loopt' : null); } catch (e) { st = null; }   // zonder job: de start loopt nog (claim)
@@ -412,7 +417,7 @@ function maak(o) {
     }
   }
   function vandaag(soort) {
-    const dag = amsDag(nu()), st = open().prepare("SELECT gestart FROM opdracht WHERE gestart >= ? AND soort <> 'boekhouder'" + (soort ? ' AND soort = ?' : ''));
+    const dag = amsDag(nu()), st = open().prepare("SELECT gestart FROM opdracht WHERE gestart >= ? AND soort <> 'boekhouder' AND COALESCE(job_id, '') <> 'snel'" + (soort ? ' AND soort = ?' : ''));
     const rij = soort ? st.all(iso(nu() - 2 * DAG), soort) : st.all(iso(nu() - 2 * DAG));
     return rij.filter(function (r) { return amsDag(Date.parse(r.gestart)) === dag; }).length;
   }
@@ -570,7 +575,7 @@ function maak(o) {
   function knopUit(r) {
     if (!r) return null;
     const u = { soort: r.soort, status: r.status, sinds: r.gezien, gestart: r.gestart || null, klaar: r.klaar || null, vraag: r.soort === 'vraag' || r.soort === 'voorstel' ? r.vraag || null : undefined };
-    if (r.soort === 'vraag') { const w = json(r.voorstel); u.nr = r.id; if (w && w.zin) u.zin = w.zin; }
+    if (r.soort === 'vraag') { const w = json(r.voorstel); u.nr = r.id; if (w && w.zin) u.zin = w.zin; if (w && Array.isArray(w.bronnen) && w.bronnen.length) u.bronnen = w.bronnen; const loopt = r.status === 'loopt' || r.status === 'wacht', s = loopt && snel ? snel.toon(r.id) : null; if (s) Object.assign(u, s); else if (loopt && w && w.eerst) Object.assign(u, { fase: 'verder', bezig: 'Socev zoekt nog verder…', tussen: w.eerst.tekst, bronnen: w.eerst.bronnen }); }
     if (r.concept) { const c = conceptWeg(), t = c && c.toon(r); if (t) { for (const b of t.bronnen) if (b.mail) { b.link = gmailLink(b.mail.postvak) + b.mail.draad; delete b.mail; } u.concept = t; if (r.uitkomst) u.uitkomst = r.uitkomst; } }   // wv5083
     if (r.soort === 'voorstel') { const v = json(r.voorstel) || {}, s = json(r.stuk); Object.assign(u, { nr: r.id, voorstel: v.id || null, zin: v.zin || '', stuk: s ? { naam: s.naam, pagina: s.pagina, gezet: s.gezet } : null }); }
     return u;
@@ -635,8 +640,9 @@ function maak(o) {
     const alWacht = !!(r && r.status === 'wacht');   // wacht al (geen plek, of de andere knop liep): niet opnieuw aanmaken, wel nu proberen te starten
     if (r && (r.status === 'concept' || r.status === 'klaar' || r.status === 'vraag') && (eigen || r.gmail_id === gid)) return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } };
     if (soort === 'antwoord' && x.concept_al === true && !alWacht) return { status: 200, j: { ok: true, al: 'concept', opdracht: knopUit(r) } };
-    if (vandaag() >= KNOP_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + KNOP_DAG_MAX + ' Socev-opdrachten uit Gmail; morgen weer' } };
-    if (soort === 'vraag' && vandaag('vraag') >= VRAAG_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + VRAAG_DAG_MAX + ' vragen gesteld; morgen weer' } };
+    const metSnelle = soort === 'vraag' && !!snel && !!x.snel;   // wv5107: telt niet mee voor het plafond van de agents (gmail-snel.js heeft zijn eigen)
+    if (!metSnelle && vandaag() >= KNOP_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + KNOP_DAG_MAX + ' Socev-opdrachten uit Gmail; morgen weer' } };
+    if (soort === 'vraag' && !metSnelle && vandaag('vraag') >= VRAAG_DAG_MAX) return { status: 429, j: { ok: false, fout: 'vandaag al ' + VRAAG_DAG_MAX + ' vragen gesteld; morgen weer' } };
     const zelfde = r && (eigen || r.gmail_id === gid);
     if (alWacht) { /* bestaande rij */ }
     else if (zelfde && r.status === 'mislukt' && r.concept && conceptWeg(true) && conceptWeg(true).hervat(r, x.ziet)) return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } };   // wv5083: de tekst was al af, alleen het klaarzetten nog eens
@@ -653,6 +659,12 @@ function maak(o) {
     }
     r = alWacht ? d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id) : d.prepare('SELECT * FROM opdracht WHERE postvak = ? AND soort = ? AND gmail_id = ?').get(postvak, soort, sleutel);
     log('gmail-opdracht knop soort=' + soort + (alWacht ? ' (wachtte al)' : ''));
+    if (metSnelle) {   // wv5107: de lezer loopt al sinds zijn Enter; deze rij hoort er nu bij
+      if (!claim(d, r.id, false)) { r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id); return { status: 200, j: { ok: true, al: true, opdracht: knopUit(r) } }; }
+      d.prepare("UPDATE opdracht SET job_id = 'snel' WHERE id = ?").run(r.id);
+      const zonder = Object.assign({}, x, { snel: null }); snel.koppel(r.id, x.snel, function (u) { snelKlaar(r.id, u, zonder); }, function () { if (x.stroom !== true) snel.stop(r.id); naarAgent(r.id, zonder); });
+      return { status: 200, j: { ok: true, opdracht: knopUit(d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id)) } };
+    }
     // meteen starten als het kan; anders pakt de tik hem op
     if (soort !== 'vraag' && d.prepare("SELECT 1 FROM opdracht WHERE postvak = ? AND thread_id = ? AND status = 'loopt' AND soort NOT IN ('vraag', 'boekhouder') LIMIT 1").get(postvak, draad))
       return { status: 200, j: { ok: true, wacht: 'Socev is nog bezig met een andere knop in dit gesprek; deze start daarna', opdracht: knopUit(r) } };
@@ -685,6 +697,25 @@ function maak(o) {
     r = d.prepare('SELECT * FROM opdracht WHERE id = ?').get(r.id);
     return { status: 200, j: { ok: true, wacht: 'Socev heeft nu geen plek; hij start zodra het kan', opdracht: knopUit(r) } };
   }
+  // wv5107: dezelfde rij naar een agent. Lukt dat niet (plafond, geen grondwet), dan blijft de rij van de lezer als die nog loopt of al antwoordde
+  function naarAgent(id, x) {
+    const d = open(); if (!Number(d.prepare("UPDATE opdracht SET status = 'wacht', job_id = NULL, gestart = NULL WHERE id = ? AND status = 'loopt' AND job_id = 'snel'").run(id).changes)) return;
+    knop(x).catch(function (e) { fout('gmail-opdracht', e); return null; }).then(function (r) {
+      if (r && r.j && r.j.ok !== false) return;
+      const w = json((d.prepare('SELECT voorstel FROM opdracht WHERE id = ?').get(id) || {}).voorstel), eerst = w && w.eerst;
+      if (snel && snel.loopt(id)) d.prepare("UPDATE opdracht SET status = 'loopt', job_id = 'snel', gestart = ? WHERE id = ? AND status = 'wacht'").run(iso(), id);
+      else if (eerst) d.prepare("UPDATE opdracht SET status = 'klaar', klaar = ?, reden = 'snel', uitkomst = ? WHERE id = ? AND status = 'wacht'").run(iso(), eerst.tekst, id);
+    }).catch(function (e) { fout('gmail-opdracht', e); });
+  }
+  // Het snelle antwoord is er: het antwoord zelf, of (een agent zoekt al verder) wat er tot dan staat. Vraagt het meer dan lezen of ging het mis, dan een agent
+  function snelKlaar(id, u, x) {
+    const d = open(), r = d.prepare("SELECT * FROM opdracht WHERE id = ? AND status IN ('loopt', 'wacht', 'mislukt', 'opgegeven')").get(id); if (!r) return;   // ook als de agent al mislukte: dan is dit het antwoord
+    const w = json(r.voorstel) || {}, eerst = u && u.ok ? { tekst: String(u.tekst).slice(0, 6000), bronnen: (u.bronnen || []).slice(0, 12) } : null;
+    if (r.job_id !== 'snel') { if (eerst) d.prepare('UPDATE opdracht SET voorstel = ? WHERE id = ?').run(JSON.stringify(Object.assign(w, { eerst: eerst })), id); return; }
+    if (eerst) { d.prepare("UPDATE opdracht SET status = 'klaar', klaar = ?, reden = 'snel', uitkomst = ?, voorstel = ? WHERE id = ?").run(iso(), eerst.tekst, JSON.stringify(Object.assign(w, { bronnen: eerst.bronnen })), id); return; }
+    log('gmail-opdracht snel naar agent (' + kort(u && u.reden || 'fout', 40) + ')'); naarAgent(id, x);
+  }
+  function metSnel(s) { snel = s || null; }
   // wv4900: de stand van de knoppen voor één draad (voor het paneel): per knopsoort de nieuwste rij, en de laatste 5 vragen. Met uitkomst
   // (agentrapport; sinds wv4942 bij een knop bewaard in de rij). → [{ soort, status, sinds, gestart, klaar, vraag?, uitkomst? }]
   function stand(draad, postvak) {
@@ -701,6 +732,8 @@ function maak(o) {
     return uit.filter(function (r) { return !(r.status === 'opgegeven' && r.reden === 'teruggedraaid'); }).map(function (r) {
       const o = knopUit(r);
       o.bron = r.bron === 'knop' ? 'knop' : 'label';
+      const eerst = r.soort === 'vraag' && (r.status === 'mislukt' || r.status === 'opgegeven') ? (json(r.voorstel) || {}).eerst : null;
+      if (eerst) { const a = VAK.schoon(eerst.tekst); return Object.assign(o, { status: 'klaar', uitkomst: eerst.tekst, bronnen: eerst.bronnen }, a ? { antwoord: a.tekst, kort: a.kort } : {}); }   // wv5107
       const bk = balkVan(r); if (bk) o.balk = bk;
       if (r.status === 'klaar' || r.status === 'concept' || r.status === 'mislukt') { const u = r.uitkomst || uitkomstVan(r.job_id); if (u) { o.uitkomst = u; if (r.soort === 'vraag') { const a = VAK.schoon(u); if (a) { o.antwoord = a.tekst; o.kort = a.kort; } } } }
       return o;
@@ -779,7 +812,7 @@ function maak(o) {
     for (const r of d.prepare("SELECT voorstel FROM opdracht WHERE postvak = ? AND soort = 'voorstel' AND status NOT IN ('mislukt', 'opgegeven')").all(String(postvak))) { const x = json(r.voorstel); if (x && x.id) v.add(x.id); }
     return { bezig: bezig, voorstel: v, vraagt: vraagt };
   }
-  return { voorstelRij, conceptTerug, gedrukt, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
+  return { metSnel, voorstelRij, conceptTerug, gedrukt, tik, afloop, conceptKlaar, labelWeg, labelWegUitkomst, health, knop, stand, _db: open };
 }
 
 module.exports = { maak, VOORSTEL_SOORT, magTekenen, POSTVAKKEN, soortenVan, doelen, opdrachtTekst, kringKandidaat, kringLijst, KRING_DAG, SOORTEN, KNOP_SOORTEN, KNOP_DAG_MAX, QUERY, STATUS, TIK_MAX, DAG_MAX, POGINGEN, WEG_POGINGEN, OPNIEUW_MS, KEER_MAX };

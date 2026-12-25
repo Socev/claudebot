@@ -621,7 +621,7 @@ jobs:
           node --test test/gmail-extensie.test.js
           node --test test/gmail-lijst.test.js
           node --test test/gmail-lintwacht.test.js
-          node --test test/gmail-vak.test.js test/gmail-boekhouder.test.js test/gmail-concept.test.js
+          node --test test/gmail-vak.test.js test/gmail-snel.test.js test/gmail-boekhouder.test.js test/gmail-concept.test.js
           node --no-warnings --test test/gmail-deed.test.js
           node --no-warnings --test test/concept-weg.test.js
           node --test test/mail-voorstel.test.js test/mail-vanzelf.test.js test/mail-tekst.test.js

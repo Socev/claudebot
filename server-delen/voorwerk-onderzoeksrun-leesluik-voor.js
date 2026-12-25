@@ -108,25 +108,28 @@ async function voorwerkOnderzoek(o) {
     const env = { DISABLE_AUTOUPDATER: '1' };
     S.HARVESTER_ENV.forEach(function (k) { if (process.env[k] != null) env[k] = process.env[k]; });
     env.CLAUDE_CODE_OAUTH_TOKEN = tok;
-    const args = ['-p', '--output-format', 'json', '--restricted', '--strict-mcp-config', '--mcp-config', cfg, '--tools', '', '--allowedTools', 'mcp__voorwerk',
+    // wv5107: o.stroom (gmail-snel.js) = het antwoord loopt binnen als gewone tekst, zonder vaste vorm
+    const args = ['-p'].concat(o.stroom ? ['--output-format', 'stream-json', '--verbose', '--include-partial-messages'] : ['--output-format', 'json'], ['--restricted', '--strict-mcp-config', '--mcp-config', cfg, '--tools', '', '--allowedTools', 'mcp__voorwerk',
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--no-session-persistence', '--model', o.model || S.HARVESTER_MODEL, '--effort', o.effort || 'medium',
-      '--max-turns', '30', '--system-prompt', o.systeem, '--json-schema', JSON.stringify(o.schema)];
+      '--max-turns', String(o.beurten || 30), '--system-prompt', o.systeem], o.stroom ? [] : ['--json-schema', JSON.stringify(o.schema)]);
     const r = await new Promise(function (klaar) {
       let k, uit = '';
       try { k = metOomEerst(function () { return spawn(S.HARVESTER_BIN, args, { cwd: path.join(map, 'w'), env: env, stdio: ['pipe', 'pipe', 'ignore'] }); }); } catch (e) { return klaar({ ok: false, fout: 'claude start niet' }); }
       k.stdin.on('error', function () {});
+      const lezer = o.stroom ? o.stroom.lezer() : null; if (o.stopper) o.stopper(function () { try { k.kill('SIGKILL'); } catch (e) { /* al klaar */ } });
       try { k.stdin.end(o.prompt); } catch (e) {}
       const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} }, RUN_MS);
       k.stdout.setEncoding('utf8');
-      k.stdout.on('data', function (c) { if (uit.length < 4e6) uit += c; });
-      k.on('error', function () {});
+      k.stdout.on('data', function (c) { if (lezer) lezer.voeg(c); else if (uit.length < 4e6) uit += c; });
+      k.on('error', function () { if (lezer) { clearTimeout(tm); klaar({ ok: false, fout: 'claude start niet' }); } });
       k.on('close', function (code) {
         clearTimeout(tm);
-        let j = null;
-        try { j = JSON.parse(uit.trim().split('\n').pop()); } catch (e) {}
+        let j = lezer ? lezer.slot() : null;
+        if (!lezer) try { j = JSON.parse(uit.trim().split('\n').pop()); } catch (e) {}
         if (!j) return klaar({ ok: false, fout: 'claude gaf geen JSON (exit ' + code + ')' });
         const verbruik = { account: account, beurten: j.num_turns || null, ms: j.duration_ms || null, kosten: typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null };
         if (j.is_error) return klaar({ ok: false, fout: 'claude: ' + String(j.subtype || 'fout').slice(0, 60), verbruik: verbruik });
+        if (lezer) return klaar({ ok: typeof j.result === 'string' && !!j.result.trim(), tekst: j.result, fout: 'leeg antwoord', verbruik: verbruik });
         let st = j.structured_output;
         if (!st && typeof j.result === 'string') { const m = /\{[\s\S]*\}/.exec(j.result); if (m) { try { st = JSON.parse(m[0]); } catch (e) {} } }
         if (!st || typeof st !== 'object') return klaar({ ok: false, fout: 'geen vaste vorm', verbruik: verbruik });
