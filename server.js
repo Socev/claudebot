@@ -8742,7 +8742,7 @@ const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, 
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
 const verlofDeel = laadDeel('verlof', { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, smalCf, velden, get APP_UIT() { return APP_UIT; }, get berichtIntern() { return berichtIntern; }, get facturenSpecMailluik() { return facturenSpecMailluik; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, get ovisBoxRij() { return ovisBoxRij; }, get potVzVerstuur() { return potVzVerstuur; }, get potVzVerzenderOk() { return potVzVerzenderOk; }, require, podMap: __dirname });
-const { appVerlof, verlofBerichten, verlofInfo, verlofMailInfo, verlofRonde, verlofSmal } = verlofDeel;
+const { appVerlof, verlofBerichten, verlofInfo, verlofMailInfo, verlofRonde, verlofSmal, verlofTeam } = verlofDeel;
 // ── cijfer-meester-model: verhuisd naar server-delen/cijfer-meester-model.js (wv5029: nieuw deel, Cijfer-Meester › Rekenen; patroon zoals een geknipt deel). ──
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, smalEigenTarieven, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;

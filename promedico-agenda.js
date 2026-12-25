@@ -334,7 +334,10 @@ function verwerkStand(staat, s, gezienMs, ontvangenMs, poort, eigenLijst) {
     }
     const v = verschil(oud ? oud.dag.blokken : [], dag.blokken);
     erbij += v.erbij; weg += v.weg;
-    nieuw.push([d.datum, { gezien_ms: gezienMs, weergave: s.weergave, periode_van: s.periode_van, periode_tot: s.periode_tot, dag: dag }]);
+    const rij = { gezien_ms: gezienMs, weergave: s.weergave, periode_van: s.periode_van, periode_tot: s.periode_tot, dag: dag };
+    // wv5170: sinds wanneer staat deze dagnotitie er zo (wie-werkt.js: een latere wijziging in Aurore gaat voor een oude notitie)
+    if (dag.dagnotitie) rij.notitie_ms = oud && oud.dag.dagnotitie === dag.dagnotitie ? (oud.notitie_ms || oud.gezien_ms) : gezienMs;
+    nieuw.push([d.datum, rij]);
     weken.add(isoWeek(d.datum));
   }
   if (!nieuw.length) return { uitkomst: (gelijk && gelijk === s.dagen.length) ? 'dubbel' : 'ouder', weken: [], weggelaten: 0 };

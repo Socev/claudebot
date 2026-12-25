@@ -5,7 +5,7 @@
   "code_apps": {
     "groep": "app",
     "wat": "Wie van Tolgaarde wanneer vrij is, de roosters en een pagina per medewerker, uit Aurore (Nmbrs, leidend) en het artsenrooster; plus verzoeken en geruilde dagen uit berichten die niet in Aurore staan, met Negeer. Alleen weergeven",
-    "waar": "verlof.tolgaarde.nl; app › Apps (tab verlof) is een link; data pod `/opt/data/verlof` (verlof.sqlite, personen.json, site.json), D1 `verlof-eu`",
+    "waar": "verlof.tolgaarde.nl; app › Apps (tab verlof) is een link; data pod `/opt/data/verlof` (verlof.sqlite, personen.json, team.json, site.json), D1 `verlof-eu`",
     "adressen": [
       "verlof.tolgaarde.nl"
     ],
@@ -18,7 +18,7 @@
     "workers": [
       "socev-verlof"
     ],
-    "code": "`verlof.js`, `verlof-berichten.js`, `verlof-ruil.js`, `verlof-beeld.js`, `verlof-site.js`, `server-delen/verlof.js`; socev-app `verlof/`",
+    "code": "`verlof.js`, `verlof-berichten.js`, `verlof-ruil.js`, `verlof-beeld.js`, `verlof-site.js`, `wie-werkt.js`, `server-delen/verlof.js`; socev-app `verlof/`",
     "voorvoegsels": [
       "verlof",
       "ovis-verlof"
@@ -36,7 +36,8 @@
     "verlof-mail.js",
     "verlof-ruil.js",
     "verlof-beeld.js",
-    "verlof-site.js"
+    "verlof-site.js",
+    "wie-werkt.js"
   ],
   "uitleg_release": {
     "verlof.js": "wv5027/wv5067: kern van OVIS Verlof (grootboek, recht, Aurore = Nmbrs verwerken; alleen Aurore telt); ontbreekt hij, dan geeft /app/verlof 404 (de rest van de pod werkt).",
@@ -44,7 +45,8 @@
     "verlof-mail.js": "wv5035: maandmail met het A4; sinds 24-12-2026 uit (David: laten vervallen, registerrij uit).",
     "verlof-ruil.js": "wv5067: geruilde werkdagen uit berichten en het artsenrooster; ontbreekt hij, dan toont de site alleen verlof.",
     "verlof-beeld.js": "wv5067: het beeld voor verlof.tolgaarde.nl (vaste veldenlijst); ontbreekt hij, dan is er geen site.",
-    "verlof-site.js": "wv5067: beeld naar D1 en Negeer/Kijk nu ophalen; ontbreekt hij, dan is er geen site."
+    "verlof-site.js": "wv5067: beeld naar D1 en Negeer/Kijk nu ophalen; ontbreekt hij, dan is er geen site.",
+    "wie-werkt.js": "wv5170: wie er per dag werkt (Aurore, artsenrooster en de memo uit Promedico) voor OVIS Scherm, Socev en Davids lijst; ontbreekt hij, dan is er geen team."
   },
   "vj_groep": "personeel",
   "app": {
