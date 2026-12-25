@@ -493,7 +493,7 @@ jobs:
       # staat na studio-beeld omdat die stap Pillow neerzet (zonder Pillow slaat de toets van de echte plaat zichzelf over)
       - name: "memorylane-huis (wv5074, Het huis)"
         if: ${{ !cancelled() }}
-        run: node --no-warnings --test test/memorylane-huis.test.js
+        run: node --no-warnings --test test/memorylane-huis.test.js test/ml-straat-nacht.test.js
       # wv2983: Studio-fotoflows via SaveImageWebsocket (niets in ComfyUI's tijdelijke map, eigen /history-regel gewist, ook na stop)
       - name: "studio-ws (wv2983, OVIS Imagine fase 0)"
         if: ${{ !cancelled() }}

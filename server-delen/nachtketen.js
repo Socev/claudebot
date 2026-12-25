@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde } = S;
+  const { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): entiteitNuMaak, ghawaOchtendStap, mlWeekboek, nu, pmaExportStap, promedicoBotsingen, rol, secondbrain, tripperBoekingenStap
 // ── Nachtketen (wv1868, SB2 fase 3d; ontwerp vault "01_Ontwikkeling/Second Brain 2.0 - fase 3 intake, nachtketen en schrijvers (ontwerp
 // 28-10-2026).md" § 4; logica en waarom in nachtketen.js) ──
@@ -247,7 +247,11 @@ const nachtketen = (function () {
         doe: async function (ctx) {
           if (!sb2SteekwoordenAan()) return { ok: true, al_gedaan: true, detail: { schakelaar: 'uit' } };
           return nachtDagStap(sb2Steekwoorden)(ctx);
-        } }
+        } },
+      // wv5127: De straat (MemoryLane) — nieuwe en verplaatste herinneringen een echte lijst. 01:05 zet het rekenscript los aan (tot ± een uur, buiten de
+      // keten om), 04:50 leest de uitslag; een fout meldt de keten (box-rij), David hoort niets en alles blijft hangen zoals het hing.
+      { naam: 'ml-straat', start_na: [1, 5], limiet_min: 2, pogingen: 1, inProces: true, meldtZelf: false, doe: async function () { return mlStraatNacht ? mlStraatNacht.start() : { ok: true, al_gedaan: true, detail: { niet_in_release: true } }; } },
+      { naam: 'ml-straat-uitslag', start_na: [4, 50], limiet_min: 2, pogingen: 1, inProces: true, meldtZelf: false, doe: async function (ctx) { return mlStraatNacht ? mlStraatNacht.uitslag(ctx) : { ok: true, al_gedaan: true, detail: { niet_in_release: true } }; } }
     ];
     return NK_MOD.maak({ staatMap: NACHTKETEN_DIR, stappen: st, ams: ovisAms, einde: [7, 40],
       onderhoud: function () { return !!onderhoud.stand().aan; },
