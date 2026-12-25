@@ -352,7 +352,7 @@ const APP_BSN_MASKER = '[BSN-achtig getal weggelaten]';
 const appStaat = { koppel: null, aanvraag: null, uitdagingen: {}, sessies: {}, tellers: { koppel: [], openen: [], alles: [], beurt: [], voorrang: [], bestand: [], upload: [], 'upload-fac': [], concept: [], reactie: [], harvester: [], 'harvester-bron': [], secondbrain: [], 'secondbrain-betekenis': [], docs: [], managers: [], 'zoek-snel': [], 'zoek-snel-treffers': [], 'zoek-snel-overal': [], 'zoek-snel-gekozen': [], 'zoek-snel-uitzoeken': [], mediatheek: [], 'mediatheek-bestand': [], ghawa: [] },
   certs: null, certsFout: 0, certsBezig: null, klok: null, beurtIds: null, logOpgeschoond: {},
   auditVoorAuth: { minuut: 0, n: 0, overgeslagen: 0 },
-  webauthn: null, webauthnFout: null, registerCache: null, locatie: {}, bestandenTotaal: 0, bestandenGemeten: false, bestandenIndex: null, wvCache: null, autoCache: null };
+  webauthn: null, webauthnFout: null, registerCache: null, locatie: {}, bestandenTotaal: 0, invoerTotaal: 0, bestandenGemeten: false, bestandenIndex: null, wvCache: null, autoCache: null };
 
 function appSha(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
 function appGelijk(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }

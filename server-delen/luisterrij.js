@@ -81,7 +81,7 @@ function appInfo() {
     omlijsting: !!appOmlijsting(),
     tel: S.telInfo(),   // wv264
     binding: appBindingInfo(),   // wv316: modus, bron, telling vandaag (geen apparaat-ids)
-    bestanden_mb: Math.round((appStaat.bestandenTotaal || 0) / 1048576),
+    bestanden_mb: Math.round((appStaat.bestandenTotaal || 0) / 1048576), invoer_mb: Math.round((appStaat.invoerTotaal || 0) / 1048576),
     passkey_bibliotheek: appWebauthn() ? appStaat.webauthnBron : 'ontbreekt',
     seintjes: typeof appPushInfo === 'function' ? appPushInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft
     berichten: berichtInfo(),   // wv263

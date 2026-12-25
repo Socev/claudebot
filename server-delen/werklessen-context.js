@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, collectFiles, fs, jobEindLog, jobs, logError, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
+  const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appInvoerBewaar, appInvoerRegel, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
 // ── Werklessen op context (19-9-2026, akkoord David: "Ja dat mag") ──────────
 // WAAROM DIT HIER STAAT. CLAUDE.md liet elke sessie `00_Systeem/Werklessen.md`
 // integraal meelezen: 49,6 KB met 67 lessen, waarvan er per taak een handvol van
@@ -251,7 +251,9 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     const misRegel = invoerMis.length ? '\n\n[Systeem: ' + invoerMis.length + ' meegestuurd(e) bestand(en) kon(den) niet in de invoermap worden gezet: ' + invoerMis.join(', ') + '. Zeg dat tegen David.]' : '';
     let overdracht = '';   // wv4101 (sessie-proef.js): context ná de opdracht (tokenboekhouding herkent op de aanhef), nooit een beurt tegenhouden
     if (!lezen && !bot && !explicitSession) { try { overdracht = await sessieProefOverdracht(jobId, j, String(chatId || ''), ws, sessionId); } catch (e) { logError('sessie-proef', e); } }
-    const fullPrompt = lesblok + prompt + (overdracht ? '\n\n' + overdracht.trim() : '') + misRegel + (bot ? '' : '\n\n' + (lezen ? WORKSPACES.vault : space).hint(indir, outdir));
+    // wv5142: wat David meestuurde verhuist naar de bewaarmap (30 dagen) en dat pad is de invoermap van deze beurt; mislukt dat, dan io/<job>/in
+    const invoer = !lezen && !bot && S.APP_KANAAL_VAN_CHAT[chatId] ? S.appInvoerBewaar(jobId, indir) : null;
+    const fullPrompt = lesblok + prompt + (overdracht ? '\n\n' + overdracht.trim() : '') + misRegel + (bot ? '' : '\n\n' + (lezen ? WORKSPACES.vault : space).hint((invoer && invoer.map) || indir, outdir) + S.appInvoerRegel(invoer));
     j.status = 'running'; j.started = Date.now(); j.progress = {}; j.runtime = keuze.runtime;
     const runOpts = { progress: j.progress, lastFile: path.join(base, 'codex-last.md') };
     if (j.max_ms > 0) runOpts.maxMs = j.max_ms;   // wv3157: Dubbelcheck OVIS NZa hooguit 20 min
@@ -280,6 +282,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
       runOpts.loper = true; j.gebruiker = 'socev';
       runOpts.env = Object.assign({}, runOpts.env || {}, { SOCEV_LOPER_JOB: jobId });
       loperJobmap(base);
+      if (invoer && invoer.map) loperInvoermap(invoer.map);   // wv5142
     }
     if (j.app) runOpts.opSpawn = function (i) { S.appLopendSpawn(jobId, i); };
     if (j.app) runOpts.stappen = true;   // wv3693: stappen in de wachtbel   // wv716: pid en transcript in beurt-lopend.json

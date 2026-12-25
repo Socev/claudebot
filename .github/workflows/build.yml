@@ -1127,6 +1127,10 @@ jobs:
       - name: "loper fase 2 (wv715, server.js via de socev-loper)"
         if: ${{ !cancelled() }}
         run: bash test/loper-fase2.sh
+      # wv5142: een bestand uit een gesprek blijft 30 dagen staan op het pad dat Socev in zijn prompt krijgt (echte server.js + loper).
+      - name: "invoer uit een gesprek blijft bewaard (wv5142)"
+        if: ${{ !cancelled() }}
+        run: bash test/app-invoer-bewaren.sh
       # wv886 (Fable wv715 #5): /agent uit een [AUTO]-beurt via de loper koppelt alleen het proces dat de marker draagt
       # (loper socket-eigenaar), niet elke andere socev-sessie die tegelijk loopt.
       - name: "tel-koppeling via de loper (wv886)"

@@ -178,6 +178,43 @@ function appVersieOplos(regels, jobId, opMs, lijst) {
     return v;
   });
 }
+// wv5142 (David 14-9-2026: "als ik je iets geef, moet je het ALTIJD opslaan"): wat David in een gesprek meestuurt stond in io/<job>/in en
+// verdween met de beurt; een pad dat Socev in de box of in een klus zette was dan al weg (25-12: twee bestanden kwijt). De map in/ verhuist
+// daarom bij de start van de beurt in zijn geheel (rename, geen extra schijfruimte) naar APP_BESTANDEN_DIR/<dag>/<job>/in, en Socev krijgt
+// dát pad als invoermap. Zelfde 30 dagen en opruiming als de rest (appBestandenOpruim); geen meta.json, dus niets erbij in Werkbestanden.
+// Eigen teller met dezelfde grens als uitvoer: invoer en uitvoer verdringen elkaar niet. Alleen lezen (0400): Davids origineel blijft heel.
+// Uit: null = geen invoer; {map, aantal} = bewaard; {map: null, aantal} = niet gelukt, de beurt gaat door met io/<job>/in.
+const APP_INVOER_TOTAAL_BYTES = APP_BESTANDEN_TOTAAL_BYTES;
+function appInvoerBytes(map) {
+  let som = 0;
+  try { fs.readdirSync(map).forEach(function (n) { const st = fs.lstatSync(path.join(map, n)); if (st.isFile()) som += st.size; }); } catch (e) { /* geen in/ */ }
+  return som;
+}
+function appInvoerBewaar(jobId, indir) {
+  let namen = [];
+  try { if (fs.lstatSync(indir).isDirectory()) namen = fs.readdirSync(indir); } catch (e) { /* geen map = geen invoer */ }
+  if (!namen.length) return null;
+  try {
+    if (!APP_JOB_RE.test(String(jobId))) throw new Error('job-id onbekend');
+    if (!appStaat.bestandenGemeten) appBestandenOpruim();
+    const grootte = appInvoerBytes(indir);
+    if ((appStaat.invoerTotaal || 0) + grootte > APP_INVOER_TOTAAL_BYTES) throw new Error('invoeropslag vol (' + Math.round((appStaat.invoerTotaal || 0) / 1048576) + ' MB)');
+    const job = path.join(APP_BESTANDEN_DIR, new Date().toISOString().slice(0, 10), String(jobId)), map = path.join(job, 'in');
+    fs.mkdirSync(job, { recursive: true, mode: 0o700 });
+    fs.renameSync(indir, map);
+    appStaat.invoerTotaal = (appStaat.invoerTotaal || 0) + grootte;
+    try { fs.chmodSync(map, 0o700); namen.forEach(function (n) { fs.chmodSync(path.join(map, n), 0o400); }); } catch (e) { logError('app-invoer-rechten', e); }
+    return { map: map, aantal: namen.length };
+  } catch (e) { logError('app-invoer', e); return { map: null, aantal: namen.length }; }
+}
+// De regel achter de vaste mapregel (WORKSPACES.<ws>.hint) in de prompt van de beurt.
+function appInvoerRegel(b) {
+  if (!b) return '';
+  return b.map ? '\n[Systeem: de bestanden in de invoermap blijven daar na deze beurt nog 30 dagen staan (alleen lezen; bewerk een kopie). Moet een klus of een latere beurt ' +
+    'ermee verder, geef dan het volledige pad in die map door.]'
+    : '\n[Systeem: de bestanden in de invoermap konden niet voor later bewaard worden; die map verdwijnt na deze beurt. Geef dat pad niet door aan een klus. Is het bestand ' +
+    'later nog nodig, zeg David dan dat het bewaren niet lukte.]';
+}
 // Aangeroepen in de finally van processJob/processAgent, vóór io/<job> wordt gewist. Synchroon (rename is direct).
 function appBewaar(jobId, outdir, meta) {
   try {
@@ -390,9 +427,9 @@ function appBestandenZichtbaar(items) {
 // Ouder dan 30 dagen weg; telt meteen de totale omvang (voor de bovengrens). Elk uur en kort na de start.
 function appBestandenOpruim(nu) {
   nu = nu || Date.now();
-  let totaal = 0, weg = 0, dagen = [];
+  let totaal = 0, invoer = 0, weg = 0, dagen = [];
   try { dagen = fs.readdirSync(APP_BESTANDEN_DIR).filter(function (d) { return APP_DAG_RE.test(d); }); }
-  catch (e) { if (e && e.code === 'ENOENT') { appStaat.bestandenTotaal = 0; appStaat.bestandenGemeten = true; return { totaal: 0, weg: 0 }; } logError('app-opruim', e); return null; }
+  catch (e) { if (e && e.code === 'ENOENT') { appStaat.bestandenTotaal = 0; appStaat.invoerTotaal = 0; appStaat.bestandenGemeten = true; return { totaal: 0, weg: 0 }; } logError('app-opruim', e); return null; }
   for (const d of dagen) {
     const dagDir = path.join(APP_BESTANDEN_DIR, d);
     let jobsIn = [];
@@ -407,10 +444,12 @@ function appBestandenOpruim(nu) {
         continue;
       }
       if (m && Array.isArray(m.bestanden)) m.bestanden.forEach(function (b) { if (b && !b.van) totaal += Number(b.grootte) || 0; });   // wv2663: verwijzing = geen ruimte
+      invoer += appInvoerBytes(path.join(jd, 'in'));   // wv5142
     }
     try { if (!fs.readdirSync(dagDir).length) fs.rmdirSync(dagDir); } catch (e) {}
   }
   appStaat.bestandenTotaal = totaal;
+  appStaat.invoerTotaal = invoer;
   appStaat.bestandenGemeten = true;
   appStaat.bestandenIndex = null;
   return { totaal: totaal, weg: weg };
@@ -428,5 +467,5 @@ async function appWerkvoorraad() {
   return d;
 }
 const APP_AGENTS_RECENT_MS = 48 * 3600 * 1000, APP_AGENTS_RECENT_MIN = 30, APP_AGENTS_RECENT_MAX = 300;   // wv3607
-  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaardVan, appGesneuveldRonde, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
+  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
 };

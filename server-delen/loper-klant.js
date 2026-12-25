@@ -166,6 +166,15 @@ function loperJobmap(base) {
   cp.execFileSync('setfacl', ['-R', '-d', '-m', 'u:' + LOPER_UID + ':rwX,u:' + ik + ':rwX,m::rwX', base], { timeout: 15000, stdio: 'ignore' });
 }
 
+// wv5142: Davids invoer staat in app-bestanden/<dag>/<job>/in. Socev mag door de drie mappen erboven (alleen --x: niets opsommen, rapporten
+// en uitvoer van anderen blijven 0600/0700) en die ene map lezen, niet schrijven. Faalt dat, dan faalt de beurt, net als bij loperJobmap.
+function loperInvoermap(map) {
+  const cp = require('child_process');
+  const job = path.dirname(map), dag = path.dirname(job);
+  cp.execFileSync('setfacl', ['-m', 'u:' + LOPER_UID + ':--x', path.dirname(dag), dag, job], { timeout: 15000, stdio: 'ignore' });
+  cp.execFileSync('setfacl', ['-R', '-m', 'u:' + LOPER_UID + ':rX', map], { timeout: 15000, stdio: 'ignore' });
+}
+
 // Storing (dicht bij uitval): box-rij 1×/dag, na LOPER_DAVID_NA_MS één regel aan David per storing.
 const loperStaat = { bereikbaar: null, uid: null, versie: null, lopend: null, ping_t: null, storing_sinds: null, david_gemeld: false,
   box_dag: null, gestart: 0, geweigerd: 0, fouten: 0, laatste_fout: null };
@@ -606,5 +615,5 @@ function runClaude(prompt, sessionId, outdir, cwd, model, opts) {
     });
   });
 }
-  return { beurtStappen, beurtStroom, eindLevendeLoper, groepSignaal, loperInfo, loperJobmap, loperPing, loperSync, loperVoorAgent, loperVoorRun, runClaude, socevPad, socevProjectDirFor, transcriptLees, transcriptLeesAsync };
+  return { beurtStappen, beurtStroom, eindLevendeLoper, groepSignaal, loperInfo, loperInvoermap, loperJobmap, loperPing, loperSync, loperVoorAgent, loperVoorRun, runClaude, socevPad, socevProjectDirFor, transcriptLees, transcriptLeesAsync };
 };
