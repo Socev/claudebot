@@ -114,6 +114,11 @@ function meetSchoon(m) {
   if (!isObj(m)) return null;
   const getal = function (x) { return Number.isInteger(x) && Math.abs(x) < 20000 ? x : null; };
   if (m.wat === 'klik') return typeof m.goed === 'boolean' ? { wat: 'klik', goed: m.goed } : null;
+  if (m.wat === 'tijd') {   // wv5106: hoe snel staat het er in zijn eigen Gmail (ms; mediaan en traagste van tien mails), en schoof de balk onder Gmails knoppenbalk (onder, px)
+    const uit = { wat: 'tijd', kopie: m.kopie === true };
+    for (const k of ['n', 'teken', 'teken_max', 'pod', 'pod_max', 'eerst', 'onder']) uit[k] = getal(m[k]);
+    return uit.n === null || uit.teken === null ? null : uit;
+  }
   if (m.wat === 'selectie') {
     const uit = { wat: 'selectie' };
     for (const k of ['rijen', 'met_id', 'vinkjes', 'gekozen', 'gekozen_id', 'uniek']) { uit[k] = getal(m[k]); if (uit[k] === null) return null; }

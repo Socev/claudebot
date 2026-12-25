@@ -370,6 +370,9 @@ test('meting: alleen vaste woorden en getallen; de nieuwste per soort lijst; and
   assert.strictEqual(j.metingen.length, 3); assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).blijft, false);
   assert.strictEqual(j.metingen.find(function (x) { return x.wat === 'plek'; }).weg, 'gescrold');
   assert.strictEqual(GE.meetSchoon(Object.assign({}, plek, { weg: 'Beste David' })).weg, null);
+  // wv5106: tijden, alleen getallen
+  assert.deepStrictEqual(GE.meetSchoon({ wat: 'tijd', n: 10, teken: 6, teken_max: 14, pod: 210, pod_max: 900, eerst: 1800, onder: 48, kopie: true, wie: 'Beste David' }), { wat: 'tijd', kopie: true, n: 10, teken: 6, teken_max: 14, pod: 210, pod_max: 900, eerst: 1800, onder: 48 });
+  assert.strictEqual(GE.meetSchoon({ wat: 'tijd', n: 'tien', teken: 6 }), null);
   assert.ok(!/Beste|geheim|onderwerp/.test(t));
 });
 test('deed (wv5071): deze mail en vandaag, alleen lezen; het getal reist mee met draad en lijst; een fout is een eerlijke fout', async function () {
