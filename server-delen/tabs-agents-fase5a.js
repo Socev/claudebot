@@ -182,7 +182,8 @@ function appVersieOplos(regels, jobId, opMs, lijst) {
 // verdween met de beurt; een pad dat Socev in de box of in een klus zette was dan al weg (25-12: twee bestanden kwijt). De map in/ verhuist
 // daarom bij de start van de beurt in zijn geheel (rename, geen extra schijfruimte) naar APP_BESTANDEN_DIR/<dag>/<job>/in, en Socev krijgt
 // dát pad als invoermap. Zelfde 30 dagen en opruiming als de rest (appBestandenOpruim); geen meta.json, dus niets erbij in Werkbestanden.
-// Eigen teller met dezelfde grens als uitvoer: invoer en uitvoer verdringen elkaar niet. Alleen lezen (0400): Davids origineel blijft heel.
+// Eigen teller met dezelfde grens als uitvoer: invoer en uitvoer verdringen elkaar niet. Alleen lezen (bestand 0400, map
+// 0500: ook niet per ongeluk te vervangen via een tijdelijk bestand, Codex-review); de opruiming zet de map eerst weer open.
 // Uit: null = geen invoer; {map, aantal} = bewaard; {map: null, aantal} = niet gelukt, de beurt gaat door met io/<job>/in.
 const APP_INVOER_TOTAAL_BYTES = APP_BESTANDEN_TOTAAL_BYTES;
 function appInvoerBytes(map) {
@@ -203,7 +204,7 @@ function appInvoerBewaar(jobId, indir) {
     fs.mkdirSync(job, { recursive: true, mode: 0o700 });
     fs.renameSync(indir, map);
     appStaat.invoerTotaal = (appStaat.invoerTotaal || 0) + grootte;
-    try { fs.chmodSync(map, 0o700); namen.forEach(function (n) { fs.chmodSync(path.join(map, n), 0o400); }); } catch (e) { logError('app-invoer-rechten', e); }
+    try { namen.forEach(function (n) { fs.chmodSync(path.join(map, n), 0o400); }); fs.chmodSync(map, 0o500); } catch (e) { logError('app-invoer-rechten', e); }
     return { map: map, aantal: namen.length };
   } catch (e) { logError('app-invoer', e); return { map: null, aantal: namen.length }; }
 }
@@ -440,6 +441,7 @@ function appBestandenOpruim(nu) {
       // zonder leesbare meta: naar de map-datum (einde van die dag)
       const op = m && m.op ? Date.parse(m.op) : Date.parse(d + 'T23:59:59Z');
       if (!(op > 0) || nu - op > APP_BESTANDEN_MS) {
+        try { fs.chmodSync(path.join(jd, 'in'), 0o700); } catch (e) { /* geen invoer (wv5142) */ }
         try { fs.rmSync(jd, { recursive: true, force: true }); weg++; } catch (e) { logError('app-opruim', e); }
         continue;
       }

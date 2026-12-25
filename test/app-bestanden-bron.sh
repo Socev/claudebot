@@ -32,7 +32,7 @@ const code = [
   "const appShaCache = new Map(); let appShaBezig = null;",   // wv4892: sha per bestand in de lijst
   ...['APP_VERSIE_BESTAND', 'APP_VERSIE_MAX_BYTES', 'appVersieTekst', 'APP_BESTANDEN_MS', 'APP_BESTANDEN_JOB_MAX', 'APP_BESTANDEN_JOB_BYTES', 'APP_BESTANDEN_TOTAAL_BYTES', 'APP_BESTAND_MAX', 'APP_RAPPORT_MAX',
     'APP_JOB_RE', 'APP_DAG_RE', 'APP_DUBBEL_MS', 'APP_DUBBEL_VOOR_MS', 'APP_BEURT_LABEL_MAX'].map(cst),
-  ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaar', 'appVersieLees', 'appVersieDoel', 'appVersieDoor', 'appVersieOplos', 'appBestandenIndex', 'appBestandenZichtbaar', 'appBestandenOpruim',
+  ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaar', 'appVersieLees', 'appVersieDoel', 'appVersieDoor', 'appVersieOplos', 'appBestandenIndex', 'appBestandenZichtbaar', 'appInvoerBytes', 'appBestandenOpruim',
     'appBestanden', 'appBestandShasVul', 'appBestandSha', 'appBestandPad', 'appLeesEcht', 'appBewaardVan', 'appBestandBron', 'appBeurtLabel'].map(fn),
   "function appLeesJson(f, standaard) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return standaard; } }",
 ].join('\n');

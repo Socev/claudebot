@@ -37,7 +37,7 @@ const code = [
     'APP_BESTAND_PER_UUR', 'APP_JOB_RE', 'APP_DAG_RE', 'APP_DUBBEL_MS', 'APP_DUBBEL_VOOR_MS', 'APP_BEURT_LABEL_MAX'].map(cst),
   (/^const APP_MIME = \{[\s\S]*?\};/m.exec(src) || [''])[0],
   ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaar', 'appVersieLees', 'appVersieDoel', 'appVersieDoor', 'appVersieOplos', 'appBestandenIndex', 'appLeesEcht', 'appBewaardVan', 'appBestandPad',
-    'appZelfdeBijAgent', 'appBestandenZichtbaar', 'appBestandenOpruim', 'appBestanden', 'appBestandShasVul', 'appBestandSha', 'appBestand', 'berichtBestand', 'appBestandBron'].map(fn),   // wv3061: appBestandBron
+    'appZelfdeBijAgent', 'appBestandenZichtbaar', 'appInvoerBytes', 'appBestandenOpruim', 'appBestanden', 'appBestandShasVul', 'appBestandSha', 'appBestand', 'berichtBestand', 'appBestandBron'].map(fn),   // wv3061: appBestandBron
   "function appSha(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }",
   "function appLeesJson(f, standaard) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return standaard; } }",
 ].join('\n');

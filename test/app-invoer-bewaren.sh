@@ -93,6 +93,7 @@ hook.listen(0, '127.0.0.1', async () => {
     const u = 'user:' + process.getuid() + ':', per = acl.trim().split(/\n\n/).map(b => (b.split('\n').find(r => r.indexOf(u) === 0) || '').slice(u.length));
     toets('A5 rechten voor socev: --x op de drie mappen erboven, r-x op in/, r-- op het bestand; anderen niets', JSON.stringify(per) === JSON.stringify(['--x', '--x', '--x', 'r-x', 'r--']) && !/^other::[^-]/m.test(acl) && !/^other::-[^-]/m.test(acl) && !/^group::.*[rwx]/m.test(acl), acl);
     toets('A6 niet te beschrijven (Davids origineel blijft heel)', (() => { try { fs.closeSync(fs.openSync(path.join(A.g.map, 'scan.pdf'), 'r+')); return false; } catch (e) { return e.code === 'EACCES'; } })());
+    toets('A7 ook niet te vervangen of weg te gooien in de map', (() => { try { fs.renameSync(path.join(A.g.map, 'scan.pdf'), path.join(A.g.map, 'weg.pdf')); return false; } catch (e) { return e.code === 'EACCES'; } })());
 
     const groot = crypto.randomBytes(1024 * 1024 * 14), leeg = Buffer.from('%PDF-kapot');
     const B = await run('telegram-debug', 'mk', [['groot.bin', groot], ['kapot.pdf', leeg]]);
@@ -131,7 +132,7 @@ hook.listen(0, '127.0.0.1', async () => {
     toets('E3 daarna ruimt de 30-dagenopruiming alles op (ook alleen-lezen bestanden)', String(A.g.map).indexOf(BEW) === 0 && !fs.existsSync(A.g.map) && !fs.existsSync(path.join(BEW, dag)) && ctx.appStaat.invoerTotaal === 0, JSON.stringify(ctx.appStaat));
   } catch (e) { toets('toets liep door', false, e.stack); }
   if (srv) srv.kill('SIGKILL'); loper.kill('SIGKILL'); hook.close();
-  try { fs.rmSync(W, { recursive: true, force: true }); } catch (e) {}
+  try { execFileSync('chmod', ['-R', 'u+w', W]); fs.rmSync(W, { recursive: true, force: true }); } catch (e) {}
   console.log(fout ? '\n' + fout + ' ROOD' : '\nALLES GROEN'); process.exit(fout ? 1 : 0);
 });
 JS
