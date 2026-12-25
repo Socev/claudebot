@@ -14,17 +14,21 @@
  *
  * BRONNEN (alleen lezen):
  *   agenda's   live via het lees-luik (AI - Agenda-Wachter API, actie agenda, met_hagro): David, Gezin, Werk, HAGRO, Schapies.
+ *   diensten   zelfde aanroep met met_diensten (wv5163): Davids diensten op de huisartsenpost; rekenregels in diensten.js. Een dienst blokkeert
+ *              niets: de regel zegt het ("je hebt nachtdienst tot 08:00") en is dan nooit "vrij". Niet te lezen = "niet zeker", nooit "vrij".
  *   rooster    tijdlijn (sb_kalender_tijdlijn) feed rooster-tg-artsen: "DS" = werkdag Tolgaarde; geen enkele roosterregel die dag = onbekend.
  *   reizen     tijdlijn soort reis (reispagina's 20_Prive/Reizen).
  *   Promedico  staat.json van de ontvanger + betekenDag() uit promedico-betekenis.js (dezelfde rekenkern als de nachtstap; geen tweede
  *              reconstructie). Niet geopend/oud = "Promedico niet gezien", nooit "vrij". Geen HIS-tekst in de uitkomst: alleen labels en tijden.
  *   reistijd   vorige afspraak met tijd dezelfde dag (David/Werk); schatting alleen als beide plekken een bekende plaats noemen
  *              (hemelsbreed × 1,3 bij 55 km/u + 5 min), anders alleen de tijd ertussen. Geen geocoder, niets naar buiten.
- * Kern: botsing met X > spreekuur/patiënt > op reis > krap (reistijd) > "geen botsing in je agenda's, Promedico niet gezien" (werkdagtijd)
+ * Kern: botsing met X > dienst op de post > spreekuur/patiënt > op reis > krap (reistijd) > "geen botsing in je agenda's, Promedico niet gezien" (werkdagtijd)
  *   > vrij. Een bron die niet te lezen is staat als "<bron> niet te lezen" in de regel; dan nooit "vrij" maar "niet zeker".
  * Puur op de meegegeven functies (agenda, rpc, leesPromedico), zodat test/agenda-narekenen.sh het met nepbronnen draait.
  */
 const path = require('path');
+let DIENST = null;   // wv5163: Davids diensten; ontbreekt de module, dan zegt de regel dat ze niet te lezen zijn
+try { DIENST = require('./diensten.js'); } catch (e) { DIENST = null; }
 const TZ = 'Europe/Amsterdam';
 const DAG_MS = 86400000;
 const KAL_NAAM = { David: 'je agenda', Werk: 'Werk', Gezin: 'Gezin', HAGRO: 'HAGRO', Schapies: 'Schapies' };
@@ -105,7 +109,7 @@ function leesVerzoek(d) {
 
 // ── rekenen ─────────────────────────────────────────────────────────────────────────────────────────────────
 /**
- * reken(v, bron) — bron: { events: [...]|null (lees-luik, null = niet te lezen), tijdlijn: [...]|null, promedico: {x, fout}|null, nuMs, B }
+ * reken(v, bron) — bron: { events: [...]|null (lees-luik, null = niet te lezen), diensten: [...]|null (diensten.js lees()), tijdlijn: [...]|null, promedico: {x, fout}|null, nuMs, B }
  * → { kern, regel, delen }
  */
 function reken(v, bron) {
@@ -146,6 +150,13 @@ function reken(v, bron) {
       const eigenMetTijd = ev.filter(function (e) { return !e.heel && EIGEN.indexOf(e.kal) >= 0 && e.a < v.ms1 && e.b > v.ms0; });
       if (eigenMetTijd.length && !kern) kern = 'botsing met ' + eigenMetTijd.length + ' afspraak' + (eigenMetTijd.length > 1 ? 'en' : '') + ' die dag';
     }
+  }
+  // 1b. diensten op de huisartsenpost (wv5163)
+  if (!Array.isArray(bron.diensten) || !DIENST) { onzeker.push('je diensten op de huisartsenpost'); delen.dienst = 'je diensten op de huisartsenpost niet te lezen'; }
+  else {
+    const di = DIENST.raakt(v, bron.diensten);
+    if (di.kern || di.info) delen.dienst = di.kern || di.info;
+    if (di.kern && !kern) kern = di.kern;
   }
   // 2. rooster en reizen (tijdlijn)
   let werkdag = null;
@@ -206,7 +217,7 @@ function reken(v, bron) {
     else if (pmNietGezien && (werkdag === true || (werkdag === null && werktijd))) kern = 'geen botsing in je agenda\'s, maar Promedico niet gezien';
     else kern = 'vrij';
   }
-  const rest = [delen.rooster, delen.hele_dag, delen.reis && kern !== delen.reis ? delen.reis : null, delen.promedico, delen.reistijd]
+  const rest = [Array.isArray(bron.diensten) || !/^niet zeker/.test(kern) ? delen.dienst : null, delen.rooster, delen.hele_dag, delen.reis && kern !== delen.reis ? delen.reis : null, delen.promedico, delen.reistijd]
     .filter(Boolean).filter(function (x) { return kern.indexOf(x) < 0; });
   const regel = 'Past het? ' + kern + (rest.length ? ' · ' + rest.join(' · ') : '');
   return { kern: kern, regel: regel, delen: delen };
@@ -220,11 +231,11 @@ function maak(o) {
     const v = leesVerzoek(d);
     if (v.fout) return { ok: false, fout: v.fout };
     const t0 = Date.now();
-    const [events, tijdlijn, promedico] = await Promise.all([
-      o.agenda({ actie: 'agenda', start: plusDagen(v.dag, -1), end: v.dag, met_hagro: true }).then(function (r) {
-        if (!r || !Array.isArray(r.events) || r.fout || (Array.isArray(r.fouten) && r.fouten.length)) return null;
-        return r.events;
-      }, function () { return null; }),
+    const [lijst, tijdlijn, promedico] = await Promise.all([
+      o.agenda({ actie: 'agenda', start: plusDagen(v.dag, -1), end: v.dag, met_hagro: true, met_diensten: true }).then(function (r) {
+        if (DIENST) return DIENST.splits(r);
+        return { events: !r || !Array.isArray(r.events) || r.fout || (Array.isArray(r.fouten) && r.fouten.length) ? null : r.events, diensten: null };
+      }).catch(function () { return { events: null, diensten: null }; }),
       Promise.resolve().then(function () { return o.rpc('sb_kalender_tijdlijn', { p_van: v.dag, p_tot: v.dag }); }).then(function (r) { return Array.isArray(r) ? r : null; }, function () { return null; }),
       Promise.resolve().then(function () {
         const t = o.leesPromedico();
@@ -233,8 +244,8 @@ function maak(o) {
         return { x: Object.prototype.hasOwnProperty.call(s.datums, v.dag) ? s.datums[v.dag] : null };
       }).catch(function () { return { fout: 'staat' }; })
     ]);
-    const u = reken(v, { events: events, tijdlijn: tijdlijn, promedico: promedico, nuMs: Number.isFinite(nuMs) ? nuMs : Date.now(), B: B });
-    st.laatste = { op: new Date().toISOString(), ms: Date.now() - t0, agendas: !!events, tijdlijn: !!tijdlijn, promedico: !!(promedico && !promedico.fout) };
+    const u = reken(v, { events: lijst.events, diensten: lijst.diensten, tijdlijn: tijdlijn, promedico: promedico, nuMs: Number.isFinite(nuMs) ? nuMs : Date.now(), B: B });
+    st.laatste = { op: new Date().toISOString(), ms: Date.now() - t0, agendas: !!lijst.events, diensten: !!lijst.diensten, tijdlijn: !!tijdlijn, promedico: !!(promedico && !promedico.fout) };
     return { ok: true, dag: v.dag, hele_dag: v.heel, regel: u.regel, kern: u.kern, delen: u.delen };
   }
   function info() { return Object.assign({ aan: true }, st.laatste ? { laatste: st.laatste } : {}); }

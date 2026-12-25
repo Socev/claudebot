@@ -1600,6 +1600,7 @@ function handleRequest(req, res) {
       open_eindjes: typeof openEindjesInfo === 'function' ? openEindjesInfo() : { aan: false },
       wachter_kaarten: typeof wachterKaartenInfo === 'function' ? wachterKaartenInfo() : { aan: false },   // wv4124: tellingen per stand (geen namen)   // wv4007: stand, storingen (geen namen of inhoud)   // wv2894: zondagseintje binnenste kring (stand, geen namen of nummers)
       agenda_potlood: typeof agendaPotloodInfo === 'function' ? agendaPotloodInfo() : { aan: false },   // wv3741: potloodlaag (laatste ronde, alleen aantallen)
+      diensten: typeof dienstenAppInfo === 'function' ? dienstenAppInfo() : { aan: false },   // wv5163: laatste lezing (gelezen, aantal, ms)
       kalender: typeof kalenderInfo === 'function' ? kalenderInfo() : { aan: false },   // wv2333: OVIS Calendar in de app (laatste lijst: aantal, duur; geen titels)
       shopper: typeof shopperInfo === 'function' ? shopperInfo() : { aan: false },   // wv2264: OVIS Shopper (aantal zoektochten, open, onleesbaar en tijdstip; geen wensen)
       ophalen: typeof ophalen !== 'undefined' && ophalen ? ophalen.info() : { aan: false },   // wv3254: vaste ophaalroute (motor, scherm, tellers; geen url's)
@@ -4975,6 +4976,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/beleggen' || route === 'GET /app/beleggen/week' || route === 'GET /app/beleggen/teller' || /^POST \/app\/beleggen\/(plan|soort|positie|transactie|bestand|dagboek|volglijst|signaal|bedrijf|week\/keuze|past)$/.test(route)) return typeof appBeleggen === 'function' ? appBeleggen(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'beleggen');   // wv2982: OVIS Beleggen fase 1
         if (route === 'GET /app/kalender' || route.indexOf('GET /app/kalender/') === 0 || route === 'POST /app/kalender/gevonden' || route === 'POST /app/kalender/verlopen') return typeof appKalender === 'function' ? appKalender(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'kalender');   // wv3679: POST = Klopt niet / terug   // wv2333: OVIS Calendar (alleen lezen)
         if (route.indexOf('GET /app/promedico/') === 0) return typeof appPromedico === 'function' ? appPromedico(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'promedico');   // wv3143: Promedico-laag in Calendar (alleen lezen)
+        if (route.indexOf('GET /app/diensten/') === 0) return typeof appDiensten === 'function' ? appDiensten(req, res, a, route) : appWeiger(res, 404, 'onbekend', 'diensten');   // wv5163: Davids diensten op de huisartsenpost in Calendar (alleen lezen)
         if (route === 'GET /app/shopper' || route.indexOf('GET /app/shopper/') === 0 || route.indexOf('POST /app/shopper/') === 0) return typeof appShopper === 'function' ? appShopper(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'shopper');   // wv2264: OVIS Shopper (lezen, Niet meer nodig; wv2275 Gekocht / Toch niet gekocht)
         if (route === 'GET /app/besluiten' || route === 'POST /app/besluiten/antwoord') return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3588: Besluitenpagina (reviews 19–21-11)
         if (/^GET \/app\/besluiten\/app\/[a-z0-9-]{2,30}$/.test(route)) return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3714: rapportboek van één app (OVIS Code)
@@ -7591,7 +7593,7 @@ const intakeKaartZetDeadlinesDeel = laadDeel('intake-kaart-zet-deadlines', { AGE
 const { agendaPotloodInfo, intakeDatum, intakeDatumErbij } = intakeKaartZetDeadlinesDeel;
 // ── promedico-laag-calendar: verhuisd naar server-delen/promedico-laag-calendar.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const promedicoLaagCalendarDeel = laadDeel('promedico-laag-calendar', { appAgendaApi, appSbRpc, appStaat, appStuur, appTeller, appWeiger, fs, logError, path, require, podMap: __dirname });
-const { agendaNarekenen, appPromedico, promedicoAppInfo } = promedicoLaagCalendarDeel;
+const { agendaNarekenen, appDiensten, appPromedico, dienstenAppInfo, promedicoAppInfo } = promedicoLaagCalendarDeel;
 // ── einde Promedico-laag ──
 // ── promedico-botsingen: verhuisd naar server-delen/promedico-botsingen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const promedicoBotsingenDeel = laadDeel('promedico-botsingen', { NACHTKETEN_DIR, VAULT, VV, appSbRpc, fs, logError, ochtendBufferZet, path, schrijfLog, velden, get nu() { return nu; }, require, podMap: __dirname });

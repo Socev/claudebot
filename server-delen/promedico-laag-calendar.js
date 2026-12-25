@@ -42,5 +42,22 @@ async function appPromedico(req, res, a, route) {
   res._app.reden = String(u.reden || 'promedico').slice(0, 80);
   return appStuur(res, u.status, u.body);
 }
-  return { agendaNarekenen, appPromedico, promedicoAppInfo };
+// wv5163 (25-12-2026): laag "Diensten post" in Apps › Calendar: Davids diensten op de huisartsenpost, live uit het lees-luik (diensten.js).
+//   GET /app/diensten/<van>/<tot>      YYYY-MM-DD, hooguit 62 dagen; niet te lezen = 503, nooit een lege lijst.
+const dienstenApp = (function () {
+  const p = path.join(__dirname, 'diensten.js');
+  if (!fs.existsSync(p)) return null;
+  try { return require(p).maakApp({ agenda: function (body) { return appAgendaApi(body, { timeoutMs: 30000 }); } }); }
+  catch (e) { logError('diensten-app', e); return null; }
+})();
+function dienstenAppInfo() { return dienstenApp ? dienstenApp.info() : { aan: false }; }
+appStaat.tellers.diensten = [];
+async function appDiensten(req, res, a, route) {
+  if (!dienstenApp) return appWeiger(res, 404, 'De diensten zitten niet in deze versie van de pod', 'diensten ontbreekt');
+  if (!appTeller('diensten', 600, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens diensten');
+  const u = await dienstenApp.app({ methode: req.method, pad: route.replace(/^[A-Z]+ /, ''), nu: Date.now() });
+  res._app.reden = String(u.reden || 'diensten').slice(0, 80);
+  return appStuur(res, u.status, u.body);
+}
+  return { agendaNarekenen, appDiensten, appPromedico, dienstenAppInfo, promedicoAppInfo };
 };

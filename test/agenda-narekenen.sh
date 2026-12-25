@@ -24,7 +24,7 @@ const pm = { gezien_ms: gezien, weergave: 'werkweek', dag: { blokken: [{ van: '0
 function r(start, eind, bron, extra) {
   const v = M.leesVerzoek(Object.assign({ start, eind }, extra || {}));
   if (v.fout) return { fout: v.fout };
-  return M.reken(v, Object.assign({ events: [], tijdlijn: [rooster('DS'), rooster('AL')], promedico: { x: pm }, nuMs: NU, B }, bron || {}));
+  return M.reken(v, Object.assign({ events: [], diensten: [], tijdlijn: [rooster('DS'), rooster('AL')], promedico: { x: pm }, nuMs: NU, B }, bron || {}));
 }
 let x;
 // 1 vrij: middag, geen overlap, Promedico gezien en buiten spreekuur
@@ -49,6 +49,33 @@ x = r(DAG + 'T15:00', DAG + 'T16:00', { events: [ev('David', 'Overleg', '13:00',
 // bron kapot
 x = r(DAG + 'T15:00', DAG + 'T16:00', { events: null }); toets('agenda niet te lezen → niet zeker', /^niet zeker: agenda's/.test(x.kern), x);
 x = r(DAG + 'T15:00', DAG + 'T16:00', { promedico: { fout: 'staat' } }); toets('Promedico kapot → niet zeker', /^niet zeker: Promedico/.test(x.kern), x);
+// diensten op de huisartsenpost (wv5163): nacht van vr 8-1-2027 22:45 tot za 9-1 08:00
+const D = require(path.join(process.argv[2], 'diensten.js'));
+const dienst = (a, b, o) => Object.assign({ kalender: 'Diensten', event_id: 'd' + a, titel: 'NCV1 22:45 - 08:00', omschrijving: 'Huisartsenpost Proef', start: a, einde: b, hele_dag: false, status: 'confirmed' }, o || {});
+const NACHT = dienst('2027-01-08T22:45:00+01:00', '2027-01-09T08:00:00+01:00');
+const post = (l) => D.splits({ events: l }).diensten;
+const n = (s, e, extra) => r(s, e, Object.assign({ tijdlijn: [], promedico: { x: null }, diensten: post([NACHT]) }, extra || {}));
+x = n('2027-01-09T09:00', '2027-01-09T10:00'); toets('za 09:00 na de nacht: regel, niet vrij', x.kern === 'je hebt nachtdienst tot 08:00' && /^Past het\? je hebt nachtdienst tot 08:00/.test(x.regel) && !/vrij/.test(x.regel), x);
+x = n('2027-01-09T16:00', '2027-01-09T17:00'); toets('za 16:00: geen regel', x.kern === 'vrij' && !/dienst/.test(x.regel), x);
+x = n('2027-01-09T13:59', '2027-01-09T15:00'); toets('za 13:59: nog wel', /nachtdienst/.test(x.kern), x);
+x = n('2027-01-09T14:00', '2027-01-09T15:00'); toets('za 14:00: niet meer', x.kern === 'vrij' && !/dienst/.test(x.regel), x);
+x = n('2027-01-09T07:00', '2027-01-09T07:30'); toets('za 07:00 tijdens de dienst', x.kern === 'je hebt nachtdienst tot 08:00', x);
+x = n('2027-01-08T22:00', '2027-01-08T23:30'); toets('vr 22:00–23:30 raakt de dienst', x.kern === 'je hebt nachtdienst vanaf 22:45', x);
+x = n('2027-01-08T20:00', '2027-01-08T22:15'); toets('vr tot 22:15: krap', x.kern === 'krap: om 22:45 begint je nachtdienst', x);
+x = n('2027-01-08T19:00', '2027-01-08T20:30'); toets('vr 19:00: dienst erbij, geen kern', !/dienst/.test(x.kern) && /· daarna nachtdienst vanaf 22:45/.test(x.regel), x);
+x = n('2027-01-08T09:00', '2027-01-08T10:00'); toets('vr 09:00: geen regel', !/dienst/.test(x.regel), x);
+x = n('2027-01-09', ''); toets('hele zaterdag', x.kern === 'je hebt nachtdienst tot 08:00', x);
+x = n('2027-01-10T09:00', '2027-01-10T10:00'); toets('zondag: geen regel', !/dienst/.test(x.regel), x);
+x = n('2027-01-09T09:00', '2027-01-09T10:00', { events: [Object.assign(ev('David', 'Kapper', '09:00', '10:00'), { start: '2027-01-09T09:00:00+01:00', einde: '2027-01-09T10:00:00+01:00' })] }); toets('botsing én nacht: allebei', /^botsing met "Kapper"/.test(x.kern) && /je hebt nachtdienst tot 08:00/.test(x.regel), x);
+x = n('2027-01-09T16:00', '2027-01-09T17:00', { diensten: null }); toets('diensten niet te lezen → niet zeker, nooit vrij', /^niet zeker: je diensten op de huisartsenpost niet te lezen/.test(x.kern) && !/vrij/.test(x.regel), x);
+x = n('2027-01-09T09:00', '2027-01-09T10:00', { diensten: null, tijdlijn: [{ soort: 'reis', titel: 'Proefreis', begin_datum: '2027-01-09', eind_datum: '2027-01-09' }] }); toets('op reis en diensten blind: staat er toch bij', /^op reis/.test(x.kern) && /je diensten op de huisartsenpost niet te lezen/.test(x.regel), x);
+x = n('2027-01-16T19:00', '2027-01-16T20:00', { diensten: post([dienst('2027-01-16T17:00:00+01:00', '2027-01-16T23:00:00+01:00')]) }); toets('avonddienst', x.kern === 'je hebt dienst op de huisartsenpost van 17:00 tot 23:00', x);
+x = n('2027-01-17T09:00', '2027-01-17T10:00', { diensten: post([dienst('2027-01-16T17:00:00+01:00', '2027-01-16T23:00:00+01:00')]) }); toets('ochtend na een avonddienst: geen regel', !/dienst/.test(x.regel), x);
+x = n('2027-03-28T09:00', '2027-03-28T10:00', { diensten: post([dienst('2027-03-27T22:45:00+01:00', '2027-03-28T08:00:00+02:00')]) }); toets('nacht van de zomertijd', x.kern === 'je hebt nachtdienst tot 08:00', x);
+let q = D.splits({ events: [NACHT, ev('David', 'x', '10:00', '11:00')], fouten: ['Agenda Diensten: Not Found'], fout: 'agenda niet volledig' }); toets('splits: alleen diensten blind', q.diensten === null && q.events.length === 1, q);
+q = D.splits({ events: [NACHT], fouten: ['Agenda Gezin: 403'], fout: 'x' }); toets('splits: Gezin blind, diensten niet', q.events === null && q.diensten.length === 1, q);
+q = D.splits({ events: [], fout: 'x' }); toets('splits: fout zonder lijst = alles blind', q.events === null && q.diensten === null, q);
+q = D.splits({ events: [dienst('2027-01-08', '2027-01-09', { hele_dag: true })] }); toets('splits: dienst zonder tijden = niet te lezen', q.diensten === null, q);
 // rooster
 x = r(DAG + 'T15:00', DAG + 'T16:00', { tijdlijn: [rooster('AL')] }); toets('geen DS → geen werkdag', /geen werkdag volgens het rooster/.test(x.regel), x);
 x = r(DAG + 'T15:00', DAG + 'T16:00', { tijdlijn: [] }); toets('geen rooster → nog niet bekend', /rooster voor die dag nog niet bekend/.test(x.regel), x);
@@ -62,6 +89,20 @@ toets('zomertijd: 2026-07-01T10:00 = 08:00Z', M.lokaalMs('2026-07-01T10:00') ===
 toets('wintertijd: 2026-12-01T10:00 = 09:00Z', M.lokaalMs('2026-12-01T10:00') === Date.UTC(2026, 11, 1, 9, 0));
 toets('niet-bestaande tijd 2027-03-28T02:30', !Number.isFinite(M.lokaalMs('2027-03-28T02:30')));
 toets('plaats: laatste plaatsnaam telt', M.plaatsVan('Amersfoortseweg 10, Leusden') === 'leusden');
+// de hele weg (wv5163): aanroep naar het luik en de Calendar-route
+(async () => {
+let gevraagd = null;
+const luik = (antwoord) => async (b) => { gevraagd = b; if (antwoord instanceof Error) throw antwoord; return antwoord; };
+let N = M.maak({ agenda: luik({ events: [NACHT] }), rpc: async () => [], leesPromedico: () => null, B });
+let y = await N.narekenen({ start: '2027-01-09T09:00' }, NU); toets('maak: vraagt de avond ervoor en de diensten', gevraagd.start === '2027-01-08' && gevraagd.met_diensten === true && y.kern === 'je hebt nachtdienst tot 08:00', [gevraagd, y]);
+N = M.maak({ agenda: luik(new Error('weg')), rpc: async () => [], leesPromedico: () => null, B });
+y = await N.narekenen({ start: '2027-01-09T16:00' }, NU); toets('maak: luik weg → niet zeker', /^niet zeker: agenda's, je diensten op de huisartsenpost niet te lezen/.test(y.kern), y);
+let A = D.maakApp({ agenda: luik({ events: [NACHT, ev('David', 'x', '10:00', '11:00')] }) });
+y = await A.app({ methode: 'GET', pad: '/app/diensten/2027-01-01/2027-01-31' }); const g = y.body.regels || [];
+toets('route: één dienst in Calendar-vorm', y.status === 200 && g.length === 1 && g[0].van === '2027-01-08' && g[0].tot === '2027-01-09' && g[0].begin === '22:45' && g[0].eind === '08:00' && g[0].eind_dag === '2027-01-09' && g[0].nacht === true && g[0].id < -4e9 && /NCV1/.test(g[0].bron.tekst), y);
+for (const [naam, pad, st] of [['te lang venster', '/app/diensten/2027-01-01/2027-03-05', 400], ['onzindatum', '/app/diensten/2027-02-31/2027-03-05', 400], ['omgekeerd', '/app/diensten/2027-02-05/2027-02-01', 400], ['ander pad', '/app/diensten', 404]]) { y = await A.app({ methode: 'GET', pad }); toets('route: ' + naam + ' ' + st, y.status === st, y); }
+A = D.maakApp({ agenda: luik({ events: [], fouten: ['Agenda Diensten: Not Found'], fout: 'x' }) }); y = await A.app({ methode: 'GET', pad: '/app/diensten/2027-01-01/2027-01-31' }); toets('route: niet te lezen = 503, geen lege lijst', y.status === 503 && !y.body.regels, y);
 console.log(ok + ' goed, ' + fout + ' fout');
 process.exit(fout ? 1 : 0);
+})();
 EINDE
