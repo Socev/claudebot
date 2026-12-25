@@ -144,9 +144,12 @@ function medicatieBlok(o) {
 function rapportBlok(o, metAdviezen) {
   const t = o && o.tekst;
   if (!t || typeof t !== 'object') return { naam: tekst(o && o.naam, 80), onderdeel: tekst(o && o.onderdeel, 40), controle: null, beweringen: [] };
-  const geslaagd = t.controle === 'geslaagd' && t.actueel !== false;
+  // wv5129: een gecontroleerde tekst van vóór de laatste gegevens (actueel: false) komt mee mét dat woord. Gemeten 25-12: na een nieuwe opgave bleven
+  // verhaal en adviezen leeg tot de uurlijkse herschrijving; ingetrokken zinnen vallen nog steeds weg (de health-pod merkt die zelf).
+  const geslaagd = t.controle === 'geslaagd';
   const uit = { naam: tekst(o.naam, 80), onderdeel: tekst(o.onderdeel, 40), rapport_id: heel(t.id), titel: tekst(t.titel, 200), controle: tekst(t.controle, 40),
     schrijver: tekst(t.schrijver, 60), controleur: tekst(t.controleur, 60), vastgelegd_op: tekst(t.vastgelegd_op, 40), beweringen: [] };
+  if (t.actueel === false) uit.verouderd = true;
   if (!geslaagd) return uit;
   uit.beweringen = lijst(t.beweringen).filter((b) => b && b.ingetrokken !== true).slice(0, 30).map((b) => ({
     id: tekst(b.id, 20), tekst: tekst(b.tekst, 1500), uitleg: tekst(b.uitleg, 1500), details: teksten(b.details, 12, 800), rijen: teksten(b.rijen, 200, 60) }));
@@ -243,6 +246,21 @@ function weekSoort(rijen, s, vandaag) {
   uit.verschil = rond(verschil, n); uit.drempel = rond(drempel, n); uit.richting = richting; uit.afwijking = richting === s.slecht;
   return uit;
 }
+// ── wv5129: vensters van 7 hele dagen (t/m gisteren), voor elke meting met een weekreeks ──
+// WAAROM: de kaarten zeiden "7 dagen gemiddeld" voor vier soorten en één losse dag voor de rest, en de lijn liep per kalenderweek; daardoor sprak een
+// kaart zijn eigen grafiek tegen (slaap 6 u 37 naast tijd in bed 6 u 24). Nu dezelfde weken voor getal, lijn en band. Oudste eerst; een venster met te
+// weinig dagen ontbreekt (een gat). Alleen rekenen, geen oordeel: "hoger/lager" blijft bij de vier soorten van "Deze week".
+const VENSTERS = 14, VENSTER_MS = 4000;
+const vensterRegel = (soort) => WEEK_SOORTEN.find((x) => x.soort === soort) || { soort: soort, dag: /^slaap|^tijd_in_bed/.test(soort) ? 'max' : 'gem', min: soort === 'tijd_in_bed' ? 3 : -Infinity, max: Infinity };
+function vensters(rijen, soort, vandaag) {
+  if (!DAG_RE.test(String(vandaag))) return [];
+  const eind = dagPlus(vandaag, -1), b = dagwaarden(rijen, vensterRegel(soort), dagPlus(eind, -7 * VENSTERS + 1), eind).per, uit = [];
+  for (let k = VENSTERS - 1; k >= 0; k--) {
+    const tot = dagPlus(eind, -7 * k), van = dagPlus(tot, -6), v = Object.keys(b).filter((d) => d >= van && d <= tot).map((d) => b[d]);
+    if (v.length >= (k ? BAND_WEEK_MIN_DAGEN : WEEK_MIN_DAGEN)) uit.push({ tot: tot, w: rond(gem(v), 2), dagen: v.length });
+  }
+  return uit;
+}
 // reeksen: { soort: [{t,w}] } (null = niet te lezen); gebeurtenissen: uitvoer van gebeurtenissenBlok (of null); vandaag: 'JJJJ-MM-DD'
 function weekBlok(reeksen, gebeurtenissen, vandaag) {
   if (!reeksen || !DAG_RE.test(String(vandaag))) return null;
@@ -305,14 +323,14 @@ function maak(opts) {
   let rapCache = null;             // { op, j } — alleen in het geheugen
   const tellers = { gelezen: 0, fouten: 0, laatst_ok: null, laatst_fout: null };
 
-  function pod(pad) {
+  function pod(pad, max) {
     if (!adresToegestaan(basis, sleutels, STANDAARD_SLEUTELS, POD_HOSTS)) return Promise.reject(new GezFout('adres'));
     let s;
     try { s = leesSleutels(sleutels); } catch (e) { return Promise.reject(e); }
     if (!s.HEALTH_LEZENSLEUTEL) return Promise.reject(new GezFout('sleutel'));
     const koppen = { Authorization: 'Bearer ' + s.HEALTH_LEZENSLEUTEL };
     if (s.HEALTH_DOORGEEFGEHEIM) koppen['X-Health-Doorgeef'] = s.HEALTH_DOORGEEFGEHEIM;
-    return haal(basis, pad, koppen, ms);
+    return haal(basis, pad, koppen, max ? Math.min(ms, max) : ms);
   }
   function knie() {
     if (!adresToegestaan(knieBasis, knieSleutels, KNIE_STANDAARD_SLEUTELS, ['knie.socev.dev'])) return Promise.reject(new GezFout('adres'));
@@ -359,6 +377,26 @@ function maak(opts) {
     });
     return uit;
   }
+  // Vensters bij elke soort met een weekreeks; acht tegelijk (gemeten 25-12: 23 soorten in 0,4 s). Lukt een soort niet, dan mist alleen haar venster:
+  // de App valt dan terug op de weekreeks.
+  // Samen hooguit VENSTER_MS, en altijd binnen de 25 s van de Pages Function: is de tijd op, dan gaat het antwoord zonder de rest weg.
+  async function zetVensters(metingen, begin) {
+    const klaar = Math.min(Date.now() + (Number(env.GEZONDHEID_VENSTER_MS) || VENSTER_MS), begin + 20000);
+    const doel = metingen.filter((m) => m.reeks && m.reeks.per === 'week'), dag = vandaagAms(), van = dagPlus(dag, -7 * VENSTERS - 2);
+    for (let i = 0; i < doel.length; i += 8) {
+      const over = klaar - Date.now();
+      if (over < 100) break;
+      await Promise.all(doel.slice(i, i + 8).map(async function (m) {
+        try {
+          const j = await pod('/metingen?soort=' + m.soort + '&van=' + van + '&limiet=2000', over);
+          if (!j || !Array.isArray(j.rijen)) return;
+          const v = vensters(j.rijen.map((x) => ({ t: tekst(x && x.tijdstip, 40), w: getal(x && x.waarde) })), m.soort, dag);
+          if (v.length && v[v.length - 1].tot === dagPlus(dag, -1)) m.vensters = v;
+        } catch (e) { if (!(e instanceof GezFout)) fout('gezondheid-vensters', new Error('onverwacht')); }
+      }));
+    }
+    return metingen;
+  }
   // voor de nachtstap gezondheid-week (server.js): alleen "Deze week"; gooit als de metingen niet te lezen zijn (geen oordeel = geen regel)
   async function week() {
     const b = await blokken({ week: weekReeksen, gebeurtenissen: () => pod('/gebeurtenissen') });
@@ -366,6 +404,7 @@ function maak(opts) {
     return weekBlok(b.week, b.gebeurtenissen ? gebeurtenissenBlok(b.gebeurtenissen) : null, vandaagAms());
   }
   async function overzicht() {
+    const begin = Date.now();
     const b = await blokken({
       metingen: () => pod('/metingen/overzicht'), gebeurtenissen: () => pod('/gebeurtenissen'), diagnoses: () => pod('/diagnoses'),
       medicatie: () => pod('/medicatie'), rapporten: rapporten, knie: knie, week: weekReeksen,
@@ -374,7 +413,7 @@ function maak(opts) {
     const rap = b.rapporten;
     return { status: 200, j: {
       ok: true,
-      metingen: b.metingen ? metingenBlok(b.metingen) : null,
+      metingen: b.metingen ? await zetVensters(metingenBlok(b.metingen), begin) : null,
       lopend: { gebeurtenissen: b.gebeurtenissen ? gebeurtenissenBlok(b.gebeurtenissen) : null, diagnoses: b.diagnoses ? diagnosesBlok(b.diagnoses) : null,
         medicatie: b.medicatie ? medicatieBlok(b.medicatie) : null },
       knie: b.knie ? knieBlok(b.knie) : null,
@@ -407,4 +446,4 @@ function maak(opts) {
   };
 }
 
-module.exports = { maak: maak, _t: { dagNL, weekBlok, weekSoort, weekRegel, weekNieuw, dagwaarden, WEEK_SOORTEN, metingenBlok, gebeurtenissenBlok, diagnosesBlok, medicatieBlok, rapportBlok, dnaRij, knieBlok, adresToegestaan, naamVan, LINKS } };
+module.exports = { maak: maak, _t: { dagNL, vensters, weekBlok, weekSoort, weekRegel, weekNieuw, dagwaarden, WEEK_SOORTEN, metingenBlok, gebeurtenissenBlok, diagnosesBlok, medicatieBlok, rapportBlok, dnaRij, knieBlok, adresToegestaan, naamVan, LINKS } };

@@ -107,7 +107,7 @@ const srv = http.createServer(function (req, res) {
   let r = await m.overzicht();
   const s = JSON.stringify(r);
   toets('overzicht 200 zonder fouten', r.status === 200 && r.j.ok === true && r.j.fouten.length === 0, r.j && r.j.fouten);
-  toets('alleen vaste GET-paden gevraagd', log.every((x) => x.methode === 'GET') && JSON.stringify(log.map((x) => x.pad).sort()) === JSON.stringify(['/api/samenvatting', '/diagnoses', '/gebeurtenissen', '/medicatie', '/metingen/overzicht', '/rapporten'].concat(WEEK_PADEN).sort()), log.map((x) => x.pad));
+  toets('alleen vaste GET-paden gevraagd', log.every((x) => x.methode === 'GET') && JSON.stringify(log.map((x) => x.pad).sort()) === JSON.stringify(['/api/samenvatting', '/diagnoses', '/gebeurtenissen', '/medicatie', '/metingen/overzicht', '/rapporten'].concat(WEEK_PADEN, ['/metingen?soort=stappen&van=2001-06-01&limiet=2000']).sort()), log.map((x) => x.pad));
   toets('health-pod: leessleutel + doorgeefgeheim, nooit de schrijfsleutel', log.filter((x) => x.pad !== '/api/samenvatting').every((x) => x.auth === 'Bearer lees-proef-123' && x.door === 'door-proef-456') && s.indexOf('schrijf-NOOIT') < 0 && JSON.stringify(log).indexOf('schrijf-NOOIT') < 0);
   toets('knie-app: alleen het servicetoken, geen health-sleutel', log.filter((x) => x.pad === '/api/samenvatting').every((x) => x.cfid === 'knie-id-proef' && x.cfgeheim === 'knie-geheim-proef' && !x.auth && !x.door));
   toets('health-pod krijgt geen knie-token', log.filter((x) => x.pad !== '/api/samenvatting').every((x) => !x.cfid && !x.cfgeheim));
@@ -319,6 +319,28 @@ const srv = http.createServer(function (req, res) {
     try { await ctx.gezondheidWeekStap({ datum: '2026-11-28' }, { mod: mod, ams: ams('2026-11-28', 6, 30), bestand: F }); } catch (e) { gooide = true; }
     toets('nachtstap: metingen niet te lezen → gooit (keten meldt), niets gemeld, stand niet bijgewerkt', gooide && meld.length === 0 && JSON.parse(fs.readFileSync(F, 'utf8')).dag === '2026-11-27');
     toets('nachtketen: stap gezondheid-week om 06:30, vóór apps-editie (06:50)', /\{ naam: 'gezondheid-week', start_na: \[6, 30\][^\n]*gezondheidWeekStap\(ctx\)/.test(src) && src.indexOf("naam: 'gezondheid-week'") < src.indexOf("naam: 'apps-editie'"));
+  }
+  // wv5129: vensters van 7 hele dagen en een verouderd rapport
+  {
+    const dag = (n) => { const x = new Date('2026-12-24T12:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+    const rijen = []; for (let n = 0; n < 98; n++) if (n < 7 || n >= 14) rijen.push({ t: dag(n), w: n < 7 ? 10 : 20 });   // het venster van 11-17 dec is leeg
+    rijen.push({ t: '2026-12-25', w: 999 });                                                                             // vandaag telt niet mee
+    const v = T.vensters(rijen, 'afstand', '2026-12-25');
+    toets('vensters: 7 hele dagen t/m gisteren, oudste eerst, een leeg venster ontbreekt', v.length === 13 && v[12].tot === '2026-12-24' && v[12].w === 10 && v[12].dagen === 7 && v[11].tot === '2026-12-10' && v[0].tot === '2026-09-24', v);
+    toets('vensters: te weinig dagen in de laatste week = geen laatste venster', T.vensters(rijen.filter((x) => x.t !== dag(0) && x.t !== dag(1) && x.t !== dag(2) && x.t !== dag(3)), 'afstand', '2026-12-25').slice(-1)[0].tot === '2026-12-10');
+    const st = []; for (let n = 0; n < 98; n++) st.push({ t: dag(n), w: n < 7 ? 9000 + n * 10 : 4000 + (n % 7) * 100 + n }, { t: dag(n), w: 200 });
+    const w = T.weekSoort(st, T.WEEK_SOORTEN.find((x) => x.soort === 'stappen'), '2026-12-25'), sv = T.vensters(st, 'stappen', '2026-12-25'), acht = sv.slice(-9, -1).map((x) => x.w);
+    toets('vensters: zelfde week, laagste en hoogste week als "Deze week"', Math.round(sv[13].w) === w.week.gem && Math.round(Math.min.apply(null, acht)) === w.basis.lo && Math.round(Math.max.apply(null, acht)) === w.basis.hi, [w, acht]);
+    const oud = T.rapportBlok(Object.assign({}, ond('totaal'), { tekst: Object.assign({}, ond('totaal').tekst, { actueel: false }) }), false), nieuw = T.rapportBlok(ond('totaal'), false);
+    toets('rapport van vóór de laatste gegevens: tekst mee, met verouderd; een actueel rapport zonder dat woord', oud.verouderd === true && oud.beweringen.length === nieuw.beweringen.length && nieuw.beweringen.length > 0 && !('verouderd' in nieuw), oud);
+    toets('rapport dat niet geslaagd is: nog steeds zonder tekst', T.rapportBlok(ond('totaal', 'gezakt'), false).beweringen.length === 0);
+  }
+  {
+    const pad = '/metingen?soort=stappen&van=2001-06-01&limiet=2000', t0 = echtNu();
+    gedrag[pad] = 'traag';
+    const x = await maak({ GEZONDHEID_VENSTER_MS: '300' }).overzicht(), m = x.j.metingen.find((q) => q.soort === 'stappen'), duur = echtNu() - t0;
+    delete gedrag[pad];
+    toets('vensters traag: antwoord komt op tijd, zonder vensters, zonder fout, met de weekreeks', x.status === 200 && duur < 2500 && m && !m.vensters && m.reeks.per === 'week' && x.j.fouten.length === 0, [duur, x.j.fouten, m]);
   }
   // module niet in de release → 404
   vm.runInContext('appGezMod = null;', ctx); antw = [];
