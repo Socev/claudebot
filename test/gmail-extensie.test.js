@@ -381,3 +381,12 @@ test('lintwacht (wv5075): telt alleen lijst, merkjes en draad van een bekend pos
   await roep(o, p, 'merkjes', { ext: id, account: 'iemand@elders.example', draden: [DRAAD] }); await roep(o, p, 'draad', { ext: id, account: PRIVE, draad: 'x' });
   const e = id.slice(0, 6); assert.deepStrictEqual(geteld, [e + ' prive lijst 0.7.0 number', e + ' doktersmaten merkjes 0.7.0 undefined', e + ' prive draad 0.7.0 undefined']);
 });
+test('hoeft niet (wv5089): het kruisje haalt alleen de regel weg, in beide postvakken, en kan terug; zonder lijst of bericht een nette weigering', async function () {
+  const o = opzet(), p = await sleutelpaar(), id = await koppel(o, p), roepen = [], DR = '18c7a2b3c4d50001';
+  const doe = function (x) { return roep(o, p, 'doe', Object.assign({ ext: id, account: PRIVE, draad: DR, knop: 'hoeftniet', bericht: DR }, x)); };
+  assert.strictEqual((await doe({})).status, 400);
+  o.io.lijst = { stand: async function () { return { lijsten: [] }; }, vergeet: function () { roepen.push('vergeet'); }, hoeftNiet: function (pv, d, b, terug) { roepen.push([pv, d, b, terug].join(' ')); return { ok: /^[0-9a-f]{16}$/.test(b), al: false }; } };
+  assert.deepStrictEqual((await doe({})).j, { ok: true, al: false }); assert.strictEqual((await doe({ terug: true, account: GE.DOKTERSMATEN })).status, 200);
+  assert.strictEqual((await doe({ bericht: 'x' })).status, 400);
+  assert.deepStrictEqual(roepen, ['prive ' + DR + ' ' + DR + ' false', 'doktersmaten ' + DR + ' ' + DR + ' true', 'prive ' + DR + ' x false']);
+});

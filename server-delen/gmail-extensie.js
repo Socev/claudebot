@@ -80,6 +80,13 @@ const gmailPost = (function () {
 function gmailIsFactuur(draad) { try { const r = gmailRonde ? gmailRonde.draadRegel(draad) : null; return !!(r && r.hoofd && !r.hoofd.twijfel); } catch (e) { logError('gmail-ronde', e); return false; } }
 // ── wv5065 (het Socev-lint, stap 2): de bronnen voor de regel boven de inbox (gmail-lijst.js). Alleen lezen: MailMans zaken en logboek, het lees-luik (map Concepten van beide postvakken, de
 // inbox van Doktersmaten, en de kop van een mail waarvan MailMan de naam na 14 dagen wiste), het conceptregister en het voorstel dat er al ligt.
+// wv5089: wacht dit gesprek nog op David (gmail-wacht.js)? Eén aanroep Sonnet zonder gereedschap per nieuw bericht dat in de inbox blijft staan; de tekst komt uit hetzelfde lees-luik als het voorstel.
+const gmailWacht = (function () {
+  try {
+    if (!gmailOpdracht || !gmailVoorstelIo || typeof harvesterClaude !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-wacht.js'))) return null;
+    return require(path.join(__dirname, 'gmail-wacht.js')).maak({ db: gmailOpdracht._db, fout: logError, claude: harvesterClaude, gesprek: gmailVoorstelIo.gesprek });
+  } catch (e) { logError('gmail-wacht', e); return null; }
+})();
 const gmailLijst = (function () {
   try {
     if (!gmailOpdracht || !gmailVoorstelIo || !fs.existsSync(path.join(__dirname, 'gmail-lijst.js'))) return null;
@@ -92,7 +99,29 @@ const gmailLijst = (function () {
           const j = z.jev || {}; return { draad: z.draad, gmail_id: z.gmail_id, wie: z.naam || z.afzender, wat: z.onderwerp, laatste: z.laatste, reden: z.reden, actie: typeof j.actie_anders === 'number' ? j.actie_anders : j.actie, beantwoord: z.beantwoord };
         });
       },
-      inbox: async function (pv) { return (await zoek(pv, 'in:inbox')).map(function (m) { return { draad: String(m.thread_id || ''), labels: Array.isArray(m.labels) ? m.labels : [] }; }); },
+      // wv5089: de hele inbox, één regel per gesprek. Privé de gesprekkenlijst van het luik (threads.list, ± 1 s); Doktersmaten kent het luik alleen als losse berichten. Niet compleet = een fout, nooit een halve lijst.
+      inbox: async function (pv) {
+        if (pv === 'prive') {
+          const uit = []; let pagina = '';
+          for (let i = 0; i < 5; i++) {
+            const j = await appAgendaApi(Object.assign({ actie: 'mail_lijst', map: 'inbox', max: 100 }, pagina ? { pagina: pagina } : {}), { timeoutMs: 30000 });
+            // 'deels mislukt' = van een gesprek kwamen de koppen niet; het gesprek zelf staat wel in de lijst (threads.list is dan gewoon compleet), dus niets ontbreekt
+            if (!j || j.fout || !Array.isArray(j.gesprekken) || (j.melding && !/^deels mislukt/.test(j.melding))) throw new Error('lees-luik: de inbox kwam niet');
+            for (const g of j.gesprekken) { if (!/^[0-9a-f]{12,24}$/.test(String(g.draad || ''))) throw new Error('lees-luik: de inbox is niet te lezen'); uit.push({ draad: g.draad, gmail_id: g.inn || null, van: g.van_inn || g.van || '', wat: g.onderwerp || null, datum: g.datum_inn || g.datum || null, labels: g.labels || [], eigen: g.eigen === true }); }
+            pagina = String(j.volgende || ''); if (!pagina) return uit;
+          }
+          throw new Error('lees-luik: de inbox is te lang');
+        }
+        const per = new Map();
+        for (const m of (await zoek(pv, 'in:inbox', 50, true)).sort(function (a, b) { return String(b.datum).localeCompare(String(a.datum)); })) {   // nieuwste eerst
+          const d = String(m.thread_id || ''), lab = Array.isArray(m.labels) ? m.labels : [], x = per.get(d);
+          if (!x) per.set(d, { draad: d, gmail_id: String(m.id), van: m.van, wat: m.onderwerp, datum: m.datum, labels: lab, eigen: lab.includes('SENT') }); else x.labels = x.labels.concat(lab);
+        }
+        return Array.from(per.values());
+      },
+      inboxNu: function (pv, draden, ms) { if (pv === 'prive' && typeof mailman.inboxNu === 'function') mailman.inboxNu(draden, ms); },
+      wacht: gmailWacht,
+      inFacturen: function (pv, draad) { const n = pv === 'prive' && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand({ draad: draad, postvak: pv }) : null; return !!(n && n.facturen); },
       zaak: function (pv, draad) {
         const z = gmailVoorstelIo.zaak(pv, draad); if (!z) return null;
         const b = mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }).find(function (x) { return x.gmail_id === z.gmail_id; }) || {};
@@ -121,6 +150,8 @@ const gmailLijst = (function () {
       } });
   } catch (e) { logError('gmail-lijst', e); return null; }
 })();
+function gmailWachtTik() { const u = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' })); if (rolPrimair() && gmailLijst && gmailWacht && u >= 6 && u < 23) gmailLijst.tik().catch(function (e) { logError('gmail-wacht', e); }); }
+if (gmailLijst && gmailWacht && SERVER_ECHT) setInterval(gmailWachtTik, 10 * 60000).unref();
 // ── wv5078 (het Socev-lint, stap 4): Naar boekhouder in Doktersmaten (gmail-boekhouder.js). Leest de mail en de bijlagen via het lees-luik; het concept gaat over dezelfde pod-route als concepthulp.py
 // (mailconceptDoktersmaten: registerrij, één concept per gesprek, conceptregister). Het adres komt uit de instellingen van Facturen.
 const gmailBoekhouder = (function () {
@@ -251,7 +282,7 @@ function appGmailBeheer(req, res, a, s, route, d) {
   try { u = gmailExt.beheer(soort, d, soort === 'koppel' ? appVersOk(a, s) : false); } catch (e) { logError('gmail-ext', e); return appWeiger(res, 500, 'fout op de pod', 'gmail-beheer uitzondering'); }
   return gmailExtStuur(res, u);
 }
-function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}, gmailPost ? { post: gmailPost.health() } : {}, gmailConcept ? { concept: { aan: gmailConcept.aan() } } : {}) : { aan: false }; }
+function gmailExtInfo() { return gmailExt ? Object.assign(gmailExt.info(), gmailRonde ? { ronde: gmailRonde.health() } : {}, gmailPost ? { post: gmailPost.health() } : {}, gmailConcept ? { concept: { aan: gmailConcept.aan() } } : {}, gmailWacht ? { wacht: gmailWacht.health() } : {}) : { aan: false }; }
 function gmailExtBijgewerkt() { try { return gmailExt ? gmailExt.bijgewerkt() : null; } catch (e) { logError('gmail-ext', e); return null; } }   // wv5050: voor de controle op de kaart (vj-controle.js)
 // ── einde wv4900 ──
 // wv4944: ging deze factuur al uit Doktersmaten naar Exact? Alleen lezen, voor het factuurdetail; een fout = niets tonen.

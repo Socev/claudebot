@@ -360,6 +360,10 @@ function maak(o) {
       if (io.lijst) io.lijst.vergeet(pv);
       return { status: k.status, j: Object.assign({}, k.j, { draad: draadStand(draad, pv, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null) }), apparaat: id, reden: 'gmail-ext doe keuze' + (k.status >= 300 ? ' ' + k.status : '') };
     }
+    if (d.knop === 'hoeftniet') {   // wv5089: het kruisje in Wacht op jou; alleen de regel, nooit de mail
+      let h; try { h = io.lijst && io.lijst.hoeftNiet ? io.lijst.hoeftNiet(pv, draad, String(d.bericht || ''), d.terug === true) : { ok: false }; } catch (e) { fout('gmail-lijst', e); return weiger(500, 'fout op de pod; de regel staat er nog', 'gmail-ext hoeftniet fout'); }
+      return h && h.ok ? { status: 200, j: { ok: true, al: !!h.al }, apparaat: id, reden: 'gmail-ext doe hoeftniet' + (d.terug === true ? ' terug' : '') } : weiger(400, 'die regel kan niet weg', 'gmail-ext hoeftniet');
+    }
     const knop = KNOPPEN[String(d.knop || '')];
     if (!knop) return weiger(400, 'onbekende knop', 'gmail-ext knop');
     if (!POSTVAK_KNOPPEN[pv].includes(String(d.knop))) return weiger(400, 'die knop is er niet in deze mailbox', 'gmail-ext knop postvak');

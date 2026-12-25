@@ -352,4 +352,4 @@ function maak(io) {
   const ging = function (pv, draad, na) { return io.gewoonte ? io.gewoonte.naarBoekhouder(pv, draad, na) : null; };   // voor gmail-boekhouder.js
   return { toon, vind, vers, kijk, ging, tik, opruim, health, _maakVoor: maakVoor, _rij: rij };
 }
-module.exports = { maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };
+module.exports = { getallen, datums, maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };

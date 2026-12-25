@@ -27,7 +27,7 @@ function nieuweKamer(extra) {
   return { dir, mm, fouten };
 }
 let teller = 0;
-function hexId() { teller++; return crypto.createHash('sha1').update('m' + teller).digest('hex').slice(0, 16); }
+function hexId() { teller++; return 'f' + crypto.createHash('sha1').update('m' + teller).digest('hex').slice(0, 15); }   // f: lijkt nooit toevallig op een aankomsttijd (idTijd)
 function mail(o) {
   return Object.assign({ id: hexId(), threadId: hexId(), van: 'Voorbeeld <info@voorbeeld.invalid>', aan: 'ontvanger@voorbeeld.invalid', onderwerp: 'Onderwerp',
     labels: ['INBOX', 'CATEGORY_UPDATES'], bijlagen: [], tekst: 'Een gewone tekst zonder bijzonderheden.', datum: klok - 3600000, afmeld: false }, o || {});
@@ -2970,7 +2970,52 @@ test('wv2218 zaakregister: nooit doktersmaten, geen Gmail-actie erbij, oude zake
   assert.deepEqual(met.l.j.acties, zonder, 'het zaakregister voegt geen Gmail-actie toe');
   klok += 61 * 86400000;
   mm.opruim();
+  assert.equal(mm._db.prepare('SELECT count(*) n FROM zaak').get().n, 1, 'wv5089: staat hij nog open in de inbox, dan verdwijnt hij niet stil');
+  mm._db.prepare("UPDATE zaak SET inbox = 'nee'").run();
+  mm.opruim();
   assert.equal(mm._db.prepare('SELECT count(*) n FROM zaak').get().n, 0);
+});
+test('wv5089 inboxstand van oude zaken: 20 dagen oud en dan gearchiveerd = afgehandeld; onvolledige lijst of lijst van 14 dagen verandert niets; nieuwere stand wint', () => {
+  const begin = klok, { mm, dir, gm, fouten } = b8Kamer();
+  const ms = ['Blijft staan', 'David archiveert', 'Socev archiveerde', 'Teruggezet'].map(function (o) { return mail({ onderwerp: o }); }), [blijft, weg, eigen, terug] = ms, ids = ms.map(function (m) { return m.id; });
+  draai(mm, 'gmail:david', ms, { jev: function () { return jevAntwoord(JEV_INFO); } });
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir); zakenToestaan(dir);
+  ms.forEach(function (m) { gm.voeg(m); });
+  // de lijst zoals n8n hem sinds wv5089 stuurt (alles), of zoals daarvoor (14 dagen: na 20 dagen staat er dus niets van deze mails in)
+  const ronde = function (o) {
+    const s = mm.n8n('POST /mailman/start', {}), id = s.j.postvakken.find(function (x) { return x.postvak === 'gmail:david'; }).ronde, l = gm.lijsten({ vlag: true, inbox: true, inboxAfgekapt: o.afgekapt });
+    for (const x of l) if (x.naam === 'INBOX') { if (o.alles) x.alles = true; else x.berichten = []; if (o.afgekapt) x.berichten = []; }
+    if (o.tussen) o.tussen();
+    return mm.n8n('POST /mailman/labelstaat', { ronde: id, postvak: 'gmail:david', labels: l });
+  };
+  ronde({ alles: true });
+  assert.deepEqual(ms.map(function (m) { return zaak(mm, m.threadId).inbox; }), ['ja', 'ja', 'ja', 'ja']);
+  klok += 20 * 86400000;
+  gm.plek(weg.id, 'archief'); gm.plek(eigen.id, 'archief');
+  mm._db.prepare('UPDATE besluit SET archief_tijd = ? WHERE gmail_id = ?').run(new Date(klok).toISOString(), eigen.id);
+  ronde({}); assert.equal(zaak(mm, weg.threadId).inbox, 'ja', 'een lijst van 14 dagen zegt niets over een mail van 20 dagen');
+  ronde({ alles: true, afgekapt: true }); assert.equal(zaak(mm, weg.threadId).inbox, 'ja', 'onvolledig = niets als verdwenen aanmerken');
+  let u = ronde({ alles: true });
+  assert.deepEqual(u.j.telling.zaken.ouder, { ja: 2, terug: 0, weg: 2 });
+  assert.deepEqual([zaak(mm, weg.threadId).inbox, zaak(mm, weg.threadId).afgehandeld_door], ['nee', 'david_gmail']);
+  assert.deepEqual([zaak(mm, eigen.threadId).inbox, zaak(mm, eigen.threadId).afgehandeld, zaak(mm, eigen.threadId).eigen_archief], ['nee', null, 1], 'MailMan haalde hem zelf weg');
+  assert.deepEqual([zaak(mm, blijft.threadId).inbox, zaak(mm, blijft.threadId).afgehandeld], ['ja', null]);
+  assert.ok(!mm.voorwerkBron({ sinds: '2000-01-01' }).some(function (z) { return z.draad === weg.threadId; }));
+  // het lint: meteen, met dezelfde regels; een lijst van vóór een nieuwere stand doet niets
+  const T = [blijft, terug].map(function (m) { return m.threadId; }); klok += 60000;
+  assert.deepEqual(mm.inboxNu([blijft.threadId], klok), { ja: 1, terug: 0, weg: 1 });
+  assert.equal(zaak(mm, terug.threadId).afgehandeld_door, 'david_gmail');
+  assert.deepEqual(mm.inboxNu(T, klok - 30000), { ja: 0, terug: 0, weg: 0 }, 'ouder dan de laatste stand');
+  klok += 60000; assert.deepEqual(mm.inboxNu(T, klok), { ja: 1, terug: 1, weg: 0 });
+  assert.deepEqual(mm.inboxNu([blijft.threadId], klok - 1), { ja: 0, terug: 0, weg: 0 }, 'ook een ongewijzigde waarneming telt: een oudere lijst doet niets');
+  assert.deepEqual([zaak(mm, terug.threadId).inbox, zaak(mm, terug.threadId).afgehandeld], ['ja', null]); assert.ok(zaak(mm, terug.threadId).heropend);
+  assert.equal(mm.inboxNu(['geen id'], klok), null); assert.equal(mm.inboxNu(T, NaN), null);
+  // een ronde die begon vóór David archiveerde, met een lijst van toen, draait de versere stand niet terug
+  klok += 60000;
+  ronde({ alles: true, tussen: function () { klok += 1000; mm.inboxNu([blijft.threadId], klok); klok += 1000; } });
+  assert.equal(zaak(mm, terug.threadId).inbox, 'nee');
+  assert.deepEqual(fouten, []);
+  klok = begin;   // de andere toetsen rekenen met de gezamenlijke klok
 });
 
 // ─────────── wv2259: inbox_uit (Ecobank-meldingen, factuurmail zodra in Facturen, terug bij Geen factuur) ───────────
