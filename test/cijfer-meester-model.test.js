@@ -6,7 +6,8 @@ function bouw(antw, extra) {
   const l = { aanroepen: [], bewaard: [], fouten: [] };
   const deel = require('../server-delen/cijfer-meester-model.js')(Object.assign({ podMap: ROOT, require: (p) => require(p[0] === '.' ? path.join(ROOT, p) : p), VAULT: '/v', fs, path, crypto: require('crypto'), appStaat: { tellers: {} },
     appTeller: () => true, appStuur: (r, c, j) => { r.c = c; r.j = j; }, appWeiger: (r, c, f) => { r.c = c; r.j = { ok: false, fout: f }; }, logError: (a, e) => l.fouten.push(String(e && e.message)),
-    smalKind: async (cmd, args, inv, ms, env) => { l.aanroepen.push({ cmd, args, env }); return typeof antw === 'function' ? antw(args) : antw; },
+    smalEigenTarieven: async () => { l.eigen = (l.eigen || 0) + 1; return { status: 200, j: { ok: true, tarieven: [{ regio: 'Proef', bedrag: 1 }] } }; },
+    smalKind: async (cmd, args, inv, ms, env) => { l.aanroepen.push({ cmd, args, env, inv }); return typeof antw === 'function' ? antw(args) : antw; },
     appBewaar: (id, dir, m) => { l.bewaard.push({ namen: fs.readdirSync(dir), m }); return { bestanden: [1] }; },
     omzetter: { omzet: async (x) => ({ status: 200, j: { inhoud: Buffer.from('%PDF ' + x.tekst.length).toString('base64') } }) } }, extra));
   const vraag = async (d, r) => { const res = { _app: {} }; await deel.appCmModel({}, res, {}, 'POST /app/cijfer-meester/' + (r || 'model'), d); return res; };
@@ -23,7 +24,9 @@ test('geldige vraag wordt een vaste argv, zonder sleutels in de omgeving', async
   const { l, vraag } = bouw(GOED);
   const r = await vraag({ profiel: 'middel', jaar: 2027, regio: 'Westelijke Mijnstreek en Midden-Limburg', invoer: { ouderen_75plus: 315, praktijkhouders: 1.254 } });
   assert.equal(r.c, 200); assert.equal(r.j.ok, true); assert.equal(r.j.jaar, 2027);
-  assert.deepEqual(l.aanroepen[0].args.slice(1), ['/v/.claude/skills/cijfer-meester/rekenmodel.py', 'scherm', '--jaar', '2027', '--profiel', 'middel', '--plaats', 'regio Westelijke Mijnstreek en Midden-Limburg', 'ouderen_75plus=315', 'praktijkhouders=1.25']);
+  assert.deepEqual(l.aanroepen[0].args.slice(1), ['/v/.claude/skills/cijfer-meester/rekenmodel.py', 'scherm', '--jaar', '2027', '--profiel', 'middel', '--plaats', 'regio Westelijke Mijnstreek en Midden-Limburg', 'ouderen_75plus=315', 'praktijkhouders=1.25', '--eigen', '-']);
+  assert.deepEqual(JSON.parse(l.aanroepen[0].inv), { tarieven: [{ regio: 'Proef', bedrag: 1 }] }, 'contracttarieven alleen via stdin (wv5032)');
+  assert.ok(!l.aanroepen[0].args.join(' ').includes('Proef'));
   assert.deepEqual(Object.keys(l.aanroepen[0].env).sort(), ['LANG', 'PATH', 'PYTHONUTF8']);
   await vraag({ profiel: 'middel', jaar: 2027, regio: 'Westelijke Mijnstreek en Midden-Limburg', invoer: { ouderen_75plus: 315, praktijkhouders: 1.254 } });
   assert.equal(l.aanroepen.length, 1, 'tweede keer uit het geheugen');
@@ -53,5 +56,12 @@ test('A4: html van het model → pdf in Bestanden, naam met praktijk en regio', 
   const { l, vraag } = bouw({ code: 0, stdout: '<html><head><title>Praktijk met 3.307 patiënten, 2027</title></head></html>', stderr: '' });
   const r = await vraag({ jaar: 2027, profiel: 'middel', regio: 'Eemland' }, 'a4');
   assert.equal(r.c, 200); assert.match(r.j.bestand, /^[0-9a-f]{16}\/1$/);
-  assert.deepEqual(l.bewaard[0].namen, ['Cijfer-Meester - Praktijk met 3.307 patiënten, 2027 (Eemland).pdf']); assert.equal(l.aanroepen[0].args.at(-1), '--a4');
+  assert.deepEqual(l.bewaard[0].namen, ['Cijfer-Meester - Praktijk met 3.307 patiënten, 2027 (Eemland).pdf']); assert.deepEqual(l.aanroepen[0].args.slice(-3), ['--a4', '--eigen', '-']);
+});
+test('contracttarieven: niet te lezen is hoorbaar en wordt niet bewaard; keuzes vraagt ze niet (wv5032)', async () => {
+  let n = 0; const { l, vraag } = bouw(GOED, { smalEigenTarieven: async () => (n++ ? { status: 200, j: { tarieven: [] } } : { status: 503, j: { fout: 'weg' } }) });
+  await vraag({ keuzes: true }); assert.equal(n, 0); assert.ok(!l.aanroepen[0].args.includes('--eigen'));
+  await vraag({ profiel: 'middel', jaar: 2027 }); assert.match(l.aanroepen[1].inv, /"fout"/); assert.match(l.fouten[0], /contracttarieven/);
+  await vraag({ profiel: 'middel', jaar: 2027 }); assert.equal(l.aanroepen.length, 3, 'na herstel opnieuw gerekend, niet uit het geheugen'); assert.equal(l.aanroepen[2].inv, '{"tarieven":[]}');
+  await vraag({ profiel: 'middel', jaar: 2027 }); assert.equal(l.aanroepen.length, 3); assert.equal(n, 2);
 });

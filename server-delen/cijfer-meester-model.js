@@ -2,7 +2,7 @@
 // server-delen/cijfer-meester-model.js — wv5029: Apps › Cijfer-Meester › Rekenen. Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind } = S;
+  const { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalEigenTarieven, smalKind } = S;
   // via S.<naam> (bestaat pas later in server.js): omzetter
 // ── wv5029 (David 23-12-2026: nachtwerk Cijfer-Meester): de rekenmodellen als werkscherm ──
 // WAAROM. Vergelijken tussen verzekeraars en praktijkgroottes wil je zien en verschuiven, niet in een gesprek lezen. HOE. De rekenregels staan
@@ -37,13 +37,25 @@ function cmArgv(d) {   // null = ongeldige vraag
   }
   return a;
 }
+// wv5032: het werkscherm is alleen van David, dus het model krijgt de contracttarieven van zijn regio-organisatie mee (stdin, --eigen -). Lukt lezen
+// niet, dan rekent het met de openbare schatting en zegt dat in "let op". De skill zelf bevat geen bedragen.
+let cmEigenVast = null;   // { op, tekst }
+async function cmEigen() {
+  if (cmEigenVast && Date.now() - cmEigenVast.op < CM_MS) return cmEigenVast.tekst;
+  let r;
+  try { r = await smalEigenTarieven(); } catch (e) { r = { status: 0, j: { fout: String(e && e.message || e) } }; }
+  if (r.status !== 200) { logError('cijfer-meester-eigen', new Error('contracttarieven niet gelezen: ' + r.status + ' ' + (r.j && r.j.fout))); return '{"fout":"de databank gaf geen antwoord"}'; }
+  cmEigenVast = { op: Date.now(), tekst: JSON.stringify({ tarieven: r.j.tarieven }) };
+  return cmEigenVast.tekst;
+}
 async function cmDraai(argv) {   // { uit } of { fout } (gewone taal uit het model) of een exception
-  const sleutel = JSON.stringify(argv), oud = cmCache.get(sleutel);
+  const eigen = argv[0] === '--keuzes' ? '' : await cmEigen();
+  const sleutel = JSON.stringify(argv) + crypto.createHash('sha256').update(eigen).digest('hex'), oud = cmCache.get(sleutel);
   if (oud && Date.now() - oud.op < CM_MS) return { uit: oud.uit };
   if (cmBezig >= CM_TEGELIJK) return { druk: true };
   cmBezig++;
   let r;
-  try { r = await smalKind('python3', ['-I', path.join(CM_SKILL, 'rekenmodel.py'), 'scherm'].concat(argv), '', 15000, { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', PYTHONUTF8: '1' }); } finally { cmBezig--; }
+  try { r = await smalKind('python3', ['-I', path.join(CM_SKILL, 'rekenmodel.py'), 'scherm'].concat(argv, eigen ? ['--eigen', '-'] : []), eigen, 15000, { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', PYTHONUTF8: '1' }); } finally { cmBezig--; }
   if (r.code !== 0) {
     const f = /^FOUT: (.{3,400})$/m.exec(r.stdout || '');
     if (f) return { fout: f[1] };

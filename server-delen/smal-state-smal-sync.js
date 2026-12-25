@@ -10,6 +10,7 @@ module.exports = function maak(S) {
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
 //                          lees = de hele tabel (35 en 24 rijen, 27-10); zet = secondbrain.<tabel>_state_zet(jsonb), zoals wachter-state.py
 //   POST /smal/sync-fouten {secret, beurt} -> Syncthing /rest/folder/errors van de vaultmap (paden + fouttekst); de sleutel blijft hier
+//   POST /smal/zorgdata-eigen {secret, beurt} -> vertrouwelijke contracttarieven (wv5032); alleen Davids eigen gesprekken, nooit de bot
 //   POST /smal/zorgdata    {secret, beurt, sql} -> public.zd_sql_lees: één SELECT/WITH als rol zd_lezer (alleen zorgdata, geen vragenlog/
 //                          fetch_cache), time-out 15 s, ≤ 2000 rijen, antwoord ≤ 1 MB;  {secret, beurt, log: {afzender, kanaal, vraag,
 //                          antwoordkern}} -> public.zd_log_vraag. Laden (bronnen, waarden, producten, cache) blijft machinekamer.
@@ -86,6 +87,15 @@ async function smalZorgdataActie(d, wie) {
   const rijen = (r.rijen[0] && r.rijen[0].uit) || [];
   return { status: 200, j: { ok: true, aantal: rijen.length, rijen: rijen, afgekapt: rijen.length >= 2000 || undefined } };
 }
+// wv5032: vertrouwelijke contracttarieven van een regio-organisatie (zorgdata.eigen_tarieven). De tabel heeft geen rechten voor zd_lezer, dus
+// /smal/zorgdata (ook van de gedeelde bot) kan er niet bij; deze vaste query opent alleen voor de sessies met 'zorgdata-eigen' in SESSIE_ROUTES.
+// Dezelfde query staat in de skill (contracttarief.py, SQL).
+const SMAL_EIGEN_SQL = "select coalesce(json_agg(json_build_object('regio', regio, 'programma', programma, 'onderdeel', onderdeel, 'jaar', jaar, 'bedrag', bedrag, 'eenheid', eenheid, 'bron', bron, 'bron_datum', bron_datum, 'vindplaats', vindplaats, 'opmerking', opmerking) order by regio, jaar, programma, onderdeel), '[]'::json) as uit from zorgdata.eigen_tarieven where vervangen_op is null";
+async function smalEigenTarieven() {
+  const r = await smalSbQuery(SMAL_EIGEN_SQL);
+  if (r.status !== 200) return { status: r.status, j: { ok: false, fout: r.fout } };
+  return { status: 200, j: { ok: true, tarieven: (r.rijen[0] && r.rijen[0].uit) || [] } };
+}
 async function smalSyncFouten() {
   try {
     const e = await stGet(stCfg(), '/rest/folder/errors?folder=' + ST_MAP + '&perpage=200');
@@ -109,6 +119,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'state') return smalStateActie(d, wie);
   if (actie === 'sync-fouten') return smalSyncFouten();
   if (actie === 'zorgdata') return smalZorgdataActie(d, wie);
+  if (actie === 'zorgdata-eigen') return smalEigenTarieven();
   if (actie === 'les') {
     const sb = lessenSb();
     if (!sb) return { status: 503, j: { ok: false, fout: 'geen databanksleutel op de pod' } };
@@ -571,5 +582,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
+  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
 };

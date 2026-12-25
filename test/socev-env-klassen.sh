@@ -41,6 +41,7 @@ else {
     u.state_ander = await post('/smal/state', { tabel: 'concierge', actie: 'lees' });
     u.sync = await post('/smal/sync-fouten', {});
     u.zd_lees = await post('/smal/zorgdata', { sql: 'select code from v_actueel limit 3' });
+    u.zd_eigen = await post('/smal/zorgdata-eigen', {});   // wv5032
     u.zd_schrijf = await post('/smal/zorgdata', { sql: 'with x as (delete from waarden returning 1) select * from x' });
     u.zd_catalogus = await post('/smal/zorgdata', { sql: 'select prosrc from pg_catalog.pg_proc' });
     u.zd_schema = await post('/smal/zorgdata', { sql: "select public.sb_contacten_zoek('x') from waarden w" });
@@ -68,6 +69,7 @@ const rpc = http.createServer((q, s) => { let b = ''; q.on('data', (c) => b += c
     const sql = (JSON.parse(b || '{}').query) || ''; mgmt.push({ sql, auth: q.headers.authorization });
     if (/_state_zet\(/.test(sql)) return s.end(JSON.stringify([{ uit: { ok: true, bijgewerkt: ['a'], nieuw: [] } }]));
     if (/json_agg\(t order by/.test(sql)) return s.end(JSON.stringify([{ uit: [{ item_id: 'a' }] }]));
+    if (/zorgdata\.eigen_tarieven/.test(sql)) return s.end(JSON.stringify([{ uit: [{ regio: 'Proef', bedrag: 1 }] }]));
     if (/zd_sql_lees/.test(sql)) return s.end(JSON.stringify([{ uit: [{ code: 'bevolking_nl' }] }]));
     if (/zd_log_vraag/.test(sql)) return s.end(JSON.stringify([{ uit: 7 }]));
     s.statusCode = 400; return s.end(JSON.stringify({ message: 'onbekende proefquery' }));
@@ -182,6 +184,13 @@ rpc.listen(0, '127.0.0.1', async function () {
       && cm.zd_log.s === 200 && /"vraag":"hoeveel\?","antwoord_kern":"42"/.test(nLog.sql) && cm.zd_schrijf.s === 403 && cm.zd_catalogus.s === 403 && cm.zd_schema.s === 403
       && mgmt.filter((x) => /delete|pg_proc/.test(x.sql)).length === 0,
       cm ? JSON.stringify({ l: cm.zd_lees.s, lg: cm.zd_log.s, w: cm.zd_schrijf.s, c: cm.zd_catalogus.s, sql: nZd.sql }).slice(0, 300) : 'geen pasproef');
+    toets('H cijfer-meester: contracttarieven lezen 200 (wv5032)', cm && cm.zd_eigen.s === 200 && cm.zd_eigen.j.tarieven[0].regio === 'Proef' && pw.zd_eigen.s === 403, cm ? cm.zd_eigen.s + ',' + pw.zd_eigen.s : '');
+    const voorBot = mgmt.filter((x) => /eigen_tarieven/.test(x.sql)).length;
+    await run('hb PASPROEF', 'cijfermeester');
+    let bot = null; for (let i = 0; i < 50 && !bot; i++) { try { bot = JSON.parse(fs.readFileSync(path.join(W, 'pasproef-hb.json'), 'utf8')); } catch (e) { await slaap(200); } }
+    const he = await req('POST', '/smal/zorgdata-eigen', { secret: SMAL });
+    toets('H gedeelde bot (cijfermeester): zorgdata wel, contracttarieven 403 en geen query; agent-sleutel 403 (wv5032)', bot && bot.zd_lees.s === 200 && bot.zd_eigen.s === 403 && !bot.zd_eigen.j.tarieven && he._status === 403
+      && mgmt.filter((x) => /eigen_tarieven/.test(x.sql)).length === voorBot, bot ? [bot.zd_lees.s, bot.zd_eigen.s, he._status].join(',') : 'geen pasproef');
     toets('H cijfer-meester: state, sync en les 403', cm && cm.state_lees.s === 403 && cm.sync.s === 403 && cm.les.s === 403, cm ? [cm.state_lees.s, cm.sync.s, cm.les.s].join(',') : '');
     const hs = await req('POST', '/smal/state', { secret: SMAL, tabel: 'personeel', actie: 'lees' });
     const hz = await req('POST', '/smal/zorgdata', { secret: SMAL, sql: 'select 1' });
