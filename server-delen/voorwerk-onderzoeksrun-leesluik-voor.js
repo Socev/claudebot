@@ -57,7 +57,7 @@ function voorwerkLuikIo() {
       if (/\.pdf$/i.test(rel)) return voorwerkKind('pdftotext', ['-q', '-l', '20', '-layout', '-', '-'], buf, 30000);
       return voorwerkKind('pandoc', ['-f', 'docx', '-t', 'plain', '--wrap=none'], buf, 30000);
     },
-    mailZoek: async function (q, max) { const j = await appAgendaApi({ actie: 'mail_zoeken', query: q, max: max }); return j && Array.isArray(j.mails) ? j.mails : []; },
+    mailZoek: async function (q, max) { const j = await appAgendaApi({ actie: 'mail_zoeken', query: q, max: max }); if (!j || !Array.isArray(j.mails) || (j.fout && !j.mails.length)) throw new Error('lees-luik: zoeken mislukt'); return j.mails; },   // wv5161: een mislukte zoekvraag is geen "niets gevonden"
     mailLees: async function (id) {
       const v = await appAgendaApi({ actie: 'mail_lezen', id: String(id) });
       if (!v || typeof v !== 'object' || v.fout || v.melding || String(v.id || '') !== String(id)) return null;

@@ -347,7 +347,7 @@ def mail_zoeken(ctx, query, maxn=10):
     if not url or not geheim:
         return None
     a = jhaal(ctx, 'Davids mail (eigen, lees-luik)', url, 'zoekterm, binnen eigen systeem', soort='eigen',
-              data={'secret': geheim, 'actie': 'mail_zoeken', 'query': query, 'max': maxn, 'timeoutMs': 14000}, timeout=20)
+              data={'secret': geheim, 'actie': 'mail_zoeken', 'query': query, 'max': maxn, 'voorrang': True}, timeout=20)
     if isinstance(a, dict):
         a = a.get('mails') or a.get('resultaten') or a.get('data') or []
     return a if isinstance(a, list) else None

@@ -3304,7 +3304,7 @@ const { appAutoItems, appAutoNoteer, appAutokastje } = autokastjeDavidAutoInspra
 
 // ── vandaag-dag-oogopslag-lezen: verhuisd naar server-delen/vandaag-dag-oogopslag-lezen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const vandaagDagOogopslagLezenDeel = laadDeel('vandaag-dag-oogopslag-lezen', { appKlok, appN8n, appN8nBasis, appN8nRijen, appStaat, appStuur, appWeiger, fs, logError, path, get appSleutelMasker() { return appSleutelMasker; }, get dagplanStand() { return dagplanStand; }, require, podMap: __dirname });
-const { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagLaatst, appVandaagRoute, appWebhookUrl, appYmd, appYmdPlus } = vandaagDagOogopslagLezenDeel;
+const { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, luikDruk, luikWacht, appVandaag, appVandaagLaatst, appVandaagRoute, appWebhookUrl, appYmd, appYmdPlus } = vandaagDagOogopslagLezenDeel;
 
 // ── knoppen-actielijstje-dezelfde-knoppe: verhuisd naar server-delen/knoppen-actielijstje-dezelfde-knoppe.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const knoppenActielijstjeDezelfdeKnoppeDeel = laadDeel('knoppen-actielijstje-dezelfde-knoppe', { fs, require, podMap: __dirname });
@@ -5650,8 +5650,9 @@ async function facturenLuikBytes(body) {
   if (!geheim) throw new Error('lees-luik niet ingericht');
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim }, body)), signal: AbortSignal.timeout(60000) });
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });   // wv5161: wachten op Googles limiet komt erbovenop
     if (r.status === 404 && poging === 0) continue;
+    if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('lees-luik http ' + r.status);
     if (/json/i.test(r.headers.get('content-type') || '')) return { json: await r.json() };
     const n = Number(r.headers.get('content-length') || 0);
@@ -6348,7 +6349,7 @@ const { gmailConceptRegel, gmailOpdracht, gmailOpdrachtConceptNa, gmailOpdrachtI
 const ovisMailFaseDavidsDeel = laadDeel('ovis-mail-fase-davids', { appAgendaApi, datums, fs, logError, mailIntakeStukken, mailVoorwerk, mailman, mailmanIntakeOpen, path, get mailAppLuikBytes() { return mailAppLuikBytes; }, get mailAppPasMaak() { return mailAppPasMaak; }, get mailAppTodoist() { return mailAppTodoist; }, get mailAppToestemming() { return mailAppToestemming; }, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
 const { mailApp } = ovisMailFaseDavidsDeel;
 // ── ovis-mail-fase-1b: verhuisd naar server-delen/ovis-mail-fase-1b.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const ovisMailFase1bDeel = laadDeel('ovis-mail-fase-1b', { appAgendaUrl, appRolOk, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, mailApp, mailman, path, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
+const ovisMailFase1bDeel = laadDeel('ovis-mail-fase-1b', { appAgendaUrl, luikDruk, luikWacht, appRolOk, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, mailApp, mailman, path, get mailSluitMod() { return mailSluitMod; }, require, podMap: __dirname });
 const { appMailApp, mailAppLuikBytes, mailAppPasMaak, mailAppPasToets, mailAppTodoist, mailAppToestemming } = ovisMailFase1bDeel;
 // ── einde wv3077 OVIS Mail fase 1 ──
 // ── mail-sluit: verhuisd naar server-delen/mail-sluit.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──

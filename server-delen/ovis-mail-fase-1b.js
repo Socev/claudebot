@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appAgendaUrl, appRolOk, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, mailApp, mailman, path } = S;
+  const { appAgendaUrl, luikDruk, luikWacht, appRolOk, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, mailApp, mailman, path } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): mailSluitMod
 // ── wv3090: OVIS Mail fase 1b — Gmail-handeling op Davids tik (archiveren, terugzetten, gelezen/ongelezen, ster, label uit MailMans vaste
 // lijst). Toestemming = registerrij mail-app-prive-op-tik met status aan in het toestemmingenregister (alleen die bron telt; onleesbaar = uit).
@@ -23,13 +23,15 @@ const mailAppPassenReg = (function () {
 })();
 function mailAppPasMaak(x) { if (!mailAppPassenReg) throw new Error('geen passen'); return mailAppPassenReg.maak(x); }
 function mailAppPasToets(d) { return mailAppPassenReg ? mailAppPassenReg.toets(d) : { status: 200, j: { ok: false } }; }
-async function mailAppLuikBytes(body) {
+async function mailAppLuikBytes(vraag) {
+  const body = Object.assign({ voorrang: true }, vraag);   // wv5161: David wacht erop
   const geheim = process.env.N8N_WEBHOOK_AGENDA_API;
   if (!geheim) throw new Error('lees-luik niet ingericht');
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim }, body)), signal: AbortSignal.timeout(60000) });
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });
     if (r.status === 404 && poging === 0) continue;
+    if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('lees-luik http ' + r.status);
     const type = String(r.headers.get('content-type') || '');
     if (/json/i.test(type)) return { json: await r.json() };

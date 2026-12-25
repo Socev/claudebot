@@ -167,14 +167,14 @@ const ZORG_DOMEINEN = ['zorgmail.nl', 'zorgdomein.nl', 'vecozo.nl', 'ksyos.nl', 
 const TEKST_MAX = 4000;
 // Davids vaste uitzonderingen (O.7, review #11): Doctolib-groepsoproepjes, opvang en vervoer van de kinderen, kerkelijke schoolvieringen
 const TODO_NOOIT = ['doctolib', 'opvang', 'vervoer', 'kerkdienst', 'viering'];
-const NIEUW_MAX = 120;                 // id's per postvak per ronde; de rest de volgende ronde (venster blijft dan open)
+const NIEUW_MAX = 40;                  // id's per postvak per ronde; de rest de volgende ronde (venster blijft dan open). wv5161: was 120; 40 volle mails = 2.400 van Googles 6.000 eenheden per minuut
 const MAILS_MAX = 150;
 const JEV_WACHT_MS = 24 * 3600 * 1000;
 const NAMEN_MS = 14 * 24 * 3600 * 1000;
 const VENSTER_MIN = 2, VENSTER_MAX = 14;
 const RONDE_MS = 30 * 60 * 1000;
 const WACHTRIJ_MAX = 12, WACHTRIJ_MS = 3 * 3600 * 1000;   // AI/MailMan: hooguit 12 berichten per 3 uur (Mail Processor: elke 3 uur één run)
-const LABEL_ACTIES_MAX = 40;                               // berichten met labels per ronde; de rest de volgende ronde
+const LABEL_ACTIES_MAX = 38;                               // berichten met labels per ronde; de rest de volgende ronde (wv5161: was 40; 38 x 65 eenheden = 2.470)
 const LIVE_INHAAL_MS = 24 * 3600 * 1000;                   // bij live zetten: alleen mail die hooguit 24 uur vóór live_sinds binnenkwam (review B5 #3)
 const INHAAL_LOG = 300, TWIJFEL_LIJST = 150, TWIJFEL_BEOORDEELD = 50, TWIJFEL_VLAK = 60;   // wv3872: vlakje in Mail   // wv1983: inhaalbesluiten en de Twijfel-lijst in de App
 const INHAAL_PLAFOND = 1500;                               // wv1983: meer inhaalbesluiten dan dit alleen na een eigen ja van David (opdracht)

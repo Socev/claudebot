@@ -254,11 +254,11 @@ test('#4 volledigheid: een afgekapte lijst of een fout telt niet als geslaagd; h
   assert.ok(ronde(mm, 'gmail:david').q.startsWith('newer_than:5d '));
   klok += 30 * 86400000;
   assert.ok(ronde(mm, 'gmail:david').q.startsWith('newer_than:14d '));
-  // meer dan 120 nieuwe id's: afgekapt, de rest de volgende ronde
+  // meer dan 40 nieuwe id's: afgekapt, de rest de volgende ronde
   const veel = Array.from({ length: 130 }, function () { return mail(); });
   const r = ronde(mm, 'gmail:david');
   const n = mm.n8n('POST /mailman/nieuw', { ronde: r.ronde, postvak: 'gmail:david', ids: veel.map(function (m) { return m.id; }), volledig: true });
-  assert.equal(n.j.nieuw.length, 120); assert.equal(n.j.afgekapt, true);
+  assert.equal(n.j.nieuw.length, 40); assert.equal(n.j.afgekapt, true);
   assert.equal(mm.n8n('POST /mailman/gedaan', { ronde: r.ronde, postvak: 'gmail:david' }).j.geslaagd, false);
   // een verlopen of vreemde ronde wordt geweigerd
   assert.equal(mm.n8n('POST /mailman/nieuw', { ronde: r.ronde, postvak: 'gmail:groenhouten', ids: [] }).status, 409);

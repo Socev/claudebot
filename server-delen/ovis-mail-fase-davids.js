@@ -17,7 +17,7 @@ const mailApp = (function () {
   try {
     const MV = fs.existsSync(path.join(__dirname, 'mailvoorwerk.js')) ? require(path.join(__dirname, 'mailvoorwerk.js')) : null;
     return require(p).maak({ fout: logError,
-      luik: function (body) { return appAgendaApi(body, { timeoutMs: 20000 }); },
+      luik: function (body) { return appAgendaApi(Object.assign({ voorrang: true }, body), { timeoutMs: 20000 }); },
       bijlage: function (b) { return S.mailAppLuikBytes(b); },
       mailman: mailman,
       voorwerkLijst: function (draden) { return typeof mailVoorwerk !== 'undefined' && mailVoorwerk ? mailVoorwerk.lijst(draden) : {}; },   // typeof: de UI-toets laadt dit blok los

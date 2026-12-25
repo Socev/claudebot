@@ -49,15 +49,26 @@ async function appWebhookUrl(wf, naam, cacheSleutel, opnieuw) {
 }
 function appAgendaUrl(opnieuw) { return appWebhookUrl(APP_AGENDA_WF, null, 'agendaUrl', opnieuw); }
 // opts.timeoutMs: eigen grens per aanroeper (wv2641: mail_zoeken met 25 volle nieuwsbrieven duurt gemeten 8-9 s, onder last > 15 s).
+// wv5161 (25-12-2026): Gmail-vragen gaan in n8n langs één teller per postvak per minuut (Googles limiet). Is het druk, dan wacht het luik zelf even:
+// hooguit 75 s, met voorrang: true (David kijkt naar zijn scherm) 8 s. Die wachttijd komt bovenop de eigen grens van de aanroeper. Lukt het dan nog
+// niet, dan antwoordt het luik 429 en gooien we een fout: een aanroeper ziet nooit een lege lijst.
+function luikWacht(body) { return /^mail_/.test(String((body || {}).actie || '')) ? (body.voorrang === true ? 8 : 75) : 0; }
+async function luikDruk(r) {
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  const s = Math.max(1, Math.min(600, Number(j && j.wacht_s) || 60)), e = new Error('Gmail is even druk, over ' + s + ' s opnieuw');
+  e.code = 'gmail_druk'; e.wacht_s = s; return e;
+}
 async function appAgendaApi(body, opts) {
   const geheim = process.env.N8N_WEBHOOK_AGENDA_API;
   const ms = opts && opts.timeoutMs > 0 ? Math.min(opts.timeoutMs, 120000) : 15000;
   if (!geheim) throw new Error('agenda-luik niet ingericht');
+  const wacht = luikWacht(body);
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(Object.assign({ secret: geheim }, body)), signal: AbortSignal.timeout(ms) });
+      body: JSON.stringify(Object.assign({ secret: geheim }, wacht ? { wacht_max_s: wacht } : {}, body)), signal: AbortSignal.timeout(ms + wacht * 1000) });
     if (r.status === 404 && poging === 0) continue;
+    if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('agenda-luik http ' + r.status);
     return r.json();
   }
@@ -242,7 +253,7 @@ async function appVandaagVerzamel() {
     }, function (e) { logError('app-vandaag', e); fouten.push('je agenda is nu niet te lezen'); }),
     appN8nRijen(APP_PORTIE_TABEL, null, APP_PORTIE_LEES).then(function (r) { portie = r; },
       function (e) { logError('app-vandaag', e); fouten.push('het actielijstje is nu niet te lezen'); }),
-    appAgendaApi({ actie: 'mail_zoeken', query: 'in:draft', max: 25 }).then(function (j) {
+    appAgendaApi({ actie: 'mail_zoeken', query: 'in:draft', max: 25, voorrang: true }).then(function (j) {
       if (!j || !Array.isArray(j.mails)) throw new Error('concepten zonder mails');
       concepten = j.mails.map(function (m) {
         return { onderwerp: appKort(m.onderwerp || '(geen onderwerp)', 160), aan: appKort(m.aan || '', 120), op: String(m.datum_lokaal || m.datum || '').slice(0, 32) };
@@ -298,5 +309,5 @@ async function appVandaagRoute(req, res, a, snel) {
     acties: appActiesNu(d.acties), concepten: d.concepten, voorwerk: d.voorwerk,
     fouten: d.fouten, bijgewerkt: new Date(d.op).toISOString(), dagplan: typeof S.dagplanStand === 'function' ? S.dagplanStand() : null, weer: appWeerNu(), ...(snel ? { oud: true } : {}) });   // wv3906: vers, buiten de cache
 }
-  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, appVandaag, appVandaagLaatst, appVandaagRoute, appWeerNu, appWebhookUrl, appYmd, appYmdPlus };
+  return { APP_GMAIL_CONCEPTEN, APP_PORTIE_LEES, APP_PORTIE_TABEL, appActieRegel, appActies, appActiesNu, appAgendaApi, appAgendaUrl, appKort, luikDruk, luikWacht, appVandaag, appVandaagLaatst, appVandaagRoute, appWeerNu, appWebhookUrl, appYmd, appYmdPlus };
 };
