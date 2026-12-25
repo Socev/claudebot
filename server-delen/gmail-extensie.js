@@ -2,8 +2,8 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
-  const appAgendaApi = function (b, o) { return S.appAgendaApi(Object.assign({ voorrang: true }, b), o); };   // wv5161: David kijkt naar Gmail, dus eerst
+  const { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const luikVoorrang = function (b, o) { return appAgendaApi(Object.assign({ voorrang: true }, b), o); };   // wv5161: David kijkt naar Gmail, dus eerst
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
 // Logica en waarom in gmail-extensie.js. Hier de koppeling: apparaatsleutel-controle (appBindingCheck, zelfde handtekening als de app),
@@ -25,7 +25,7 @@ const gmailRonde = (function () {
       log: function (sinds) { return mailman.postvakBerichten({ postvak: R.POSTVAK, sinds: sinds }); },
       draadLog: function (pv, draad) { return mailman.postvakBerichten({ postvak: pv, draad: draad }); },
       bijlage: function (body) { return facturenLuikBytes(body); },
-      mail: function (id, account) { return appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, account ? { account: account } : {}), { timeoutMs: 20000 }); },
+      mail: function (id, account) { return luikVoorrang(Object.assign({ actie: 'mail_lezen', id: id }, account ? { account: account } : {}), { timeoutMs: 20000 }); },
       tekst: function (bytes) { return pdfTijdelijk(bytes, async function (f, map) {   // alleen op de pod: pdftotext, en bij een scan tesseract (2 pagina's); bestand meteen weg
         const t = await intakeProces('pdftotext', ['-q', '-layout', '-l', '4', '-enc', 'UTF-8', f, '-'], { ms: 30000 });
         if (t != null && t.replace(/\s/g, '').length >= 60) return { tekst: t, ocr: false };
@@ -105,7 +105,7 @@ const gmailLijst = (function () {
         if (pv === 'prive') {
           const uit = []; let pagina = '';
           for (let i = 0; i < 5; i++) {
-            const j = await appAgendaApi(Object.assign({ actie: 'mail_lijst', map: 'inbox', max: 100 }, pagina ? { pagina: pagina } : {}), { timeoutMs: 30000 });
+            const j = await luikVoorrang(Object.assign({ actie: 'mail_lijst', map: 'inbox', max: 100 }, pagina ? { pagina: pagina } : {}), { timeoutMs: 30000 });
             // 'deels mislukt' = van een gesprek kwamen de koppen niet; het gesprek zelf staat wel in de lijst (threads.list is dan gewoon compleet), dus niets ontbreekt
             if (!j || j.fout || !Array.isArray(j.gesprekken) || (j.melding && !/^deels mislukt/.test(j.melding))) throw new Error('lees-luik: de inbox kwam niet');
             for (const g of j.gesprekken) { if (!/^[0-9a-f]{12,24}$/.test(String(g.draad || ''))) throw new Error('lees-luik: de inbox is niet te lezen'); uit.push({ draad: g.draad, gmail_id: g.inn || null, van: g.van_inn || g.van || '', wat: g.onderwerp || null, datum: g.datum_inn || g.datum || null, labels: g.labels || [], eigen: g.eigen === true }); }
@@ -143,7 +143,7 @@ const gmailLijst = (function () {
       },
       voorstel: function (pv, draad, gid) { const v = mailVoorwerk && mailVoorwerk.voorstel; return v && typeof v.kijk === 'function' ? v.kijk(pv, draad, gid) : null; },
       gedrukt: function (pv) { return gmailOpdracht.gedrukt(pv); },
-      kop: async function (pv, id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, account(pv)), { timeoutMs: 20000 }); return m && m.id ? { wie: M.naamUit(m.van), wat: m.onderwerp } : null; },
+      kop: async function (pv, id) { const m = await luikVoorrang(Object.assign({ actie: 'mail_lezen', id: id }, account(pv)), { timeoutMs: 20000 }); return m && m.id ? { wie: M.naamUit(m.van), wat: m.onderwerp } : null; },
       ronde: function () {
         if (!gmailRonde) return null;
         const w = gmailRonde.ronde().verzonden.filter(function (v) { return v.terug; });
@@ -163,7 +163,7 @@ const gmailBoekhouder = (function () {
       log: function (draad) { return mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }); },
       lijst: async function (id) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id }, dm)), l = r && r.json && r.json.bijlagen; if (!Array.isArray(l)) throw new Error('lees-luik: geen bijlagenlijst'); return l.filter(function (b) { return b && !b.inline; }).map(function (b) { return b.naam; }); },
       haal: async function (id, naam) { const r = await facturenLuikBytes(Object.assign({ actie: 'mail_bijlage', id: id, naam: naam }, dm)); return r && r.bytes || null; },
-      mail: async function (id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, dm), { timeoutMs: 30000 }); if (!m || String(m.id || '') !== id) throw new Error('lees-luik gaf de mail niet'); return { van: m.van, datum: m.datum_lokaal || m.datum, onderwerp: m.onderwerp, tekst: m.tekst || '' }; },
+      mail: async function (id) { const m = await luikVoorrang(Object.assign({ actie: 'mail_lezen', id: id }, dm), { timeoutMs: 30000 }); if (!m || String(m.id || '') !== id) throw new Error('lees-luik gaf de mail niet'); return { van: m.van, datum: m.datum_lokaal || m.datum, onderwerp: m.onderwerp, tekst: m.tekst || '' }; },
       nieuwer: function (draad, id) { return gmailVoorstelIo.nieuwerBericht('doktersmaten', draad, id); },
       ging: function (draad, na) { const v = mailVoorwerk && mailVoorwerk.voorstel; return v && typeof v.ging === 'function' ? v.ging('doktersmaten', draad, na) : null; },
       concept: function (d, draad) { return mailconceptDoktersmaten(d, draad); },
@@ -222,7 +222,7 @@ const gmailAbonnement = (function () {
         if (pv === 'doktersmaten') { const l = mailman.postvakBerichten({ postvak: 'gmail:groenhouten', draad: draad }).filter(function (b) { return !b.uit && !b.concept; }), b = l[l.length - 1]; return b ? { gmail_id: b.gmail_id, onderwerp: b.onderwerp } : null; }
         const z = mailman.voorwerkBron({ draad: draad })[0]; return z ? { gmail_id: z.gmail_id, onderwerp: z.onderwerp } : null;
       },
-      lees: async function (pv, id) { const m = await appAgendaApi(Object.assign({ actie: 'mail_lezen', id: id }, pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}), { timeoutMs: 20000 }); return m && String(m.id || '') === id ? { van: m.van, onderwerp: m.onderwerp, tekst: m.tekst } : null; } });
+      lees: async function (pv, id) { const m = await luikVoorrang(Object.assign({ actie: 'mail_lezen', id: id }, pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}), { timeoutMs: 20000 }); return m && String(m.id || '') === id ? { van: m.van, onderwerp: m.onderwerp, tekst: m.tekst } : null; } });
   } catch (e) { logError('gmail-abonnement', e); return null; }
 })();
 const gmailExt = (function () {
