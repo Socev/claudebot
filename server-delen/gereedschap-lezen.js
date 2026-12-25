@@ -28,6 +28,15 @@ const GEREEDSCHAP_LEZEN_ENV_MAG = ['HOME', 'PATH', 'TZ', 'LANG', 'LC_ALL', 'TMPD
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_EFFORT'];
 const GEREEDSCHAP_LEZEN_MAX_UIT = 30 * 1024 * 1024;
 function claudeBasisArgs(opts) {
+  // wv5147: de gedeelde Cijfer-Meester-bot. Geen enkel ingebouwd gereedschap (--tools ""), alleen het luik; --restricted slaat CLAUDE.md, instellingen
+  // en skills over, --settings zet ook het geheugen uit. Zonder luik geen beurt (dicht). Alleen cijfermeester-bot.js zet deze stand.
+  if (opts && opts.gereedschap === 'cijfers') {
+    const l = opts.luik;
+    if (!l || !l.cfg || !l.systeem) throw new Error('cijfers zonder luik');
+    return ['-p', '--output-format', 'json', '--restricted', '--strict-mcp-config', '--mcp-config', l.cfg, '--tools', '', '--allowedTools', 'mcp__cijfers',
+      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--settings', JSON.stringify({ autoMemoryEnabled: false, claudeMdExcludes: ['/**'] }),
+      '--effort', effortVoor(opts), '--system-prompt', l.systeem];
+  }
   if (opts && opts.gereedschap === 'lezen') {
     return ['-p', '--output-format', 'json', '--restricted', '--strict-mcp-config', '--tools', GEREEDSCHAP_LEZEN_TOOLS,
       '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--effort', effortVoor(opts)];
@@ -56,7 +65,7 @@ function claudeVerbruik(j) {
 // Allowlist (gereedschap 'lezen', beperkt=auto en sinds wv424 elke Socev-sessie buiten de machinekamer): alleen de genoemde
 // namen uit de podomgeving. Geldt voor alle drie de breinen (claude, codex, agy).
 function basisOmgeving(opts) {
-  const envMag = (opts && opts.gereedschap === 'lezen') ? GEREEDSCHAP_LEZEN_ENV_MAG : (opts && opts.envMag) || null;
+  const envMag = (opts && (opts.gereedschap === 'lezen' || opts.gereedschap === 'cijfers')) ? GEREEDSCHAP_LEZEN_ENV_MAG : (opts && opts.envMag) || null;
   if (!envMag) {
     if (!(opts && Array.isArray(opts.envWeg) && opts.envWeg.length)) return process.env;
     const v = Object.assign({}, process.env);   // wv640: volle omgeving min MK_ENV_WEG van deze sessie

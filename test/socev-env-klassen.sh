@@ -25,7 +25,7 @@ const sleutel = (/SLEUTEL:([a-z0-9]+)/.exec(prompt) || [])[1] || 'x';
 const proj = path.join(process.env.HOME || '/tmp', '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 fs.mkdirSync(proj, { recursive: true });
 fs.writeFileSync(path.join(proj, sid + '.jsonl'), '{}\\n');
-fs.appendFileSync(${JSON.stringify(path.join(W, 'spawns.log'))}, JSON.stringify({ sleutel, args: a, env: Object.keys(process.env).sort() }) + '\\n');
+fs.appendFileSync(${JSON.stringify(path.join(W, 'spawns.log'))}, JSON.stringify({ sleutel, args: a, cwd: process.cwd(), env: Object.keys(process.env).sort() }) + '\\n');
 const klaar = () => process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: 'KLAAR ' + sleutel, session_id: sid }));
 // wv1030: PASPROEF = tijdens de beurt de eigen beurtpas gebruiken (zoals wachter-state.py/zd.py) en de antwoorden opschrijven.
 if (!/PASPROEF/.test(prompt)) klaar();
@@ -185,12 +185,24 @@ rpc.listen(0, '127.0.0.1', async function () {
       && mgmt.filter((x) => /delete|pg_proc/.test(x.sql)).length === 0,
       cm ? JSON.stringify({ l: cm.zd_lees.s, lg: cm.zd_log.s, w: cm.zd_schrijf.s, c: cm.zd_catalogus.s, sql: nZd.sql }).slice(0, 300) : 'geen pasproef');
     toets('H cijfer-meester: contracttarieven lezen 200 (wv5032)', cm && cm.zd_eigen.s === 200 && cm.zd_eigen.j.tarieven[0].regio === 'Proef' && pw.zd_eigen.s === 403, cm ? cm.zd_eigen.s + ',' + pw.zd_eigen.s : '');
+    // wv5147: de gedeelde bot heeft geen pas en geen shell meer. Kan zijn stand niet klaargezet worden (hier: de skill ontbreekt), dan start er niets.
     const voorBot = mgmt.filter((x) => /eigen_tarieven/.test(x.sql)).length;
-    await run('hb PASPROEF', 'cijfermeester');
-    let bot = null; for (let i = 0; i < 50 && !bot; i++) { try { bot = JSON.parse(fs.readFileSync(path.join(W, 'pasproef-hb.json'), 'utf8')); } catch (e) { await slaap(200); } }
+    const b0 = await run('hbo PASPROEF', 'cijfermeester'); let bo = null;
+    for (let i = 0; i < 50; i++) { bo = await req('POST', '/result', { secret: 'proef', job_id: b0.job_id }); if (bo.done) break; await slaap(200); }
+    toets('H gedeelde bot zonder stand: dicht, geen claude gestart (wv5147)', bo && bo.ok === false && bo.error === 'bot-dicht' && !spawns().some((x) => x.sleutel === 'hbo'), JSON.stringify(bo).slice(0, 200));
+    fs.mkdirSync(path.join(d, 'vault/.claude/skills/cijfer-meester'), { recursive: true }); fs.writeFileSync(path.join(d, 'vault/.claude/skills/cijfer-meester/SKILL.md'), '\n## De databank\nPROEFVAK\n');
+    ['cijfermeester-bot-luik.js', 'voorwerk-lees.js', 'vault-veilig.js'].forEach((n) => fs.copyFileSync(n, path.join(d, n)));
     const he = await req('POST', '/smal/zorgdata-eigen', { secret: SMAL });
-    toets('H gedeelde bot (cijfermeester): zorgdata wel, contracttarieven 403 en geen query; agent-sleutel 403 (wv5032)', bot && bot.zd_lees.s === 200 && bot.zd_eigen.s === 403 && !bot.zd_eigen.j.tarieven && he._status === 403
-      && mgmt.filter((x) => /eigen_tarieven/.test(x.sql)).length === voorBot, bot ? [bot.zd_lees.s, bot.zd_eigen.s, he._status].join(',') : 'geen pasproef');
+    for (const [sl, chat, extra] of [['hbv', 'cijfermeester', {}], ['hbx', 'CijferMeester', { session_id: 'aaaa-bbbb', runtime: 'codex' }], ['hbl', 'cijfermeester', { gereedschap: 'lezen' }]]) {
+      await run(sl + ' PASPROEF', chat, extra);
+      const sb = await wachtOp(sl); let bot = null; for (let i = 0; i < 50 && !bot; i++) { try { bot = JSON.parse(fs.readFileSync(path.join(W, 'pasproef-' + sl + '.json'), 'utf8')); } catch (e) { await slaap(200); } }
+      const ba = sb ? sb.args : [], bw = (v) => ba[ba.indexOf(v) + 1];
+      toets('H gedeelde bot (' + chat + (extra.runtime ? ', vraagt codex en een andere sessie' : '') + '): alleen het luik, werkmap buiten de vault, geen sleutels, geen hint of sessie van buiten (wv5147)', sb && ba.includes('--restricted') && ba.includes('--strict-mcp-config') && bw('--tools') === '' && bw('--allowedTools') === 'mcp__cijfers'
+        && /PROEFVAK/.test(bw('--system-prompt')) && !ba.includes('bypassPermissions') && !ba.includes('aaaa-bbbb') && !/Sla elk bestand/.test(ba[ba.length - 1]) && fs.realpathSync(sb.cwd) === fs.realpathSync(path.join(d, 'io/cijfermeester-bot'))
+        && lekVan(sb).length === 0 && !sb.env.some((k) => /WEBHOOK|RPC_|TODOIST|AGENT_SLEUTEL/.test(k)), sb ? JSON.stringify({ cwd: sb.cwd, env: sb.env, t: bw('--tools') }).slice(0, 400) : 'geen spawn');
+      toets('H gedeelde bot (' + chat + '): geen beurtpas, geen pod-poort; zorgdata en contracttarieven gaan niet open', bot && !bot.pas && bot.zd_lees.s !== 200 && bot.zd_eigen.s !== 200 && mgmt.filter((x) => /eigen_tarieven/.test(x.sql)).length === voorBot, bot ? [bot.pas, bot.zd_lees.s, bot.zd_eigen.s].join(',') : 'geen pasproef');
+    }
+    toets('H agent-sleutel opent de contracttarieven niet: 403 (wv5032)', he._status === 403, String(he._status));
     toets('H cijfer-meester: state, sync en les 403', cm && cm.state_lees.s === 403 && cm.sync.s === 403 && cm.les.s === 403, cm ? [cm.state_lees.s, cm.sync.s, cm.les.s].join(',') : '');
     const hs = await req('POST', '/smal/state', { secret: SMAL, tabel: 'personeel', actie: 'lees' });
     const hz = await req('POST', '/smal/zorgdata', { secret: SMAL, sql: 'select 1' });

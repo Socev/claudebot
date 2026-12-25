@@ -68,9 +68,6 @@ async function smalStateActie(d, wie) {
 }
 async function smalZorgdataActie(d, wie) {
   if (d.log && typeof d.log === 'object') {
-    // wv3080: één logregel per vraag. In de bot-sessie logt de n8n-workflow (knoop "Log vraag"); een tweede regel van de agent
-    // telde elke botvraag dubbel (gemeten 14-11: 61 van 196 regels). Daar zeggen we "ok" zonder te schrijven.
-    if (wie && wie.pas && wie.pas.sessie === 'cijfermeester') return { status: 200, j: { ok: true, niet_gelogd: 'in de bot logt de workflow deze vraag al' } };
     const v = function (x, n) { return (typeof x === 'string' && x.trim()) ? x.trim().slice(0, n) : null; };
     // De functie leest antwoord_kern; de skill noemde het jaren antwoordkern (gaf een lege kolom): beide namen aannemen.
     const l = { afzender: v(d.log.afzender, 120), kanaal: v(d.log.kanaal, 20), vraag: v(d.log.vraag, 2000), antwoord_kern: v(d.log.antwoord_kern || d.log.antwoordkern, 4000) };
@@ -582,5 +579,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
+  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalZorgdataActie, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
 };

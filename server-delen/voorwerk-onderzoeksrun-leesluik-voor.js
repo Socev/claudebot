@@ -22,6 +22,12 @@ function mailVoorwerkVerwerkers() {
 }
 const voorwerkLuiken = new Map();   // runtoken → { luik, tot }
 const VOORWERK_RUN_MS = 8 * 60000;
+// wv5147: een luik voor een beurt die buiten voorwerkOnderzoek om draait (cijfermeester-bot.js); geeft { url, token, dicht }
+function voorwerkLuikOpen(luik, ms) {
+  const token = crypto.randomBytes(32).toString('hex');
+  voorwerkLuiken.set(token, { luik: luik, tot: Date.now() + ms });
+  return { url: 'http://127.0.0.1:' + PORT + '/intern/voorwerk-luik', token: token, dicht: function () { voorwerkLuiken.delete(token); } };
+}
 function voorwerkKind(bin, args, invoer, ms) {
   return new Promise(function (klaar) {
     let k, uit = [], n = 0;
@@ -166,5 +172,5 @@ async function mailGesprekLees(draad) {
   await require('./mail-tekst.js').vulTekst(j.berichten, function (id) { return appAgendaApi({ actie: 'mail_lezen', id: id }, { timeoutMs: 20000 }); }, function (e) { logError('mail-tekst', e); });
   return j;
 }
-  return { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkKind, voorwerkLuikIo, voorwerkLuikRoute, voorwerkOnderzoek };
+  return { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkKind, voorwerkLuikIo, voorwerkLuikOpen, voorwerkLuikRoute, voorwerkOnderzoek };
 };

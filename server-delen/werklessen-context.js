@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, collectFiles, fs, jobEindLog, jobs, logError, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
 // ── Werklessen op context (19-9-2026, akkoord David: "Ja dat mag") ──────────
 // WAAROM DIT HIER STAAT. CLAUDE.md liet elke sessie `00_Systeem/Werklessen.md`
 // integraal meelezen: 49,6 KB met 67 lessen, waarvan er per taak een handvol van
@@ -160,6 +160,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
   const key = sessionKey(ws, chatId);
   const j = jobs[jobId];
   const tVerwerk = Date.now();   // wv4180: uit de wachtrij
+  let bot = null;   // wv5147: stand van de gedeelde bot (cijfermeester-bot.js)
   // Verharding: de 24-uursopruiming kan een job wissen die nog in de
   // enqueue-wachtrij staat (lange wachtrij, of een pod die een etmaal
   // achterloopt). Zonder deze guard werd hieronder j.status gezet op undefined:
@@ -192,7 +193,22 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
         }
       }
     }
-    const lezen = gereedschap === 'lezen';
+    // wv5147: de gedeelde bot draait altijd in zijn eigen stand, hoe de beurt ook gevraagd is: alleen claude, geen meegegeven sessie, werkmap buiten de
+    // vault. Ontbreekt het deel of lukt het klaarzetten niet, dan geen beurt (dicht), nooit terug naar een gewone smalle beurt.
+    const isBot = String(chatId || '').trim().toLowerCase() === 'cijfermeester';
+    const lezen = gereedschap === 'lezen' && !isBot;
+    if (isBot) {
+      try { bot = S.cijfermeesterBot.klaar(jobId, base, outdir); }
+      catch (e) {
+        logError('cijfermeester-bot', e);
+        j.status = 'done'; j.done_at = Date.now();
+        j.result = { ok: false, error: 'bot-dicht', output: 'De Cijfer-Meester is even niet beschikbaar. Probeer het later nog eens.', files: [] };
+        jobEindLog(jobId, j, ws);
+        return;
+      }
+      keuze = { runtime: 'claude', model: keuze.runtime === 'claude' ? keuze.model : '', fallback: '' };
+      explicitSession = '';
+    }
     // wv904: een managerronde (weekronde via /run of op afroep) alleen na een groene voorpoort; anders geen ronde (dicht).
     // wv998: de ronde draait dan in de werkmap die de poort net maakte en toetste (cwd), niet in de vault.
     let managerCwd = '';
@@ -230,16 +246,17 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
       schrijfLog(JSON.stringify({ t: new Date().toISOString(), soort: 'sessie-zonder-transcript', sessie: String(chatId).slice(0, 40) }));
       sessionId = '';
     }
-    const lesblok = lezen ? '' : await lessenBlok(prompt, chatId, '');
+    const lesblok = lezen || bot ? '' : await lessenBlok(prompt, chatId, '');
     // 'lezen' werkt in de jobmap, niet in de workspace: altijd de kale map-hint.
     const misRegel = invoerMis.length ? '\n\n[Systeem: ' + invoerMis.length + ' meegestuurd(e) bestand(en) kon(den) niet in de invoermap worden gezet: ' + invoerMis.join(', ') + '. Zeg dat tegen David.]' : '';
     let overdracht = '';   // wv4101 (sessie-proef.js): context ná de opdracht (tokenboekhouding herkent op de aanhef), nooit een beurt tegenhouden
-    if (!lezen && !explicitSession) { try { overdracht = await sessieProefOverdracht(jobId, j, String(chatId || ''), ws, sessionId); } catch (e) { logError('sessie-proef', e); } }
-    const fullPrompt = lesblok + prompt + (overdracht ? '\n\n' + overdracht.trim() : '') + misRegel + '\n\n' + (lezen ? WORKSPACES.vault : space).hint(indir, outdir);
+    if (!lezen && !bot && !explicitSession) { try { overdracht = await sessieProefOverdracht(jobId, j, String(chatId || ''), ws, sessionId); } catch (e) { logError('sessie-proef', e); } }
+    const fullPrompt = lesblok + prompt + (overdracht ? '\n\n' + overdracht.trim() : '') + misRegel + (bot ? '' : '\n\n' + (lezen ? WORKSPACES.vault : space).hint(indir, outdir));
     j.status = 'running'; j.started = Date.now(); j.progress = {}; j.runtime = keuze.runtime;
     const runOpts = { progress: j.progress, lastFile: path.join(base, 'codex-last.md') };
     if (j.max_ms > 0) runOpts.maxMs = j.max_ms;   // wv3157: Dubbelcheck OVIS NZa hooguit 20 min
     if (lezen) runOpts.gereedschap = 'lezen';
+    if (bot) { runOpts.gereedschap = 'cijfers'; runOpts.luik = bot.luik; }
     // wv275: een [AUTO]-beurt van de telefoon draagt zijn id in de omgeving; POST /agent leest hem daar terug (telMerkAgent).
     if (j.app && j.app.soort === 'tel') runOpts.env = { SOCEV_TEL_BEURT: jobId };
     // wv698: de sessienaam in de omgeving, zodat de argv-detector een lek aan een sessie kan koppelen (geen sleutel)
@@ -247,7 +264,8 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     // van deze beurt heeft dezelfde job_id in het app-log)
     runOpts.env = Object.assign({}, runOpts.env || {}, { SOCEV_SESSIE: String(chatId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'onbekend', SOCEV_BEURT: jobId });
     // wv424: buiten de machinekamer geen beheersleutels (zie MK_SESSIES).
-    if (!lezen && !S.runIsMk(chatId, ws, j)) S.socevSmalOpts(runOpts, chatId);
+    if (bot) { /* wv5147: geen smalle sleutels; de omgeving is die van 'lezen' (basisOmgeving) */ }
+    else if (!lezen && !S.runIsMk(chatId, ws, j)) S.socevSmalOpts(runOpts, chatId);
     else if (!lezen && Object.hasOwn(S.MK_ENV_WEG, String(chatId || ''))) runOpts.envWeg = S.MK_ENV_WEG[String(chatId)];   // wv640
     // wv1030: beurtpas voor de sessies van SESSIE_ROUTES (vóór loperJobmap: de ACL voor socev gaat er dan mee overheen).
     if (!lezen && !S.runIsMk(chatId, ws, j) && Object.hasOwn(S.SESSIE_ROUTES, String(chatId || '')) && SECRET) {
@@ -255,7 +273,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     }
     // wv1001: mk = eigen instructie en geheugen, geen vaulttekst; smal = Socevs eigen CLAUDE.md en geheugen, geen geneste. Managers hebben
     // hun werkmap (wv998), lezen de jobmap; een andere workspace zou zijn eigen CLAUDE.md houden (sinds wv2885 is er alleen vault).
-    if (!lezen && !managerCwd && ws === DEFAULT_WS) runOpts.tekst = S.runIsMk(chatId, ws, j) ? 'mk' : 'smal';
+    if (!lezen && !bot && !managerCwd && ws === DEFAULT_WS) runOpts.tekst = S.runIsMk(chatId, ws, j) ? 'mk' : 'smal';
     j.omgeving = lezen ? 'lezen' : (S.runIsMk(chatId, ws, j) ? 'mk' : 'smal');
     // wv715: smal en in de stand → als socev via de loper; de jobmap gaat dan open voor socev (faalt dat: de beurt faalt, dicht)
     if (j.omgeving === 'smal' && loperVoorRun(chatId)) {
@@ -266,7 +284,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     if (j.app) runOpts.opSpawn = function (i) { S.appLopendSpawn(jobId, i); };
     if (j.app) runOpts.stappen = true;   // wv3693: stappen in de wachtbel   // wv716: pid en transcript in beurt-lopend.json
     if (j.app) runOpts.stroom = true;    // wv3824: de tekst van het antwoord stroomt in de wachtbel (stream-json; niet bij gereedschap lezen)
-    const r = await runMetFallback(keuze, fullPrompt, sessionId, outdir, lezen ? base : (managerCwd || space.dir), runOpts);
+    const r = await runMetFallback(keuze, fullPrompt, sessionId, outdir, lezen ? base : (bot ? bot.cwd : managerCwd || space.dir), runOpts);
     if (j.app && r.fasen) { try { j.fasen = beurtFasenVan(j, tVerwerk, r, !!sessionId, !!runOpts.loper); } catch (e) { logError('beurt-fasen', e); } }   // wv4180
     delete r.fasen;
     const herkomstBeurt = r.herkomst || null;   // wv4703: niet in het resultaat bewaren
@@ -296,6 +314,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     j.result = { ok: false, error: String(e), output: '', files: [] };
     jobEindLog(jobId, j, ws);
   } finally {
+    if (bot) bot.af();
     // Socev-app (wv98): wat Socev in out/ zette, 30 dagen voor de tab Bestanden; alleen hoofdkanaal en machinekamer, nooit 'lezen'.
     // wv3061: label = het begin van Davids eigen bericht (alleen een getypt app-bericht of de telefoon), alleen in meta.json
     if (gereedschap !== 'lezen' && S.APP_KANAAL_VAN_CHAT[chatId]) S.appBewaar(jobId, outdir, { soort: 'beurt', kanaal: S.APP_KANAAL_VAN_CHAT[chatId], app: !!(j && j.app),

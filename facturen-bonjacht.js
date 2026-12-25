@@ -92,13 +92,13 @@ function xmlTekst(s) {
   });
 }
 function tTekst(xml) { let s = ''; const re = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g; let m; while ((m = re.exec(xml))) s += xmlTekst(m[1]); return s; }
-// Eerste werkblad als rijen { A: '…', B: '…' }.
-function xlsxRijen(buf) {
+// Eerste werkblad (of blad nr) als rijen { A: '…', B: '…' }.
+function xlsxRijen(buf, nr) {
   const lees = zipItems(buf);
   const ssXml = lees('xl/sharedStrings.xml') || '';
   const ss = []; const reSi = /<si>([\s\S]*?)<\/si>/g; let m;
   while ((m = reSi.exec(ssXml))) ss.push(tTekst(m[1]));
-  const blad = lees('xl/worksheets/sheet1.xml');
+  const blad = lees('xl/worksheets/sheet' + (nr || 1) + '.xml');
   if (!blad) throw new Error('geen werkblad');
   const rijen = []; const reRow = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
   while ((m = reRow.exec(blad))) {

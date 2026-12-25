@@ -21,7 +21,7 @@ const SESSIE_ROUTES = {
   'agenda-wachter': ['wachter-kaart', 'wachter-correcties'],
   'vault-concierge': ['state:concierge', 'sync-fouten'],
   'cijfer-meester': ['zorgdata', 'zorgdata-eigen'],   // app-kanaal; wv5032: ook de vertrouwelijke contracttarieven (alleen Davids eigen gesprekken)
-  'cijfermeester': ['zorgdata'],                      // @cijfermeester_bot: gedeeld met collega's, dus NOOIT zorgdata-eigen (geheimhouding in het contract, wv5032)
+  // 'cijfermeester' (@cijfermeester_bot, gedeeld met collega's) staat hier bewust niet: die beurt heeft sinds wv5147 geen pas en geen shell, alleen cijfermeester-bot-luik.js
   '40687': ['zorgdata', 'zorgdata-eigen']             // wv4857: hoofdkanaal (Socev in gesprek met David) leest de Cijfer-Meester-databank (alleen zd_lezer)
 };
 const BEURTPAS_BESTAND = 'beurtpas';                  // in de jobmap, naast in/ en out/ (wachter-state.py en zd.py: dirname(OUTDIR))

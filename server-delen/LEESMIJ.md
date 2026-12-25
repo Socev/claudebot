@@ -294,3 +294,4 @@ top-level gebruik vóór de laadplek (Rolwachter, OVIS-register, Harvester, SEPA
 | zoek-snel-overdag-vers | wv3734 (David Ja 21-11 13:19, besluitenpagina nr 383 = 3C83): Zoek snel ook overdag vers (278 regels) | wv4744, 9-12-2026 (kern) |
 | zoeken-betekenis-eigen-databank | Zoeken op betekenis in de eigen databank (wv3295; ontwerp vault 01_Ontwikkeling/Zoeken o… (41 regels) | wv4744, 9-12-2026 (kern) |
 | zoeken-gesprekken | Zoeken in gesprekken (wv350, bouwplan § 4.15) (149 regels) | wv4744, 9-12-2026 (kern) |
+| cijfermeester-bot | wv5147: de gedeelde Cijfer-Meester-bot zonder shell en zonder vault (nieuw deel; grens in cijfermeester-bot-luik.js) | wv5147, 25-12-2026 (optioneel: ontbreekt hij, dan weigert processJob de bot) |
