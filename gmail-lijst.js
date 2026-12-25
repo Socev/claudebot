@@ -37,7 +37,7 @@ function daad(z, v, o, pv) {
 }
 
 function maak(io) {
-  const nu = io.nu || Date.now, bewaard = new Map(), koppen = new Map();
+  const nu = io.nu || Date.now, bewaard = new Map(), koppen = new Map(), bezigToen = new Map();   // bezigToen: postvak → gesprekken waar Socev de vorige keer mee bezig was
   let kopLoopt = 0;
   function ververs(pv) {
     let c = bewaard.get(pv);
@@ -63,7 +63,7 @@ function maak(io) {
    * De gesprekken die op David kunnen wachten, met het oordeel erbij: { l: [z met o en wacht], open: hoeveel er nog gelezen worden } of null (Gmail gaf in Doktersmaten nog niets).
    * lezen = gesprekken zonder oordeel laten lezen (op de achtergrond).
    */
-  function wachtVan(pv, c, lezen) {
+  function wachtVan(pv, c, lezen, vraagt) {
     let l;
     if (c.inbox && (pv === 'doktersmaten' || nu() - c.inbox_t < OUD_MS)) {
       l = c.inbox.map(function (m) {
@@ -81,18 +81,20 @@ function maak(io) {
       if (lezen) open = io.wacht.laatLezen(pv, l.filter(function (z) { return z.gmail_id; }));
       for (const z of l) z.o = z.gmail_id ? io.wacht.kijk(pv, z.draad, z.gmail_id) : null;
     } catch (e) { io.fout('gmail-lijst', e); }
-    return { l: l.filter(function (z) { return z.o ? z.o.wacht && !z.o.voorbij : z.oud; }), open: open };
+    return { l: l.filter(function (z) { return vraagt && vraagt.has(z.draad) || (z.o ? z.o.wacht && !z.o.voorbij : z.oud); }), open: open };   // een open vraag van Socev wacht altijd op hem
   }
   async function stand(pv) {
+    const druk = io.gedrukt(pv), klaar = Array.from(bezigToen.get(pv) || []).some(function (d) { return !druk.bezig.has(d); });   // wv5116: net klaar met een mail (het concept staat er): opnieuw in Gmail kijken, anders telt die mail nog een halve minuut mee
+    bezigToen.set(pv, Array.from(druk.bezig.keys())); if (klaar) vergeet(pv);
     const c = ververs(pv);
     if (c.loopt && (!c.concepten || pv === 'prive')) await Promise.race([c.loopt, new Promise(function (k) { const t = setTimeout(k, EERST_MS); if (t.unref) t.unref(); })]);
-    const druk = io.gedrukt(pv), reg = io.register(), uit = [];
+    const reg = io.register(), uit = [];
     let r = null;
     if (pv === 'doktersmaten') try { r = io.ronde(); } catch (e) { io.fout('gmail-lijst', e); }
     if (r && r.n) uit.push({ k: 'fac', n: r.n });
     const con = c.concepten && c.concepten.filter(function (x) { return reg.has(x.draad); }), inConcept = new Set((con || []).map(function (x) { return x.draad; }));
     let w = null, open = 0;
-    try { const x = wachtVan(pv, c, true); if (x) { w = x.l; open = x.open; } } catch (e) { io.fout('gmail-lijst', e); }
+    try { const x = wachtVan(pv, c, true, druk.vraagt); if (x) { w = x.l; open = x.open; } } catch (e) { io.fout('gmail-lijst', e); }
     const rij = function (z) {
       let v = null; try { v = io.voorstel(pv, z.draad, z.gmail_id); } catch (e) { io.fout('gmail-lijst', e); }
       if (v && v.status === 'klaar' && druk.voorstel.has(v.id)) v = null;
@@ -108,7 +110,7 @@ function maak(io) {
       return { draad: x.draad, id: x.id, wie: kort(g.wie || naamUit(x.aan || g.aan), 60), wat: kort(x.onderwerp || g.onderwerp, 160), datum: x.datum || null, doe: ant ? 'open' : 'concept' };   // een antwoord staat in zijn gesprek; een nieuwe mail alleen in de map Concepten
     }));
     if (pv === 'prive') zet('teken', wl.filter(function (x) { return x.doe === 'teken'; }));
-    return { lijsten: uit, laadt: !c.concepten || !c.inbox || open > 0 || wl.some(function (x) { return !x.wie && !x.wat; }), bezig: druk.bezig.size, hoeftniet: !!io.wacht, exact: r && r.wacht || null };
+    return { lijsten: uit, laadt: !c.concepten || !c.inbox || open > 0 || (klaar && !!c.loopt) || wl.some(function (x) { return !x.wie && !x.wat; }), bezig: druk.bezig.size, hoeftniet: !!io.wacht, exact: r && r.wacht || null };
   }
   // wv5071 (Socev deed): staat er in dit gesprek nu nog een concept? Alleen als er ruim na `na` in Gmail gekeken is, anders null (niet bekend); er wordt hier niets opgevraagd.
   function conceptNog(pv, draad, na) { const c = bewaard.get(pv); return c && c.concepten && c.concepten_t > Date.parse(na) + 300000 ? c.concepten.some(function (x) { return x.draad === draad; }) : null; }

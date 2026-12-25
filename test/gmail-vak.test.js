@@ -67,3 +67,8 @@ test('abonnement: één keer lezen, daarna uit de tabel; een ander onderwerp wor
   kop = null; stuk = true; assert.strictEqual(a.toon('prive', 'x', 'aaaaaaaaaaaa0003'), null); await wacht(); assert.strictEqual(a.toon('prive', 'x', 'aaaaaaaaaaaa0003'), false); assert.strictEqual(fouten.length, 1); assert.strictEqual(a.toon('prive', 'x', null), false);
   assert.doesNotMatch(JSON.stringify(d.prepare('SELECT * FROM abonnement').all()), /receipt|Paid/);
 });
+
+test('wv5116: vraagt hij om te versturen, dan ligt de knop voor een concept ernaast; betalen heeft geen knop', () => {
+  assert.deepStrictEqual(V.antwoord('versturen', { postvak: 'prive', knoppen: ['antwoord', 'brain'] }).knop, 'antwoord');
+  assert.deepStrictEqual([V.antwoord('versturen', { postvak: 'prive', knoppen: [] }).knop, V.antwoord('betalen', { knoppen: ['antwoord'] }).knop], [null, null]);
+});

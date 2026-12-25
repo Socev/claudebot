@@ -47,13 +47,13 @@ function terugval(zin) {
   return zelf.length ? { doen: [], zelf: zelf.slice(0, 1), zin: '' } : { doen: ['uitzoeken', 'concept'], zelf: [], zin: '' };
 }
 /*
- * Wat het vak zegt over het deel dat het niet doet (k = null: geen van beide): { zeg, knop }. knop = een bestaande knop in het lint waar David zelf op drukt (brain, facturen, todo, deed) of null.
+ * Wat het vak zegt over het deel dat het niet doet (k = null: geen van beide): { zeg, knop }. knop = een bestaande knop in het lint waar David zelf op drukt (antwoord, brain, facturen, todo, deed) of null.
  * w = { postvak, knoppen: [knoppen in dit postvak], factuur: staat hier de factuurknop van Doktersmaten? }
  */
 function antwoord(k, w) {
   const dm = w && w.postvak === 'doktersmaten', heeft = function (x) { return !!(w && Array.isArray(w.knoppen) && w.knoppen.includes(x)); };
   const T = {
-    versturen: ['Versturen doe jij; ik zet hooguit het concept klaar', null], doorsturen: ['Doorsturen doe jij; vraag je om een concept, dan zet ik dat klaar', null], betalen: ['Betalen doe jij', null], verwijderen: ['Dat doe jij, met Gmails eigen knop', null],
+    versturen: ['Versturen doe jij; een concept maakt Socev wel', heeft('antwoord') ? 'antwoord' : null], doorsturen: ['Doorsturen doe jij; vraag je om een concept, dan zet Socev dat klaar', null], betalen: ['Betalen doe jij', null], verwijderen: ['Dat doe jij, met Gmails eigen knop', null],
     exact: [dm && w.factuur ? 'Druk hierboven op Inkoop of Verkoop, dan gaat hij naar Exact' : 'Naar Exact kan alleen bij een factuur in Doktersmaten', null],
     label: [dm && w.factuur ? 'Druk hierboven op nog betalen of betaald' : 'Labels zetten doet dit vak nog niet', null], brain: ['Bewaren doe je met één druk', heeft('brain') ? 'brain' : null],
     facturen: dm ? [w.factuur ? 'Hier gaat een factuur naar Exact, met de knoppen hierboven' : 'Vanuit dit postvak gaat er niets naar Facturen', null] : ['Naar Facturen gaat met één druk', heeft('facturen') ? 'facturen' : null],

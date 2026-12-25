@@ -18,7 +18,7 @@ function opzet(o) {
       hoeftNiet: function (pv, d, id, terug, x) { if (terug) o.weg = o.weg.filter(function (y) { return y !== id; }); else o.weg.push(id); s.afz = x.afzender; return { ok: true, al: false }; }, opruim: function () {}, health: function () { return {}; } },
     concepten: async function () { s.roep.concepten++; if (o.concepten instanceof Error) throw o.concepten; return o.concepten; },
     register: function () { return new Map(o.reg); }, voorstel: function (pv, d) { return o.v[d] || null; },
-    gedrukt: function () { return { bezig: new Map(o.bezig), voorstel: new Set(o.gedaan) }; }, kop: async function () { s.roep.kop++; return o.kop; }, ronde: function () { return o.ronde; } });
+    gedrukt: function () { return { bezig: new Map(o.bezig), voorstel: new Set(o.gedaan), vraagt: new Map(o.vraagt || []) }; }, kop: async function () { s.roep.kop++; return o.kop; }, ronde: function () { return o.ronde; } });
   return { l, s, o };
 }
 const van = function (u, k) { return u.lijsten.find(function (x) { return x.k === k; }) || null; };
@@ -99,6 +99,15 @@ test('Gmail geeft geen antwoord: geen verzonnen nul, het vorige blijft staan, en
   assert.equal(van(await k.l.stand('prive'), 'concept').n, 1, 'het vorige antwoord blijft staan');
   k.o.concepten = []; k.l.vergeet('prive'); await k.l.stand('prive'); await new Promise(setImmediate);
   assert.equal(van(await k.l.stand('prive'), 'concept'), null, 'na een druk meteen opnieuw kijken');
+});
+test('wv5116: is Socev net klaar met een mail, dan kijkt de pod meteen opnieuw in Gmail; een open vraag van Socev staat er altijd bij', async () => {
+  const k = opzet({ zaken: [zaak(1), zaak(2)], inbox: [mail(1), mail(2)], bezig: [[D(1), 'antwoord']], reg: [[D(1), {}]], o: { [D(1)]: oordeel(), [D(2)]: oordeel({ wacht: false }) } });
+  let u = await k.l.stand('prive'); assert.deepEqual([namen(u), k.s.roep.concepten], [['1:antwoord'], 1]);
+  k.s.t += 5000; await k.l.stand('prive'); assert.equal(k.s.roep.concepten, 1, 'zolang het loopt niet vaker');
+  k.o.bezig = []; k.o.concepten = [{ id: D(1), draad: D(1), aan: 'a@b.example', onderwerp: 'Re: Onderwerp 1', datum: '2026-12-24' }]; k.s.t += 5000;
+  u = await k.l.stand('prive'); assert.equal(k.s.roep.concepten, 2); assert.deepEqual([van(u, 'wacht'), van(u, 'concept').n], [null, 1]);
+  await k.l.stand('prive'); assert.equal(k.s.roep.concepten, 2, 'één keer');
+  k.o.vraagt = [[D(2), 'Ga je akkoord?']]; u = await k.l.stand('prive'); assert.deepEqual(van(u, 'wacht').l.map(function (x) { return [x.zin, x.doe]; }), [['Vraag: Ga je akkoord?', 'open']]);
 });
 test('naam gewist na 14 dagen en Gmail even weg: de kop komt er op de achtergrond bij, één keer', async () => {
   const k = opzet({ zaken: [zaak(1, { wie: null, wat: null })], inbox: new Error('luik'), kop: { wie: 'Marja Visser', wat: 'Offerte' } });
