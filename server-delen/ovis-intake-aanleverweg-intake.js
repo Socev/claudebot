@@ -160,6 +160,7 @@ function intakeDagTelling() {
   try { laatst = fs.readFileSync(stempel, 'utf8').trim(); } catch (e) {}
   if (laatst === t.datum) return;
   try { fs.writeFileSync(stempel, t.datum, { mode: 0o600 }); } catch (e) { logError('intake-telling', e); return; }
+  try { intakeSpraakToets(t); } catch (e) { logError('intake-spraak', e); }
   // Nederlandse middernacht van vandaag in UTC (verschil klok Amsterdam − UTC, in minuten)
   const n = new Date(), ver = ((t.uur * 60 + t.min) - (n.getUTCHours() * 60 + n.getUTCMinutes()) + 1440 + 720) % 1440 - 720;
   const tot = new Date(t.datum + 'T00:00:00Z').getTime() - ver * 60000;
@@ -177,6 +178,16 @@ function intakeDagTelling() {
   ovisBoxRij('\n## [log] ' + t.klok + ' — OVIS Intake: dagtelling aanleveringen\n- status: ' + (zorg ? 'open' : 'afgehandeld') + '\n- van: pod:intake — bevinding_id intake-telling-' + t.datum +
     '\n- wat ik zag: ' + (regels.join('; ') || 'geen aanleveringen') + (open.length ? '; open: ' + open.map(function (k) { return k + ' ' + r.open[k]; }).join(', ') : '') + (rr ? '\n- ' + rr : '') +
     '\n- voorstel: niets bij alleen dubbel/0 geweigerd; anders stuk-id in intake.sqlite (tabel aanlevering) nalopen\n');
+}
+// wv5155: leverde een WhatsApp-run van het laatste etmaal spraakberichten aan en kreeg er geen één tekst, dan doet de uitschrijver het niet
+// (model gestopt, sleutel, tegoed) terwijl de run groen is → één box-rij. Eén keer per dag, samen met de dagtelling; anders stil.
+function intakeSpraakToets(t) {
+  const stil = intake.spraak(new Date(Date.now() - 86400000).toISOString()).filter(function (r) { return r.spraak > 0 && r.zonder_tekst >= r.spraak; });
+  if (!stil.length) return;
+  ovisBoxRij('\n## [log] ' + t.klok + ' — WhatsApp-spraakberichten komen zonder tekst binnen (automatisch, wv5155)\n- status: open\n- van: pod:intake — bevinding_id intake-spraak-' + t.datum +
+    '\n- wat ik zag: ' + stil.map(function (r) { return r.bron + ' run ' + r.run + ': ' + r.zonder_tekst + ' van ' + r.spraak + ' spraakberichten niet uitgeschreven'; }).join('; ') +
+    '\n- gevolg als er niets gebeurt: wat er in spraakberichten gezegd wordt, komt niet in de Second Brain; de n8n-run blijft groen\n' +
+    '- voorstel: knoop "Transcribeer spraak" in die run openen (n8n, workflows WhatsApp Nachtextractie en Gambia Weekextractie) en de foutmelding lezen; model gpt-transcribe bij OpenAI\n');
 }
 // Hangers (wv1303): stukken die > 1 u op 'wacht' staan of 'mislukt' zijn; de aanleverende workflow kreeg 202 en ziet dat niet. Eén rij met
 // stuk-id, profiel, bron en status (nooit inhoud); intake-ingang.js zet ze pas op gemeld als deze functie true geeft.

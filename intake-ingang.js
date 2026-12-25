@@ -1519,6 +1519,29 @@ function maak(o) {
     return { per_bron: per, open: Object.fromEntries(open.map((r) => [r.status, r.n])) };
   }
 
+  // wv5155 (25-12-2026): spraakberichten per run in de WhatsApp-dumps sinds `van`: hoeveel met en zonder uitgeschreven tekst. De
+  // uitschrijver in n8n faalt per knoop stil door (onError continueRegularOutput) en de run blijft groen; alleen deze telling ziet het.
+  // De markeringen komen uit 'Bouw dagdump' (Nachtextractie) en 'Zet transcript' (Gambia Weekextractie). Alleen aantallen.
+  function spraak(van) {
+    const rijen = db.prepare(`SELECT s.bron, o.sha256, (SELECT a.execution FROM aanlevering a WHERE a.stuk_id = s.stuk_id ORDER BY a.id LIMIT 1) ex
+      FROM stuk s JOIN onderdeel o ON o.stuk_id = s.stuk_id AND o.rol = 'representatie'
+      WHERE s.aangemaakt >= ? AND (s.profiel LIKE 'whatsapp-dump@%' OR s.profiel LIKE 'whatsapp-gambia-week@%') ORDER BY s.aangemaakt`).all(van);
+    const per = new Map();
+    for (const r of rijen) {
+      let t;
+      try { t = fs.readFileSync(blobPad(r.sha256), 'utf8'); } catch (e) { continue; }   // blob weg of nog niet binnen: telt niet mee
+      const tel = (re) => (t.match(re) || []).length;
+      const alle = tel(/\[SPRAAKBERICHT(?:\]| — )/g) + tel(/🎙 \[voicebericht\]/g);
+      if (!alle) continue;
+      const k = r.bron + '|' + (r.ex || '?');
+      const x = per.get(k) || { bron: r.bron, run: r.ex || '?', spraak: 0, zonder_tekst: 0 };
+      x.spraak += alle;
+      x.zonder_tekst += tel(/\[SPRAAKBERICHT — transcriptie mislukt\]/g) + tel(/🎙 \[voicebericht\] \[(?:voicebericht - transcriptie mislukt|niet getranscribeerd)\]/g);
+      per.set(k, x);
+    }
+    return Array.from(per.values());
+  }
+
   function info() {
     const s = sleutels();
     let stukken = null, blobs = null;
@@ -1533,7 +1556,7 @@ function maak(o) {
 
   function sluit() { try { db.close(); } catch (e) { /* al dicht */ } }
 
-  return { isPad, verwerk, ronde, telling, info, sluit, markeer, leverIntern, blobVan, blobVanSha, vrijgeven, bewaarNa, spiegel, spiegelTelling, _db: db, _profielen: profielen, _soorten: soorten };
+  return { isPad, verwerk, ronde, telling, spraak, info, sluit, markeer, leverIntern, blobVan, blobVanSha, vrijgeven, bewaarNa, spiegel, spiegelTelling, _db: db, _profielen: profielen, _soorten: soorten };
 }
 
 /*

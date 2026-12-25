@@ -630,6 +630,34 @@ test('telling en info: alleen aantallen, nooit inhoud of sleutels', async () => 
   } finally { await o.sluit(); }
 });
 
+test('wv5155 spraak: per run geteld hoeveel spraakberichten zonder tekst bleven; geen inhoud', async () => {
+  const o = await omgeving();
+  try {
+    const lever = async (i, bronId, ex, regels) => {
+      const g = gevallen()[i], e = g.env(); e.bron_id = bronId;
+      e.onderdelen[0] = tdeel('r1', 'representatie', e.onderdelen[0].naam.replace(' - 2026', ' ' + bronId.slice(-3) + ' - 2026'), e.onderdelen[0].tekst + regels.join('\n') + '\n');
+      e.aanlevering = { workflow: 'wf', execution: ex, knoop: 'Bouw Intake-envelop' };
+      const r = await post(o, g.sleutel, e); assert.strictEqual(r.j.ok, true, JSON.stringify(r.j));
+    };
+    const nl = (ok) => '**[24-10-2026 09:00] Jan:** ' + (ok ? '[SPRAAKBERICHT] „geheime zin”' : '[SPRAAKBERICHT — transcriptie mislukt]');
+    const gm = (ok) => '**[24-10-2026 09:00] Lamin:** 🎙 [voicebericht] ' + (ok ? 'geheime zin' : '[voicebericht - transcriptie mislukt]');
+    const dump = gevallen().findIndex((x) => x.profiel === 'whatsapp-dump@1'), week = gevallen().findIndex((x) => x.profiel === 'whatsapp-gambia-week@1');
+    // run 101: twee chats, één keer wel tekst en twee keer niet; run 102: niets uitgeschreven; run 103: geen spraak; Gambia 104: alles mislukt
+    await lever(dump, '120363000000000000@g.us/1761285601-1761333121', '101', [nl(true), nl(false)]);
+    await lever(dump, '120363000000000000@g.us/1761285602-1761333122', '101', [nl(false)]);
+    await lever(dump, '120363000000000000@g.us/1761285603-1761333123', '102', [nl(false), nl(false)]);
+    await lever(dump, '120363000000000000@g.us/1761285604-1761333124', '103', ['**[24-10-2026 09:00] Jan:** hoi']);
+    await lever(week, '2207000000@c.us/1760800001-1761333125', '104', [gm(false)]);
+    await lever(week, '2207000000@c.us/1760800002-1761333126', '105', [gm(true)]);
+    const t = o.ing.spraak('2026-01-01T00:00:00Z').sort((a, b) => a.run.localeCompare(b.run));
+    assert.deepStrictEqual(t, [
+      { bron: 'whatsapp:nl', run: '101', spraak: 3, zonder_tekst: 2 }, { bron: 'whatsapp:nl', run: '102', spraak: 2, zonder_tekst: 2 },
+      { bron: 'whatsapp:gambia', run: '104', spraak: 1, zonder_tekst: 1 }, { bron: 'whatsapp:gambia', run: '105', spraak: 1, zonder_tekst: 0 }]);
+    assert.ok(!JSON.stringify(t).includes('geheime'));
+    assert.deepStrictEqual(o.ing.spraak('2099-01-01T00:00:00Z'), []);
+  } finally { await o.sluit(); }
+});
+
 test('review wv1282: scan zonder tekstlaag naast een representatie, vasthouden + onderhoud, onbekende soort, herhaalplafond', async () => {
   const o = await omgeving();
   try {
