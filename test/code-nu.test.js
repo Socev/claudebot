@@ -82,4 +82,45 @@ t('wv5060: vervoeging en jou na een voorzetsel, geen versiecode', () => {
   assert.strictEqual(g('Live in Mail (app-versie 3e3ae1b): een knop'), 'Live in Mail: een knop');
 });
 t('wv5060: een vindplaats is niet zijn woorden', () => assert.strictEqual(W('app 9-11 09:55 (David, Anders bij wv2804) (via wv2825)', '2026-11-09T09:00:00Z', 'Jolanda in Nmbrs'), null));
+// ── wv5138: het blok Nieuw ──
+t('nieuw: alleen klussen die zelf zeggen wat hij merkt; "nog niets" en een kaart tellen niet', () => {
+  const l = M([rij(1), rij(2), rij(3), rij(4), rij(5, { klaar_op: '2026-12-01T08:00:00Z' })], { j1: rap({ uitkomst: 'De knop staat er nu voor je.', merkzin: 'Vooraan in je mail staat een knop', merk: 'niets' }), j2: rap({ uitkomst: 'De route is gebouwd en getoetst nu.' }),
+    j3: rap({ uitkomst: 'De opzet is klaar.', merkzin: 'Nu nog niets nieuws; pas na stap 2', merk: 'niets' }), j4: rap({ merkzin: 'In Voor jou staat een kaart met een knop', merk: 'wacht', slot: 'Wacht: zijn kaart' }), j5: rap({ merkzin: 'Lang geleden veranderde er iets groots' }) }).nieuw();
+  assert.deepStrictEqual(l.map((x) => [x.wv, x.stand]), [[1, 'nu']]);
+});
+t('nieuw: klaar maar nog uit tot de nieuwe versie draait; "nog niets" met iets dat klaarligt staat er als uit', () => {
+  const r = { j1: rap({ merkzin: 'Vooraan staat een knop', merk: 'wacht', slot: 'Wacht: uitrol' }) };
+  assert.strictEqual(M([rij(1)], r, { liveMs: Date.parse('2026-12-24T07:00:00Z') }).nieuw()[0].stand, 'uit');
+  assert.strictEqual(M([rij(1)], r).nieuw()[0].stand, 'nu');
+  const x = M([rij(1)], { j1: rap({ uitkomst: 'Zoeken stelt je straks één vraag; het is gebouwd en getoetst, maar staat nog uit.', merkzin: 'nog niets, de knop werkt zoals gisteren', merk: 'niets' }) }).nieuw();
+  assert.deepStrictEqual([x[0].stand, x[0].zin], ['uit', 'Zoeken stelt je straks één vraag']);
+});
+t('nieuw: wacht op zijn kaart staat al bij Wacht op jou; na zijn antwoord komt het vervolg', () => {
+  const r = { j1: rap({ merkzin: 'Terugdraaien staat klaar', merk: 'wacht', slot: 'Wacht: je kaart in Voor jou' }) }, v = (o) => rij(2, Object.assign({ ouder_id: 1, klaar_op: null, job_id: null }, o));
+  assert.strictEqual(M([rij(1), v({ status: 'geblokkeerd', geblokkeerd_door: 'David: Ja' })], r).nieuw().length, 0);
+  const g = [rij(1), v({ status: 'geblokkeerd', geblokkeerd_door: 'David: Ja' })]; assert.strictEqual(M(g, r).nieuw({ 2: 7 }).length, 0); assert.strictEqual(M(g, r).nieuw({})[0].stand, 'uit');
+  assert.strictEqual(M([rij(1), v({ status: 'open' })], r).nieuw()[0].stand, 'uit');
+  assert.strictEqual(M([rij(1), v({ status: 'klaar', job_id: 'j2', klaar_op: '2026-12-24T08:20:00Z' })], r).nieuw()[0].stand, 'nu');
+});
+t('nieuw: gebouwd en daarna live is één regel, de laatste', () => {
+  const l = M([rij(1), rij(2, { klaar_op: '2026-12-24T08:20:00Z' })], { j1: rap({ merkzin: 'Wacht op jou toont alleen wat nog in je inbox staat' }), j2: rap({ merkzin: 'Wacht op jou toont alleen mail uit je inbox, met een kruisje' }) }).nieuw();
+  assert.deepStrictEqual(l.map((x) => x.wv), [2]);
+});
+t('nieuw: waar hij het ziet, zonder adres', () => {
+  const w = (slot) => N.waarUit({ merk: 'probeer', slot });
+  assert.strictEqual(w('Probeer het: Gmail › de regel boven je inbox, https://mail.google.com/mail/u/0/#inbox'), 'Gmail › de regel boven je inbox');
+  assert.strictEqual(w('Probeer het: open een mail in https://mail.google.com'), 'Open een mail in Gmail');
+  assert.strictEqual(w('Probeer het: OVIS › Overzicht en Apps, https://app.socev.dev (sluit de app)'), 'Overzicht en Apps (sluit de app)');
+  assert.strictEqual(w('Probeer het: https://titration.socev.dev'), 'titration.socev.dev'); assert.strictEqual(w('Probeer het: https://app.socev.dev/?app=pot'), null);
+});
+t('wat eraan komt: eerst de rij op volgorde, dan op datum', () => assert.deepStrictEqual(M([rij(1, { status: 'open', volgorde: 100 }), rij(2, { status: 'open', volgorde: 3 }), rij(3, { status: 'open', volgorde: 1, niet_voor: '2027-01-04T08:00:00Z' })]).straks().map((x) => x.wv), [2, 1, 3]));
+t('gezien: alleen een bekende app en een echte tijd, alleen vooruit, terug mag', () => {
+  const fs = require('fs'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cg-')); let uit = null, op = Date.now();
+  const S = { OVIS_CODE_DIR: dir, CODE_APPS: C, logError: () => {}, appStuur: (r, c, j) => { uit = [c, j.gezien]; }, appWeiger: (r, c) => { uit = [c]; } }, P = C.pod(S), doe = (d) => { P.appCodeGezien({}, { _app: {} }, null, d); return uit; };
+  const t1 = new Date(op - 5000).toISOString(), t0 = new Date(op - 9000).toISOString();
+  assert.strictEqual(doe({ app: '../x', op: t1 })[0], 400); assert.strictEqual(doe({ app: 'mail', op: 'morgen' })[0], 400); assert.strictEqual(doe({ app: 'mail', op: new Date(op + 9e6).toISOString() })[0], 400); assert.strictEqual(doe(null)[0], 400);
+  assert.deepStrictEqual(doe({ app: 'mail', op: t1 }), [200, { mail: t1 }]); assert.deepStrictEqual(doe({ app: 'mail', op: t0 }), [200, { mail: t1 }]);
+  assert.deepStrictEqual(doe({ app: 'mail', op: t0, terug: true }), [200, { mail: t0 }]);
+  assert.strictEqual(fs.statSync(path.join(dir, 'nieuw-gezien.json')).mode & 0o777, 0o600); fs.rmSync(dir, { recursive: true });
+});
 console.log(n + ' groen');

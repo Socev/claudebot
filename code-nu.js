@@ -18,10 +18,24 @@ const ZIN_MAX = 150, KLUS_MAX = 500;   // wv5061: op de klus-pagina niet afkappe
 // Klussen die alleen iets nakijken of klaarzetten veranderen voor David niets
 const REGEL_RE = /^(kijk(en|t)?|controle(er|ren|ert)?|nakijken|nacontrole|natoets|nameten|nameting|meten|meet|zet je|zodra|na (davids|je) (ja|antwoord|installatie|akkoord))\b/i;
 
-const TECH_RE = /\b(uitrol|uitgerold|pod|pod-kant|commit|main|worktree|deploy|codex|release|staat live|gaat live|live gezet|nog live)\b/i;
+const TECH_RE = /\b(uitrol|uitgerold|pod|pod-kant|commit|main|worktree|deploy|codex|release|staat live|gaat live|live gezet|nog live|nieuwe versie|(?:geen|de) 9)\b/i;
 const UUR_RE = /[;,]?\s*(?:volgt |komt |staat er )?(?:binnen|over) (?:ongeveer )?een uur\b.*$|[;,]\s*volgt\b.*$/i;
 const WACHT_RE = /[;,]\s*[^;,]*\bwacht(?:en)? op (?:je|jou|jouw)\b[^;]*$/i;
 const NOG_UIT_RE = /(?:,?\s*(?:binnen|over) (?:ongeveer )?een uur|[;,]\s*(?:maar )?(?:staat|versturen|volgt|wacht|doorsturen|aan te zetten)\b[^;]*)$/i;
+// wv5138: het blok "Nieuw"
+const NIEUW_DAGEN = 14;
+const UITROL_RE = /\b(uitrol|live|versie|update)\b/i;
+const NIET_UIT_RE = /\bnog niet (?:uitgegeven|live|online)\b/i;
+const STAAT_UIT_RE = /[;,:]?\s*(?:en |maar )?(?:het |hij |ze )?(?:is |zijn )?(?:gebouwd(?: en getoetst)?,? ?)?(?:maar |en )?(?:het )?(?:staat|staan) (?:nog |steeds |bewust )*(?:uit|niet (?:aan|op je pc))\b.*$/i;
+const NIEUW_KAART_RE = /\b(?:in|naar) Voor jou\b|\b(?:een|je|de) kaart\b(?= (?:met|in|om|zodra|voor))/i;   // die kaart staat er zelf al
+// Waar hij het ziet, uit "Probeer het: <plek>": zonder adres, https en losse leestekens
+function waarUit(r) {
+  if (r.merk !== 'probeer') return null;
+  let t = String(r.slot || '').replace(/^probeer(?:\s+het)?\s*[:：—–-]\s*/i, '');
+  t = t.replace(/https:\/\/mail\.google\.com\S*/g, /gmail/i.test(t) ? '' : 'Gmail').replace(/\bopen https:\/\/app\.socev\.dev\S*/gi, 'open OVIS').replace(/(?:,? en \w+ via )?https:\/\/app\.socev\.dev\S*/g, '').replace(/https:\/\/([^\s\/]+)\S*/g, '$1')
+    .replace(/[`*_]/g, '').replace(/\s+([,.;:)])/g, '$1').replace(/\(\s*\)/g, '').replace(/,\s*\(/g, ' (').replace(/[,:;]\s*(?=[,:;.]|$)/g, '').replace(/\b(?:in|op|open|via)\s*$/i, '').replace(/\s+/g, ' ').replace(/^[\s,;:.›]+|[\s,;:.›]+$/g, '');
+  return t.length >= 3 && t.length <= 90 && !/\b(?:wv\d|\/opt)/.test(t) ? (/^[a-z0-9-]+\.[a-z0-9.-]+/.test(t) ? t : hoofd(t.replace(/^(?:apps|ovis) › /i, ''))) : null;
+}
 const amsDag = function (iso) { return new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); };
 const hoofd = function (s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; };
 
@@ -34,7 +48,7 @@ function gewoon(t, max) {
     .replace(/\s*\((?:David|Davids Ja)\b[^()]*\d[^()]*\)/g, '')   // "(David 10-11-2026)": staat bij de klus als "Jij vroeg"
     .replace(/`([^`]*)`/g, '$1')
     .replace(/(^|[\s(])\/(?:opt|app|tmp|home)\/[^\s,;)]+/g, '$1')
-    .replace(/\bcommit [0-9a-f]{7,40}\b/gi, '')
+    .replace(/\bcommit [0-9a-f]{7,40}\b/gi, '').replace(/ (?:in|op) de pod\b/g, '')
     .replace(/^David\s+[—–-]\s+/, '')
     .replace(/\s*\((?:app-?)?versie [0-9a-f]{7,40}\)/gi, '')
     // wv5060: "alleen David heeft" werd "alleen je heeft"; eerst de vervoeging en "jou" na een voorzetsel, dan de rest
@@ -168,6 +182,8 @@ function maak(o) {
     const op = open(w);
     if (op) uit.open = op;
     if (nietLive(w)) uit.niet_live = true;
+    const r = rap(w);
+    if (r && nieuwStand(w, r) === 'jij') uit.jij = true;   // wv5138: klaar, en wacht op zijn antwoord
     if (meer) uit.meer = meer;
     return uit;
   };
@@ -197,8 +213,55 @@ function maak(o) {
     return { soort: 'rij' };
   };
   function straks() {
-    return rijen.filter(function (w) { return w.stand === 'straks'; }).map(function (w) { return { wv: w.id, app: w.app, zin: titel(w), wanneer: wanneer(w) }; })
-      .sort(function (a, b) { return String(a.wanneer.op || '0').localeCompare(String(b.wanneer.op || '0')); });
+    return rijen.filter(function (w) { return w.stand === 'straks'; }).map(function (w) { return { wv: w.id, app: w.app, zin: titel(w), wanneer: wanneer(w), v: Number.isFinite(Number(w.volgorde)) && w.volgorde != null ? Number(w.volgorde) : 100 }; })
+      // wv5138: de volgorde waarin het echt aan de beurt komt: eerst de rij (volgorde van de werkvoorraad), dan wat op een datum wacht
+      .sort(function (a, b) { return String(a.wanneer.op || '0').localeCompare(String(b.wanneer.op || '0')) || a.v - b.v || a.wv - b.wv; })
+      .map(function (x) { delete x.v; return x; });
+  }
+  // ── wv5138 (David 25-12-2026: "Ik zie dat er veel agents klaar zijn; ik zie het nergens terug"): wat er nieuw is voor hem ──
+  // Alleen klussen die zelf zeiden wat hij merkt (regel "Merkbaar:"); per klus één zin, waar hij het ziet en de knop. stand: 'nu' = te zien,
+  // 'uit' = gebouwd maar nog niet te zien. Wat op zijn antwoord wacht staat al bij "Wacht op jou" (dezelfde kaart) en komt hier niet nog eens.
+  const nazaat = function (w, stand) {   // een vervolg op precies deze klus is klaar, loopt of staat in de rij
+    return groepen[groepVan[w.id]].some(function (x) {
+      if (x.stand !== stand || isRegel(x) || (stand === 'klaar' && !(String(x.klaar) > String(w.klaar)))) return false;
+      for (let y = perId[x.ouder_id], n = 0; y && n < 20; y = perId[y.ouder_id], n++) if (y.id === w.id) return true;
+      return false;
+    });
+  };
+  const nieuwStand = function (w, r) {
+    const slot = r.slot || '', opUitrol = r.merk === 'wacht' && UITROL_RE.test(slot) && !/\bkaart\b/i.test(slot), live = !!o.liveMs && Date.parse(w.klaar) < o.liveMs;
+    if (opUitrol) return live ? 'nu' : 'uit';
+    const open = NIET_UIT_RE.test(String(r.uitkomst || '')) || (r.merk === 'wacht' && !/https:\/\//.test(slot));
+    if (!open || nazaat(w, 'klaar')) return 'nu';
+    if (groepen[groepVan[w.id]].some(function (x) { return x.stand === 'wacht'; })) return 'jij';
+    // de kaart is beantwoord en er loopt of komt geen vervolg meer: dan is het gebeurd
+    return /\bkaart\b/i.test(slot) && !nazaat(w, 'bezig') && !nazaat(w, 'straks') ? 'nu' : 'uit';
+  };
+  // kaarten = {wv: kaart} van wat nu open op hem wacht; is de kaart er niet (meer), dan is het gewoon klaar en nog uit
+  function nieuw(kaarten) {
+    const uit = [], woord = {};
+    rijen.filter(function (w) { return w.stand === 'klaar' && w.klaar && (o.nu || Date.now()) - Date.parse(w.klaar) < NIEUW_DAGEN * DAG_MS; })
+      .sort(function (a, b) { return String(b.klaar).localeCompare(String(a.klaar)); }).forEach(function (w) {
+        const r = rap(w);
+        if (!r || !r.merkzin || r.merk === 'mislukt' || NIEUW_KAART_RE.test(r.merkzin)) return;
+        const niets = /^(?:(?:nu|nog|voorlopig) )*niets\b/i.test(r.merkzin);
+        let stand = nieuwStand(w, r), z = '';
+        if (niets) {   // "Nog niets": alleen als er iets klaarligt dat hij straks krijgt
+          if (!STAAT_UIT_RE.test(String(r.uitkomst || '')) || nazaat(w, 'klaar')) return;
+          stand = 'uit'; z = gewoon(eersteZin(r.uitkomst).replace(STAAT_UIT_RE, ''), ZIN_MAX);
+        } else z = gewoon(bij(r.merkzin, stand === 'nu', w), ZIN_MAX);
+        if (stand === 'jij' && kaarten && !groepen[groepVan[w.id]].some(function (x) { return x.stand === 'wacht' && kaarten[x.id]; })) stand = 'uit';
+        if (stand === 'jij' || !z) return;
+        // Twee klussen die hetzelfde zeggen (gebouwd, daarna live): alleen de laatste
+        const l = plat(z).split(' ').filter(function (x) { return x.length > 3; }), al = woord[w.app] = woord[w.app] || [];
+        if (l.length && al.some(function (q) { return l.filter(function (x) { return q.indexOf(x) >= 0; }).length >= 0.6 * Math.min(l.length, q.length); })) return;
+        al.push(l);
+        const x = { wv: w.id, app: w.app, op: w.klaar, zin: z, stand: stand }, op = open(w), waar = stand === 'nu' ? waarUit(r) : null;
+        if (op) x.open = op;
+        if (waar) x.waar = waar;
+        uit.push(x);
+      });
+    return uit;
   }
   // Eén klus met zijn hele verzoek. o.woorden(bron, aangemaakt) → {soort: 'vraag'|'ja', tekst, op}|null; kaarten: wv → kaart-id
   function klus(id, k) {
@@ -217,7 +280,7 @@ function maak(o) {
     }
     const stap = function (x) {
       const s = { wv: x.id, stand: x.stand, zin: x.stand === 'klaar' ? zin(x, KLUS_MAX) : titel(x) };
-      if (x.stand === 'klaar') { s.op = x.klaar; const q = rap(x); if (q && q.bewaard) s.rapport = x.job_id; const op = open(x); if (op) s.open = op; if (nietLive(x)) s.niet_live = true;
+      if (x.stand === 'klaar') { s.op = x.klaar; const q = rap(x); if (q && q.bewaard) s.rapport = x.job_id; const op = open(x); if (op) s.open = op; if (nietLive(x)) s.niet_live = true; const wr = q ? waarUit(q) : null; if (wr) s.waar = wr;
         const st = q ? q.stukken.filter(function (y) { return !(op && op.link === stukLink(x, y)); }).slice(0, 6).map(function (y) { return { naam: stukNaam(y), link: stukLink(x, y) }; }) : [];
         if (st.length) s.stukken = st; }
       if (x.stand === 'bezig') s.op = x.gestart_op || null;
@@ -233,7 +296,7 @@ function maak(o) {
   }
   const appVanWv = function (id) { const w = perId[Number(id)]; return w ? w.app : null; };
   const titelVanWv = function (id) { const w = perId[Number(id)]; return w ? titel(w) : null; };
-  return { veranderd: veranderd, bezig: bezig, straks: straks, klus: klus, appVanWv: appVanWv, titelVanWv: titelVanWv };
+  return { veranderd: veranderd, nieuw: nieuw, bezig: bezig, straks: straks, klus: klus, appVanWv: appVanWv, titelVanWv: titelVanWv };
 }
 
 // ── Davids eigen woorden bij een bron ──
@@ -305,8 +368,8 @@ function openUit(slotPlek, uitkomst, modules) {
     try {
       const x = new URL(u[0].replace(/[.,;:!?]+$/, ''));
       if (x.protocol === 'https:' && !x.username && !x.password && x.hostname !== 'github.com') {
-        if (x.hostname === 'app.socev.dev') { if (x.search || x.pathname !== '/') return { tekst: 'Bekijk het', link: x.pathname + x.search + x.hash }; }
-        else return { tekst: 'Open ' + x.hostname.replace(/^www\./, ''), link: x.href };
+        if (x.hostname === 'app.socev.dev') { if (x.pathname === '/' && !x.search && /\boverzicht\b/i.test(p)) return { tekst: 'Open het Overzicht', link: '/?app=overzicht' }; if (x.search || x.pathname !== '/') return { tekst: 'Bekijk het', link: x.pathname + x.search + x.hash }; }
+        else return { tekst: 'Open ' + (x.hostname === 'mail.google.com' ? 'Gmail' : x.hostname.replace(/^www\./, '')), link: x.href };
       }
     } catch (e) { /* geen geldig adres: door naar de naam */ }
   }
@@ -320,4 +383,4 @@ function openUit(slotPlek, uitkomst, modules) {
   return null;
 }
 
-module.exports = { maak: maak, maakWoorden: maakWoorden, openUit: openUit, gewoon: gewoon, eersteZin: eersteZin, standVan: standVan, groepeer: groepeer };
+module.exports = { maak: maak, waarUit: waarUit, maakWoorden: maakWoorden, openUit: openUit, gewoon: gewoon, eersteZin: eersteZin, standVan: standVan, groepeer: groepeer };

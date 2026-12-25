@@ -4929,6 +4929,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/code/apps') return CODE_WERK && CODE_POD ? CODE_POD.appCodeApps(req, res, a) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv3227
         if (route === 'GET /app/code/nu') return CODE_WERK && CODE_POD ? CODE_POD.appCodeNu(req, res, a) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv5055
         if (route.indexOf('GET /app/code/klus/') === 0) return CODE_WERK && CODE_POD ? CODE_POD.appCodeKlus(req, res, a, route.slice('GET /app/code/klus/'.length)) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv5055
+        if (route === 'POST /app/code/gezien') return CODE_WERK && CODE_POD ? CODE_POD.appCodeGezien(req, res, a, d) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv5138
         if (route === 'POST /app/code/nieuw') return CODE_WERK && CODE_POD ? CODE_POD.appCodeNieuw(req, res, a, d) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv3227
         if (route === 'POST /app/code/draad') return CODE_WERK && CODE_POD ? CODE_POD.appCodeDraad(req, res, a, d) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv3243
         if (route === 'POST /app/code/draad/sluit') return CODE_WERK && CODE_POD ? CODE_POD.appCodeDraadSluit(req, res, a, d) : appWeiger(res, 404, 'onbekend', 'code uit');   // wv3243
