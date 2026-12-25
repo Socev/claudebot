@@ -13,11 +13,16 @@ const bank = async function (tekst, van) { if (typeof bankSmal !== 'function') r
 const posten = function (tekst) { if (!facturenRoutes || typeof facturenRoutes.lees !== 'function') return null; const r = facturenRoutes.lees(facturenOpen(), { opdracht: 'zoek', tekst: tekst, max: 12 }, { wie: 'socev' }); return r && r.status === 200 && r.j && Array.isArray(r.j.regels) ? r.j.regels : null; };
 // Zoeken op het web doet een tweede model dat alleen de zoekvraag kent, nooit de mail (webVraag in gmail-snel-luik.js keurt die vraag eerst)
 const web = async function (vraag, systeem, schema) { const r = await harvesterClaude(systeem, vraag, schema, { web: true, effort: 'low', timeoutMs: 45000, maxUsd: 0.3 }); return r && r.ok ? r.data : null; };
+// Een scan (de praktijkprinter mailt pdf's zonder tekst) las hij niet: dan de eerste bladzijde met tesseract, zoals bij het klaarleggen (wv5120). Alleen hier; Zoek en maak concept houdt zijn eigen weg
+const snelIo = gmailLees && gmailVoorstelIo && gmailVoorstelIo.stukken ? Object.assign({}, gmailLees.io, { bijlageTekst: async function (pv, id, naam) {
+  const t = String(await gmailLees.io.bijlageTekst(pv, id, naam) || ''); if (t.replace(/\s/g, '').length >= 60) return t;
+  const l = await gmailVoorstelIo.stukken(pv, { id: id, bijlagen: [naam] }, { max: 9000, bladen: 6 }).catch(function () { return []; }); return l[0] && l[0].tekst ? '(scan, alleen de eerste bladzijde, door tekstherkenning gelezen)\n' + l[0].tekst : t;
+} }) : gmailLees && gmailLees.io;
 function gmailSnelMaak(o) {   // o (alleen de proef): model, effort, slot
   const G = require(path.join(__dirname, 'gmail-snel.js'));
   return G.maak({ fout: logError, log: function (r) { schrijfLog(S.nu() + ' ' + r); }, aan: gmailSnelAan, eigenAdres: gmailLees.eigenAdres,
     gesprek: function (pv, draad) { return gmailLees.gesprek(pv, draad, o.slot || null); }, stukken: function (pv, b) { return gmailVoorstelIo && gmailVoorstelIo.stukken ? gmailVoorstelIo.stukken(pv, b, { max: 5000, bladen: 4 }) : Promise.resolve([]); },
-    luik: function () { return require(path.join(__dirname, 'gmail-snel-luik.js')).maakLuik(gmailLees.io, { slot: o.slot || null }, bank, web, posten); },
+    luik: function () { return require(path.join(__dirname, 'gmail-snel-luik.js')).maakLuik(snelIo, { slot: o.slot || null }, bank, web, posten); },
     link: function (pv, draad) { return 'https://mail.google.com/mail/?authuser=' + (pv === 'doktersmaten' ? 'doktersmaten@hapleusden.nl' : 'd.schaap@gmail.com') + '#all/' + draad; },
     weet: function (pv, draad) {   // wat de pod zelf al weet: waar de mail heen gaat of al staat
       try { const n = !o.slot && mailman && typeof mailman.mailNaarStand === 'function' ? mailman.mailNaarStand({ draad: draad, postvak: pv }) : null, uit = []; for (const k of ['brain', 'facturen']) if (n && n[k]) uit.push((n[k] === 'in' ? 'staat al in ' : 'gaat vanzelf naar ') + (k === 'brain' ? 'Brain' : 'Facturen')); return uit; } catch (e) { return []; }
