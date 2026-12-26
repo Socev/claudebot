@@ -29,7 +29,7 @@ async function mailAppLuikBytes(vraag) {
   if (!geheim) throw new Error('lees-luik niet ingericht');
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, herkomst: 'pod:mail-app', wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });
     if (r.status === 404 && poging === 0) continue;
     if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('lees-luik http ' + r.status);

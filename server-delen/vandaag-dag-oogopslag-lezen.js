@@ -58,6 +58,7 @@ async function luikDruk(r) {
   const s = Math.max(1, Math.min(600, Number(j && j.wacht_s) || 60)), e = new Error('Gmail is even druk, over ' + s + ' s opnieuw');
   e.code = 'gmail_druk'; e.wacht_s = s; return e;
 }
+// wv5171: herkomst 'pod' (of 'pod:<deel>', gezet door laadDeel): vaste code, blijft op de gewone Gmail-weg. Vragen van Socev en agenten hebben dat veld niet.
 async function appAgendaApi(body, opts) {
   const geheim = process.env.N8N_WEBHOOK_AGENDA_API;
   const ms = opts && opts.timeoutMs > 0 ? Math.min(opts.timeoutMs, 120000) : 15000;
@@ -66,7 +67,7 @@ async function appAgendaApi(body, opts) {
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(Object.assign({ secret: geheim }, wacht ? { wacht_max_s: wacht } : {}, body)), signal: AbortSignal.timeout(ms + wacht * 1000) });
+      body: JSON.stringify(Object.assign({ secret: geheim, herkomst: 'pod' }, wacht ? { wacht_max_s: wacht } : {}, body)), signal: AbortSignal.timeout(ms + wacht * 1000) });
     if (r.status === 404 && poging === 0) continue;
     if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('agenda-luik http ' + r.status);

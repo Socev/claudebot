@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
+  const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appInvoerBewaar, appInvoerRegel, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
 // ── Werklessen op context (19-9-2026, akkoord David: "Ja dat mag") ──────────
 // WAAROM DIT HIER STAAT. CLAUDE.md liet elke sessie `00_Systeem/Werklessen.md`
@@ -283,6 +283,12 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
       runOpts.env = Object.assign({}, runOpts.env || {}, { SOCEV_LOPER_JOB: jobId });
       loperJobmap(base);
       if (invoer && invoer.map) loperInvoermap(invoer.map);   // wv5142
+    }
+    // wv5171: in een gesprek met David hangt '~gesprek' achter het luikgeheim van deze beurt. Zo weet het lees-luik zonder dat een skill iets meegeeft dat
+    // deze vraag uit het deel van Googles dagbudget mag dat voor gesprekken met David vrij is. Alleen als de beurt dat geheim toch al krijgt.
+    if (j.app && !j.app.zelf && !bot) {
+      const luikGeheim = basisOmgeving(runOpts).N8N_WEBHOOK_AGENDA_API;
+      if (luikGeheim) runOpts.env = Object.assign({}, runOpts.env || {}, { N8N_WEBHOOK_AGENDA_API: luikGeheim + '~gesprek' });
     }
     if (j.app) runOpts.opSpawn = function (i) { S.appLopendSpawn(jobId, i); };
     if (j.app) runOpts.stappen = true;   // wv3693: stappen in de wachtbel   // wv716: pid en transcript in beurt-lopend.json

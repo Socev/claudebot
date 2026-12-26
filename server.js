@@ -625,6 +625,9 @@ const KERN_DELEN = new Set([
 ]);
 function laadDeel(naam, S) {
   const stand = laadDeel.stand || (laadDeel.stand = {});
+  // wv5171: elk deel vraagt het lees-luik onder zijn eigen naam (luik_log.herkomst 'pod:<deel>'), zodat te zien is welk onderdeel hoeveel mail leest
+  const luik = S && Object.getOwnPropertyDescriptor(S, 'appAgendaApi');
+  if (luik && typeof luik.value === 'function') S.appAgendaApi = function (body, opts) { return luik.value(Object.assign({ herkomst: 'pod:' + naam }, body), opts); };
   try {
     const d = require(path.join(__dirname, 'server-delen', naam + '.js'))(S);
     stand[naam] = { aan: true };
@@ -1309,7 +1312,7 @@ const sessieProefDeel = laadDeel('sessie-proef', { DEFAULT_WS, HOME, nu, path, s
 const { SESSIE_PROEF_PAD, sessieProefMod, sessieProefOverdracht } = sessieProefDeel;
 
 // ── werklessen-context: verhuisd naar server-delen/werklessen-context.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const werklessenContextDeel = laadDeel('werklessen-context', { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get BEURTPAS_BESTAND() { return BEURTPAS_BESTAND; }, get MANAGERS_MOD() { return MANAGERS_MOD; }, get MANAGER_POD_RONDE() { return MANAGER_POD_RONDE; }, get MK_ENV_WEG() { return MK_ENV_WEG; }, get SESSIE_ROUTES() { return SESSIE_ROUTES; }, get appBeurtLabel() { return appBeurtLabel; }, get appBewaar() { return appBewaar; }, get appInvoerBewaar() { return appInvoerBewaar; }, get appInvoerRegel() { return appInvoerRegel; }, get appLopendSpawn() { return appLopendSpawn; }, get appOpenNaRun() { return appOpenNaRun; }, get appUniekeNaam() { return appUniekeNaam; }, get beurtpasVoor() { return beurtpasVoor; }, get chatSessions() { return chatSessions; }, get cijfermeesterBot() { return cijfermeesterBot; }, get doorgeefDirectNaRun() { return doorgeefDirectNaRun; }, get mkNoodTekst() { return mkNoodTekst; }, get podRondeDraai() { return podRondeDraai; }, get runIsMk() { return runIsMk; }, get socevSmalOpts() { return socevSmalOpts; }, get weekinhaal() { return weekinhaal; }, require, podMap: __dirname });
+const werklessenContextDeel = laadDeel('werklessen-context', { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get BEURTPAS_BESTAND() { return BEURTPAS_BESTAND; }, get MANAGERS_MOD() { return MANAGERS_MOD; }, get MANAGER_POD_RONDE() { return MANAGER_POD_RONDE; }, get MK_ENV_WEG() { return MK_ENV_WEG; }, get SESSIE_ROUTES() { return SESSIE_ROUTES; }, get appBeurtLabel() { return appBeurtLabel; }, get appBewaar() { return appBewaar; }, get appInvoerBewaar() { return appInvoerBewaar; }, get appInvoerRegel() { return appInvoerRegel; }, get appLopendSpawn() { return appLopendSpawn; }, get appOpenNaRun() { return appOpenNaRun; }, get appUniekeNaam() { return appUniekeNaam; }, get beurtpasVoor() { return beurtpasVoor; }, get chatSessions() { return chatSessions; }, get cijfermeesterBot() { return cijfermeesterBot; }, get doorgeefDirectNaRun() { return doorgeefDirectNaRun; }, get mkNoodTekst() { return mkNoodTekst; }, get podRondeDraai() { return podRondeDraai; }, get runIsMk() { return runIsMk; }, get socevSmalOpts() { return socevSmalOpts; }, get weekinhaal() { return weekinhaal; }, require, podMap: __dirname });
 const { LESSEN_CF_ACCOUNT, LESSEN_DOMEIN, LESSEN_EMBED_MODEL, lessenBlok, lessenSb, lessenVector, processJob } = werklessenContextDeel;
 
 // ── v2-push-agentrapport-n8n: verhuisd naar server-delen/v2-push-agentrapport-n8n.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -5650,7 +5653,7 @@ async function facturenLuikBytes(body) {
   if (!geheim) throw new Error('lees-luik niet ingericht');
   for (let poging = 0; poging < 2; poging++) {
     const url = await appAgendaUrl(poging > 0);
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });   // wv5161: wachten op Googles limiet komt erbovenop
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ secret: geheim, herkomst: 'pod:bijlagen', wacht_max_s: luikWacht(body) }, body)), signal: AbortSignal.timeout(60000 + luikWacht(body) * 1000) });   // wv5161: wachten op Googles limiet komt erbovenop
     if (r.status === 404 && poging === 0) continue;
     if (r.status === 429) throw await luikDruk(r);
     if (!r.ok) throw new Error('lees-luik http ' + r.status);
