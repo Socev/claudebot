@@ -137,9 +137,10 @@ async function podKlokTikker() {
       catch (e) { return { ok: false, fout: 'Markeer gestart (rij ' + tik.id + ', job ' + sj.job_id + '): ' + String(e && e.message || e).slice(0, 120) }; }
     } else {
       const fout = JSON.stringify(sj != null ? sj : (s ? s.tekst : null)).slice(0, 200);
-      try { await appSbRpc('mk_werkvoorraad_startfout', { p_id: tik.id, p_fout: fout }, 20000); } catch (e) {}   // continueRegularOutput
-      // wv5179: alle plekken bezet is geen fout (rij staat weer open, volgende tik opnieuw); gemeten 17 valse box-rijen op 25 en 26-12
-      if (sj && sj.error === 'max-agents') wat.push('alle plekken bezet (rij ' + tik.id + ' wacht)');
+      let terug = false;
+      try { await appSbRpc('mk_werkvoorraad_startfout', { p_id: tik.id, p_fout: fout }, 20000); terug = true; } catch (e) {}   // continueRegularOutput
+      // wv5179: alle plekken bezet is geen fout, mits de rij terug op open staat (volgende tik opnieuw); gemeten 17 valse box-rijen op 25 en 26-12
+      if (sj && sj.error === 'max-agents' && terug) wat.push('alle plekken bezet (rij ' + tik.id + ' wacht)');
       else startfout = 'startfout rij ' + tik.id + ': ' + fout.slice(0, 120);   // Codex r2 MOET 2: geregistreerd, maar de tik telt als mislukt
     }
   }

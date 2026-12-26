@@ -91,6 +91,8 @@ test('wv5179 tikker: max-agents = alle plekken bezet, geen fout: rij via startfo
   assert.strictEqual(o.st.box.length, 0);
   o.st.uitkomst.forEach(function (u) { assert.strictEqual(u[1].ok, true); assert.match(u[1].wat, /alle plekken bezet/); });
   assert.deepStrictEqual(o.st.rpc[1], ['mk_werkvoorraad_startfout', { p_id: 6, p_fout: JSON.stringify(vol).slice(0, 200) }]);
+  const q = opstelling({ ...basis, 'POST /agent': { status: 429, j: vol } }, { ...rpc, mk_werkvoorraad_startfout: { gooi: 'http 503' } });
+  await q.ctx.START('werkvoorraad-tikker', TICK); assert.strictEqual(q.st.uitkomst[0][1].ok, false, 'rij niet terug op open = wel een fout');
   const p = opstelling({ ...basis, 'POST /agent': { status: 500, j: { ok: false, error: 'spawn', uitleg: 'max-agents' } } }, rpc);
   for (let i = 0; i < 3; i++) await p.ctx.START('werkvoorraad-tikker', TICK);
   assert.strictEqual(p.st.uitkomst[0][1].ok, false); assert.strictEqual(p.st.box.length, 1);
