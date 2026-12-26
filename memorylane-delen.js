@@ -116,6 +116,7 @@ const PKRINGEN = ['familie', 'shizzle'];   // wv2636: de kringen van memorylane.
 // wv5085 (David 24-12-2026, De straat): bij welk pand een herinnering hoort. Davids keuze (kolom pand) wint, dan de beginindeling (panden.json),
 // dan de categorie; al het andere hangt thuis.
 const PANDEN = ['ouders', 'thuis', 'cafe', 'praktijk', 'station'], PAND_CAT = { reizen: 'station', shizzle: 'cafe', gezin: 'thuis', familie: 'ouders' };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // wv5128
 const HID_RE = /^h[0-9a-f]{16}$/, SID_RE = /^s[0-9a-f]{16}$/;
 const MAP = '20_Prive/Herinneringen/MemoryLane';
 const MAX_TEKST = 5000, MAX_TITEL = 120;
@@ -132,6 +133,7 @@ CREATE TABLE IF NOT EXISTS ml_vertel_auto (hid TEXT PRIMARY KEY, hash TEXT NOT N
   weg INTEGER NOT NULL DEFAULT 0, gemeld INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ml_koppel (hid TEXT PRIMARY KEY, sleutel TEXT NOT NULL, uitkomst TEXT NOT NULL, kandidaat TEXT, titel_gezet INTEGER NOT NULL DEFAULT 0,
   album_gezet INTEGER NOT NULL DEFAULT 0, op TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ml_gezicht (groep TEXT PRIMARY KEY, naam TEXT NOT NULL, op TEXT NOT NULL);
 DROP TABLE IF EXISTS ml_link;
 DROP TABLE IF EXISTS ml_pub;
 DROP TABLE IF EXISTS ml_d1;
@@ -310,6 +312,8 @@ function maak(o) {
     hCat: db.prepare('UPDATE ml_herinnering SET categorie = ?, gevoelig = ?, gewijzigd = ? WHERE hid = ?'),
     hKring: db.prepare('UPDATE ml_herinnering SET kring_familie = ?, kring_shizzle = ?, kring_cat = ?, gewijzigd = ? WHERE hid = ?'),
     hKringWis: db.prepare('UPDATE ml_herinnering SET kring_familie = NULL, kring_shizzle = NULL, kring_cat = NULL, gewijzigd = ? WHERE hid = ?'),
+    // wv5128: de naam die David aan een gezichtsgroep van Immich gaf (naam leeg = overgeslagen); Immich zelf blijft zoals het is
+    gzAlle: db.prepare('SELECT groep, naam FROM ml_gezicht'), gzZet: db.prepare('INSERT INTO ml_gezicht (groep, naam, op) VALUES (?, ?, ?) ON CONFLICT (groep) DO UPDATE SET naam = excluded.naam, op = excluded.op'), gzWeg: db.prepare('DELETE FROM ml_gezicht WHERE groep = ?'),
     hPand: db.prepare('UPDATE ml_herinnering SET pand = ? WHERE hid = ?'),   // wv5085: gewijzigd blijft staan (raakt alleen Davids eigen straat)
     hGewijzigd: db.prepare('UPDATE ml_herinnering SET gewijzigd = ? WHERE hid = ?'),
     // wv2732: samenvoegen en losmaken (alleen vanuit de verwachte status)
@@ -842,6 +846,64 @@ function maak(o) {
       const c = String(e.code || 'fout'); if (c !== pandKopieFout) fout('ml-panden-nu', e); pandKopieFout = c;
     }
   }
+  // ── wv5128: wat er op de foto's te zien is (mk-scripts/memorylane-wereld-2412/fotos en nacht/gezichten.js; elke nacht nagekeken, alleen lezen in Immich) ──
+  // muur.json {hid: asset} = de foto die aan de muur hangt als David zelf geen gevel koos: de mooiste van het album in plaats van de eerste. Alleen in
+  // Davids eigen weergave; toonmodus, kringen en de bezoekversie houden de omslag van het album.
+  // gezichten.json {groepen: [{id, n, van, tot, her: {hid: aantal}, voorstel, zoals}]} + gezichten/<id>.webp = de gezichtsgroepen die het vaakst voorkomen.
+  function bronBestand(naam, leeg, vorm) {   // hooguit elke 30 s kijken; onleesbaar = de laatste goede blijft gelden (zoals beginPanden)
+    let laatst = leeg, stempel = null, na = 0;
+    return function () {
+      if (!o.wereldBron || nu() < na) return laatst;
+      na = nu() + 30000;
+      let s = 'weg';
+      try {
+        const pad = path.join(o.wereldBron, naam), st = fs.statSync(pad);
+        s = st.mtimeMs + '/' + st.size;
+        if (s === stempel) return laatst;
+        laatst = vorm(JSON.parse(fs.readFileSync(pad, 'utf8')));
+      } catch (e) {
+        if (e.code === 'ENOENT') laatst = leeg;
+        else if (s !== stempel) fout('ml-' + naam, new Error(naam + ' onleesbaar'));   // geen e.message: JSON.parse citeert de inhoud
+      }
+      stempel = s;
+      return laatst;
+    };
+  }
+  const muurBestand = bronBestand('muur.json', new Map(), (j) => new Map(Object.entries(j).filter(([k, v]) => HID_RE.test(k) && UUID_RE.test(String(v)))));
+  const gezichtBestand = bronBestand('gezichten.json', [], (j) => j.groepen.filter((g) => g && UUID_RE.test(String(g.id)) && g.her && typeof g.her === 'object'));
+  // de muurfoto van een herinnering, alleen als David zelf geen gevel koos en het album nog actief is
+  function muurVan(hid, album) { return album && album.status === 'actief' && !album.gevel_gekozen ? muurBestand().get(hid) || null : null; }
+  function metMuur(hid, album) { const m = muurVan(hid, album); return m ? Object.assign({}, album, { gevel: m }) : album; }
+  // hid → namen van wie er volgens de gezichtsgroepen op de foto's staat (twee groepen met dezelfde naam tellen als één persoon)
+  function gezienKaart() {
+    const naam = new Map(q.gzAlle.all().filter((r) => r.naam).map((r) => [r.groep, r.naam])), uit = new Map();
+    if (naam.size) for (const g of gezichtBestand()) { const n = naam.get(g.id); if (n) for (const hid of Object.keys(g.her)) { if (!uit.has(hid)) uit.set(hid, new Set()); uit.get(hid).add(n); } }
+    return uit;
+  }
+  function gezichten(opt) {
+    if (opt && opt.toon) return NIET_TOON;
+    const naam = new Map(q.gzAlle.all().map((r) => [r.groep, r.naam])), bekend = new Set(q.hAlle.all().filter((h) => h.status !== 'afgewezen' && h.status !== 'samengevoegd').map((h) => h.hid));
+    const groepen = gezichtBestand().map((g) => {
+      let beeld = null;
+      try { const b = fs.readFileSync(path.join(o.wereldBron, 'gezichten', g.id + '.webp')); if (b.length < 60000) beeld = 'data:image/webp;base64,' + b.toString('base64'); } catch (e) { /* zonder beeld */ }
+      const zoals = naam.get(g.zoals) || null;   // lijkt op een groep die David al een naam gaf
+      return { id: g.id, fotos: Number(g.n) || 0, herinneringen: Object.keys(g.her).filter((h) => bekend.has(h)).length, naam: naam.get(g.id) || null, overgeslagen: naam.get(g.id) === '',
+        voorstel: [...new Set([zoals].concat(Array.isArray(g.voorstel) ? g.voorstel : []).filter((x) => typeof x === 'string' && x))].slice(0, 3), beeld };
+    }).filter((g) => g.beeld);
+    return { status: 200, body: { ok: true, groepen, namen: hoofdNamen() } };
+  }
+  function hoofdNamen() { try { return hoofdpersonenLees(o.vault, o.vv).personen.map((p) => p.naam).filter(Boolean).slice(0, 40); } catch (e) { return []; } }
+  // naam = tekst: die naam; '' = overslaan; null = weer leeg. Alleen een groep die in gezichten.json staat.
+  function gezicht(d, opt) {
+    if (opt && opt.toon) return NIET_TOON;
+    const id = d ? d.groep : undefined;
+    if (!UUID_RE.test(String(id)) || !gezichtBestand().some((g) => g.id === id)) return { status: 404, body: { ok: false, fout: 'onbekend' } };
+    const n = typeof d.naam === 'string' ? schoon(d.naam, 60) : null;
+    if (d.naam === null) q.gzWeg.run(id);
+    else if (n !== null) q.gzZet.run(id, n.replace(/ +/g, ' '), iso(nu()));
+    else return { status: 400, body: { ok: false, fout: 'een naam van hooguit 60 tekens' } };
+    return gezichten(opt);
+  }
   // David verplaatst een herinnering naar een ander pand; null = zijn keuze weg. Alleen zijn eigen straat; naar buiten verandert er niets.
   function pand(hid, d, opt) {
     const h = opt && opt.toon ? null : vind(hid);
@@ -864,10 +926,11 @@ function maak(o) {
     bijwerken();
     // wv3264: bij David ook de kring (Familie/Shizzle, zoals Delen hem toont) en het kaartpunt; nooit in de toonmodus
     // wv3265 (Levenskalender deel B, blok Nieuw): nieuw_op = wanneer de herinnering erbij kwam (ml_herinnering.aangemaakt); alleen bij David
+    const gezien = toon ? null : gezienKaart();   // wv5128: alleen in Davids eigen lijst
     const alle = q.hAlle.all().filter((h) => h.status !== 'afgewezen' && h.status !== 'samengevoegd' && (!toon || toonbaar(h))).map((h) => {
       if (toon) return toonKort(kort(h));
       const p = paginaLees(h.hid), x = sam(h, p), k = kort(h, p, x), kr = kringVan(h, k.titel);
-      return Object.assign(k, { kring: { familie: !!kr.familie, shizzle: !!kr.shizzle }, punt: puntVan(h), nieuw_op: h.aangemaakt || null, fotodagen: fotodagenVan(h), pand: pandVan(h) });
+      return Object.assign(k, { kring: { familie: !!kr.familie, shizzle: !!kr.shizzle }, punt: puntVan(h), nieuw_op: h.aangemaakt || null, fotodagen: fotodagenVan(h), pand: pandVan(h), album: metMuur(h.hid, k.album) }, gezien.has(h.hid) ? { gezien: [...gezien.get(h.hid)] } : null);
     });
     alle.sort((a, b) => (a.datum < b.datum ? 1 : a.datum > b.datum ? -1 : a.hid < b.hid ? -1 : 1));
     if (toon) {
@@ -1042,11 +1105,15 @@ function maak(o) {
       if (u.status === 200 && u.body && u.body.album) u.body = { ok: true, toon: true, album: { status: u.body.album.status, aantal: u.body.album.aantal, gevel: u.body.album.gevel }, fotos: u.body.fotos };
       return u;
     }
-    return F.fotos(hid);
+    const u = await F.fotos(hid);
+    if (u.status === 200 && u.body && u.body.album) { const m = muurVan(hid, u.body.album); if (m && (u.body.fotos || []).some((f) => f.id === m)) u.body = Object.assign({}, u.body, { album: metMuur(hid, u.body.album) }); }   // wv5128
+    return u;
   }
   // in de toonmodus alleen een foto uit het album van een toonbare herinnering
   async function foto(id, maat, opt) {
     if (!F) return { status: 404, body: { ok: false, fout: 'geen Immich' } };
+    // wv5128: wat aan Davids eigen muur hangt mag altijd groot, ook als de pod de fotolijst van dat album nog niet ophaalde (na een herstart bleef het klein)
+    if (!(opt && (opt.toon || opt.kring)) && UUID_RE.test(String(id)) && (F.isOmslag(id) || [...muurBestand().values()].indexOf(id) >= 0)) return F.omslagBeeld(id, maat);
     return F.foto(id, maat, opt && (opt.toon || opt.kring) ? (hid) => magZien(vind(hid), opt) : null);
   }
   // ── wv2938: video's. Alleen een id dat NU als video in een gekoppeld album staat (toonmodus/kring: van een herinnering die mag) ──
@@ -1079,12 +1146,14 @@ function maak(o) {
   async function gevelBeeld(hid, opt) {
     const h = metAlbum(hid);
     if (!h || (opt && (opt.toon || opt.kring) && !magZien(h, opt)) || !F) return { status: 404, body: { ok: false, fout: 'onbekend' } };
+    const m = opt && (opt.toon || opt.kring) ? null : muurVan(hid, F.kort(hid));   // wv5128
+    if (m) { const u = await F.omslagBeeld(m, 'klein'); if (u.status === 200) return u; }
     return F.gevelBeeld(hid);
   }
   // wv5074 (Het huis, alleen David): de omslag per herinnering van de lijst, en of een foto nu in het album van die herinnering zit
   async function omslagen() {
     const uit = [];
-    if (F) for (const h of q.hAlle.all()) if (h.status !== 'afgewezen' && h.status !== 'samengevoegd') { const id = await F.gevelId(h.hid); if (id) uit.push({ hid: h.hid, asset: id }); }
+    if (F) for (const h of q.hAlle.all()) if (h.status !== 'afgewezen' && h.status !== 'samengevoegd') { const id = muurVan(h.hid, F.kort(h.hid)) || await F.gevelId(h.hid); if (id) uit.push({ hid: h.hid, asset: id }); }
     return uit;
   }
   async function inAlbum(hid, id) { return F && metAlbum(hid) ? F.inAlbum(hid, id) : false; }
@@ -1534,10 +1603,10 @@ function maak(o) {
     const ks = Object.fromEntries(db.prepare('SELECT uitkomst, count(*) n FROM ml_koppel GROUP BY uitkomst').all().map((r) => [r.uitkomst, r.n]));
     return { lijst_ms: Object.assign({}, lijstDuur), herinneringen: q.hAlle.all().length, samengevoegd: q.hAlle.all().filter((h) => h.status === 'samengevoegd').length, koppel: ks, stukken: st, immich: F ? F.info() : null, video: VID ? VID.info() : null, verteller: V ? V.info() : null, vertelscript: S ? S.info() : null,
       vertel_auto: S ? { uit: fs.existsSync(AUTO_UIT), laatst: autoLaatst } : null,
-      panden: { gekozen: q.hAlle.all().filter((h) => h.pand).length, begin: beginPanden().size, kopie_fout: pandKopieFout },   // wv5085
+      panden: { gekozen: q.hAlle.all().filter((h) => h.pand).length, begin: beginPanden().size, kopie_fout: pandKopieFout }, muur: muurBestand().size, gezichten: { groepen: gezichtBestand().length, namen: q.gzAlle.all().filter((r) => r.naam).length },   // wv5085
       laatst };
   }
-  return { lijst, pand, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, omslagen, inAlbum, albumMaken, reisKoppeling, fotoReizen,
+  return { lijst, pand, gezichten, gezicht, detail, audio, voorstel, toonbaar: (hid) => toonbaar(vind(hid)), titel, wanneer, davidStukken, naamgeving, tekst, categorie, stukBesluit, tik, info, fotos, foto, video, videoDeel, videoBestand, gevel, gevelBeeld, omslagen, inAlbum, albumMaken, reisKoppeling, fotoReizen,
     vertellerMaken, vertellerDeel, vertellerWeg, _V: V,
     vertelVerhaalMaken, vertelVerhaalDeel, vertelVerhaalWeg, _S: S, autoVertel,
     fotoSync, koppel, losmaken, hoofdpersonen, kring, kringVoorstelTerug, kringen, publiekLijst, magKring, tekstRaak: (l) => (l.some((t) => geheimRaak(t)) ? 'geheim' : markerRaak(l) ? 'marker' : null), _db: db, _F: F };

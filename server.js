@@ -7496,6 +7496,10 @@ async function appMemorylane(req, res, a, s, route, d) {
     }
     // wv2449: de hoofdpersonen met geboortedatum voor het notitieboekje (vaultpagina 20_Prive/Herinneringen/Hoofdpersonen.md); niet in de toonmodus
     if (route === 'GET /app/memorylane/personen') return antw('personen', typeof memorylaneDelen.hoofdpersonen === 'function' ? memorylaneDelen.hoofdpersonen(toon) : { status: 404, body: { ok: false, fout: 'niet in deze versie' } });
+    // wv5128 (Wie is wie): de gezichtsgroepen van Immich die het vaakst voorkomen en Davids naam erbij ({groep, naam: tekst | '' (overslaan) | null (leeg)}); niet in
+    // de toonmodus. Alleen zijn eigen lijst (veld gezien); in Immich verandert niets, dus geen vingerafdruk en geen daarna()
+    if (route === 'GET /app/memorylane/gezichten') return antw('gezichten', memorylaneDelen.gezichten(toon));
+    if (route === 'POST /app/memorylane/gezicht') return antw('gezicht', memorylaneDelen.gezicht(d, toon));
     if ((m = /^GET \/app\/memorylane\/h\/(h[0-9a-f]{16})$/.exec(route))) return antw('detail', memorylaneDelen.detail(m[1], toon));
     if ((m = /^GET \/app\/memorylane\/h\/(h[0-9a-f]{16})\/audio\/([1-9][0-9]?)$/.exec(route))) return antw('audio', memorylaneDelen.audio(m[1], Number(m[2]), toon));   // wv2306
     if ((m = /^POST \/app\/memorylane\/voorstel\/(v[pv])-([0-9a-f]{16})\/(ja|nee)$/.exec(route))) {   // wv2306: koppelvoorstel (persoon/voorval) na Davids keuze

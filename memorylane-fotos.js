@@ -117,6 +117,7 @@ function maak(o) {
     gevel: db.prepare('UPDATE ml_album SET gevel = ? WHERE hid = ?'),
     aantal: db.prepare('UPDATE ml_album SET aantal = ? WHERE hid = ?'),
     tel: db.prepare('SELECT status, count(*) n FROM ml_album GROUP BY status'),
+    omslagIs: db.prepare("SELECT 1 FROM ml_album WHERE omslag = ? AND status = 'actief' LIMIT 1"),
     spoor: db.prepare('SELECT * FROM ml_fotospoor WHERE hid = ?'),
     spoorZet: db.prepare('INSERT INTO ml_fotospoor (hid, aantal_bij, fotos, met_dag, met_gps, van, tot, lat, lon, op, videos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
       'ON CONFLICT (hid) DO UPDATE SET aantal_bij = excluded.aantal_bij, fotos = excluded.fotos, met_dag = excluded.met_dag, met_gps = excluded.met_gps, ' +
@@ -300,6 +301,14 @@ function maak(o) {
     if (!rij || rij.status !== 'actief' || !IM.UUID_RE.test(String(id))) return false;
     return rij.omslag === id || (await lijstVan(hid, false)).some((f) => f.id === id && f.beeld !== false);
   }
+  // wv5128: is dit id nu de omslag van een gekoppeld album (elke sync vers)? Dan mag David hem ook groot zien zonder dat eerst de fotolijst is opgehaald.
+  const isOmslag = (id) => !!q.omslagIs.get(String(id));
+  async function omslagBeeld(id, maat) {
+    let b;
+    try { b = await im.beeld(id, maat); }
+    catch (e) { if (e.code === 'HTTP' && e.status === 404) return { status: 404, body: { ok: false, fout: 'onbekend' } }; fout('ml-immich-foto', e); return { status: 503, body: { ok: false, fout: 'Immich was niet bereikbaar' } }; }
+    return { status: 200, body: { ok: true, mime: b.mime, data: b.data.toString('base64') } };
+  }
   async function gevelBeeld(hid) {
     let id;
     try { id = await gevelId(hid); }
@@ -350,7 +359,7 @@ function maak(o) {
     cache.delete(van); cache.delete(naar);
     return true;
   }
-  return { sync, kort, spoor, fotos, foto, isVideo, gevel, gevelBeeld, gevelId, inAlbum, albumMaken, info, verhuis, terugVerhuis, _db: db, _cache: cache };
+  return { sync, kort, spoor, fotos, foto, isVideo, gevel, gevelBeeld, gevelId, isOmslag, omslagBeeld, inAlbum, albumMaken, info, verhuis, terugVerhuis, _db: db, _cache: cache };
 }
 
 module.exports = { maak, code, albumNaam, socevsNaam, omschrijving, spoorUit, VOORVOEGSEL, MERK };

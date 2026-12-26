@@ -1152,3 +1152,60 @@ test('wv5085 server.js: POST …/pand komt met de toonmodus van dit apparaat bij
   assert.deepStrictEqual(roep, [['h0000000000000001', d, { toon: false }], ['h0000000000000001', d, { toon: true }]]);
   assert.strictEqual((await f({}, { _app: {} }, { id: 'x' }, {}, 'POST /app/memorylane/h/x/pand', d)).st, 404);
 });
+
+// ── wv5128: de muurfoto en Wie is wie ──
+const G1 = '11111111-1111-4111-8111-111111111111', G2 = '22222222-2222-4222-8222-222222222222', FO = '33333333-3333-4333-8333-333333333333', FM = '44444444-4444-4444-8444-444444444444';
+function gezichtOmgeving() {
+  const gevraagd = [], bron = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-gezicht-toets-'));
+  const im = { basis: 'https://immich.invalid', albums: async () => [], albumFotos: async () => [{ id: FO, beeld: true, ratio: 1.5 }, { id: FM, beeld: true, ratio: 1.3 }], albumSpoor: async () => [], beeld: async (id, maat) => { gevraagd.push(id + '/' + maat); return { mime: 'image/webp', data: Buffer.from('x') }; } };
+  const o = omgeving({ wereldBron: bron, immich: im }), t = '2026-10-31T10:00:00Z', db = o.ing._db;
+  const zet = (n, cat) => { const h = 'h' + String(n).padStart(16, '0'); db.prepare("INSERT INTO ml_herinnering (hid, soort, ref, categorie, gevoelig, status, aangemaakt, gewijzigd) VALUES (?, 'los', ?, ?, 0, 'actief', ?, ?)").run(h, 'google:' + h.slice(1), cat, t, t);
+    db.prepare("INSERT INTO ml_album (hid, sleutel, album_id, status, aantal, omslag, gemaakt_op) VALUES (?, ?, ?, 'actief', 2, ?, ?)").run(h, 'k' + n, String(n).padStart(8, '0') + '-0000-4000-8000-000000000000', FO, t); return h; };
+  const schrijf = (naam, j) => { fs.writeFileSync(path.join(bron, naam), typeof j === 'string' ? j : JSON.stringify(j)); o.klok.t += 31000; };
+  return Object.assign(o, { gevraagd, bron, zet, schrijf, van: (h, opt) => o.ml.lijst(opt).body.herinneringen.find((x) => x.hid === h), klaar: () => { o.sluit(); fs.rmSync(bron, { recursive: true, force: true }); } });
+}
+test('wv5128 muurfoto: alleen in Davids eigen weergave; zijn eigen gevel wint; toonmodus en bezoekers houden de omslag', async () => {
+  const o = gezichtOmgeving();
+  try {
+    const a = o.zet(1, 'gezin'), b = o.zet(2, 'gezin');
+    assert.strictEqual(o.van(a).album.gevel, FO);
+    o.schrijf('muur.json', { [a]: FM, [b]: 'geen-id', onzin: FM });
+    assert.strictEqual(o.van(a).album.gevel, FM); assert.strictEqual(o.van(b).album.gevel, FO);
+    assert.strictEqual((await o.ml.fotos(a)).body.album.gevel, FM);
+    assert.deepStrictEqual((await o.ml.omslagen()).map((x) => x.asset).sort(), [FO, FM].sort());
+    o.gevraagd.length = 0; await o.ml.gevelBeeld(a); assert.deepStrictEqual(o.gevraagd, [FM + '/klein']);
+    o.gevraagd.length = 0; assert.strictEqual((await o.ml.foto(FM, 'groot')).status, 200); assert.deepStrictEqual(o.gevraagd, [FM + '/groot']);
+    // naar buiten en in de toonmodus: precies zoals het was
+    o.ml.kring(a, { kring: 'familie', aan: true });
+    assert.ok(!JSON.stringify(o.ml.lijst({ toon: true }).body).includes(FM));
+    assert.strictEqual((await o.ml.fotos(a, { kring: 'familie' })).body.album.gevel, FO); assert.strictEqual((await o.ml.fotos(a, { toon: true })).body.album.gevel, FO);
+    o.gevraagd.length = 0; await o.ml.gevelBeeld(a, { kring: 'familie' }); await o.ml.gevelBeeld(a, { toon: true }); assert.deepStrictEqual(o.gevraagd, [FO + '/klein', FO + '/klein']);
+    const p = o.ml.publiekLijst('familie').filter((x) => x.item); assert.strictEqual(p.length, 1); assert.ok(!JSON.stringify(p).includes(FM));
+    // Davids eigen gevel wint
+    o.schrijf('muur.json', { [a]: FO }); assert.strictEqual((await o.ml.gevel(a, { asset: FM })).status, 200);
+    assert.strictEqual(o.van(a).album.gevel, FM);
+    o.schrijf('muur.json', '{"kapot'); assert.strictEqual(o.van(a).album.gevel, FM);
+  } finally { o.klaar(); }
+});
+test('wv5128 Wie is wie: naam geven, dezelfde naam voegt groepen samen, overslaan, leegmaken; niets in de toonmodus of naar bezoekers', () => {
+  const o = gezichtOmgeving();
+  try {
+    const a = o.zet(1, 'gezin'), b = o.zet(2, 'gezin');
+    fs.mkdirSync(path.join(o.bron, 'gezichten')); for (const g of [G1, G2]) fs.writeFileSync(path.join(o.bron, 'gezichten', g + '.webp'), 'beeld');
+    o.schrijf('gezichten.json', { groepen: [{ id: G1, n: 9, her: { [a]: 3 }, voorstel: ['Verzonnen'], zoals: null }, { id: G2, n: 4, her: { [a]: 1, [b]: 2 }, voorstel: [], zoals: G1 }, { id: 'stuk', her: {} }] });
+    let r = o.ml.gezichten().body.groepen; assert.deepStrictEqual(r.map((g) => [g.fotos, g.herinneringen, g.naam, g.overgeslagen, g.voorstel]), [[9, 1, null, false, ['Verzonnen']], [4, 2, null, false, []]]);
+    assert.ok(!('gezien' in o.van(a)));
+    r = o.ml.gezicht({ groep: G1, naam: '  Tante\n Test ' }).body.groepen; assert.strictEqual(r[0].naam, 'Tante Test'); assert.deepStrictEqual(r[1].voorstel, ['Tante Test'], 'lijkt op een groep met naam');
+    assert.deepStrictEqual(o.van(a).gezien, ['Tante Test']); assert.ok(!('gezien' in o.van(b)));
+    o.ml.gezicht({ groep: G2, naam: 'Tante Test' }); assert.deepStrictEqual(o.van(a).gezien, ['Tante Test']); assert.deepStrictEqual(o.van(b).gezien, ['Tante Test']);
+    o.ml.gezicht({ groep: G2, naam: '' }); assert.ok(!('gezien' in o.van(b))); assert.strictEqual(o.ml.gezichten().body.groepen[1].overgeslagen, true);
+    o.ml.gezicht({ groep: G2, naam: null }); assert.strictEqual(o.ml.gezichten().body.groepen[1].overgeslagen, false);
+    for (const d of [null, {}, { groep: 'x', naam: 'A' }, { groep: FO, naam: 'A' }]) assert.strictEqual(o.ml.gezicht(d).status, 404);
+    for (const naam of [undefined, 5, 'x'.repeat(61)]) assert.strictEqual(o.ml.gezicht({ groep: G1, naam }).status, 400);
+    assert.strictEqual(o.ml.gezichten({ toon: true }).status, 403); assert.strictEqual(o.ml.gezicht({ groep: G1, naam: 'B' }, { toon: true }).status, 403);
+    o.ml.kring(a, { kring: 'familie', aan: true });
+    for (const x of [o.ml.lijst({ toon: true }).body, o.ml.publiekLijst('familie'), o.ml.detail(a, { kring: 'familie' }).body, o.ml.detail(a, { toon: true }).body]) assert.ok(!JSON.stringify(x).includes('Tante Test'));
+    const s = require('./server-bron.js').plat(), T = new Function('return ' + /const ML_TOON_ROUTES = (\[[\s\S]*?\]);/.exec(s)[1])();
+    for (const x of ['GET /app/memorylane/gezichten', 'POST /app/memorylane/gezicht']) { assert.ok(s.includes("route === '" + x + "'")); assert.ok(!T.some((q) => q.test(x)), x); }
+  } finally { o.klaar(); }
+});
