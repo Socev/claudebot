@@ -11,7 +11,9 @@ let vragen = [], kan_niet = '';
 if (o.actie === 'mail_lezen') vragen = [['get_message', { messageId: String(o.id || ''), messageFormat: 'PLAIN_TEXT' }]];
 else if (o.actie === 'mail_gesprek') vragen = [['get_thread', { threadId: String(o.draad || ''), messageFormat: 'PLAIN_TEXT' }]];
 else if (heeft('spam')) kan_niet = 'de spammap is via Googles eigen toegang niet te doorzoeken';
-else if (heeft('drafts?')) vragen = [['list_drafts', { query, pageSize: max, view: 'DRAFT_VIEW_FULL' }]];
+else if (heeft('drafts?') && !/[(){}]|\bOR\b/.test(query)) vragen = [['list_drafts', { query, pageSize: max, view: 'DRAFT_VIEW_FULL' }]];
 else vragen = [['search_threads', { query, pageSize: 50 }], ['list_labels', {}]];   // altijd 50 gesprekken: kost evenveel, en bij minder ontbraken er mails (gemeten)
+// 'in:draft OR from:jan': concepten zijn hier geen vaste eis, dus mails én concepten vragen (review Codex MOET 2)
+if (vragen.length === 2 && heeft('drafts?')) vragen.push(['list_drafts', { query, pageSize: max, view: 'DRAFT_VIEW_FULL' }]);
 return [{ json: { stand: o.stand, actie: o.actie, herkomst: String(o.herkomst || 'agent').slice(0, 60), query, max, id: String(o.id || ''), draad: String(o.draad || ''), gewoon: o.gewoon || null,
   tot: Date.now() + Math.min(62000, Math.max(0, Number(o.max_ms) || 0)), stap: 0, vragen: vragen.map(([naam, args]) => ({ naam, args, kost: KOST[naam] })), kan_niet, antwoord: null, ms: 0 } }];

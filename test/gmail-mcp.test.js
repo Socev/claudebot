@@ -50,17 +50,20 @@ test('zoeken: alleen wat zeker niet aan een verplicht stuk voldoet gaat eruit; b
   const ids = (q) => vraag({ actie: 'mail_zoeken', query: q }, zoek(T)).a.mails.map((m) => m.id);
   assert.deepEqual(ids('from:jan@bakkerij.nl'), ['van', 'oud']); assert.deepEqual(ids('from:"jan de boer" newer_than:7d'), ['van']); assert.deepEqual(ids('from:me'), ['ik']);
   assert.deepEqual(ids('from:bakkerij after:2027/01/01'), ['van']); assert.deepEqual(ids('in:inbox'), ['van', 'oud']); assert.deepEqual(ids('-from:me'), ['ik', 'van', 'oud']);
+  assert.deepEqual(ids('to:b@voorbeeld.nl'), ['ik', 'van', 'oud']); assert.deepEqual(ids('label:nieuws'), ['van', 'oud']); assert.deepEqual(ids('label:bestaat-niet'), ['ik', 'van', 'oud']);
   assert.deepEqual(ids('from:jan OR from:piet'), ['ik', 'van', 'oud']); assert.deepEqual(ids('(from:me to:x)'), ['ik', 'van', 'oud']); assert.deepEqual(ids('from:piet'), ['ik', 'van', 'oud']);
 });
 test('concepten: eigen lijst; spam: eerlijk nee zonder Google iets te vragen', () => {
   const d = vraag({ actie: 'mail_zoeken', query: 'in:draft offerte', max: 5 }, (n) => (assert.equal(n, 'list_drafts'), ok({ drafts: [{ id: 'r1', messageId: 'm9', threadId: 't9', date: '2027-01-10T10:00:00Z', subject: 'Offerte', plaintextBody: 'Beste  A,\nhierbij', labelIds: ['DRAFT'], toRecipients: ['b@voorbeeld.nl'] }] })));
   assert.deepEqual([d.a.mails[0].id, d.a.mails[0].onderwerp, d.a.mails[0].snippet, d.a.let_op], ['m9', 'Offerte', 'Beste A, hierbij', undefined]);
+  const g = (stuk) => vraag({ actie: 'mail_zoeken', query: 'in:draft OR from:jan' }, (n) => (n === 'list_labels' ? LABELS : n === 'list_drafts' ? (stuk ? nee(503, 'x') : ok({ drafts: [{ id: 'r1', messageId: 'm9', date: '2027-01-10T11:30:00Z' }] })) : ok({ threads: [{ id: 'T', messageCount: 1, messages: [mail('m1', 3)] }] })));
+  assert.deepEqual([g().a.mails.map((m) => m.id), g().log.neem[0].verzoeken, /zonder spam/.test(g().a.let_op), /zonder concepten en spam/.test(g(1).a.let_op)], [['m9', 'm1'], 21, true, true]);
   const s = vraag({ actie: 'mail_zoeken', query: 'in:spam x' }, () => { throw new Error('niet vragen'); }); assert.match(s.a.fout, /spammap/); assert.equal('mails' in s.a, false); assert.equal(s.log.neem[0].verzoeken, 0);
   assert.equal(vraag({ actie: 'mail_zoeken', query: 'x -in:spam -in:draft' }, zoek([])).log.google[0].name, 'search_threads');
 });
 test('fouten: 401, 403, 429 en isError in HTTP 200 zijn nooit "niets gevonden"', () => {
   for (const [r, druk, terug, uitkomst] of [[nee(401, 'Request had invalid authentication credentials.'), undefined, 11, 'geen toegang'], [nee(403, 'Request had insufficient authentication scopes.'), undefined, 11, 'geen toegang'], [nee(429, 'Too many requests'), true, 11, 'google druk'],
-    [nee(200, 'Quota exceeded for quota metric'), true, 0, 'google druk'], [nee(200, 'Invalid argument'), undefined, 0, 'fout'], [{ error: { message: 'socket hang up' } }, undefined, 11, 'fout'], [{ statusCode: 200, data: '<html>' }, undefined, 0, 'fout'], [{ statusCode: 503, data: '' }, undefined, 11, 'fout']]) {
+    [nee(200, 'Quota exceeded for quota metric'), true, 0, 'google druk'], [nee(200, 'Invalid argument'), undefined, 0, 'fout'], [{ error: { message: 'socket hang up' } }, undefined, 0, 'fout'], [{ statusCode: 200, data: '<html>' }, undefined, 0, 'fout'], [{ statusCode: 503, data: '' }, undefined, 11, 'fout']]) {
     const v = vraag({ actie: 'mail_zoeken', query: 'x' }, () => r), k = v.log.klaar[0];
     assert.ok(v.a.fout, JSON.stringify(v.a)); assert.equal('mails' in v.a, false); assert.equal(v.a.druk, druk); assert.deepEqual([k.terug, k.uitkomst], [terug, uitkomst], JSON.stringify(r)); if (druk) assert.ok(v.a.wacht_s > 0);
   }

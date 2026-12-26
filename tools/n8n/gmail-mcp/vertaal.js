@@ -12,7 +12,7 @@ const lees = (r) => {
 };
 const rs = s.vragen.map((v, i) => lees(ant[i])), r = rs[0];
 s.ms += Date.now() - $('Vragen').first(0, $runIndex).json.begin;
-s.http = r.http; s.terug = s.vragen.reduce((n, v, i) => n + (rs[i].http === 200 ? 0 : v.kost[0]), 0);   // alleen zonder HTTP 200 telt het bij Google niet mee
+s.http = r.http; s.terug = s.vragen.reduce((n, v, i) => n + (rs[i].http > 0 && rs[i].http !== 200 ? v.kost[0] : 0), 0);   // alleen een echte weigering telt bij Google niet mee; bij een time-out weten we het niet (review Codex MOET 1)
 s.uitkomst = r.fout ? (r.druk ? 'google druk' : r.toegang ? 'geen toegang' : 'fout') : 'goed'; s.google_fout = r.fout || '';
 const namen = (m) => new Map((m.addressDisplayNames || []).map(a => [String(a.emailAddress || '').toLowerCase(), String(a.displayName || '')]));
 const adr = (m, l) => { const n = namen(m); return (Array.isArray(l) ? l : l ? [l] : []).map(a => { const d = n.get(String(a).toLowerCase()); return d ? (/[",;<>@]/.test(d) ? '"' + d.replace(/["\\]/g, '\\$&') + '"' : d) + ' <' + a + '>' : String(a); }).join(', '); };
@@ -37,6 +37,8 @@ const eisen = () => {
     const op = m[1].toLowerCase(), v = m[2].replace(/"/g, ''), t = middernacht(v), d = duur(v);
     if (op === 'from' && v.toLowerCase() === 'me') uit.push(x => (x.labelIds || []).includes('SENT'));
     else if (op === 'from' && v) { const w = gl(v).split(/[^a-z0-9]+/).filter(Boolean); uit.push(x => { const h = gl(adr(x, x.sender)); return w.every(y => h.includes(y)); }); }
+    else if (op === 'to' && v && v.toLowerCase() !== 'me') { const w = gl(v).split(/[^a-z0-9]+/).filter(Boolean); uit.push(x => { const h = gl([x.toRecipients, x.ccRecipients, x.bccRecipients].map(l => adr(x, l)).join(' ')); return w.every(y => h.includes(y)); }); }
+    else if (op === 'label') { const k = (t) => gl(t).replace(/[\s/]+/g, '-'), id = [...lab].find(([, n]) => k(n) === k(v)); if (id) uit.push(x => (x.labelIds || []).map(String).includes(id[0])); }
     else if (op === 'in' && /^(inbox|sent)$/i.test(v)) uit.push(x => (x.labelIds || []).includes(v.toUpperCase()));
     else if (op === 'is' && /^unread$/i.test(v)) uit.push(x => (x.labelIds || []).includes('UNREAD'));
     else if ((op === 'after' || op === 'newer') && t) uit.push(x => tijd(x) >= t - DAG); else if ((op === 'before' || op === 'older') && t) uit.push(x => tijd(x) < t + DAG);   // een dag speling: Google rekent niet in onze tijdzone
@@ -50,12 +52,12 @@ const naam = s.vragen[0].naam, CONCEPT = /because it's a draft/i.test(r.fout || 
 if (naam === 'search_threads' || (naam === 'list_drafts' && s.actie === 'mail_zoeken')) {
   if (r.fout) klaar({ query: s.query, ...mis(r.fout) });
   else {
-    const concept = naam === 'list_drafts', th = concept ? [] : (r.data.threads || []), alle = concept ? (r.data.drafts || []).map(d => ({ ...d, id: d.messageId })) : th.flatMap(t => (t.messages || []).map(m => ({ ...m, threadId: m.threadId || t.id })));
+    const concept = naam === 'list_drafts', th = concept ? [] : (r.data.threads || []), cr = concept ? r : rs[2], cs = ((cr && cr.data && cr.data.drafts) || []).map(d => ({ ...d, id: d.messageId })), alle = concept ? cs : th.flatMap(t => (t.messages || []).map(m => ({ ...m, threadId: m.threadId || t.id }))).concat(cs);
     const e = concept ? [] : eisen(), over = alle.filter(m => e.every(f => f(m))), mails = (over.length ? over : alle).sort((a, b) => tijd(b) - tijd(a)).slice(0, s.max).map(m => rij(m));
     const kort = th.filter(t => Number(t.messageCount) > (t.messages || []).length).map(t => ({ thread_id: String(t.id), mails: Number(t.messageCount), getoond: (t.messages || []).length }));
     s.alle = alle.map(m => String(m.id)); s.meting.onvolledig = kort.length;
     klaar({ query: s.query, aantal: mails.length, mails, niet_gegeven: ['antwoord_aan'],
-      let_op: concept ? undefined : 'Google zoekt hele gesprekken, zonder concepten en spam: er kan een mail tussen staan die zelf niet aan de vraag voldoet',
+      let_op: concept ? undefined : 'Google zoekt hele gesprekken, zonder ' + (rs[2] && !rs[2].fout ? '' : 'concepten en ') + 'spam: er kan een mail tussen staan die zelf niet aan de vraag voldoet',
       ...(kort.length ? { onvolledige_gesprekken: kort } : {}), ...(r.data.omittedContent ? { weggelaten_door_google: r.data.omittedContent } : {}) });
   }
 } else if (naam === 'get_message') {
@@ -69,7 +71,8 @@ if (naam === 'search_threads' || (naam === 'list_drafts' && s.actie === 'mail_zo
   else klaar(mis(r.fout || 'dit concept staat niet bij de nieuwste 50 concepten'));
 } else if (naam === 'get_draft') klaar(r.fout ? mis(r.fout) : { ...brief(r.data, r.data.messageId), niet_gegeven: ['antwoord_aan'] });
 else {   // get_thread
-  if (r.fout) klaar({ draad: s.draad, ...mis(r.fout) });
+  if (/because it's a draft/i.test(r.fout || '')) klaar({ draad: s.draad, fout: 'mail_gesprek mislukt: dit gesprek is alleen een concept; lees het met mail_lezen', melding: 'dit gesprek is alleen een concept' });
+  else if (r.fout) klaar({ draad: s.draad, ...mis(r.fout) });
   else if (String(r.data.id || '') !== s.draad) klaar({ draad: s.draad, fout: 'ander gesprek' });
   else {
     const ms = r.data.messages || [], b = ms.slice(-30).map(m => { const t = String(m.plaintextBody || '').replace(/\r/g, ''); return { id: String(m.id || ''), van: adr(m, m.sender), aan: adr(m, m.toRecipients), cc: adr(m, m.ccRecipients), onderwerp: String(m.subject || ''), datum: dat(m).datum, labels: (m.labelIds || []).map(String),
@@ -80,7 +83,7 @@ else {   // get_thread
 // Meeloopweek: vergelijk met de gewone weg. Alleen id's, aantallen en lengtes (art. 2f van het addendum: geen verzameling mails aanleggen).
 if (s.antwoord && s.gewoon) {
   const g = s.gewoon, a = s.antwoord, m = s.meting; m.gewoon_ms = g.ms; m.google_ms = s.ms; m.google_fout = s.google_fout || undefined;
-  if (s.actie === 'mail_lezen') { m.n_gewoon = g.lengte; m.n_google = String(a.tekst || '').length; }
+  if (s.actie === 'mail_lezen') { m.n_gewoon = g.lengte; m.n_google = String(a.tekst || '').trim().length; }
   else {
     const gi = (g.ids || []).map(String), mi = (a.mails || a.berichten || []).map(x => x.id), hg = new Set(gi), hm = new Set(mi), c = new Set(g.concepten || []), al = new Set(s.alle || []);
     const weg = gi.filter(i => !hm.has(i)); Object.assign(m, { n_gewoon: gi.length, n_google: mi.length, mist: weg.filter(i => !c.has(i)), mist_concept: weg.filter(i => c.has(i)).length, mist_filter: weg.filter(i => al.has(i)).length, extra: mi.filter(i => !hg.has(i)), zelfde_volgorde: gi.filter(i => hm.has(i)).join() === mi.filter(i => hg.has(i)).join() });
