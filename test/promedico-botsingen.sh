@@ -275,7 +275,7 @@ geval.p9_keten = async (M) => {
   function kopie(naam, ingrepen, bestand) {
     bestand = bestand || 'promedico-botsingen.js';
     const d = path.join(TMPK, 'kp-' + naam); fs.mkdirSync(d, { recursive: true });
-    for (const f of ['promedico-botsingen.js', 'promedico-betekenis.js', 'promedico-woorden.json', 'promedico-agenda.js']) fs.copyFileSync(f, path.join(d, f));
+    for (const f of ['promedico-botsingen.js', 'promedico-betekenis.js', 'promedico-woorden.json', 'promedico-agenda.js', 'promedico-memo.js']) fs.copyFileSync(f, path.join(d, f));
     let s = fs.readFileSync(path.join(d, bestand), 'utf8');
     for (const [van, naar] of ingrepen) { if (!s.includes(van)) throw new Error('kruisproef ' + naam + ': ingreep niet gevonden: ' + van.slice(0, 60)); s = s.split(van).join(naar); }
     fs.writeFileSync(path.join(d, bestand), s);
