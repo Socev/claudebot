@@ -81,7 +81,7 @@ test('POST besloot-terug: werkvoorraad weigert → box-rij (vangnet) en 200 met 
     throw new Error('mag niet: ' + f);
   });
   await c.appVjBeslootTerug({}, { _app: {} }, { id: 7 });
-  assert.equal(uit.stuur[0], 200); assert.match(uit.stuur[1].waarschuwing, /probeer het over een paar minuten opnieuw/);
+  assert.equal(uit.stuur[0], 200); assert.match(uit.stuur[1].waarschuwing, /probeer het dan opnieuw/);
   assert.equal(uit.box.length, 1); assert.match(uit.box[0], /werkvoorraadrij NIET gezet/);
 });
 

@@ -460,7 +460,7 @@ async function appVjWeekTik() {
 }
 if (APP_ECHT) { const t = setInterval(function () { appVjWeekTik().catch(function (e) { logError('voor-jou-week', e); }); }, 5 * 60 * 1000); if (t && t.unref) t.unref(); }
 // wv4566 (regel 3): "Socev besloot zelf" — wat Socev zonder vraag aan David besliste (machinekamer.socev_besloot, socev-besloot.py), de
-// laatste 7 dagen, onder Onderhoud OVIS zonder knoppen. Een minuut bewaard; een fout = geen veld (de app toont dan niets).
+// laatste 7 dagen (wv5213: tot 100 in plaats van 30; op een drukke week viel anders een lopende bouw met zijn Stop weg), onder Onderhoud OVIS. Een minuut bewaard; een fout = geen veld (de app toont dan niets).
 async function appVjBesloot() {
   const c = appStaat.vjBesloot;
   if (c && Date.now() - c.op < 60 * 1000) return c.l;
@@ -468,7 +468,7 @@ async function appVjBesloot() {
   try {
     const r = await appSbRpc('mk_socev_besloot_lijst', { p_dagen: 7 });
     l = (Array.isArray(r) ? r : []).filter(function (x) { return x && typeof x.tekst === 'string' && typeof x.op === 'string'; })
-      .slice(0, 30).map(function (x) { const tg = appVjBeslootTerugStand(x); return { id: Number(x.id), tekst: appKort(S.appVjGewoon(x.tekst), 300), op: x.op, _rij: x.stop === true && !x.gestopt_op && !x.klaar_op ? Number(x.rij) : null,
+      .slice(0, 100).map(function (x) { const tg = appVjBeslootTerugStand(x); return { id: Number(x.id), tekst: appKort(S.appVjGewoon(x.tekst), 300), op: x.op, _rij: x.stop === true && !x.gestopt_op && !x.klaar_op ? Number(x.rij) : null,
         gestopt: x.gestopt_op ? x.gestopt_op : undefined, teruggedraaid: tg.teruggedraaid, terug: tg.terug }; });   // wv4723: Terugdraaien
     // wv4697: Stop alleen zolang de klus (rij of een rij eronder via ouder_id) nog open, geblokkeerd of gestart is
     if (l.some(function (x) { return x._rij; })) {
@@ -574,7 +574,7 @@ async function appVjBeslootTerug(req, res, d) {
         '- fout: ' + fout + '\n- nodig: zet zelf de terugdraaiklus voor deze regel (tekst in machinekamer.socev_besloot id ' + id + '); de knop komt na 2 minuten terug in de app.\n');
     } catch (e) { logError('vj-besloot', e); }
     res._app.reden = 'besloot-terug #' + id + ' rij mislukt';
-    return appStuur(res, 200, { ok: true, waarschuwing: 'Doorgegeven aan de machinekamer, maar de klus staat nog niet op de lijst; probeer het over een paar minuten opnieuw als de knop terugkomt.' });
+    return appStuur(res, 200, { ok: true, waarschuwing: 'Doorgegeven, nog niet op de lijst. Komt de knop terug, probeer het dan opnieuw.' });
   }
   res._app.reden = 'besloot-terug #' + id + ' wv' + z.id + (z.bestond ? ' (bestond)' : '') + (fout ? ' vastleggen: ' + fout : '');
   appStuur(res, 200, { ok: true, id: id });
