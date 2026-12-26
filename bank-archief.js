@@ -857,9 +857,10 @@ function reeksVan(l, i) {
   // inschrijving voor een loop), een cluster vanaf 4 posten (Albert Heijn)
   const minN = machtiging ? 2 : i.cluster ? 4 : 3;
   if (ritmeL.length < minN || (i.cluster && ritme !== 'maand')) return null;
-  // wisselend alleen bij een strak ritme. Zonder machtiging de oude veiligheid: bedrag binnen 20% (anders vallen toevallige
-  // herhalingen bij een winkel erin)
-  wisselend = wisselend && regelmatig >= 0.8 * telGaten.length;
+  // wisselend zonder machtiging alleen bij een strak ritme, met de oude veiligheid: bedrag binnen 20% (anders vallen toevallige
+  // herhalingen bij een winkel erin). Met machtiging volstaat het gewone ritme hierboven (wv5179): de waterafrekening van nov 2026 kwam een
+  // maand eerder dan die van 2025, wisselend verviel en de jaarafrekening gold als nieuw kwartaalbedrag (96,29 in plaats van 75,83 per maand)
+  wisselend = wisselend && (machtiging || regelmatig >= 0.8 * telGaten.length);
   if (!machtiging && !wisselend) {
     // zonder machtiging: de hoofdposten binnen 20% van hun mediaan, of grotendeels herhaalde bedragen (prijsstappen: bunq 28,99 →
     // 26,99 → 23,19 bij een naamwissel 'bunq' → 'bunq BV'); losse winkelbedragen herhalen zich niet

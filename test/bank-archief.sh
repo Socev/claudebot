@@ -523,6 +523,11 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
         A.paypalNaam('steampowered', 'www.steampowered.com') === 'Steam' && A.paypalNaam('x', 'Iets Payments') === 'Iets Payments', null);
       rr = R(maandPosten('2025-01', 12, (k) => k < 8 ? 1000 : 1250, 'HR1', { categorie: 'wonen', subcategorie: 'huur' }), '2025-12-31');
       toets('rand: huurstap +25% in wonen is een prijsstap, niet wisselend', rr.length === 1 && rr[0].wijze === 'vast' && rr[0].bedrag === 1250 && rr[0].bedrag_vorig === 1000, rr);
+      // wv5179: waterafrekening een maand eerder dan vorig jaar (gat 61 dagen): blijft wisselend, de afrekening is geen nieuw kwartaalbedrag
+      const wat = [['2025-12-23', 272.52], ['2026-03-23', 192], ['2026-06-23', 192], ['2026-09-23', 192], ['2026-11-23', 288.86]]
+        .map((x, k) => ({ nr: 9000 + k, rek: 'vl', datum: x[0], bedrag: -x[1], tegenpartij: 'Voorbeeld Water', omschrijving: inc('WATER1', 'Voorbeeld Water'), categorie: 'wonen', subcategorie: 'water' }));
+      rr = R(wat, '2026-11-30');
+      toets('wv5179: vroege jaarafrekening water → wisselend, gemiddelde over 12 maanden, niet de afrekening als kwartaalbedrag', rr.length === 1 && rr[0].wijze === 'wisselend' && rr[0].ritme === 'kwartaal' && rr[0].bedrag === 227.48 && rr[0].per_maand === 75.83, rr);
       const vlB = A.vasteLasten(v, { maand: '2026-06', rek: 'pr' });
       toets('vl: andere rekening dan de vaste-lastenrekening: standaard_rekening false (bank.py schrijft dan niet)', vlB.standaard_rekening === false && vlr.standaard_rekening === true, [vlB.standaard_rekening, vlr.standaard_rekening]);
       // wv5179: een tweede niet-bunq-rekening (eigenaar David, zoals sinds 4-11-2026) → zonder rekening= blijft het de gezamenlijke
