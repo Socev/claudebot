@@ -21,6 +21,7 @@ if echo "$B" | grep -nE "logError\([^)]*(d\.|u\.body|body\.code)" ; then echo "R
 grep -qF "['open', 'koppel', 'intrek', 'leeg', 'info', 'aanvraag', 'medisch', 'mededeling', 'vanzelf'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/personeelsscherm/' + r); });" "$SERVER_PLAT" || { echo "ROOD  server.js: routes verlengen de sessie niet"; f=1; }
 grep -qE "^\s+personeelsscherm: typeof personeelsschermInfo === 'function'" "$SERVER_PLAT" || { echo "ROOD  server.js: /health.personeelsscherm ontbreekt"; f=1; }
 grep -qE "^RELEASE_OPTIONEEL=\".* personeelsscherm\.js" uitrol.sh || { echo "ROOD  uitrol.sh: personeelsscherm.js niet in RELEASE_OPTIONEEL"; f=1; }
+grep -qE "^RELEASE_OPTIONEEL=\".* personeelsscherm-beeld\.json" uitrol.sh || { echo "ROOD  uitrol.sh: personeelsscherm-beeld.json niet in RELEASE_OPTIONEEL"; f=1; }   # wv5169
 grep -qE "'personeelsscherm'(, '[a-z-]+')*\]" app-vast.js || { echo "ROOD  app-vast.js: personeelsscherm niet in APP_IDS"; f=1; }
 echo "$B" | grep -qE "^\s+vragenPad: APP_VRAGEN," || { echo "ROOD  server.js: infoschermen lezen de app-antwoorden niet (vragenPad)"; f=1; }   # wv3015
 # wv3020: infoscherm weer aan alleen met verse vingerafdruk (uit niet); aanvraag = één werkvoorraadrij met grondwet-blok en herkomst david

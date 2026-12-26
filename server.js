@@ -7643,7 +7643,7 @@ const ovisNzaFaseWachterDeel = laadDeel('ovis-nza-fase-wachter', { KLOKKEN_DIR, 
 const { nzaWachter } = ovisNzaFaseWachterDeel;
 // ── einde OVIS NZa wachter ──
 // ── personeelsscherm: verhuisd naar server-delen/personeelsscherm.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const personeelsschermDeel = laadDeel('personeelsscherm', { APP_VRAGEN, SERVER_ECHT, VAULT, appSbRpc, appStuur, appTeller, appVersOk, appWeiger, berichtFout, berichtIntern, fs, logError, mkBlokVoor, path, rolPrimair, smalCf, weerSleutel, get SMAL_CF_ACCOUNT() { return SMAL_CF_ACCOUNT; }, get SMAL_CF_BASIS() { return SMAL_CF_BASIS; }, require, podMap: __dirname });
+const personeelsschermDeel = laadDeel('personeelsscherm', { APP_VRAGEN, SERVER_ECHT, VAULT, appSbRpc, appStuur, appTeller, appVersOk, appWeiger, berichtFout, berichtIntern, fs, logError, mkBlokVoor, path, rolPrimair, smalCf, weerSleutel, get SMAL_CF_ACCOUNT() { return SMAL_CF_ACCOUNT; }, get SMAL_CF_BASIS() { return SMAL_CF_BASIS; }, get verlofTeam() { return verlofTeam; }, require, podMap: __dirname });
 const { appPersoneelsscherm, personeelsscherm, personeelsschermInfo } = personeelsschermDeel;
 // ── shopper: verhuisd naar server-delen/shopper.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const shopperDeel = laadDeel('shopper', { FACTUREN_DIR, KLOKKEN_DIR, PORT, SECRET, VAULT, VV, appStaat, appStuur, appTeller, appWeiger, autoGrondwet, facturenMagOpenen, fs, http, logError, openaiHulp, path, get agentsReg() { return agentsReg; }, get bankKind() { return bankKind; }, get pakjes() { return pakjes; }, require, podMap: __dirname });

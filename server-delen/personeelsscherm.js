@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_VRAGEN, SERVER_ECHT, VAULT, appSbRpc, appStuur, appTeller, appVersOk, appWeiger, berichtFout, berichtIntern, fs, logError, mkBlokVoor, path, rolPrimair, smalCf, weerSleutel } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): SMAL_CF_ACCOUNT, SMAL_CF_BASIS
+  // via S.<naam> (verandert of bestaat pas later in server.js): SMAL_CF_ACCOUNT, SMAL_CF_BASIS, verlofTeam
 // ── OVIS Personeelsscherm (wv2991, 13-11-2026; plan vault "01_Ontwikkeling/OVIS Personeelsscherm - plan (Fable 5.2, 13-11-2026)", ontwerp fase 0
 // met Codex-review in mk-scripts/personeelsscherm/ontwerp-fase0.md) ──
 // Een Raspberry Pi aan de tv in de personeelskamer haalt elke 2 minuten een door de pod getekend scherm op van personeel.socev.dev (Worker
@@ -61,6 +61,8 @@ const personeelsscherm = (function () {
         for await (const d of r.body) { n += d.length; if (n > 2 * 1024 * 1024) throw new Error('medisch te groot'); delen.push(Buffer.from(d)); }
         return Buffer.concat(delen).toString('utf8');
       },
+      // wv5169: wie werkt er (wie-werkt.js via verlofTeam, wv5170); de module vraagt dit alleen met de eigen registerrij personeelsscherm-werk en toetst de vorm zelf
+      team: function (datum) { const r = typeof S.verlofTeam === 'function' ? S.verlofTeam(datum, 1) : null; return r && Array.isArray(r.dagen) ? r.dagen[0] || null : null; },
       registerPad: '/opt/data/mk-scripts/toestemmingen.json',
       vragenPad: APP_VRAGEN,   // wv3015: infoschermen alleen met Davids Ja (kaart_hash) in de app-antwoorden; alleen lezen
       d1: async function (batch) {
