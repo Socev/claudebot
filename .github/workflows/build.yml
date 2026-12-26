@@ -1071,6 +1071,11 @@ jobs:
       - name: "zoek-snel (wv1252, Zoek snel achter het OVIS-logo)"
         if: ${{ !cancelled() }}
         run: bash test/zoek-snel.sh
+      - name: "snel-antwoord (wv5214, een simpele vraag in het gesprek meteen beantwoord)"
+        if: ${{ !cancelled() }}
+        run: |
+          node --no-warnings --test test/snel-antwoord.test.js
+          bash test/snel-antwoord.sh
       - name: "brain-tekst (wv3734, pdf en docx op inhoud in Brain › Zoeken; Zoek snel overdag vers)"
         if: ${{ !cancelled() }}
         run: bash test/brain-tekst.sh

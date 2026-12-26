@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BEURTEN, APP_BEURT_LOPEND, APP_DATA, APP_ECHT, APP_IO, APP_KANALEN, APP_RIJ_GETYPT_MAX, APP_TEKST_MAX, APP_UIT, APP_UPLOAD_BESTAND_MAX, APP_UPLOAD_BEURT_MAX, APP_UPLOAD_DEEL, APP_UPLOAD_DELEN_MAX, APP_UPLOAD_DIR, APP_UPLOAD_GROOT_MAX, APP_UPLOAD_MAX_N, APP_UPLOAD_MS, APP_UPLOAD_PER_UUR, APP_UPLOAD_SCHIJF_RESERVE, APP_UPLOAD_TOTAAL_MAX, DEFAULT_WS, appBeurtIds, appGetyptInRij, appInhoudKlopt, appLeesJson, appLopendLees, appMagBeurt, appOntmasker, appRijAan, appSchrijfJson, appSha, appStaat, appStartBeurt, appStartFout, appStuur, appTeller, appWachtInRij, appWeiger, codeIdVanKanaal, crypto, fs, jobs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_SOORTEN, APP_CHATLOG_NIET, APP_JOB_RE, NZA_STUK, NZA_VRAGEN, NZA_VRAGEN_DRAAD_RE, appAntwoordOpRegel, appAntwoordOpZoek, appAntwoordVanSocev, appConceptWeg, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, nzaDoorvraagPrompt, nzaStukIn, pmaChatIn, voorpostBijStart, voorpostStart
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_ANTWOORD_OP_GEVOELIG, APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_SOORTEN, APP_CHATLOG_NIET, APP_JOB_RE, NZA_STUK, NZA_VRAGEN, NZA_VRAGEN_DRAAD_RE, appAntwoordOpRegel, appAntwoordOpZoek, appAntwoordVanSocev, appConceptWeg, appHoofdStart, appOverLabel, appOverRegel, appRijStaart, nzaDoorvraagPrompt, nzaStukIn, pmaChatIn, voorpostBijStart, voorpostStart, SNEL_VERDER, middenAan, middenStart, snelBeurt, snelProbeer
 // ── fase 5b: bestanden (wv99, bouwplan § 4.7) ──
 // Klaarstaand: APP_UPLOAD_DIR/<apparaat>/<sha256(beurt_id) 32>/<n> + <n>.json {naam}. Alleen hetzelfde apparaat kan ze in
 // een beurt gebruiken; na het starten van de beurt (of na een uur, of bij de noodstop) weg.
@@ -529,16 +529,24 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
       const chatId = APP_KANALEN[kanaal];
       inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
       let jidRef = null;
+      // wv5214 (David 26-12-2026, "2 seconden klaar"): weet een vast register het zeker, dan is dat HET antwoord: geen rij, geen beurt, geen voorpost.
+      const verder = /^\s*zoek verder\b/i.test(tekst);   // de knop onder een snel antwoord stuurt "Zoek verder: <vraag>"; ook getypt altijd de gewone weg
+      const snel = !opt && !upload && !draad && typeof S.snelProbeer === 'function' ? await S.snelProbeer(kanaal, tekst, { citaat: !!antwOp, verder: verder }) : null;
+      if (verder && typeof S.SNEL_VERDER === 'string') promptTekst += S.SNEL_VERDER;
       // wv4199 (3C161): voorpost — alleen hoofdkanaal, getypt; start nu, de grondige wacht in bijStart hooguit VOORPOST.WACHT_MS
       // wv4338 (stap 2): ook met bijlage, "Antwoord hierop" en label (wv4235): die gaan als context mee (citaat, label, bestandsnamen)
-      const vpJob = kanaal === 'hoofd' && typeof S.voorpostStart === 'function' ? crypto.randomBytes(8).toString('hex') : null;
-      const vpP = vpJob && typeof S.voorpostStart === 'function' ? S.voorpostStart(vpJob, tekst, { bijlagen: !!upload, antwoordOp: !!antwOp,
+      const jobVooraf = crypto.randomBytes(8).toString('hex');   // wv5214: ook de middenweg (hoofd en machinekamer) kent zijn beurt vooraf
+      const middenKan = !snel && !opt && !upload && !draad && !verder && !antwOp && typeof S.middenStart === 'function';
+      const midden = middenKan ? S.middenStart(kanaal, tekst, jobVooraf, { over: over || '' }) : null;
+      const vpJob = !snel && kanaal === 'hoofd' && typeof S.voorpostStart === 'function' ? jobVooraf : null;
+      const vpP = vpJob && typeof S.voorpostStart === 'function' ? S.voorpostStart(vpJob, tekst, { zonderZoek: typeof S.middenAan === 'function' && S.middenAan(), bijlagen: !!upload, antwoordOp: !!antwOp,
         context: { citaat: antwOp ? String(antwOp.x.antwoord || '').slice(0, 1200) : '', over: over || '', bestanden: namen } }) : null;
-      st = appStartBeurt(a, kanaal, promptTekst, { beurt_id: bid, soort: 'bericht', tekst: tekst, upload: upload, rij: rijAan || undefined, job_id: vpJob || undefined,
+      st = snel ? { job_id: S.snelBeurt(a, kanaal, { beurt_id: bid, tekst: tekst, over: over || undefined, ontvangen: ontvangen }, snel) } : appStartBeurt(a, kanaal, promptTekst, { beurt_id: bid, soort: 'bericht', tekst: tekst, upload: upload, rij: rijAan || undefined, job_id: vpJob || (midden ? jobVooraf : undefined),
         antwoord_op: antwOp ? antwOp.x.job_id : undefined, draad: draad || undefined, over: over || undefined,   // wv3156; wv4235
         antwoord_op_eigen: antwOp ? S.APP_ANTWOORD_SOORTEN[antwOp.x.soort] === true : undefined,   // wv4703: een antwoord van Socev, geen bericht van n8n/agent
         antwoord_op_socev: antwOp ? S.appAntwoordVanSocev(antwOp.x) : undefined,   // wv4950: Socevs eigen bericht (ochtendbericht, heartbeat …)
         // wv628 (§ 4.2 1a/1b): rijregel en tussendoor-regel pas bij de start (wat er dan afrondde of binnenkwam)
+        bijStartVoor: midden ? function () { return midden.wacht(); } : undefined,   // wv5214: eerst hooguit 7 s de middenweg; die rondt de beurt dan zelf af
         bijStart: kanaal === 'machinekamer' ? function () { return S.appRijStaart(jidRef, kanaal, !!antwOp); }
           : codeIdVanKanaal(kanaal) ? function () { return S.appRijStaart(jidRef, kanaal, !!antwOp, true); }   // wv3227
           : chatlogBijStart ? function () { return Promise.all([S.appHoofdStart(jidRef, inRij || bezigBijOntvangst, chatRijen, ontvangen), (vpP && typeof S.voorpostBijStart === 'function' ? S.voorpostBijStart(jidRef, vpP, ontvangen) : '')]).then(function (x) { return (x[0] || '') + (x[1] || ''); }); }   // wv2965 (met Zoek snel, wv1252); wv4199 voorpost
@@ -549,7 +557,8 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
   if (!st.job_id) return appStartFout(res, st);
   ids[bh] = { job: st.job_id, t: Date.now() };
   try { appSchrijfJson(APP_BEURTEN, ids); } catch (e) { logError('app-beurten', e); }
-  res._app.reden = 'beurt ' + kanaal + ' ' + st.job_id + (namen.length ? ' + ' + namen.length + ' bestand(en)' : '') + (inRij ? ' (in de rij)' : '') + (antwOp ? ' (antwoord op ' + antwOp.x.job_id + ')' : '');
+  if (jobs[st.job_id] && jobs[st.job_id].app && jobs[st.job_id].app.snel) inRij = false;   // wv5214: het antwoord is er al, ook als Socev nog met iets anders bezig is
+  res._app.reden = 'beurt ' + kanaal + ' ' + st.job_id + (jobs[st.job_id] && jobs[st.job_id].app && jobs[st.job_id].app.snel ? ' snel' : '') + (namen.length ? ' + ' + namen.length + ' bestand(en)' : '') + (inRij ? ' (in de rij)' : '') + (antwOp ? ' (antwoord op ' + antwOp.x.job_id + ')' : '');
   if (!(opt && opt.conceptHouden)) S.appConceptWeg(a.id, kanaal);   // wv159: verstuurd = geen concept meer (wv4129: niet bij Waarom?, dat komt niet uit het chatvak)
   appStuur(res, 200, { ok: true, job_id: st.job_id, bestanden: namen, in_rij: inRij });
 }

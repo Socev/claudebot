@@ -152,7 +152,7 @@ const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
   const ps = src.indexOf('if (j.app.voorpostParkeer) {'), pj = src.indexOf("return processJob(jobId, prompt + (staart || '')");
   toets('parkeerweg vóór processJob, zonder beurt', ps > 0 && pj > ps && /j\.result = \{ ok: true, output: j\.app\.voorpostParkeer\.tekst/.test(src));
   toets('parkeren alleen niet-gevoelig met eigen knoppen', /appGevoelig\(vp\.tekst \+ '\\n' \+ vp\.knoppen\.join\('\\n'\)\) \|\| !appVraagKnoppen\(pt\)/.test(src));
-  toets('alleen hoofdkanaal', /const vpJob = kanaal === 'hoofd' && typeof voorpostStart === 'function' \?/.test(src));
+  toets('alleen hoofdkanaal', /const vpJob = !snel && kanaal === 'hoofd' && typeof voorpostStart === 'function' \?/.test(src));
   toets('uitslag + app-log + geschiedenis + knop', /voorpostUitslagVeld\(id\)/.test(src) && /voorpostLogVeld\(j, jobId\)/.test(src) && /voorpost: x\.voorpost && x\.voorpost\.tekst/.test(src) && /VOORPOST\.knopRegel\(rij\.voorpost/.test(src));
   toets('uitslag toont nooit een vraag', /if \(!vp \|\| vp\.soort === 'vraag'\) return \{\};/.test(src));
   toets('wv4338: context uit appBeurt (citaat, label, bestanden)', /context: \{ citaat: antwOp \? String\(antwOp\.x\.antwoord \|\| ''\)\.slice\(0, 1200\) : '', over: over \|\| '', bestanden: namen \}/.test(src));

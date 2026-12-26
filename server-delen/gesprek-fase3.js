@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BEURTEN, APP_CM_KOP, APP_DATA, APP_IO, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_LOG_MS, APP_NZA_KOP, APP_OMLIJSTING, APP_UIT, APP_UPLOAD_DIR, APP_VRAGEN, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, MK_TEKST, appAudit, appLeesStreng, appSchrijfJson, appStaat, appStuur, appVraagVan, appWeiger, codeDraadVanKanaal, codeIdVanKanaal, crypto, enqueue, fs, jobs, logError, path, processJob, resolveKeuze, rolPrimair, sessionKey } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPoetsPlan, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPoetsPlan, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld, snelStaart, snelStaartKlaar, lijstDichtStil
 // ── fase 3: gesprek (bouwplan § 4.5, § 4.7, § 4.8) ──
 function appOmlijsting() {
   // wv4708 (systeemreview B2): de vaste omlijsting komt uit de release (mk-tekst.js OMLIJSTING: geen debug-bot, geen "hoort op het
@@ -333,12 +333,12 @@ async function appNaBeurt(jobId) {
       catch (e) { logError('app-vragen', e); }
     }
     j.app.vraag = vraag;
-    if (r.ok !== false && out && !j.app.zelf) S.appChatLog(j.app.kanaal, [{ rol: 'socev', ts: Date.now(), tekst: out }]);   // wv171; wv4598: de zelf-route schreef hem al
+    if (r.ok !== false && out && !j.app.zelf && !j.app.snel) S.appChatLog(j.app.kanaal, [{ rol: 'socev', ts: Date.now(), tekst: out }]);   // wv171; wv4598: de zelf-route schreef hem al
     const goed = await appLogSchrijf(j.app.kanaal, { t: new Date().toISOString(), job_id: jobId, beurt_id: j.app.beurt_id, soort: j.app.soort,
       getypt: new Date(j.created).toISOString(), antwoord_op: j.app.antwoord_op || undefined,   // wv628: typtijd (sorteren) en Antwoord hierop
       apparaat: j.app.apparaat, tekst: j.app.tekst, invoer: (j.app.invoer && j.app.invoer.length) ? j.app.invoer : undefined, antwoord: out, ok: r.ok !== false, fout: r.ok === false ? String(r.error || 'onbekend').slice(0, 200) : undefined,
       vraag_hash: vraag ? vraag.hash : undefined, bestanden: Array.isArray(r.files) ? r.files.map(function (f) { return f && f.name; }).filter(Boolean) : [],
-      open: j.app.open || undefined, draad: j.app.draad || undefined, over: j.app.over || undefined, fasen: j.fasen || undefined, voorpost: typeof S.voorpostLogVeld === 'function' ? S.voorpostLogVeld(j, jobId) : undefined });   // wv4199: eerste reactie (tekst die David zag) + tijden/kosten   // wv1712: alleen het veld; uitgeleverd alleen aan j.app.apparaat (appGeschiedenis); wv3156: draad; wv4180: fasen (alleen tijden)
+      open: j.app.open || undefined, draad: j.app.draad || undefined, over: j.app.over || undefined, fasen: j.fasen || undefined, snel: j.app.snel || undefined, voorpost: typeof S.voorpostLogVeld === 'function' ? S.voorpostLogVeld(j, jobId) : undefined });   // wv4199: eerste reactie (tekst die David zag) + tijden/kosten   // wv1712: alleen het veld; uitgeleverd alleen aan j.app.apparaat (appGeschiedenis); wv3156: draad; wv4180: fasen (alleen tijden)
     j.app.gelogd = goed;
     // wv3156: een antwoord van OVIS NZa wordt (of komt in) een vraagdraad; fail-open, het app-log blijft de bron (lijst() haalt in)
     if (j.app.kanaal === 'ovis-nza' && S.NZA_VRAGEN) {
@@ -444,6 +444,7 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
     const j = jobs[jobId];
     if (!j) { try { fs.rmSync(path.join(APP_IO, jobId), { recursive: true, force: true }); } catch (e) {} if (meta.bijVerval) meta.bijVerval(); if (meta.rij) appRijWeg(jobId); return Promise.resolve(); }   // al opgeruimd: processJob zou niets wissen
     const vervalt = function () {
+      if (j.app.snel) return true;   // wv5214: de middenweg gaf het antwoord al (snel-antwoord.js middenKlaar)
       if (j.app.teruggehaald) return true;   // wv628: Haal terug heeft de beurt al afgesloten en opgeruimd (appRijTerug)
       // wv628: een getypt bericht uit de rij start niet meer als deze kant intussen passief is (wissel naar de reservekant): de
       // vault-sync staat hier dan stil. Niet verwerkt, net als na een herstart. Bewust alleen voor getypte berichten (review #12):
@@ -483,7 +484,7 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
     }
     // wv405: wat pas bij de start mag (knopdruk uit de rij: chat_log + "gestart"); geeft een staart voor de prompt. Een fout
     // hier houdt de beurt niet tegen.
-    const voor = meta.bijStart ? Promise.resolve().then(meta.bijStart).catch(function (e) { logError('app-bij-start', e); return ''; }) : Promise.resolve('');
+    const voor = meta.bijStart ? Promise.resolve().then(meta.bijStartVoor || function () {}).catch(function (e) { logError('app-bij-start', e); }).then(function () { return vervalt() ? '' : meta.bijStart(); }).catch(function (e) { logError('app-bij-start', e); return ''; }) : Promise.resolve('');
     return voor.then(function (staart) {
       if (vervalt()) { if (S.CODE_POD) S.CODE_POD.codePlekLos(jobId); return; }
       // wv4199 (3C161): de voorpost stelde binnen de grens een niet-gevoelige wedervraag → die is het antwoord; de grondige start niet (geen sessie,
@@ -511,9 +512,11 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
       if (j.app.tussendoorTot) { appStaat.tussendoorTot = appStaat.tussendoorTot || {}; if (!(appStaat.tussendoorTot[kanaal] > j.app.tussendoorTot)) appStaat.tussendoorTot[kanaal] = j.app.tussendoorTot; }
       // appNaBeurt NIET teruggeven: een trage schijf mag de volgende beurt (ook uit Telegram) niet ophouden (Fable-review wv56 #3)
       // wv4598: open terugmeldingen van het doorgeefluik (werklijst-Ja zonder beurt) gaan mee; weg pas als deze beurt goed afliep
+      const snelTk = typeof S.snelStaart === 'function' ? S.snelStaart(kanaal, jobId) : '';   // wv5214: korte vragen die de pod intussen zelf beantwoordde
       const terugTk = kanaal === 'hoofd' && typeof S.doorgeefTerugNeem === 'function' ? S.doorgeefTerugNeem(jobId) : '';
-      return processJob(jobId, prompt + (staart || '') + terugTk, '', [], chatId, DEFAULT_WS, keuze, '').then(function () {
+      return processJob(jobId, prompt + (staart || '') + snelTk + terugTk, '', [], chatId, DEFAULT_WS, keuze, '').then(function () {
         if (terugTk) S.doorgeefTerugKlaar(jobId);
+        if (snelTk && typeof S.snelStaartKlaar === 'function') S.snelStaartKlaar(kanaal, jobId);
         if (S.CODE_POD) S.CODE_POD.codePlekLos(jobId);
         if (codeId) S.CODE_POD.codeVaultKopieLater(codeId);   // wv3243: leeskopie in de vault na elke OVIS Code-beurt
         appNaBeurt(jobId).catch(function (e) { logError('app-na-beurt', e); });

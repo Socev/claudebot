@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, APP_ZOEK_ALLE, APP_ZOEK_TERM_MAX, APP_ZOEK_TERM_MIN, OVIS_MOD, PORT, SECRET, SERVER_ECHT, VAULT, appBsnMasker, appEenRegel, appGevoelig, appLeesStreng, appLogSchrijf, appOntmasker, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appTijdKort, appUitvoer, appVouw, appVraagKnoppen, appWeiger, appZoekKanaal, autoGrondwet, facturenOpen, fs, harvesterClaude, http, jobs, logError, pakjes, pakjesOnderwerpen, path, schrijfLog, uitrolWacht, vaultzoek, velden, zoekOverdag, zoekOverdagVraag } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): bankKind, nu
+  // via S.<naam> (verandert of bestaat pas later in server.js): bankKind, nu, snelVoorZoek
 // ── Zoek snel (wv1252, 24/25-10-2026; ontwerp "01_Ontwikkeling/Snelle feitvragen - ontwerp (24-10-2026).md" § 7, Fable vooraf § 7.7) ──
 // David (24-10 23:41): een "Zoek snel"-veld achter het OVIS-logo, Sonnet zonder skills, alleen in de Brain, antwoord kopieerbaar. Logica in
 // zoek-snel.js (zoeken via een geopende map, masker, één Sonnet-aanroep zonder tools, natoets). Hier alleen de koppeling:
@@ -369,7 +369,8 @@ async function voorpostStart(jobId, tekst, o) {
     const c0 = (o && o.context) || {};
     const context = { citaat: c0.citaat ? appSleutelMasker(appOntmasker(String(c0.citaat), 'geciteerd')) : '', over: c0.over ? appSleutelMasker(String(c0.over)) : '',
       bestanden: Array.isArray(c0.bestanden) ? c0.bestanden.map(function (x) { return appSleutelMasker(String(x)); }) : [] };
-    const metZoek = VOORPOST.lijktVraag(tekst) && typeof zoekSnel !== 'undefined' && !!zoekSnel && typeof zoekSnelAan === 'function' && zoekSnelAan();
+    const metZoek = !(o && o.zonderZoek) && VOORPOST.lijktVraag(tekst) &&   // wv5214: de middenweg geeft het feit nu zelf, en alleen als het zeker is
+      typeof zoekSnel !== 'undefined' && !!zoekSnel && typeof zoekSnelAan === 'function' && zoekSnelAan();
     // Socevs vorige antwoord (staart, voor "doe dat maar"): uit het geheugen van de pod, anders zonder. Geen bestandsleesactie op dit pad.
     let vorig = '';
     Object.keys(jobs).forEach(function (id) {
@@ -439,7 +440,8 @@ function voorpostLogVeld(j, id) {
 async function zoekSnelVoer(a, id, vraag, toonDekking, opt) {
   const t0 = Date.now();
   let r;
-  try { r = await zoekSnel.zoek(vraag, {}); }
+  // wv5214: eerst dezelfde vaste registers als het snelle antwoord in het gesprek (alle naamgenoten, Nmbrs vóór Contacten), zodat de twee nooit iets anders zeggen
+  try { r = typeof S.snelVoorZoek === 'function' ? await S.snelVoorZoek(vraag) : null; if (!r) r = await zoekSnel.zoek(vraag, {}); }
   catch (e) { logError('zoek-snel', e); r = null; }
   if (!r) r = { soort: 'fout', vraag: vraag, tekst: '', waarden: [], bronnen: [], gelezen_als: [], melding: 'Zoek snel lukte nu niet.', reden: 'uitzondering', ms: {} };
   const ms = Date.now() - t0;
@@ -601,5 +603,5 @@ async function appZoekSnelOveral(req, res, a, d) {
   }) });
 }
 // ── einde Zoek snel ──
-  return { VOORPOST, appZoekSnel, appZoekSnelGekozen, appZoekSnelOveral, appZoekSnelTreffers, appZoekSnelUitzoeken, voorpostBijStart, voorpostInfo, voorpostLogVeld, voorpostStart, voorpostUitslagVeld, zoekSnel, zoekSnelAan, zoekSnelInfo, zoekSnelLeer, zoekSnelLeerKaart, zoekSnelStaart, zoekSnelUitzoek, zoekSnelVoer, zoekUitAfloop };
+  return { VOORPOST, appZoekSnel, appZoekSnelGekozen, appZoekSnelOveral, appZoekSnelTreffers, appZoekSnelUitzoeken, voorpostBijStart, voorpostInfo, voorpostLogVeld, voorpostStart, voorpostUitslagVeld, zoekSnel, zoekSnelAan, zoekSnelInfo, zoekSnelLeer, zoekSnelLeerKaart, zoekSnelRpc, zoekSnelStaart, zoekSnelTot, zoekSnelUitzoek, zoekSnelVoer, zoekUitAfloop };
 };

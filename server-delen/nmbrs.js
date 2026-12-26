@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { TIBBER_DIR, VAULT, VV, appVersOk, bankPagina, berichtFout, berichtIntern, crypto, facturenOpen, fs, logError, path, potDhD1, potMaandBundel, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, serverPad, serverProefDeel, smalKind, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): POT_MAAND_DIR, POT_MAAND_MOD, nu, verlofBerichten, verlofRonde
+  // via S.<naam> (verandert of bestaat pas later in server.js): POT_MAAND_DIR, POT_MAAND_MOD, nu, snelMensenRonde, verlofBerichten, verlofRonde
 // ── wv2797: Nmbrs (salarisadministratie via Aurore), alleen lezen ────────────────────────────────────────────────────────────────
 // WAAROM. David 8-11-2026: Socev moet altijd bij zijn met personeel, contracten, uren, schaal/trede en loonruns uit Nmbrs, en zelf
 // signaleren als contract en salaris niet kloppen. De SOAP-API stopt 1-3-2027: REST + OAuth (ontwerp: vault 01_Ontwikkeling/
@@ -286,6 +286,9 @@ async function nmbrsRondeDraai(opdracht, bron) {
     if (u.ok === true && opdracht === 'ronde' && typeof S.verlofRonde === 'function') {   // wv5027: verlof van Tolgaarde in het grootboek van Apps › Verlof
       try { const w = await S.verlofRonde('nmbrs-ronde'); u.verlof = { ok: w.ok === true, reden: w.reden }; } catch (e) { logError('verlof-ronde', e); }
       if (typeof S.verlofBerichten === 'function') S.verlofBerichten('nmbrs-ronde').catch((e) => logError('verlof-berichten', e));   // wv5034: modelaanroepen, dus niet op wachten
+    }
+    if (u.ok === true && opdracht === 'ronde' && typeof S.snelMensenRonde === 'function') {   // wv5214: nachtkopie van adres, telefoon en mail voor het snelle antwoord
+      try { const w = await S.snelMensenRonde('nmbrs-ronde'); u.snel = { ok: w.ok === true, reden: w.reden }; } catch (e) { logError('snel-mensen', e); }
     }
     return u;
   } finally { nmbrsRondeBezig = false; }

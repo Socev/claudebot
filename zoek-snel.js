@@ -1511,7 +1511,7 @@ function maak(opt) {
     return { stand: 'ok', treffers: uitLijst, paginas: lijst.length, afgekapt: !!gv.afgekapt || undefined, onleesbaar: !!gv.onleesbaar || undefined, ms: nu() - t0 };
   }
 
-  return { zoek: zoek, groepen: groepen, context: context, grep: grep, laag1: laag1, indexZoek: indexZoek, treffers: treffers, zoekwoorden: zoekwoorden,
+  return { zoek: zoek, groepen: groepen, context: context, context2: context2, grep: grep, laag1: laag1, indexZoek: indexZoek, treffers: treffers, zoekwoorden: zoekwoorden,
     bronAnker: bronAnker, ankerKlopt: ankerKlopt };   // wv3743
 }
 

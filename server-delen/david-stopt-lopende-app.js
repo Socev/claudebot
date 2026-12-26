@@ -93,6 +93,7 @@ function appUitslag(req, res, reg, a, s, d) {
     vraag: vraag ? { hash: vraag.hash, tekst: vraag.tekst, beantwoord: appBeantwoord(id, vraag.hash), gevoelig: appVraagGevoelig(id, vraag.hash), knoppen: appVraagKnoppenVan(id, vraag.hash),   // wv4179
       doorbouw: typeof S.doorbouwVraagVeld === 'function' ? appDoorbouwVraag(id, vraag, out) : undefined } : null,   // wv3810
     bestanden: Array.isArray(r.files) ? r.files.map(function (f) { return f && f.name; }).filter(Boolean) : [],
+    snel: j.app.snel ? true : undefined,   // wv5214
     open: j.app.open && typeof S.appOpenUitslag === 'function' ? S.appOpenUitslag(j, a) : undefined });   // wv1712 (§ 3.6)
 }
 
@@ -364,6 +365,7 @@ async function appGeschiedenis(req, res, reg, a, pad) {
       agenda: agendaKnoppen[x.job_id] && agendaKnoppen[x.job_id].kanaal === kanaal ? S.appAgendaVorm(agendaKnoppen[x.job_id], agNu) : undefined,
       open: x.open && typeof S.appOpenVoor === 'function' ? S.appOpenVoor(x.open, x.apparaat, a, false) : undefined,   // wv1712: alleen het typende apparaat, uit de geschiedenis nooit een wissel
       voorpost: x.voorpost && x.voorpost.tekst && !x.voorpost.geparkeerd ? { soort: x.voorpost.soort, tekst: x.voorpost.tekst, bronnen: x.voorpost.bronnen || undefined } : undefined,   // wv4199
+      snel: x.snel ? true : undefined,   // wv5214: meteen uit de registers beantwoord (de app zet er "Zoek verder" onder)
       archief: kaAan && x.archief === true ? true : undefined };   // wv4698
   });
   // wie de geschiedenis met een afgerond antwoord ophaalt, heeft het gezien (fase 5c, Fable-review wv100 B2)
