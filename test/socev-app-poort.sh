@@ -146,7 +146,7 @@ const FIN_BRON = [[2, 'VIP-export 03. Overzicht gedeclareerde prestaties 2025 (G
 const ZD = { idx_personeel: [[2021, 0.0201], [2022, 0.0442], [2023, 0.0636], [2024, 0.06], [2025, 0.0518], [2027, 0.0396, 'voorlopig']],
   normpraktijk_ptn: [[2017, 2168], [2018, 2095], [2024, 2095], [2025, null]], nza_pohggz_uitgaven: [[2020, 204600000], [2021, 217100000], [2024, 331200000]] };
 // wv172: Whisper (Cloudflare Workers AI) en de Gemini-stem nagebootst
-const spraakStaat = { stt: [], sttStatus: 200, sttTekst: 'Zet het werkoverleg op Tolgaarde om tien uur', tts: [], ttsStatus: [], ttsKaal: false };
+const spraakStaat = { stt: [], sttStatus: 200, sttTekst: 'Zet het werkoverleg op Tolgaarde om tien uur', tts: [], ttsStatus: [], ttsKaal: false, stroom: [], stroomStuk: false };
 function wavMaak(sec, rate) {
   rate = rate || 16000; const n = Math.round(sec * rate), h = Buffer.alloc(44), d = Buffer.alloc(n * 2);
   for (let i = 0; i < n; i++) d.writeInt16LE(Math.round(3000 * Math.sin(i / 5)), i * 2);
@@ -178,6 +178,12 @@ async function nepFetch(url, opt) {
     spraakStaat.stt.push({ auth: opt.headers.Authorization, b: JSON.parse(opt.body) });
     if (spraakStaat.sttStatus !== 200) return antw(spraakStaat.sttStatus, { success: false, errors: [{ message: 'nep' }] });
     return antw(200, { success: true, result: { text: ' ' + spraakStaat.sttTekst + ' ' } });
+  }
+  if (/gemini-3\.8-flash-lite-tts:streamGenerateContent/.test(url)) {   // wv5221: de snelle ingang, alleen voor deel 1 van Voorlezen
+    const t = JSON.parse(opt.body).contents[0].parts[0].text; spraakStaat.stroom.push(t);
+    if (spraakStaat.stroomStuk) return antw(500, {});
+    const w = wavMaak(Math.max(0.5, t.length / 15), 24000).subarray(44);
+    return Object.assign(antw(200, {}), { body: (async function* () { yield Buffer.from('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16; rate=24000', data: w.toString('base64') } }] }, finishReason: 'STOP' }] }) + '\n\n'); })() });
   }
   if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {   // wv172
     spraakStaat.tts.push({ key: opt.headers['x-goog-api-key'], b: JSON.parse(opt.body) });
@@ -504,8 +510,10 @@ function processJob(jobId, prompt, sess, files, chatId, ws, keuze) {
 const rolStub = { eerste: 1, primair: true };
 // wv231: als functie, zodat de herstarttoets het blok in een tweede, verse context kan laden (zelfde opslag)
 const POT_VZ_T = path.join(W, 'pot-verzend'); fs.mkdirSync(POT_VZ_T, { recursive: true });
-const ctxGlobals = (o) => Object.assign({ require, fs, path, crypto, Buffer, console, URL, setInterval, setTimeout, clearTimeout, AbortSignal, Promise, JSON, Date, URLSearchParams,
-  process: { env: { APP_DATA_DIR: DATA, APP_UIT_BESTAND: UIT, TELEGRAM_DEBUG_BOT_TOKEN: 'nep', APP_POORT_SECRET: POORT, APP_LOG_DIR: LOGDIR,
+const STEMUIT = path.join(W, 'tel-snelstem-uit'), APPSPRAAKUIT = path.join(W, 'app-snelspraak-uit');   // wv5221: eerst uit (§ 20 toetst de oude weg), § 20s zet ze aan
+fs.writeFileSync(STEMUIT, ''); fs.writeFileSync(APPSPRAAKUIT, '');
+const ctxGlobals = (o) => Object.assign({ TextDecoder, openaiHulp: null, require, fs, path, crypto, Buffer, console, URL, setInterval, setTimeout, clearTimeout, AbortSignal, Promise, JSON, Date, URLSearchParams,
+  process: { env: { TEL_SNELSTEM_UIT: STEMUIT, APP_SNELSPRAAK_UIT: APPSPRAAKUIT, NMBRS_DIR: path.join(W, 'nmbrs-leeg'), APP_DATA_DIR: DATA, APP_UIT_BESTAND: UIT, TELEGRAM_DEBUG_BOT_TOKEN: 'nep', APP_POORT_SECRET: POORT, APP_LOG_DIR: LOGDIR,
     APP_BUS_PAD: BUS, APP_STILSTAND_PY: path.join(W, 'stil-nep.py'), APP_WERKWIJZE_PAD: path.join(W, 'werkwijze-nep.md'), SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE: 'nep-sleutel', N8N_WEBHOOK_VERBETERLOG: 'nep-vbl', APP_BESTANDEN_DIR: BEWAAR, APP_UPLOAD_DIR: path.join(W, 'upload'), IO_DIR: path.join(W, 'io'),
     N8N_MCP_URL: N8N + '/mcp-server/http', N8N_API_KEY: 'nep-n8n', APP_WACHTER_URL: 'https://wachter.toets/stand',
     APP_BINDING_BESTAND: path.join(W, 'app-binding.json'),   // wv316
@@ -5455,12 +5463,44 @@ async function bewijs(o) {
       r = await vraag('POST', '/app/voorlees', { tekst: 'Kort antwoord.' }, { pot: P.jar });
       toets('20 dagplafond voorlezen (300 delen) -> 429 (Fable K7: sleutel van het kastje)', r.status === 429 && /per dag/.test(r.j.fout), JSON.stringify(r.j));
       H.appStaat.tellers.voorleesdag = [];
+      // ── 20s. wv5221: inspreken langs gpt-transcribe (Whisper = terugval), en deel 1 van Voorlezen langs de snelle ingang ──
+      {
+        fs.unlinkSync(STEMUIT); fs.unlinkSync(APPSPRAAKUIT);
+        const hulp = []; let uitslag = { ok: true, tekst: 'Bel Lineke over het rooster' };
+        ctx.openaiHulp = { transcribeer: async (u) => { hulp.push(u); if (uitslag instanceof Error) throw uitslag; return uitslag; }, warm: async () => { throw new Error('kluis weg'); } };
+        const sqlVoor = ctx.eindjesSql; ctx.eindjesSql = async () => [{ v: 'Lieneke' }, { v: 'Sanne' }];
+        let nW = spraakStaat.stt.length;
+        r = await upl('/app/spraak', w2, null, { pot: P.jar });
+        toets('20s inspreken: tekst van de snelle uitschrijver, naam op de pod rechtgezet, Whisper niet aangeroepen', r.status === 200 && r.j.tekst === 'Bel Lieneke over het rooster' && r.j.seconden === 2 && spraakStaat.stt.length === nW, JSON.stringify(r.j));
+        toets('20s de uitschrijver krijgt precies de opname (WAV) en de namenlijst, zonder namen uit contacten', hulp.length === 1 && hulp[0].afnemer === 'app-spraak' && hulp[0].mime === 'audio/wav' && hulp[0].seconden === 2 && Buffer.compare(Buffer.from(hulp[0].audio), w2) === 0 && /^Socev, /.test(hulp[0].namen) && !/Lieneke|Sanne/.test(hulp[0].namen), JSON.stringify(Object.assign({}, hulp[0], { audio: undefined })));
+        uitslag = { ok: true, tekst: 'Ondertiteling door de Amara.org gemeenschap' };
+        r = await upl('/app/spraak', w2, null, { pot: P.jar });
+        toets('20s spookzin -> lege tekst, geen terugval', r.status === 200 && r.j.tekst === '' && spraakStaat.stt.length === nW, JSON.stringify(r.j));
+        for (const [naam, u] of [['weigert (grens)', { ok: false, status: 'grens' }], ['gooit', new Error('weg')]]) {
+          uitslag = u; nW = spraakStaat.stt.length;
+          r = await upl('/app/spraak', w2, null, { pot: P.jar });
+          toets('20s snelle uitschrijver ' + naam + ' -> Whisper neemt het over', r.status === 200 && r.j.tekst === spraakStaat.sttTekst && spraakStaat.stt.length === nW + 1, JSON.stringify(r.j));
+        }
+        uitslag = { ok: true, tekst: 'snel' }; fs.writeFileSync(APPSPRAAKUIT, ''); const nH = hulp.length;
+        r = await upl('/app/spraak', w2, null, { pot: P.jar });
+        toets('20s schakelaar uit -> alleen Whisper', r.status === 200 && r.j.tekst === spraakStaat.sttTekst && hulp.length === nH, JSON.stringify(r.j));
+        ctx.openaiHulp = null; ctx.eindjesSql = sqlVoor;
+        let nT = spraakStaat.tts.length;
+        r = await vraag('POST', '/app/voorlees', { tekst: ANTW }, { pot: P.jar });
+        toets('20s voorlezen deel 1: snelle ingang, WAV terug', r.status === 200 && r.j.deel === 1 && r.j.delen >= 3 && spraakStaat.stroom.length === 1 && spraakStaat.stroom[0].length <= 280 && spraakStaat.tts.length === nT && Buffer.from(r.j.audio, 'base64').toString('ascii', 0, 4) === 'RIFF', r.status + ' ' + spraakStaat.stroom.length);
+        r = await vraag('POST', '/app/voorlees', { tekst: ANTW, deel: 2 }, { pot: P.jar });
+        toets('20s voorlezen deel 2: gewone ingang', r.status === 200 && spraakStaat.stroom.length === 1 && spraakStaat.tts.length === nT + 1, r.status + ' ' + spraakStaat.stroom.length);
+        spraakStaat.stroomStuk = true; nT = spraakStaat.tts.length;
+        r = await vraag('POST', '/app/voorlees', { tekst: ANTW }, { pot: P.jar });
+        toets('20s snelle ingang stuk -> deel 1 langs de gewone ingang', r.status === 200 && spraakStaat.stroom.length === 2 && spraakStaat.tts.length === nT + 1, r.status);
+        spraakStaat.stroomStuk = false; fs.writeFileSync(STEMUIT, '');
+      }
       // niets op schijf behalve de logs; geen tekst in het auditlog
       const bestandenNa = (function lijst(d) { let l = []; for (const n of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, n.name); if (n.isDirectory()) l = l.concat(lijst(f)); else l.push(f); } return l; })(W);
       const nieuw = bestandenNa.filter((f) => !bestandenVoor.includes(f));
       toets('20 geen nieuw bestand op schijf (audio nooit bewaard)', nieuw.length === 0, nieuw.join(', '));
       const audit20 = fs.readFileSync(path.join(DATA, 'audit.jsonl'), 'utf8');
-      toets('20 auditlog: seconden en delen, nooit de tekst', /spraak 2 s -> 44 tekens/.test(audit20) && /voorlees deel 1\/\d+ \(\d+ tekens\)/.test(audit20) && !/werkoverleg|jaarrekening|Zo-kef/.test(audit20), audit20.slice(-300));
+      toets('20 auditlog: seconden en delen, nooit de tekst', /spraak 2 s -> 44 tekens/.test(audit20) && /voorlees deel 1\/\d+ \(\d+ tekens\)/.test(audit20) && !/werkoverleg|jaarrekening|Zo-kef|Lieneke/.test(audit20), audit20.slice(-300));
     }
 
     // ── 20f. wv771: App Financiën (bouwplan idee 16 § 11): sessie verplicht, vaste plek leeg, alleen vaste velden, 60 s geheugen ──

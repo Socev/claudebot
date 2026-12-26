@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_NAAM_UITSPRAAK, APP_SPRAAK_MAX_BYTES, APP_SPRAAK_MAX_S, APP_SPRAAK_PER_UUR, APP_TTS_STIJL, APP_VOORLEES_DEEL, APP_VOORLEES_EERSTE, APP_VOORLEES_PER_DAG, APP_VOORLEES_PER_UUR, APP_VOORLEES_TEKST_MAX, VAULT, VV, appInhoudKlopt, appSbRpc, appStaat, appStuur, appTeller, appVraagLeeg, appWavSeconden, appWeiger, appWhisper, crypto, facturenMagOpenen, fs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_LUISTER_DAGEN, FACTUREN_DIR, HERINNERINGEN_MOD, appLuisterLees, herinneringen, herinneringenVerhaal, telSnelstemAan, telStemStroom, telStemTerugval
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_LUISTER_DAGEN, FACTUREN_DIR, HERINNERINGEN_MOD, appLuisterLees, appUitschrijf, appUitschrijfWarm, herinneringen, herinneringenVerhaal, telSnelstemAan, telStemStroom, telStemTerugval
 // ── MemoryLane R1 (wv1969, 30-10-2026): herinneringen inspreken. Ontwerp vault "01_Ontwikkeling/Second Brain 2.0 - fase R rambles en
 // herinneringen (ontwerp 29-10-2026).md" § 3.1. De app stuurt elk stuk van 60 s als ruwe WAV (zelfde vorm als /app/spraak, getekende
 // inhoudshash X-App-Inhoud), daarna 'klaar' met het manifest (JSON). Logica, grenzen en waarom in herinneringen.js; hier alleen de poort:
@@ -103,6 +103,7 @@ function appSpraak(req, res, a) {
   if (!Number.isInteger(lengte) || lengte <= 44) return weg(400, 'geen opname', 'spraak lengte');
   if (lengte > APP_SPRAAK_MAX_BYTES) return weg(413, 'opname te lang (hooguit ' + APP_SPRAAK_MAX_S / 60 + ' minuten)', 'spraak te lang');
   if (!appTeller('spraak', APP_SPRAAK_PER_UUR, 3600000)) return weg(429, 'te vaak ingesproken dit uur (max ' + APP_SPRAAK_PER_UUR + ')', 'grens spraak');
+  if (typeof S.appUitschrijfWarm === 'function') S.appUitschrijfWarm();   // wv5221
   let stukken = [], n = 0, af = false;
   const mis = function (st, f, r) { if (af) return; af = true; stukken = []; req.resume(); appWeiger(res, st, f, r); };
   req.on('aborted', function () { mis(400, 'opname afgebroken', 'spraak afgebroken'); });
@@ -122,9 +123,14 @@ function appSpraak(req, res, a) {
     const s = n === lengte ? appWavSeconden(wav) : null;
     if (s === null) return appWeiger(res, 400, 'geen geldige opname', 'spraak wav');
     if (s < 0.3) return appWeiger(res, 400, 'opname te kort', 'spraak te kort');
-    appSpraakHint().then(function (h) { const M = spraakNamenMod(); return appWhisper(wav, h.tekst, M ? M.MAX_TEKENS : 0).then(function (tekst) { return { tekst: h.tekst && M && M.nagepraat(tekst, 'Socev, ' + h.tekst) ? '' : tekst, namen: h.tekst ? h.tekst.split(', ').length : 0 }; }); }).then(function (u) {
+    // wv5221: eerst gpt-transcribe (appUitschrijf in tel-snelstem.js); null = niet gelukt of uitgezet, dan Whisper zoals altijd
+    appSpraakHint().then(async function (h) {
+      const M = spraakNamenMod(), snel = typeof S.appUitschrijf === 'function' ? await S.appUitschrijf(wav, { s: s, hint: h.tekst }) : null;
+      const tekst = snel !== null ? snel : await appWhisper(wav, h.tekst, M ? M.MAX_TEKENS : 0);
+      return { tekst: h.tekst && M && M.nagepraat(tekst, 'Socev, ' + h.tekst) ? '' : tekst, namen: h.tekst ? h.tekst.split(', ').length : 0, weg: snel !== null ? 'snel' : 'whisper' };
+    }).then(function (u) {
       const tekst = u.tekst;
-      res._app.reden = 'spraak ' + Math.round(s) + ' s -> ' + tekst.length + ' tekens, namenlijst ' + u.namen;
+      res._app.reden = 'spraak ' + Math.round(s) + ' s -> ' + tekst.length + ' tekens, namenlijst ' + u.namen + ', ' + u.weg;
       appStuur(res, 200, { ok: true, tekst: tekst, seconden: Math.round(s) });
     }, function (e) {
       logError('app-spraak', e);
@@ -190,7 +196,7 @@ function appVoorleesDelen(s) {
 // samen binnen 55 s (de Function wacht 90 s; ruimte voor slot-check en tunnel, Fable K2).
 // meet (optioneel, wv339): telt per geslaagde aanroep tekens, tokens (usage van de Interactions-API) en seconden geluid.
 // wv5215 (26-12-2026): o.vlug = eerst langs de snelle ingang (telStemStroom: zelfde stem, ± 1 s in plaats van ± 4 s
-// per zin). Lukt dat niet, dan gewoon de ingang hieronder. De auto gebruikt dit; schakelaar /opt/data/tel-snelstem-uit.
+// per zin). Lukt dat niet, dan gewoon de ingang hieronder. De auto gebruikt dit, en Voorlezen voor deel 1 (wv5221); schakelaar /opt/data/tel-snelstem-uit.
 async function appGeminiStem(tekst, meet, o) {
   if (o && o.vlug && typeof S.telStemStroom === 'function' && S.telSnelstemAan()) {
     try { return await S.telStemStroom(tekst, meet); } catch (e) { S.telStemTerugval(); logError('tel-stem-stroom', e); }
@@ -259,7 +265,9 @@ async function appVoorlees(req, res, a, d) {
   if (!appTeller('voorlees', APP_VOORLEES_PER_UUR, 3600000)) return appWeiger(res, 429, 'te veel voorgelezen dit uur', 'grens voorlees');
   if (!appTeller('voorleesdag', APP_VOORLEES_PER_DAG, 86400000)) return appWeiger(res, 429, 'genoeg voorgelezen voor vandaag (max ' + APP_VOORLEES_PER_DAG + ' delen per dag)', 'grens voorlees dag');
   let wav;
-  try { wav = await appGeminiStem(delen[deel - 1]); } catch (e) {
+  // wv5221: het eerste (korte) deel langs de snelle ingang: geluid na 2,4 s in plaats van 5,8 s, in een blinde vergelijking even goed (8 tegen 7, 1 gelijk).
+  // De lange delen erna niet: daar won de gewone ingang 8 van de 10 keer, en ze worden toch al opgehaald terwijl het vorige deel speelt.
+  try { wav = await appGeminiStem(delen[deel - 1], undefined, { vlug: deel === 1 }); } catch (e) {
     logError('app-voorlees', e);
     return appWeiger(res, 503, 'inspreken lukte niet (' + (e && e.name === 'TimeoutError' ? 'duurde te lang' : String(e && e.message || e).slice(0, 60)) + ')', 'voorlees: ' + String(e && e.message || e).slice(0, 60));
   }

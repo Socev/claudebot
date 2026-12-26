@@ -17,6 +17,7 @@ module.exports = function maak(S) {
 // wv5206 blijft gelden: een ouder antwoord komt nooit vóór het nieuwe; de tussenzin hoort bij één vraag.
 // UIT zonder herstart: bestand /opt/data/tel-snelstem-uit (dan alles zoals vóór wv5215). /health.app.tel.snelstem: tellingen en tijden, geen inhoud.
 const TSS_UIT = process.env.TEL_SNELSTEM_UIT || '/opt/data/tel-snelstem-uit';
+const ASS_UIT = process.env.APP_SNELSPRAAK_UIT || '/opt/data/app-snelspraak-uit';
 const TSS_DIR = process.env.TEL_STEM_DIR || '/opt/data/tel-stem';   // alleen de vaste openers (0600); nooit iets van David. Uitgezocht op 26-12: per opener de opname die het meest op de gewone stem lijkt (korte zinnetjes wisselen per keer)
 const TSS_STEM = 'nl-nl-assistant-6', TSS_STEM_MODEL = process.env.TEL_STEM_MODEL || 'gemini-3.8-flash-lite-tts';
 const TSS_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -29,14 +30,14 @@ const TUSSEN_LIJST_MS = 10 * 60 * 1000;   // speelt hij net het dagbericht of Te
 const TSS_STT_MS = 5000;
 let TSM = null;
 try { TSM = require('./tel-stem.js'); } catch (e) { logError('tel-stem', e); }
-const tssTel = { n: 0, tussen: 0, lang: 0, zin: {}, stil: 0, stt: { snel: 0, terugval: 0, ms: [] }, eerste_ms: [], antwoord_ms: [], stem: { stroom: 0, terugval: 0, ms: [] }, voorstem: 0 };
+const tssTel = { n: 0, tussen: 0, lang: 0, zin: {}, stil: 0, stt: { snel: 0, terugval: 0, ms: [] }, app: { snel: 0, terugval: 0, ms: [] }, eerste_ms: [], antwoord_ms: [], stem: { stroom: 0, terugval: 0, ms: [] }, voorstem: 0 };
 const openersLaatst = [], tussenStaat = {}, voorgesproken = {}, volgers = {};
 function tssDuw(l, ms) { l.push(Math.round(ms)); if (l.length > 100) l.shift(); }
 function telSnelstemAan() { try { return !!TSM && !fs.existsSync(TSS_UIT); } catch (e) { return false; } }
 function tssVoor(t) { return telSnelstemAan() && telSoort(t) === 'onderweg'; }
 
 // ── uitschrijven ──
-const naamCache = { t: 0, personeel: [], ix: null };   // ix: voornamen uit personeel en contacten, alleen op de pod
+const naamCache = { t: 0, personeel: [], ix: null, p: null };   // ix: voornamen uit personeel en contacten, alleen op de pod
 function personeelNamen() {
   try {
     const l = JSON.parse(fs.readFileSync(path.join(process.env.NMBRS_DIR || '/opt/data/nmbrs', 'mensen.json'), 'utf8')).mensen, dag = new Date().toISOString().slice(0, 10), uit = [];
@@ -47,7 +48,7 @@ function personeelNamen() {
 function namenVers() {   // loopt achter de vraag om; een koude lijst houdt niets op
   if (Date.now() - naamCache.t < 30 * 60000) return;
   naamCache.t = Date.now(); naamCache.personeel = personeelNamen();
-  Promise.resolve(typeof S.eindjesSql === 'function' ? S.eindjesSql("select distinct split_part(weergavenaam, ' ', 1) as v from secondbrain.contacten where weergavenaam is not null") : [])
+  naamCache.p = Promise.resolve(typeof S.eindjesSql === 'function' ? S.eindjesSql("select distinct split_part(weergavenaam, ' ', 1) as v from secondbrain.contacten where weergavenaam is not null") : [])
     .then(function (r) { naamCache.ix = TSM.naamIndex(naamCache.personeel.map(function (x) { return x.naam; }).concat((Array.isArray(r) ? r : []).map(function (x) { return x.v; }))); }).catch(function (e) { logError('tel-namen', e); });
 }
 const tssVlak = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
@@ -66,22 +67,46 @@ async function namenHint() {
   try { if (typeof S.appSpraakHint === 'function') h = (await Promise.race([S.appSpraakHint(), new Promise(function (r) { setTimeout(function () { r({ tekst: '' }); }, 150); })])).tekst || ''; } catch (e) { h = ''; }
   return ['Socev', h].filter(Boolean).join(', ').slice(0, 900);   // geen namen van collega's mee (zelfde regel als spraak-namen.js)
 }
+// Eén opname langs gpt-transcribe → de tekst ('' = niets verstaan), of null als het niet lukte (de aanroeper valt dan terug op Whisper). De auto en, sinds
+// wv5221, inspreken in de app (appSpraak). Namen van collega's gaan niet mee naar buiten: die zet namenRecht op de pod recht.
+async function snelUit(buf, o) {
+  if (!TSM || !S.openaiHulp || typeof S.openaiHulp.transcribeer !== 'function') return null;
+  const r = await S.openaiHulp.transcribeer({ afnemer: o.afnemer, audio: buf, mime: o.soort === 'wav' ? 'audio/wav' : 'audio/mp4', naam: o.soort === 'wav' ? 'vraag.wav' : 'vraag.m4a', seconden: o.s, namen: o.namen, ms: Math.round(TSS_STT_MS + 100 * (o.s || 0)) });
+  if (!r || !r.ok) return null;
+  if (!naamCache.ix && naamCache.p) await Promise.race([naamCache.p, new Promise(function (k) { setTimeout(k, 400); })]);   // koud: heel even op de namen wachten
+  const t = r.tekst, kern = tssVlak(t).replace(/[^a-z0-9]+/g, '');
+  return TSM.spook(t) || (kern.length > 12 && tssVlak(o.namen).replace(/[^a-z0-9]+/g, '').indexOf(kern) >= 0) ? '' : TSM.namenRecht(t, naamCache.ix);   // nagepraat namenlijstje = niets verstaan
+}
 // → { tekst, weg: 'snel'|'whisper' }; gooit alleen als ook de terugval faalt (zoals appWhisper).
 async function telUitschrijf(buf, o) {
   const t0 = Date.now();
   if (o && o.t && tssVoor(o.t) && S.openaiHulp && typeof S.openaiHulp.transcribeer === 'function') {
     try {
-      const namen = await namenHint();
-      const r = await S.openaiHulp.transcribeer({ afnemer: 'auto-spraak', audio: buf, mime: o.soort === 'wav' ? 'audio/wav' : 'audio/mp4', naam: o.soort === 'wav' ? 'vraag.wav' : 'vraag.m4a', seconden: o.s, namen: namen, ms: Math.round(TSS_STT_MS + 100 * (o.s || 0)) });
-      if (r && r.ok) {
-        const t = r.tekst, kern = tssVlak(t).replace(/[^a-z0-9]+/g, '');
-        tssTel.stt.snel++; tssDuw(tssTel.stt.ms, Date.now() - t0);
-        return { tekst: TSM.spook(t) || (kern.length > 12 && tssVlak(namen).replace(/[^a-z0-9]+/g, '').indexOf(kern) >= 0) ? '' : TSM.namenRecht(t, naamCache.ix), weg: 'snel' };   // nagepraat namenlijstje = niets verstaan
-      }
+      const t = await snelUit(buf, { afnemer: 'auto-spraak', soort: o.soort, s: o.s, namen: await namenHint() });
+      if (t !== null) { tssTel.stt.snel++; tssDuw(tssTel.stt.ms, Date.now() - t0); return { tekst: t, weg: 'snel' }; }
     } catch (e) { logError('tel-uitschrijf', e); }
     tssTel.stt.terugval++;
   }
   return { tekst: await appWhisper(buf), weg: 'whisper' };
+}
+// wv5221: inspreken in de app (WAV 16 kHz). hint = de namenlijst van het gesprek (appSpraakHint). null = niet gelukt of uitgezet: dan Whisper.
+// UIT zonder herstart: bestand /opt/data/app-snelspraak-uit. /health.app.tel.snelstem.app: tellingen en tijden, geen inhoud.
+function appUitschrijfWarm() {   // zodra de opname binnenkomt: de namen en de sleutel klaar (in de app komt een opname bijna altijd koud)
+  try {
+    if (!TSM || fs.existsSync(ASS_UIT)) return;
+    namenVers();
+    if (S.openaiHulp && typeof S.openaiHulp.warm === 'function') S.openaiHulp.warm().catch(function () {});
+  } catch (e) { logError('app-uitschrijf-warm', e); }   // voorbereiden mag een opname nooit tegenhouden
+}
+async function appUitschrijf(wav, o) {
+  const t0 = Date.now();
+  try {
+    if (fs.existsSync(ASS_UIT)) return null;
+    const t = await snelUit(wav, { afnemer: 'app-spraak', soort: 'wav', s: o.s, namen: ['Socev', o.hint].filter(Boolean).join(', ').slice(0, 900) });
+    if (t !== null) { tssTel.app.snel++; tssDuw(tssTel.app.ms, Date.now() - t0); return t; }
+  } catch (e) { logError('app-uitschrijf', e); }
+  tssTel.app.terugval++;
+  return null;
 }
 
 // ── de stem langs de snelle ingang (generateContent als stroom); gooit bij een fout, appGeminiStem valt dan terug op de oude ingang ──
@@ -282,8 +307,8 @@ function telSnelstemInfo() {
   const med = function (l, q) { const s = l.slice().sort(function (a, b) { return a - b; }); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : null; };
   const m = function (l) { return { n: l.length, helft: med(l, 0.5), een_op_tien: med(l, 0.9) }; };
   return { aan: telSnelstemAan(), vragen: tssTel.n, tussenzin: tssTel.tussen, na_20s: tssTel.lang, zin: tssTel.zin, stil_deel: tssTel.stil, eerste_geluid_ms: m(tssTel.eerste_ms), antwoord_ms: m(tssTel.antwoord_ms),
-    uitschrijven: { snel: tssTel.stt.snel, terugval: tssTel.stt.terugval, ms: m(tssTel.stt.ms) }, stem: { stroom: tssTel.stem.stroom, terugval: tssTel.stem.terugval, ms: m(tssTel.stem.ms) }, alvast: tssTel.voorstem, namen: naamCache.personeel.length };
+    uitschrijven: { snel: tssTel.stt.snel, terugval: tssTel.stt.terugval, ms: m(tssTel.stt.ms) }, app: { aan: !fs.existsSync(ASS_UIT), snel: tssTel.app.snel, terugval: tssTel.app.terugval, ms: m(tssTel.app.ms) }, stem: { stroom: tssTel.stem.stroom, terugval: tssTel.stem.terugval, ms: m(tssTel.stem.ms) }, alvast: tssTel.voorstem, namen: naamCache.personeel.length };
 }
   const telAutoKort = TSM ? TSM.AUTO_KORT : '';
-  return { telAutoKort, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
+  return { appUitschrijf, appUitschrijfWarm, telAutoKort, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
 };
