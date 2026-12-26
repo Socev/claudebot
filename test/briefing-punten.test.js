@@ -119,7 +119,7 @@ test('server.js: route, glijdroute, punten bij het laden, correctierij met terug
   assert.match(s, /route === 'POST \/app\/briefing\/punt'\) return appBriefingPuntRoute\(req, res, a, d\)/);
   assert.match(s, /APP_GLIJD_ROUTES\.add\('POST \/app\/briefing\/punt'\)/);
   assert.match(s, /b\.p = appBriefingPuntenVan\(b\.tekst, b\.dag\)/);
-  assert.match(s, /const \{ stem, tekst, p, \.\.\.kaal \} = b;/);
+  assert.match(s, /const \{ stem, tekst, p, laatst, \.\.\.kaal \} = b;/);
   assert.match(s, /ochtendBufferZet\('briefing_correctie', BP\.volgendeDag\(dag\)/);   // wv3881: de ene bufferschrijver
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'app-nieuws.js'), 'utf8'), /rij na het schrijven niet teruggelezen/);
   assert.match(s, /appBriefingPuntKeten = deze\.catch/);

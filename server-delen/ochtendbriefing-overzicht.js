@@ -102,6 +102,7 @@ async function appBriefingLaad() {
     b = appBriefingVorm(x);
     b.tekst = delen.length === 1 ? S.appMoetBericht(appBriefingTekst(x)) : S.appMoetBericht(delen.map(function (d) { return appBriefingTekst(d).trim(); }).join('\n\n'));   // wv4696: volle tekst
     if (delen.length > 1) b.delen = delen.length;
+    b.laatst = delen[delen.length - 1].t;   // wv5222: een vinkje van vóór de aanvulling telt niet voor de aanvulling
     b.p = S.appBriefingPuntenVan(b.tekst, b.dag);
   }
   // wv594: de gesproken briefing (stille 🔊-regel, bron briefing) van dezelfde dag, jongste eerst; het bestand zoekt de route per verzoek op
@@ -146,8 +147,16 @@ async function appBriefingRoute(req, res, a) {
 // wv594: tekst (de hele briefing, voor Lees in Voor jou) en audio ({job_id, n, naam} van de gesproken briefing), op elk apparaat (wv1901/wv3446).
 function appBriefingVoor(b) {
   if (!b) return null;
-  const { stem, tekst, p, ...kaal } = b;
-  return Object.assign({}, kaal, { tekst: tekst || null, audio: appBriefingAudio(stem) }, S.appBriefingPuntenVoor(b));
+  const { stem, tekst, p, laatst, ...kaal } = b;
+  return Object.assign({}, kaal, { tekst: tekst || null, audio: appBriefingAudio(stem), gezien: appBriefingGezien(b) }, S.appBriefingPuntenVoor(b));
+}
+// wv5222 (David 26-12-2026: de briefing "niet afvinken zoals de rest"): het vakje van de briefing gaat langs POST /app/te-lezen (te-lezen.json gezien, sleutel =
+// het job_id), zoals elk stuk in Lezen; hier leest de app het terug. null = niet afgevinkt of niet te lezen (dan staat hij er gewoon).
+function appBriefingGezien(b) {
+  try {
+    const g = S.appTeLezenStaat().gezien[b.job_id];
+    return g && Date.parse(g) >= Date.parse(b.laatst || b.t) ? g : null;
+  } catch (e) { logError('briefing-gezien', e); return null; }
 }
 function appBriefingAudio(stem) {
   for (const job of stem || []) {
