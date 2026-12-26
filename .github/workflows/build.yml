@@ -590,6 +590,9 @@ jobs:
         run: |
           node tools/klokken.js --toets
           node --test test/klokken.test.js
+      - name: "tel-stem (wv5215, in de auto meteen een stem)"
+        if: ${{ !cancelled() }}
+        run: node test/tel-stem.test.js
       # Voor jou in de auto naar huis (wv4739, systeemreview K2): het gesproken woord, het aanbod, het 17:15-seintje (puur; de routes in tel-poort.sh § 8k2).
       # wv4793: + het dagschema van de seintjes (praktijkdag 11:30/16:30) en de route- en belpunten uit het actielijstje in de rit-ronde.
       - name: "rit-ronde (wv4739, K2)"

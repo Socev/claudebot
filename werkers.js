@@ -342,6 +342,7 @@ const OVERIG = [
 // klokken-handwerk.txt (van vóór 9-12, mag alleen krimpen). Toets: node tools/klokken.js --toets (CI + snelle kern). Een klok die op een
 // tijdstip of rooster iets doet voor David of het systeem is een werker, geen huishouden.
 const KLOK_INTERN = {
+  'server-delen/tel-snelstem.js:stop': 'volgt één lopende autobeurt en stopt met die beurt (eerste zin alvast inspreken, wv5215); plant niets',
   'server-delen/snel-antwoord.js:snelAan': 'mensenlijst en diensten voor het snelle antwoord warm houden in het geheugen (elke 20 min, alleen lezen; wv5214)',
   'server-delen/smal-state-smal-sync.js:pcKlusTik': 'uitslag van een klaargezette werk-pc-klus één keer in de app zetten; plant zelf niets (wv5018, geregistreerd in wv5027)',
   'server-delen/kanaalwachtrij-wees.js:account2MeetRonde': 'verbruik van abonnement 2 meten voor /health en de tank (elke 10 min)',   // wv4744: was handwerk

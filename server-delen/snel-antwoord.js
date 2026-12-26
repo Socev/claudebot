@@ -186,7 +186,7 @@ async function snelVoorZoek(vraag) {
 function snelBeurt(a, kanaal, meta, r) {
   const jobId = crypto.randomBytes(8).toString('hex'), t = Date.now();
   jobs[jobId] = { status: 'done', created: meta.ontvangen || t, started: t, done_at: t, workspace: S.DEFAULT_WS, chat_id: S.APP_KANALEN[kanaal], result: { ok: true, output: r.tekst, files: [] },
-    app: { kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, soort: 'bericht', tekst: meta.tekst, invoer: [], gestart: true, over: kanaal === 'hoofd' && meta.over || undefined, snel: { soort: r.soort, laag: r.laag, ms: r.ms } } };
+    app: { kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, soort: meta.soort || 'bericht', tel: meta.tel || undefined, tekst: meta.tekst, invoer: [], gestart: true, over: kanaal === 'hoofd' && meta.over || undefined, snel: { soort: r.soort, laag: r.laag, ms: r.ms } } };
   snelOnthoud(kanaal, meta.tekst, r.kaal, r.bron);
   Promise.resolve(S.appNaBeurt(jobId)).catch((e) => logError('app-na-beurt', e));
   return jobId;

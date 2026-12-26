@@ -39,6 +39,8 @@ const VERSIE = 'openai-hulp-1.3';   // 1.2 (wv2266): zoek() met web_search; 1.3 
 // eigen rij hier worden geweigerd. Lange context (> 272k invoer) bij gpt-5.4/5.5 (lang: true) kost meer: de hulp weigert dat vooraf (LANG_MAX)
 // en rekent het achteraf dubbel met de vlag prijs_onbekend, tenzij de rij een eigen lange-contexttarief heeft (lang_p). datum = eigen leesdatum.
 const PRIJS_DATUM = '2026-10-30';
+// wv5215: uitschrijven (audio), prijs per minuut geluid, gelezen 26-12-2026
+const UITSCHRIJF_MODEL = 'gpt-transcribe', UITSCHRIJF_USD_MIN = 0.0045, UITSCHRIJF_MAX_S = 190, UITSCHRIJF_MAX_BYTES = 6 * 1024 * 1024;
 const PRIJZEN = {
   // wv2078: gelezen 31-10-2026 op developers.openai.com/api/docs/pricing (Standard en Batch, korte én lange context > 272k; schrijven = 12h write)
   'gpt-6.1-terra': { in: 1, cache: 0.05, schrijf: 2.5, uit: 5, b_in: 0.5, b_cache: 0.025, b_schrijf: 1.25, b_uit: 2.5, datum: '2026-10-31',
@@ -168,7 +170,7 @@ function geheimIn(t) { return GEHEIMEN.heeft(t, { streng: true }); }
 // maskeer: true (bijv. een diff met verzonnen toetssleutels) → elk geheim-vormig stuk wordt '[geheim-gemaskeerd]' in plaats van weigeren
 function maskeer(t) { return GEHEIMEN.maskeer(t, { streng: true, vervang: '[geheim-gemaskeerd]' }); }
 // Model uit het antwoord ("gpt-5.4-mini-2026-03-17") → rij in de tabel; eerst exact, dan zonder datumstaart.
-function prijsDatum(model) { const k = prijsSleutel(model); return k && PRIJZEN[k].datum ? PRIJZEN[k].datum : PRIJS_DATUM; }
+function prijsDatum(model) { if (model === UITSCHRIJF_MODEL) return '2026-12-26'; const k = prijsSleutel(model); return k && PRIJZEN[k].datum ? PRIJZEN[k].datum : PRIJS_DATUM; }
 function prijsSleutel(model) {
   const m = String(model || '');
   if (Object.prototype.hasOwnProperty.call(PRIJZEN, m)) return m;
@@ -408,6 +410,48 @@ function maak(o) {
     return j == null ? tekst : j;
   }
   function weiger(afnemer, model, status, extra) { rij(Object.assign({ afnemer: afnemer, model: model, status: status }, extra || {})); return { ok: false, status: status }; }
+
+  /*
+   * Een opname uitschrijven (wv5215, 26-12-2026; de auto, server-delen/tel-snelstem.js). u: { afnemer, audio (Buffer), mime, naam?, seconden, namen?, ms? }
+   * → { ok: true, tekst, model, usd, ms } of { ok: false, status }. Gemeten 26-12 op 120 proefopnamen (30 vragen, twee stemmen, met en zonder
+   * autogeluid): gpt-transcribe 0,44 s (1 op 10: 0,53) en 119 goed, tegen Whisper via Cloudflare 1,1 s (1 op 10: 3,6) en 109 goed. Prijs per minuut
+   * (developers.openai.com/api/docs/models/gpt-transcribe, gelezen 26-12-2026). Geen patiëntpoort op geluid (die leest tekst; de opname is
+   * Davids eigen stem en ging al naar een uitschrijver); de namenlijst gaat wel door het geheimenfilter. Het geluid wordt nergens bewaard.
+   */
+  async function transcribeer(u) {
+    u = isObj(u) ? u : {};
+    const i = inst(), afnemer = AFNEMER.test(String(u.afnemer || '')) ? String(u.afnemer) : null, model = UITSCHRIJF_MODEL;
+    if (!afnemer) return { ok: false, status: 'afnemer' };
+    if (!i.aan) return weiger(afnemer, model, 'uit');
+    const s = Number(u.seconden);
+    if (!Buffer.isBuffer(u.audio) || !u.audio.length || !(s > 0) || s > UITSCHRIJF_MAX_S || u.audio.length > UITSCHRIJF_MAX_BYTES) return { ok: false, status: 'invoer' };
+    const usd = rond(Math.max(1, s) / 60 * UITSCHRIJF_USD_MIN), t0 = nu();
+    tel.uur = tel.uur.filter(function (x) { return t0 - x < 3600000; });
+    if (tel.uur.length >= i.per_uur) return weiger(afnemer, model, 'uurgrens');
+    const g = grensWeigering(usd);
+    if (g) return weiger(afnemer, model, g);
+    tel.uur.push(t0); tel.gereserveerd += usd;
+    let verstuurd = false;
+    try {
+      const sl = await sleutel();
+      if (!sl) return weiger(afnemer, model, 'geen_sleutel');
+      const namen = typeof u.namen === 'string' && u.namen && poort([u.namen]) !== 'geheim' ? u.namen.slice(0, 900) : '';
+      const f = new FormData();
+      f.append('file', new Blob([u.audio], { type: String(u.mime || 'audio/mp4') }), String(u.naam || 'vraag.m4a'));
+      f.append('model', model); f.append('language', 'nl');
+      if (namen) f.append('prompt', 'Namen: ' + namen);
+      verstuurd = true;
+      const r = await api('POST', '/v1/audio/transcriptions', f, sl, Math.min(60000, Math.max(1000, Math.round(Number(u.ms)) || 15000)), true);
+      const tekst = r && typeof r.text === 'string' ? r.text.replace(/\s+/g, ' ').trim() : null;
+      rij({ afnemer: afnemer, model: model, status: tekst === null ? 'leeg' : 'ok', ms: nu() - t0, usd: usd });
+      return tekst === null ? { ok: false, status: 'leeg' } : { ok: true, tekst: tekst, model: model, usd: usd, ms: nu() - t0 };
+    } catch (e) {
+      const geschat = verstuurd && (!e.status || e.status >= 500), st = e.status ? 'api_' + e.status : 'fout';
+      rij({ afnemer: afnemer, model: model, status: st, fout: (geschat ? 'geschat; ' : '') + (e.soort || kort(e.name, 40)), ms: nu() - t0, usd: geschat ? usd : 0, prijs_onbekend: geschat });
+      if (e.status === 401 || e.status === 403) tel.sleutel = 'geweigerd';
+      return { ok: false, status: st };
+    } finally { tel.gereserveerd = Math.max(0, rond(tel.gereserveerd - usd)); }
+  }
 
   /*
    * Eén synchrone vraag. v: { afnemer, model?, instructies?, invoer, max_uit?, effort?, schema? (JSON-schema voor gestructureerde uitvoer),
@@ -837,7 +881,8 @@ function maak(o) {
       aannames: aannames };
   }
   function sluit() { try { db.close(); } catch (e) {} }
-  return { vraag, zoek, beeld, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
+  async function warm() { return !!(await sleutel()); }   // wv5215: de sleutel alvast in het geheugen (begin van een rit)
+  return { vraag, zoek, beeld, transcribeer, warm, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
 }
 
 module.exports = { maak, VERSIE, PRIJZEN, PRIJS_DATUM, BEELDPRIJZEN, BEELD_DATUM, BEELD_MODELLEN, ZOEK_USD, ZOEK_MAX, ZOEK_PLAFOND_USD, _intern: { schoneUrl, zoekBronnen, kosten, kostenBeeld, schatting, periodeVan, cyclusVan, tekstVan, geheimIn, maskeer, prijsSleutel } };

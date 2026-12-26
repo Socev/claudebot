@@ -33,6 +33,10 @@ function nepApi() {
         return stuur(200, s.beeldAntwoord || { created: 1, data: [{ b64_json: NEP_WEBP.toString('base64') }], output_format: 'webp', quality: 'medium', size: '1024x1024',
           usage: { input_tokens: 50, input_tokens_details: { text_tokens: 50, image_tokens: 0 }, output_tokens: 1056, output_tokens_details: { image_tokens: 1056, text_tokens: 0 } } });
       }
+      if (req.method === 'POST' && req.url === '/v1/audio/transcriptions') {   // wv5215
+        if (s.status !== 200) return stuur(s.status, { error: { code: 'server_error', message: 'verzonnen' } });
+        return stuur(200, { text: '  Wat is het   adres van Anna? ', usage: { type: 'duration', seconds: 3 } });
+      }
       if (req.method === 'POST' && req.url === '/v1/files') {
         const id = 'file-in' + Object.keys(s.bestanden).length;
         s.bestanden[id] = body.toString('utf8');
@@ -604,4 +608,23 @@ test('wv2325 beeld: alleen gpt-image-1-mini, 1024x1024 webp, alleen de prompt; k
     assert.strictEqual((await h.beeld({ afnemer: 'x', prompt: 'p' })).status, 'api_400');
     h.sluit(); uit.h.sluit();
   } finally { api.srv.close(); }
+});
+
+test('wv5215: uitschrijven — prijs per minuut geteld, namen mee, geen geheimen, nooit de tekst in de tabel', async function () {
+  const api = await nepApi(), t = nieuw(api.url, { aan: true });
+  try {
+    // een duur met decimalen gaf een RangeError op de tijdgrens (gevonden op de proefbank 26-12)
+    let r = await t.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(5000, 1), mime: 'audio/mp4', seconden: 2.9493, namen: 'Socev, Anna', ms: 5294.93 });
+    assert.strictEqual(r.ok, true); assert.strictEqual(r.tekst, 'Wat is het adres van Anna?');
+    assert.ok(Math.abs(r.usd - 2.9493 / 60 * 0.0045) < 1e-6);
+    const v = api.verzoeken.at(-1); assert.match(v.body, /gpt-transcribe/); assert.match(v.body, /Namen: Socev, Anna/); assert.strictEqual(v.auth, 'Bearer nep-sleutel-123');
+    r = await t.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(5000, 1), seconden: 30, namen: 'Bearer sk-proj-' + 'a'.repeat(40) });
+    assert.strictEqual(r.ok, true); assert.ok(!/sk-proj/.test(api.verzoeken.at(-1).body), 'een sleutelvormige naam gaat niet mee');
+    assert.strictEqual((await t.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(0), seconden: 3 })).status, 'invoer');
+    assert.strictEqual((await t.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(9), seconden: 900 })).status, 'invoer');
+    api.status = 500; r = await t.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(5000, 1), seconden: 6 });
+    assert.deepStrictEqual(r, { ok: false, status: 'api_500' });
+    const st = t.h.stand(); assert.ok(st.maand_usd > 0); assert.ok(!/Anna|adres/.test(t.logs.join(' ')));
+  } finally { api.srv.close(); t.h.sluit(); }
+  const uit = nieuw(api.url, { aan: false }); assert.strictEqual((await uit.h.transcribeer({ afnemer: 'auto-spraak', audio: Buffer.alloc(5000, 1), seconden: 3 })).status, 'uit'); uit.h.sluit();
 });

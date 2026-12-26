@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CHATLOG_NIET, APP_KANALEN, DEFAULT_WS, TEL_BEURTEN_PER_DAG, TEL_BEURTEN_PER_UUR, TEL_CODE_POGINGEN, TEL_KOPPEL_PER_UUR, TEL_LOPEND_MAX, TEL_MAX_BYTES, TEL_MAX_S, TEL_REGISTER, TEL_ROUTE_RE, TEL_SLEUTEL_MS, TEL_TEKST_MAX, TEL_TTL_MS, TEL_UIT, TEL_VERZOEKEN_PER_UUR, TEL_WACHT_MAX_S, appAccessOk, appChatLogVoor, appGelijk, appOntmasker, appRolOk, appSchrijfJson, appSha, appStaat, appStartBeurt, appTelegram, appTeller, appWhisper, appYmd, crypto, fs, jobs, logError, reqPath, telAntwoordPoll, telApparaat, telAudit, telBezig, telConfig, telGeluidMislukt, telIngericht, telKaartStem, telOpname, telOpruim, telOudOpzij, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telToken, telUit, telUitgifte, telVolgende, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telSnelKan, telSnelStart, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
 // ── routes ──
 function telIsPad(req) { const p = reqPath(req); return p === '/tel' || p.indexOf('/tel/') === 0; }
 function handleTel(req, res) {
@@ -173,9 +173,12 @@ function telBeurt(req, res, t) {
         if (o.s > TEL_MAX_S + 5) return telWeiger(res, 413, 'opname te lang (hooguit 3 minuten)', 'te lang ' + Math.round(o.s) + ' s');
         if (o.s < 0.3) return telWeiger(res, 422, 'ik heb je niet verstaan', 'te kort');
         if (!process.env.CLOUDFLARE_AI_TOKEN_AUTO) return telWeiger(res, 503, 'uitschrijven staat nu niet aan op de pod', 'geen whisper-sleutel');
-        k.in = o.soort; k.s = Math.round(o.s * 10) / 10; res._tel.stt = 1;
+        k.t0 = Date.now(); k.in = o.soort; k.s = Math.round(o.s * 10) / 10; res._tel.stt = 1;
         const t0 = Date.now();
-        try { tekst = await appWhisper(buf); k.stt_ms = Date.now() - t0; } catch (e) {
+        try {
+          const uit = S.telUitschrijf ? await S.telUitschrijf(buf, { t: t, soort: o.soort, s: o.s }) : { tekst: await appWhisper(buf) };   // wv5215
+          tekst = uit.tekst; k.stt_weg = uit.weg; k.stt_ms = Date.now() - t0;
+        } catch (e) {
           logError('tel-whisper', e);
           return telWeiger(res, 503, 'uitschrijven lukte niet', 'whisper: ' + String(e && e.message || e).slice(0, 60));
         }
@@ -198,10 +201,11 @@ function telBeurt(req, res, t) {
       const st = await telBeurtStart(t, tekst, extra);
       if (!st.job_id) return telWeiger(res, 503, 'Socev kan nu geen beurt starten; probeer het zo opnieuw', 'start ' + st.fout);
       k.tekens_in = tekst.length;
-      telRij().push({ id: st.job_id, apparaat: t.id, soort: 'bezig', t_start: Date.now(), tot: Date.now() + TEL_TTL_MS, k: k });
+      telRij().push({ id: st.job_id, vr: st.job_id, apparaat: t.id, soort: 'bezig', t_start: Date.now(), tot: Date.now() + TEL_TTL_MS, k: k });
       telRijBewaar();
       res._tel.reden = 'beurt ' + st.job_id;
       telStuur(res, 202, Object.assign({ ok: true, id: st.job_id }, telSoort(t) === 'onderweg' ? { verstaan: tekst.slice(0, 600) } : {}));   // wv3700
+      if (!tekstSoort && S.telTussenStart) S.telTussenStart(t, { vr: st.job_id, tekst: tekst });   // wv5215: meteen een stem
     })().catch(function (e) { logError('tel-beurt', e); telWeiger(res, 500, 'fout op de pod', 'uitzondering beurt'); }).finally(klaar);
   });
 }
@@ -209,12 +213,16 @@ function telBeurt(req, res, t) {
 // De gewone Socev-beurt uit de auto: chat_log-rij met [AUTO] en de beurt in het hoofdkanaal (ook de terugval van de keuze-microfoon, wv3878).
 // wv3931 (2C77): de chat_log-rij gaat pas bij de start (bijStart), zoals een getypt bericht (wv2965): liep er een beurt, dan met de
 // ontvangsttijd als ts (de Poortwachter koppelt hem dan nooit aan een voorstel dat pas na het inspreken kwam), anders ná de laatste rij.
-async function telBeurtStart(t, tekst, extra) {
+async function telBeurtStart(t, tekst, extra, o) {
   const veilig = appOntmasker(tekst, 'gesproken');
   const ontvangen = Date.now();
   const bezig = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === APP_KANALEN.hoofd && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
-  return appStartBeurt({ id: t.app_apparaat || t.id }, 'hoofd', '[AUTO] ' + veilig + (extra || ''),   // wv4016: extra = context van 🎤 Reageer
-    { beurt_id: null, soort: 'tel', tekst: '[AUTO] ' + tekst, tel: t.id, bijStart: function () { return telHoofdStart(bezig, veilig, ontvangen); } });
+  const vlug = telSoort(t) === 'onderweg' && S.telSnelstemAan && S.telSnelstemAan();   // wv5215: eerst het antwoord, kort; en de eerste zin alvast inspreken
+  const jid = vlug ? crypto.randomBytes(8).toString('hex') : undefined, midden = jid && o && o.midden && typeof S.middenStart === 'function' ? S.middenStart('hoofd', tekst, jid, {}) : null;   // wv5214: de kleine zoeksessie; weet die het zeker, dan is dat het antwoord
+  const st = await appStartBeurt({ id: t.app_apparaat || t.id }, 'hoofd', '[AUTO] ' + veilig + (extra || '') + (vlug ? S.telAutoKort : ''),   // wv4016: extra = context van 🎤 Reageer
+    { beurt_id: null, soort: 'tel', tekst: '[AUTO] ' + tekst, tel: t.id, job_id: jid, bijStartVoor: midden ? function () { return midden.wacht(); } : undefined, bijStart: function () { return telHoofdStart(bezig, veilig, ontvangen); } });
+  if (vlug && st && st.job_id) S.telVoorstem(st.job_id, S.telSpreektekst);
+  return st;
 }
 function telHoofdStart(wachtte, veilig, ontvangen) {
   const ts = wachtte ? ontvangen : Math.max(Date.now(), (appStaat.chatlogLaatsteTs || 0) + 2);
@@ -227,6 +235,7 @@ function telUitRoute(req, res, t) {
   const w = q.has('wacht') ? Number(q.get('wacht')) : 0;
   if (!Number.isInteger(w) || w < 0 || w > TEL_WACHT_MAX_S) return telWeiger(res, 400, 'wacht moet 0 tot ' + TEL_WACHT_MAX_S + ' zijn', 'wacht');
   if (q.has('lijst')) {   // wv3700 voorjou, wv3770 dagbericht, wv3771 voorstel en kaartstem
+    if (/^(gesprek|gesprekstem|telezen|telezenstem|kaartstem|voorstel|woord)$/.test(q.get('lijst')) || (q.get('lijst') === 'dagbericht' && q.get('audio') === '1')) (telStaat.lijstT = telStaat.lijstT || {})[t.id] = Date.now();   // wv5215: Onderweg speelt zelf iets af, dan geen tussenzin
     if (q.get('lijst') === 'voorjou') return S.telVoorJou(req, res, t);
     if (q.get('lijst') === 'dagbericht') return S.telDagbericht(req, res, t, q.get('audio') === '1');
     if (q.get('lijst') === 'kaartstem') return telKaartStem(req, res, t, String(q.get('id') || ''));   // wv3771
@@ -252,9 +261,11 @@ function telUitRoute(req, res, t) {
   if (q.has('plek')) telStaat.plek[t.id] = { t: Date.now(), auto: /^auto$/i.test(String(q.get('plek') || '').trim()) };
   if (q.has('plek') && telStaat.plek[t.id].auto) { try { S.telRitAuto(t); } catch (e) { logError('tel-rit', e); } }   // wv3779: ritten (alleen Onderweg)
   telAntwoordPoll(t.id, { ok: true, bezig: telBezig(t.id), reden: 'vervangen' });   // één open lange vraag per apparaat (vóór het opruimen: Fable #3)
+  if (S.telTussenPoll) S.telTussenPoll(t.id);   // wv5215: vraagt hij weer om werk, dan is een open tussenzin voorbij
   telOpruim();
   telTelefoonMeldt(t, q);
   if (telSoort(t) === 'onderweg') { const gm = telGeluidMislukt(t.id); if (gm) telAudit({ route: '/tel/uit', m: 'GET', status: 200, apparaat: t.id, reden: 'geluid niet aangekomen, opnieuw ' + gm }); }   // wv5206
+  if (S.telSnelstemWarm && telSoort(t) === 'onderweg') S.telSnelstemWarm();   // wv5215: openers, namen en sleutel klaar vóór de eerste vraag
   if (q.has('plek') && telStaat.plek[t.id].auto) S.telOchtendAanbod(t).catch(function (e) { logError('tel-ochtend', e); });   // wv4152
   if (telSoort(t) === 'onderweg' && typeof S.telRitRondeLus === 'function') S.telRitRondeLus(t, q).catch(function (e) { logError('rit-ronde', e); });   // wv4739 (K2)
   const x = telVolgende(t.id);

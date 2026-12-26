@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_VOORLEES_TEKST_MAX, TEL_AFZEGGEN, TEL_DELEN_MAX, TEL_DELEN_PER_DAG, TEL_LEASE_MS, TEL_RIJ, TEL_TTL_MS, appGeminiStem, appLeesStreng, appSchrijfJson, appSpreektekst, appTeller, appVoorleesDelen, appVraagLeeg, jobs, logError, telKostenRegel, telLuistert, telOnderwegVelden, telStaat, telStuur, telVraagzin } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken
 // ── uit-rij: per beurt één item; op schijf (zonder audio) zodat een herstart geen antwoord kwijtraakt ──
 function telRij() {
   if (telStaat.rij) return telStaat.rij;
@@ -16,6 +16,7 @@ function telRij() {
   // Wat bij de vorige processtart nog liep, komt nooit meer af (een uitrol wacht erop; dit is dus een crash): fout-item.
   let om = 0;
   telStaat.rij.forEach(function (x) { if (x.soort === 'bezig') { x.soort = 'fout'; x.spreek = TEL_AFZEGGEN; x.t_klaar = nu; x.tot = nu + TEL_TTL_MS; om++; } });
+  telStaat.rij.forEach(function (x) { if (x.tussen && !x.opzij) x.opzij = nu; });   // wv5215: een tussenzin van vóór de herstart hoort nergens meer bij
   if (om) telRijBewaar();
   return telStaat.rij;
 }
@@ -48,10 +49,11 @@ function telVolgende(apparaat) {
   // Nooit twee tegelijk (Fable-review diff #1): zolang een uitgegeven item nog speelt (lease loopt, niet gespeeld), wacht de rest.
   // Een aankondiging houdt alleen de ± 20 s van belletje + zin vast; het wachten op een tik heeft geen lease (wv275, Fable #2).
   if (open.some(function (x) { return x.lease_tot > nu; })) return null;
-  const eigen = open.find(function (x) { return x.soort !== 'zelf' && !x.opzij; });   // wv5206: opzij = niet meer vanzelf; vraagt de telefoon hem zelf op, dan telt zijn lease hierboven gewoon
+  const eigen = open.find(function (x) { return x.soort !== 'zelf' && !x.opzij && !(x.tussen && x.uitgegeven); });   // wv5215: een tussenzin gaat hooguit één keer mee
+  // wv5206: opzij = niet meer vanzelf; vraagt de telefoon hem zelf op, dan telt zijn lease hierboven gewoon
   if (eigen) return eigen;
   // uit zichzelf: meteen, dan één herhaling na TEL_ZELF_HERHAAL_MS; daarna alleen nog met een tik af te spelen (deel n)
-  return open.find(function (x) { return !x.opzij && (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+  return open.find(function (x) { return x.soort === 'zelf' && !x.opzij && (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
 }
 // wv5206 (David 26-12: "de eerste vraag lukte het voorlezen niet, bij de tweede kwam eerst het oude antwoord"). De pod herstartte 2 s nadat
 // het antwoord was uitgegeven; de telefoon kreeg geen geluid, en het item bleef 3 min vastgehouden en kwam ná de volgende vraag terug.
@@ -73,7 +75,7 @@ function telNietVoorgelezen() {
 function telGeluidMislukt(apparaat) {
   const nu = Date.now(); let los = 0;
   telRij().forEach(function (x) {
-    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.gespeeld || x.opzij || !(x.lease_tot > nu)) return;
+    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.tussen || x.gespeeld || x.opzij || !(x.lease_tot > nu)) return;
     if (!(x.deel_t >= x.uitgifte_t) || !x.deel_n || x.deel_ok === x.deel_n || telStaat.deelOpen[x.id] || (x.uitgegeven || 0) >= 4) return;
     x.lease_tot = 0; los++;
   });
@@ -84,9 +86,10 @@ function telGeluidMislukt(apparaat) {
 //    Het staat in de app en blijft op te vragen; het wordt niet als gespeeld geboekt. Nooit opgehaalde antwoorden blijven gewoon in de rij
 //    (twee vragen vlak na elkaar = twee antwoorden).
 function telOudOpzij(apparaat) {
+  if (S.telTussenNieuweVraag) S.telTussenNieuweVraag(apparaat);   // wv5215: de tussenzin van de vorige vraag vervalt altijd, opgehaald of niet
   const nu = Date.now(); let n = 0;
   telRij().forEach(function (x) {
-    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.gespeeld || x.opzij || !(x.deel_t >= x.uitgifte_t)) return;
+    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.tussen || x.gespeeld || x.opzij || !(x.deel_t >= x.uitgifte_t)) return;
     x.opzij = nu; x.lease_tot = 0; n++;
   });
   if (n) telRijBewaar();
@@ -108,9 +111,10 @@ function telSpreektekst(antwoord, waar) {
 }
 function telDelen(x) {
   if (x.ochtend) return ['(ochtendbericht)'];   // wv4152: één deel, de bewaarde mp3 van de briefing (geen stem)
+  if (x.tussen) return new Array(x.delen_n || 1).fill('(tussenzin)');   // wv5215: het geluid komt uit telTussenDeel
   if (x.rit_ronde && S.ritRonde) return [S.ritRonde.OUD_DEEL];   // wv4739: Onderweg 6.8 vraagt geen deel; tik = de ronde
   if (!telStaat.delen[x.id]) {
-    let d = appVoorleesDelen(x.spreek || TEL_AFZEGGEN);
+    let d = (telStaat.soort[x.apparaat] === 'onderweg' && S.telStemDelen && S.telStemDelen(x.spreek || TEL_AFZEGGEN)) || appVoorleesDelen(x.spreek || TEL_AFZEGGEN);   // wv5215: eerste deel = één korte zin
     if (d.length > TEL_DELEN_MAX) { d = d.slice(0, TEL_DELEN_MAX); d[TEL_DELEN_MAX - 1] += ' De rest staat in de app.'; }
     telStaat.delen[x.id] = d;
     if (x.soort !== 'bezig') { x.k = x.k || {}; x.k.delen = d.length; }
@@ -128,9 +132,16 @@ function telAudio(x, n) {
   }
   const tekst = n === 0 ? x.aankondiging : telDelen(x)[n - 1];
   if (!tekst) return null;
+  const al = n >= 1 && S.telVoorgesproken ? S.telVoorgesproken(tekst) : null;   // wv5215: ingesproken terwijl de rest nog werd geschreven
+  if (al) {
+    x.k = x.k || {}; const mt = x.k.tts = x.k.tts || {};
+    a[n] = al.p.then(function (w) { ['ok', 'tekens', 'tok_in', 'tok_uit', 'audio_s'].forEach(function (v) { mt[v] = Math.round(((mt[v] || 0) + (al.meet[v] || 0)) * 10) / 10; }); mt.alvast = (mt.alvast || 0) + 1; return w; }, function () { return appGeminiStem(tekst, mt, { vlug: true }); });
+    a[n].catch(function () { if (telStaat.audio[x.id] && telStaat.audio[x.id][n]) delete telStaat.audio[x.id][n]; });
+    return a[n];
+  }
   if (!appTeller('tel-delen', TEL_DELEN_PER_DAG, 86400000)) return Promise.reject(Object.assign(new Error('dagplafond'), { plafond: true }));
   x.k = x.k || {};
-  a[n] = appGeminiStem(tekst, x.k.tts = x.k.tts || {});
+  a[n] = appGeminiStem(tekst, x.k.tts = x.k.tts || {}, { vlug: true });   // wv5215
   if (n === 0 && x.soort === 'zelf') a[n] = a[n].then(S.telBelletje);   // wv275: belletje vóór de aankondiging
   a[n].catch(function () { if (telStaat.audio[x.id] && telStaat.audio[x.id][n]) delete telStaat.audio[x.id][n]; });   // opnieuw proberen mag
   return a[n];
@@ -147,7 +158,7 @@ function telAntwoordPoll(apparaat, obj) {
 function telUitgifte(x) {
   // Een aankondiging krijgt alleen een korte lease (belletje + zin) en een teller voor de ene herhaling; de volle lease pas bij deel >= 1.
   if (x.soort === 'zelf') { x.aangeboden_n = (x.aangeboden_n || 0) + 1; x.aangeboden_t = Date.now(); x.lease_tot = Date.now() + S.TEL_ZELF_AANKONDIG_MS; }
-  else x.lease_tot = Date.now() + TEL_LEASE_MS;
+  else x.lease_tot = Date.now() + (x.tussen ? Math.min(TEL_LEASE_MS, 20000) : TEL_LEASE_MS);   // wv5215: op een tussenzin wacht het antwoord hooguit 20 s
   x.uitgegeven = (x.uitgegeven || 0) + 1; x.uitgifte_t = Date.now();   // uitgifte_t: wv622 (vrijgeven na een netwerkgat)
   telRijBewaar();
   const uit = { ok: true, id: x.id, soort: x.soort, onderwerp: x.onderwerp || '', delen: telDelen(x).length, aankondigen: x.aankondiging ? 'ja' : 'nee', bezig: telBezig(x.apparaat),
@@ -164,7 +175,8 @@ function telWek(apparaat) {
 function telNaBeurt(jobId, antwoord, ok) {
   const x = telRij().find(function (y) { return y.id === jobId; });
   if (!x) return true;
-  const nu = Date.now();
+  const nu = Date.now(), js = typeof jobs !== 'undefined' && jobs[jobId] && jobs[jobId].app;
+  if (js && js.snel) antwoord = String(antwoord || '').replace(/\n+\*Bron: [^\n]*\*\s*$/, '');   // wv5215: de bronregel van een snel antwoord staat in de app, niet voorlezen
   x.soort = ok && antwoord ? 'antwoord' : 'fout';
   x.spreek = x.soort === 'fout' ? TEL_AFZEGGEN : telSpreektekst(antwoord);
   x.rest = x.soort !== 'fout' && /^[^\S\n]*[*_]*Verder in (de app|Telegram)\s*:/im.test(String(antwoord || ''));   // wv3700: Onderweg toont "Lees de rest"
@@ -176,10 +188,13 @@ function telNaBeurt(jobId, antwoord, ok) {
   x.k = x.k || {};
   x.k.claude = jr && jr.verbruik ? jr.verbruik : null; x.k.beurt_s = x.t_start ? Math.round((nu - x.t_start) / 100) / 10 : null;
   x.k.spreek_tekens = x.spreek.length;
+  if (x.vr && S.telTussenWeg) S.telTussenWeg(x.vr);   // wv5215: het antwoord is er; een tussenzin die nog niet weg is, vervalt
+  // Luistert de telefoon, dan deel 1 alvast maken (snel geluid); anders pas als hij het vraagt.
+  const alvast = telLuistert(x.apparaat) && !telStaat.gestopt;
+  if (alvast) { const p = telAudio(x, 1); if (p) p.catch(function () {}); }
   const goed = telRijBewaar();
   telWek(x.apparaat);
-  // Luistert de telefoon, dan deel 1 alvast maken (snel geluid); anders pas als hij het vraagt.
-  if (telLuistert(x.apparaat) && !telStaat.gestopt) { const p = telAudio(x, 1); if (p) p.catch(function () {}); }
+  if (alvast && S.telSnelstemAan && S.telSnelstemAan() && telDelen(x).length > 1) { const p = telAudio(x, 2); if (p) p.catch(function () {}); }   // wv5215: deel 2 ook, het eerste deel is kort
   return goed;
 }
   return { telAntwoordPoll, telAudio, telBezig, telDelen, telGeluidMislukt, telNaBeurt, telNietVoorgelezen, telOpruim, telOudOpzij, telRij, telRijBewaar, telSpreektekst, telUitgifte, telVolgende, telWek };

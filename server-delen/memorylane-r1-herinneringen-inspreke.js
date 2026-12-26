@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_NAAM_UITSPRAAK, APP_SPRAAK_MAX_BYTES, APP_SPRAAK_MAX_S, APP_SPRAAK_PER_UUR, APP_TTS_STIJL, APP_VOORLEES_DEEL, APP_VOORLEES_EERSTE, APP_VOORLEES_PER_DAG, APP_VOORLEES_PER_UUR, APP_VOORLEES_TEKST_MAX, VAULT, VV, appInhoudKlopt, appSbRpc, appStaat, appStuur, appTeller, appVraagLeeg, appWavSeconden, appWeiger, appWhisper, crypto, facturenMagOpenen, fs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_LUISTER_DAGEN, FACTUREN_DIR, HERINNERINGEN_MOD, appLuisterLees, herinneringen, herinneringenVerhaal
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_LUISTER_DAGEN, FACTUREN_DIR, HERINNERINGEN_MOD, appLuisterLees, herinneringen, herinneringenVerhaal, telSnelstemAan, telStemStroom, telStemTerugval
 // ── MemoryLane R1 (wv1969, 30-10-2026): herinneringen inspreken. Ontwerp vault "01_Ontwikkeling/Second Brain 2.0 - fase R rambles en
 // herinneringen (ontwerp 29-10-2026).md" § 3.1. De app stuurt elk stuk van 60 s als ruwe WAV (zelfde vorm als /app/spraak, getekende
 // inhoudshash X-App-Inhoud), daarna 'klaar' met het manifest (JSON). Logica, grenzen en waarom in herinneringen.js; hier alleen de poort:
@@ -189,7 +189,12 @@ function appVoorleesDelen(s) {
 // Eén deel inspreken met de Gemini-stem; WAV terug. Twee pogingen bij een time-out of serverfout (niet bij 4xx: kosten),
 // samen binnen 55 s (de Function wacht 90 s; ruimte voor slot-check en tunnel, Fable K2).
 // meet (optioneel, wv339): telt per geslaagde aanroep tekens, tokens (usage van de Interactions-API) en seconden geluid.
-async function appGeminiStem(tekst, meet) {
+// wv5215 (26-12-2026): o.vlug = eerst langs de snelle ingang (telStemStroom: zelfde stem, ± 1 s in plaats van ± 4 s
+// per zin). Lukt dat niet, dan gewoon de ingang hieronder. De auto gebruikt dit; schakelaar /opt/data/tel-snelstem-uit.
+async function appGeminiStem(tekst, meet, o) {
+  if (o && o.vlug && typeof S.telStemStroom === 'function' && S.telSnelstemAan()) {
+    try { return await S.telStemStroom(tekst, meet); } catch (e) { S.telStemTerugval(); logError('tel-stem-stroom', e); }
+  }
   const t0 = Date.now(), budget = 55000;
   const body = JSON.stringify({ model: 'gemini-3.8-flash-tts',
     input: [{ type: 'user_input', content: [{ type: 'text', text: tekst, annotations: [{ type: 'speech_metadata', style: APP_TTS_STIJL }] }] }],
@@ -261,5 +266,5 @@ async function appVoorlees(req, res, a, d) {
   res._app.reden = 'voorlees deel ' + deel + '/' + delen.length + ' (' + delen[deel - 1].length + ' tekens)';
   appStuur(res, 200, { ok: true, deel: deel, delen: delen.length, type: 'audio/wav', audio: wav.toString('base64') });
 }
-  return { APP_RAMBLE_STUK_RE, appGeminiStem, appRamble, appSpraak, appSpreektekst, appVoorlees, appVoorleesDelen };
+  return { APP_RAMBLE_STUK_RE, appGeminiStem, appRamble, appSpraak, appSpraakHint, appSpreektekst, appVoorlees, appVoorleesDelen };
 };

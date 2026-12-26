@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { TEL_CODES_PER_DAG, TEL_CODE_MS, TEL_REGISTER, appSchrijfJson, appSha, appStuur, appSysteem, appSysteemVan, appTelegram, appTeller, appVastVersEis, appVersOk, appWeiger, crypto, logError, ritRondeBestand, telAntwoordPoll, telBezig, telGeldig, telIngericht, telKostenRegel, telLuistert, telOchtendStand, telOpruim, telRegister, telRij, telRijBewaar, telRitNu, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telAanwezig
+  // via S.<naam> (verandert of bestaat pas later in server.js): telAanwezig, telSnelstemInfo
 // ── in de app: ⚙ → Telefoon (koppelcode alleen op de Pixel met een verse vingerafdruk) ──
 function telAppStand(req, res, a) {
   let t = null, fout = null;
@@ -81,9 +81,10 @@ function telInfo() {
     luistert: t ? telLuistert(t.id) : false, lange_vragen: Object.keys(telStaat.polls).length,
     tasker_versie: t && telSoort(t) === 'tasker' && telStaat.telefoon[t.id] ? telStaat.telefoon[t.id].versie : null,   // wv622: &v= van de lus (null = v6 of ouder)
     onderweg: ow ? Object.assign({ verloopt: ow.verloopt, luistert: telLuistert(ow.id), versie: telStaat.telefoon[ow.id] ? telStaat.telefoon[ow.id].versie : null, vingerja: !!ow.vinger_pub }, telRitNu()) : null,   // wv3700; wv3779: rijdt/sinds; wv3862
-    beurten_lopend: rij.filter(function (x) { return x.soort === 'bezig'; }).length, items_klaar: rij.filter(function (x) { return x.soort !== 'bezig' && !x.gespeeld && !x.opzij; }).length,
+    beurten_lopend: rij.filter(function (x) { return x.soort === 'bezig'; }).length, items_klaar: rij.filter(function (x) { return x.soort !== 'bezig' && !x.tussen && !x.gespeeld && !x.opzij; }).length,
     zelf: Object.assign({ aanwezig: (function () { try { const w = S.telAanwezig(); return w.ok ? 'ja' : w.reden; } catch (e) { return 'fout'; } })() }, telStaat.zelf),
     ochtend: (function () { try { return telOchtendStand(); } catch (e) { return { fout: true }; } })(),   // wv4152
+    snelstem: (function () { try { return S.telSnelstemInfo ? S.telSnelstemInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5215: tussenzin, eerste geluid, uitschrijven
     rit_ronde: (function () { try { return ritRondeBestand ? ritRondeBestand.stand() : null; } catch (e) { return { fout: true }; } })() };   // wv4739
 }
 // Bij afsluiten (SIGTERM van uitrol.sh of de supervisor): elke open lange vraag een leeg antwoord, dan pas het standaardgedrag.

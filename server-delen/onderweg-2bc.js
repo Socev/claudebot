@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_TE_LEZEN, TEL_AFZEGGEN, TEL_LEASE_MS, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appLeesStreng, appMoetIets, appRolOk, appSchrijfJson, appSha, appSpreektekst, appStaat, appTeLezen, appTeller, appVjAfgeleid, appVjPunten, appVoorleesDelen, crypto, jobs, logError, teLezenMod, telAudio, telDelen, telKostenRegel, telLuistert, telOchtendTel, telRij, telRijBewaar, telRitGetikt, telSessieOk, telSoort, telStaat, telStuur, telWeiger, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): zoekSnel, zoekSnelAan, zoekSnelVoer
+  // via S.<naam> (verandert of bestaat pas later in server.js): telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer
 // ── wv3826 (Onderweg fase 2b-b/c; besluitenpagina 434 + 484, David 21-11: "daar brengen we alles in onder", toestanden van het
 // autodashboard). Ontwerp + Codex-review: mk-scripts/wv3826/ontwerp.md. Toets: test/tel-poort.sh § 8s. Geen nieuw /tel-pad (tunnel en
 // Access laten er maar vijf door): de snelle vraag is een kop op POST /tel/beurt, Te lezen zijn lijsten op GET /tel/uit.
@@ -74,6 +74,7 @@ function telNaSnel(id, j) {
   x.t_klaar = nu; x.tot = nu + TEL_TTL_MS; delete telStaat.delen[x.id]; delete telStaat.audio[x.id];
   x.k = x.k || {};
   x.k.beurt_s = x.t_start ? Math.round((nu - x.t_start) / 100) / 10 : null; x.k.spreek_tekens = x.spreek.length; x.k.zoek = j ? String(j.soort || '').slice(0, 12) : 'fout';
+  if (x.vr && S.telTussenWeg) S.telTussenWeg(x.vr);   // wv5215
   telRijBewaar();
   telWek(x.apparaat);
   if (telLuistert(x.apparaat) && !telStaat.gestopt) { const p = telAudio(x, 1); if (p) p.catch(function () {}); }
@@ -232,6 +233,7 @@ async function telTeLezenGezien(req, res, t, sl) {
 
 async function telDeel(req, res, t, id, n) {
   const x = telRij().find(function (y) { return y.id === id && y.apparaat === t.id; });
+  if (x && x.tussen && n >= 1 && S.telTussenDeel) return S.telTussenDeel(res, x, n);   // wv5215: vervallen of niet gelukt = een tel stilte, nooit een fout
   if (!x || x.soort === 'bezig' || x.gespeeld || Date.now() > x.tot) return telWeiger(res, 404, 'geen deel', 'onbekend item');
   if (!Number.isInteger(n) || n < 0 || (n === 0 && !x.aankondiging) || n > telDelen(x).length) return telWeiger(res, 404, 'geen deel', 'deel ' + n + ' bestaat niet');
   if (!process.env.GEMINI_API_KEY_AUTO) return telWeiger(res, 503, 'voorlezen staat nu niet aan op de pod', 'geen gemini-sleutel');
@@ -258,6 +260,7 @@ async function telDeel(req, res, t, id, n) {
     if (!(e && e.traag)) logError('tel-deel', e);
     return telWeiger(res, 503, 'inspreken lukte niet', 'gemini: ' + String(e && e.message || e).slice(0, 60));
   }
+  if (n === 1 && S.telSnelstemAntwoord) S.telSnelstemAntwoord(x);   // wv5215: hoe lang was het stil
   // het volgende deel alvast (zonder op het antwoord te wachten)
   if (n >= 1 && n < telDelen(x).length) { const v = telAudio(x, n + 1); if (v) v.catch(function () {}); }
   res._tel.stil = true;

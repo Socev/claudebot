@@ -55,7 +55,7 @@ const TEL_WACHT_MAX_S = 50;                 // Cloudflare kapt na 100 s; gemeten
 const TEL_LEASE_MS = 3 * 60 * 1000;
 const TEL_TTL_MS = 20 * 60 * 1000;
 const TEL_HARTSLAG_MS = 90 * 1000;
-const TEL_DELEN_PER_DAG = 200;              // eigen plafond op de Gemini-sleutel van kastje en app (bouwplan § 5)
+const TEL_DELEN_PER_DAG = 400;              // eigen plafond op de Gemini-sleutel van kastje en app (bouwplan § 5); wv5215: 200 → 400, een vraag kost nu 3 à 4 korte stukjes (samen ± $0,006)
 const TEL_DELEN_MAX = 8;                    // ± 7 min geluid; de rest staat in de app
 const TEL_VERZOEKEN_PER_UUR = 600;          // lange vraag ± 70/uur + delen
 const TEL_AUDIT_VOOR_PER_MIN = 5;
@@ -95,7 +95,8 @@ function telKostenRegel(x, afloop) {
   x.k_gelogd = afloop;
   try {
     const k = x.k || {};
-    appAuditRegel(TEL_KOSTEN, { id: x.id, start: x.t_start ? new Date(x.t_start).toISOString() : null, afloop: afloop, soort: x.soort, in: k.in, s: k.s, tekens_in: k.tekens_in, stt_ms: k.stt_ms,
+    appAuditRegel(TEL_KOSTEN, { id: x.id, start: x.t_start ? new Date(x.t_start).toISOString() : null, afloop: afloop, soort: x.soort, in: k.in, s: k.s, tekens_in: k.tekens_in, stt_ms: k.stt_ms, stt_weg: k.stt_weg, eerste_ms: k.eerste_ms, antwoord_ms: k.antwoord_ms, kies: k.kies,   // wv5215: eerste_ms/antwoord_ms = opname binnen tot het eerste geluid / het antwoord de deur uit ging
+     
       claude: k.claude || null, beurt_s: k.beurt_s, spreek_tekens: k.spreek_tekens, delen: k.delen, tts: k.tts || null });
   } catch (e) { logError('tel-kosten', e); }
 }

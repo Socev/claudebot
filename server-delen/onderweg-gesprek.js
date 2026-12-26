@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CF_ACCOUNT, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appRolOk, appSpreektekst, appStaat, appTeller, appVandaag, appYmdPlus, crypto, jobs, logError, telBeurtStart, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telUit, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer, telNaSnel, telSnelApparaat, telSnelKan
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer, telNaSnel, telSnelApparaat, telSnelKan, snelBeurt, snelProbeer, telSnelstemAan, telTussenNu, telTussenStart
 // ── wv3878 (opzet Fable "Onderweg — opzet door Fable" § 6 stap 2, David Ja 22-11 14:35; ontwerp + review: bouwplan Onderweg
 // § "Onderweg 6.2 — stap 2"). Toets: test/tel-poort.sh § 8w. Geen nieuw /tel-pad (tunnel en Access laten er maar vijf door).
 //
@@ -213,11 +213,13 @@ function telKiesStart(res, t, tekst, k) {
   zs.bezig[a.id] = true;
   k.kies = 'snel'; k.tekens_in = vraag.length;
   // snel: true zolang Zoek snel loopt (geen job: telOpruim geeft hem 90 s, Uit je rit telt hem niet)
-  telRij().push({ id: id, apparaat: t.id, soort: 'bezig', snel: true, t_start: Date.now(), tot: Date.now() + TEL_TTL_MS, k: k });
+  telRij().push({ id: id, vr: id, apparaat: t.id, soort: 'bezig', snel: true, t_start: Date.now(), tot: Date.now() + TEL_TTL_MS, k: k });
   telRijBewaar();
   res._tel.reden = 'kies ' + id;
   telStuur(res, 202, { ok: true, id: id, verstaan: String(tekst).slice(0, 600) });
-  Promise.resolve().then(function () { return S.zoekSnelVoer(a, id, vraag, true, { stilBijMis: true }); })
+  const vlug = S.telSnelstemAan && S.telSnelstemAan();
+  if (vlug && k.s && S.telTussenStart) S.telTussenStart(t, { vr: id, tekst: tekst, na: TEL_KIES_TUSSEN_NA_MS });   // wv5215: een opname zonder zeker antwoord krijgt meteen een stem
+  Promise.resolve().then(function () { return vlug ? telKiesVlug(a, id, t, tekst, vraag) : S.zoekSnelVoer(a, id, vraag, true, { stilBijMis: true }); })
     .then(function (r) {
       const j = r && r.status === 200 && r.j && r.j.ok ? r.j : null;
       if (j && j.soort === 'antwoord') return S.telNaSnel(id, j);
@@ -226,12 +228,28 @@ function telKiesStart(res, t, tekst, k) {
     .catch(function (e) { logError('tel-kies', e); S.telNaSnel(id, null); })
     .finally(function () { delete zs.bezig[a.id]; });
 }
+// wv5215: de snelle laag van wv5214 (vaste registers, zeker of niets, hooguit 1,5 s) in plaats van Zoek snel met een model (gemeten 26-12: helft 3,5 s, 14 van
+// 133 fout, en bij een misser begon de gewone beurt 4 tot 8 s later). Zit die laag niet in deze pod, dan Zoek snel met een grens, en nooit voor een adres,
+// telefoonnummer of mailadres (die waren fout). Zelfde uitkomstvorm als zoekSnelVoer.
+const TEL_KIES_TUSSEN_NA_MS = 350, TEL_KIES_ZOEK_MS = 3500;
+const TEL_CONTACT_RE = /\b(adres\w*|telefoon\w*|nummer\w*|mobiel\w*|mailadres\w*|e-?mail\w*|woont|wonen|bereik\w*)\b/i;
+async function telKiesVlug(a, id, t, tekst, vraag) {
+  if (typeof S.snelProbeer === 'function') {
+    const r = await S.snelProbeer('hoofd', tekst, {});
+    if (!r || !r.tekst) { if (S.telTussenNu) S.telTussenNu(id); return null; }
+    try { if (typeof S.snelBeurt === 'function') S.snelBeurt(a, 'hoofd', { tekst: '[AUTO] ' + tekst, ontvangen: Date.now(), soort: 'tel', tel: t.id }, r); } catch (e) { logError('tel-kies-log', e); }   // geschiedenis en wat de grote sessie moet weten
+    return { status: 200, j: { ok: true, soort: 'antwoord', tekst: r.kaal || r.tekst } };
+  }
+  if (TEL_CONTACT_RE.test(vraag)) return null;
+  let tm; const grens = new Promise(function (k) { tm = setTimeout(function () { k(null); }, TEL_KIES_ZOEK_MS); });
+  return Promise.race([S.zoekSnelVoer(a, id, vraag, true, { stilBijMis: true }), grens]).finally(function () { clearTimeout(tm); });
+}
 // Zoek snel had niets: dezelfde vraag als gewone Socev-beurt; het wachtende item krijgt de job-id (Onderweg merkt niets).
 async function telKiesDoor(id, t, tekst, waarom) {
   const x = telRij().find(function (y) { return y.id === id; });
   if (!x || x.soort !== 'bezig') return;   // al opgeruimd (90 s)
   if (telUit() || !(await appRolOk())) return S.telNaSnel(id, null);
-  const st = await telBeurtStart(t, tekst);
+  const st = await telBeurtStart(t, tekst, '', { midden: true });   // wv5215: een nieuwe vraag mag ook langs de middenweg (wv5214)
   const y = telRij().find(function (z) { return z.id === id; });
   if (!st.job_id) { logError('tel-kies', new Error('start ' + st.fout)); return S.telNaSnel(id, null); }
   if (!y || y.soort !== 'bezig') return;   // intussen opgeruimd; het antwoord staat dan alleen in de app
