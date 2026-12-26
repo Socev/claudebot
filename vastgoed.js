@@ -68,6 +68,7 @@ const VERVERS_MIN_MS = 10 * 60 * 1000;             // hooguit eens per 10 minute
 const AANROEP_DAGEN = 365;
 const FINANCIEN = '20_Prive/Financien';
 const GELD_DAG_MS = 24 * 3600 * 1000;               // fase 2: bank, Tibber en hypotheek opnieuw lezen bij openen als de laatste lezing ouder is dan een dag
+const LEZER = '2';                                  // wv5208: verandert de dossierlezer, hoog dit op; de eerste opening leest het dossier dan meteen opnieuw
 const RONDE_MAAND_MS = 30 * 24 * 3600 * 1000;      // wv4182: openbare gegevens zelf opnieuw ophalen als ze ouder zijn dan dit
 const KELDER_PDF_MS = 25 * 24 * 3600 * 1000;       // wv4182: Bestanden bewaart 30 dagen; ouder dan dit = nieuwe pdf
 const WIJZIGING_DAGEN = 365;
@@ -284,7 +285,8 @@ function maandUit(t) {   // "dec 2014", "ca. jun 2051 (model)", "okt 2026" → e
 }
 // Review MOET 1 (wv3102): een restschuld van € 0 (afgelost) is een stand, geen ontbrekende waarde
 function euroOfNul(t) { return /€\s*0(?:,00?)?(?![\d.,])/.test(String(t || '')) ? 0 : euroUit(t); }
-function cellen(regel) { return regel.split('|').slice(1, -1).map((x) => x.trim()); }
+// wv5208: een `\|` (alias in een wikilink, "[[pad\|naam]]") is geen scheiding; anders schuiven alle kolommen erna een plek op (hoofdsom en start weg)
+function cellen(regel) { return regel.split(/(?<!\\)\|/).slice(1, -1).map((x) => x.replace(/\\\|/g, '|').trim()); }
 function tabelOnder(md, kopRe) {   // de eerste tabel onder een kop (## of ###) die op kopRe past: { kop, koppen, rijen }
   const r = md.split('\n');
   for (let i = 0; i < r.length; i++) {
@@ -1756,6 +1758,7 @@ function maak(o) {
         }
         geld.tibber = { ok: true, op, maanden: stroom.maanden.length };
       } else geld.tibber = Object.assign({}, oudGeld.tibber || {}, { ok: false, mislukt_op: op, reden: stroom.ok ? (stroom.stand === 'leeg' ? 'nog geen verbruik' : 'meer dan één Tibber-woning') : stroom.reden });
+      metaZet(db, 'lezer', LEZER);
       db.prepare("INSERT INTO meta (sleutel, waarde) VALUES ('geld', ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde").run(JSON.stringify(geld));
       // wv4230 (L42): wat het huis kostte. Het dossier telt altijd opnieuw; lukt de bank niet, dan de betalingen van de vorige lezing (met de reden).
       if (woning) {
@@ -2243,7 +2246,8 @@ function maak(o) {
         else {   // fase 2: bank, Tibber en hypotheek lopen door; lees opnieuw als de laatste lezing ouder is dan een dag (alleen lokaal lezen)
           const actief = u.objecten.filter((x) => !x.weg_op);   // A15: een gemarkeerd object houdt zijn oude dossier_op; niet elke opening opnieuw lezen
           const oud = actief.map((x) => (x.dossier_op ? new Date(x.dossier_op).getTime() : 0)).reduce((a, b) => Math.min(a, b), Infinity);
-          if (!actief.length || nu().getTime() - oud > GELD_DAG_MS) { try { leesDossier(); u = overzicht(); } catch (e) { /* de vorige stand blijft */ } }
+          const lezer = metDb((db) => db && metaLees(db, 'lezer'), false);   // wv5208: gelezen met een oudere lezer = opnieuw
+          if (!actief.length || lezer !== LEZER || nu().getTime() - oud > GELD_DAG_MS) { try { leesDossier(); u = overzicht(); } catch (e) { /* de vorige stand blijft */ } }
         }
         try { u.nu_binnenkort = nuBinnenkortVan(u); } catch (e) { u.nu_binnenkort = null; }   // wv4228: een fout hier laat de rest van het scherm staan
         try { u.projecten = await projectenVan(u); } catch (e) { u.projecten = null; }   // wv4231 (L43): projectkaart per lopend project

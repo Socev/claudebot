@@ -309,6 +309,28 @@ test('fase 2 hypotheek: leningdelen per object (Garagebox-deel naar de box), len
   } finally { o.weg(); }
 });
 
+test('wv5208: een wikilink met alias in een tabelcel ("[[pad\\|naam]]") schuift de kolommen niet op; een stand van een oudere lezer wordt bij openen opnieuw gelezen', async () => {
+  assert.ok(/Hypo3 \[\[[^\]|]+\\\|Garagebox\]\]/.test(M.HYPOTHEEK));   // de verzonnen pagina heeft de vorm van de echte
+  const h = V.leesHypotheek(M.HYPOTHEEK);
+  const d = h.delen[2];
+  assert.deepStrictEqual([d.naam, d.hoofdsom, d.start, d.rente, d.rentevast_tot, d.einde], ['Hypo3 Garagebox', 25000, '2018-12-01', '1,50%', '1-5-2031', '1-1-2049']);
+  assert.deepStrictEqual(d.restschulden.map((r) => [r.peildatum, r.waarde, r.bron]), [['2021-05-01', 22000, 'bank'], ['2026-10-01', 18000, 'model'], ['2026-10-26', 17950, 'bank']]);
+  assert.strictEqual(h.delen.reduce((s, x) => s + x.hoofdsom, 0), 295000);
+  const b = V.leesBetaald('# X\n\n## Betaald\n\n| Aan | Van | Tot | Toelichting |\n|---|---|---|---|\n| [[20_Prive/Relaties/Bouw Proef\\|Bouw Proef]] | 1-11-2018 | 31-12-2019 | termijnen |\n');
+  assert.deepStrictEqual(b.aan, [{ naam: 'Bouw Proef', sleutel: 'bouw proef', van: '2018-11-01', tot: '2019-12-31', noot: 'termijnen' }]);
+  const o = omgeving2();
+  try {
+    await o.m.app({ pad: '/app/vastgoed', methode: 'GET' });
+    const { DatabaseSync } = require('node:sqlite');
+    const zet = (sql) => { const db = new DatabaseSync(path.join(o.t, 'data', 'vastgoed.sqlite')); try { db.exec(sql); } finally { db.close(); } };
+    const som = async () => (await o.m.app({ pad: '/app/vastgoed', methode: 'GET' })).body.objecten.flatMap((x) => x.leningdelen).reduce((s, x) => s + (x.hoofdsom || 0), 0);
+    zet("UPDATE leningdeel SET hoofdsom = NULL WHERE naam LIKE 'Hypo3%'");
+    assert.strictEqual(await som(), 270000);   // zelfde lezer, verse stand: niet elke opening opnieuw
+    zet("DELETE FROM meta WHERE sleutel = 'lezer'");
+    assert.strictEqual(await som(), 295000);
+  } finally { o.weg(); }
+});
+
 test('fase 2 verbouwkosten: alleen de totalen uit de vaste vorm, bij de woning, met kop en datum', async () => {
   assert.deepStrictEqual(V.leesKosten('# Iets 2019\n\n## Offerte X (3-2-2019)\n\n| a | b |\n|---|---|\n| **Totaal incl. btw** | **€ 1.210,50** |\n\nLos **€ 5.000 incl. btw**.\n'),
     [{ peildatum: '2019-02-03', waarde: 1210.5, kop: 'Offerte X (3-2-2019)', offerte: true }]);

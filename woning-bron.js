@@ -50,7 +50,7 @@ function euroUit(t) {   // "€ 1.234.567" / "€ 45.678,90" → 1234567 / 45678
 function getal(v) { const n = typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : v;   // review ronde 2 MOET 1: leeg is geen 0
   return typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) / 100 : null; }
 function kop(s) { return String(s || '').replace(/[*_`]/g, '').trim().toLowerCase(); }
-function cellen(r) { return r.split('|').slice(1, -1).map(function (x) { return x.trim(); }); }
+function cellen(r) { return r.split(/(?<!\\)\|/).slice(1, -1).map(function (x) { return x.trim(); }); }
 
 // ── taxaties ──
 function sectie(md, naam) {

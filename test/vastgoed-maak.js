@@ -174,8 +174,8 @@ const HYPOTHEEK = `# Hypotheek en overlijdensrisicoverzekeringen
 | Deel (model) | Nr. (vóór 2021) | Hoofdsom | Start | Rente nu | Rentevast t/m | Einde looptijd | Restschuld 1-5-2021 (bank) | Restschuld okt 2026 (model) |
 |---|---|--:|---|--:|---|---|--:|--:|
 | Hypo1 Huis | /1 | € 200.000 | apr 2013 | 1,50% | 1-5-2031 | 1-4-2043 | € 150.000 | € 120.000 |
-| Hypo2 Verbouwing | /2 | € 40.000 | dec 2018 | 2,00% (incl. opslag) | 1-5-2031 | 1-1-2049 | € 36.000 | € 30.000 |
-| Hypo3 Garagebox | /3 | € 25.000 | dec 2018 | 1,50% | 1-5-2031 | 1-1-2049 | € 22.000 | € 18.000 |
+| Hypo2 [[20_Prive/Huis/Verbouwing proef\\|Verbouwing]] | /2 | € 40.000 | dec 2018 | 2,00% (incl. opslag) | 1-5-2031 | 1-1-2049 | € 36.000 | € 30.000 |
+| Hypo3 [[20_Prive/Huis/Garageboxen\\|Garagebox]] | /3 | € 25.000 | dec 2018 | 1,50% | 1-5-2031 | 1-1-2049 | € 22.000 | € 18.000 |
 | Hypo4 Zolder | onbekend | € 30.000 | jul 2023 | 4,00% | onbekend | ca. medio 2053 (model) | — | € 28.000 |
 | **Totaal** | | | | | | | | **€ 196.000** |
 

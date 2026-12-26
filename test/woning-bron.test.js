@@ -57,6 +57,12 @@ test('zonder bank-json: Vastgoed houdt de tabel Bankstand van de pagina (terugva
   try { assert.strictEqual(vastgoedRestschuld(o.v), 195300.5); } finally { o.weg(); }
 });
 
+test('wv5208: een wikilink met alias vóór de waarde schuift de kolommen van de taxatietabel niet op', () => {
+  const md = '# W\n\n## Taxatiegeschiedenis\n\n| Rapport | Peildatum | Marktwaarde |\n|---|---|---|\n| [[20_Prive/Bronnen/Huis/Proef\\|rapport]] | 1-6-2023 | € 400.000 |\n';
+  const WB = require(path.join(SRC, 'woning-bron.js'));
+  assert.deepStrictEqual(WB.taxaties(md).map((x) => [x.datum, x.marktwaarde]), [['2023-06-01', 400000]]);
+});
+
 test('woning-bron: taxaties op kolomnaam, ook in een andere kolomvolgorde; geen sectie = eerste tabel met Peildatum en Marktwaarde', () => {
   const WB = require(path.join(SRC, 'woning-bron.js'));
   const md = '# W\n\n| Marktwaarde | Peildatum | Na verbouwing |\n|---|---|---|\n| € 300.000 | 1-1-2020 | |\n| — | 2-2-2021 | € 380.000 |\n| € 320.000 | 3 maart 2022 | € 360.000 |\n';
