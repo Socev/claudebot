@@ -48,7 +48,8 @@ function gesprek(ws, t, req) {
   const item = function (id) { return telRij().find(function (y) { return y.id === id; }); };
   const los = function (v) { const x = v.job && item(v.job); if (x) { x.gespeeld = true; telRijBewaar(); } };   // hij wil dit niet meer horen; het antwoord staat in de app
   const g = TK.maakKeten({ duid: duid, stem: S.telStemPcm,
-    opener: function (tekst) { const z = TS.kiesOpener(TS.soortVraag(tekst), openerLaatst), pcm = S.telOpenerPcm(z); if (!pcm) return null; openerLaatst.push(z); if (openerLaatst.length > 12) openerLaatst.shift(); return { tekst: z, pcm: pcm }; },
+    opener: function (tekst) { const s = TS.soortVraag(tekst), z = TS.kiesOpener(s === 'verhaal' ? 'vraag' : s, openerLaatst),   // "Ja, ik snap je" past niet in een gesprek (beluisterd 26-12)
+      pcm = S.telOpenerPcm(z); if (!pcm) return null; openerLaatst.push(z); if (openerLaatst.length > 12) openerLaatst.shift(); return { tekst: z, pcm: pcm }; },
     uit: function (b) { if (ws.wacht > 100000) return g.stop('lijn weg'); ws.data(inpak(b)); },   // 8 s achterstand = de lijn is dood; wat hij niet hoorde leest Onderweg straks voor
     leeg: function () { zeg({ leeg: 1 }); },
     stand: function (s) { if (s !== stand) { stand = s; zeg({ stand: s }); } },
