@@ -499,9 +499,12 @@ function bereken(data, vandaag) {
     : band('leuk', 'Voor de leuk', null, R.leuk_max, verdeling.leuk);
   const signalen = [];
   const sig = (s) => signalen.push(Object.assign({ keuzes: ['niets', 'dagboek', 'herinner'] }, s));
-  const standDatum = data.stand_datum || 'geen';
+  const bij = data.stand_bij && data.stand_bij.transacties ? data.stand_bij : null;   // wv5175: portefeuille plus latere transacties
+  // de datum in de sleutel van een signaal: een latere aankoop geeft een nieuw signaal, een verkoop niet (Davids "Niets doen" blijft dan staan)
+  const standDatum = (bij && bij.koop_tot) || data.stand_datum || 'geen';
   // wv3030: stand uit transacties = aankoopwaarde (geen koersen); dat staat dan ook in de signaaltekst
-  const volgens = data.stand_bron === 'aankoop' ? 'Op aankoopwaarde (je transacties tot en met ' + standDatum + ')' : 'Volgens je stand van ' + standDatum;
+  const volgens = data.stand_bron === 'aankoop' ? 'Op aankoopwaarde (je transacties tot en met ' + standDatum + ')'
+    : bij ? 'Volgens je ' + bijTekst(bij) : 'Volgens je stand van ' + standDatum;
   const grootste = posities.filter((p) => p.soort && p.soort !== 'kern');
   if (R.max_aandeel == null) zonderGetal('max_aandeel', 'Eén aandeel hoogstens', null);
   else {
@@ -723,7 +726,9 @@ function aankoopPer(posities, transacties) {
 // ── wv3754 (besluiten nr 905 = L05 en nr 909 = L09, David Ja 21-11 13:18/13:19): levend dashboard en geld-tegels ──
 // Daglijn: de waarde van je posities per beursdag uit de dagkoersen (ochtendronde) en de ECB-koers van die dag. Aantal per dag = het aantal nu
 // min wat er daarna gekocht is (plus wat er daarna verkocht is), uit je eigen transacties; komt dat onder nul, dan dekken je transacties de stand
-// niet en telt die positie op die dag als 0 (onvolledig). Een positie zonder enige dagkoers doet niet mee (posities_zonder). Een dag zonder koers
+// niet en telt die positie op die dag als 0 (onvolledig). wv5175: een helemaal verkochte positie telt mee op de dagen dat hij er was; en blijft er
+// vóór de eerste bekende transactie van een positie nog iets over (of te kort), dan is de historie daarvóór onbekend: de lijn begint dan bij de
+// oudste ingelezen portefeuille die met de transacties klopt (uit.vanaf), niet bij aantallen die nergens op slaan. Een positie zonder enige dagkoers doet niet mee (posities_zonder). Een dag zonder koers
 // (feestdag) neemt de vorige slotkoers tot 4 dagen terug; ontbreekt een koers of wisselkoers langer, dan valt die dag weg (niet raden).
 // Vergelijking: rendement per dag op de posities van de dag ervoor (koers en wisselkoers, zonder bijstorten), naast het wereldindexfonds in euro,
 // beide 100 op de eerste gezamenlijke dag. Eigen keuzes = soort tech of health; zonder die soort: al je aandelen (en dat staat in de naam).
@@ -741,20 +746,42 @@ function wisselRecent(wissels, valuta, datum) {   // wissels aflopend; hooguit 7
   const n = r ? Number(r.per_eur) : NaN;
   return Number.isFinite(n) && n > 0 ? n : null;
 }
-function daglijn(posities, transacties, reeks, wissels, soorten, vandaag) {
+// wv5175: vanaf welke dag de aantallen per dag kloppen. null = de hele historie (alles begint bij de eerste transactie). ankers = de ingelezen
+// portefeuilles { datum, tijd, stukken: { sleutel: aantal } }; terug vanaf de nieuwste zolang aantal nu min latere transacties hetzelfde geeft.
+function lijnVanaf(effect, transacties, ankers, standDatum) {
+  const nu = new Map(effect.filter((p) => p.aantal != null).map((p) => [p.sleutel, Number(p.aantal)]));
+  const tx = transacties.filter((t) => Number(t.aantal));
+  const som = (sl, f) => tx.reduce((n, t) => (txSleutel(t) === sl && f(t) ? n + Number(t.aantal) : n), 0);
+  const alle = new Set([...nu.keys(), ...tx.map(txSleutel)]);
+  if ([...alle].every((sl) => Math.abs((nu.get(sl) || 0) - som(sl, () => true)) < 1e-6)) return null;
+  let vanaf = null;
+  for (const a of ankers.slice().sort((x, y) => (x.datum < y.datum ? 1 : -1))) {
+    const sls = new Set([...alle, ...Object.keys(a.stukken)]);
+    if (![...sls].every((sl) => Math.abs((nu.get(sl) || 0) - som(sl, (t) => naMoment(t, a)) - (a.stukken[sl] || 0)) < 1e-6)) break;
+    vanaf = a.datum;
+  }
+  return vanaf || tx.reduce((m, t) => (t.datum > m ? t.datum : m), standDatum || '') || null;
+}
+function daglijn(posities, transacties, reeks, wissels, soorten, vandaag, basis) {
   const effect = posities.filter((p) => p.regelsoort === 'effect');
-  const mee = effect.filter((p) => p.isin && (reeks[p.isin] || []).length && Number(p.aantal) > 0);
-  const uit = { punten: [], posities_in: mee.length, posities_zonder: effect.length - mee.length, onvolledig: false, vergelijk: null };
-  if (!mee.length) return uit;
+  const heeftKoers = (p) => !!p.isin && (reeks[p.isin] || []).length > 0;
+  const mee = effect.filter((p) => heeftKoers(p) && Number(p.aantal) > 0);
+  const uit = { punten: [], posities_in: mee.length, posities_zonder: effect.length - mee.length, verkocht_zonder: 0, onvolledig: false, vanaf: null, vergelijk: null };
   const txVan = {};
   for (const t of transacties) if (t.isin && Number.isFinite(Number(t.aantal))) (txVan[t.isin] || (txVan[t.isin] = [])).push(t);
+  uit.vanaf = basis ? lijnVanaf(effect, transacties, basis.ankers || [], basis.stand_datum || null) : null;
+  // wv5175: helemaal verkocht (niet meer in de stand): alleen mee op de dagen dat hij er was
+  const erIn = new Set(effect.flatMap((p) => (p.isin ? [p.sleutel, 'isin:' + p.isin] : [p.sleutel]))), weg = new Map();
+  for (const t of transacties) { const sl = txSleutel(t); if (!erIn.has(sl) && !weg.has(sl) && Number(t.aantal) && (!uit.vanaf || t.datum > uit.vanaf)) weg.set(sl, { sleutel: sl, regelsoort: 'effect', naam: t.naam, isin: t.isin || null, aantal: '0' }); }
+  for (const p of weg.values()) { if (heeftKoers(p)) mee.push(p); else uit.verkocht_zonder++; }
+  if (!mee.length) return uit;
   const aantalOp = (p, d) => {
     let a = Number(p.aantal);
     for (const t of txVan[p.isin] || []) if (t.datum > d) a -= Number(t.aantal);
     if (a < -1e-6) { uit.onvolledig = true; return 0; }
     return a < 1e-9 ? 0 : a;
   };
-  const dagen = [...new Set(mee.flatMap((p) => reeks[p.isin].map((x) => x.datum)))].filter((d) => d < vandaag).sort();
+  const dagen = [...new Set(mee.flatMap((p) => reeks[p.isin].map((x) => x.datum)))].filter((d) => d < vandaag && (!uit.vanaf || d >= uit.vanaf)).sort();
   const eigenSoort = mee.some((p) => soorten[p.sleutel] === 'tech' || soorten[p.sleutel] === 'health');
   const inEigen = (p) => !eigenSoort || soorten[p.sleutel] === 'tech' || soorten[p.sleutel] === 'health';
   const prijs = (p, d) => { const k = koersOp(reeks[p.isin], d); if (!k) return null; const fx = wisselRecent(wissels, k.valuta, d); return fx == null ? null : Number(k.slot) / fx; };
@@ -813,6 +840,37 @@ function daglijn(posities, transacties, reeks, wissels, soorten, vandaag) {
 // aankoopwaarde incl. kosten, plus wat verkopen opleverden na kosten, plus dividend na dividendbelasting, min overige kosten. Ontbreekt een post,
 // dan staat dat erbij (nooit raden). Bedragen in centen; kosten positief.
 const GELD_RE = /storting|deposit|ideal|opname|withdrawal/i;
+// wv5175: stortingen en opnames uit twee bronnen, elk maar één keer. Een bankpost hoort bij een regel in het rekeningoverzicht als het bedrag (met
+// teken) gelijk is en de datums hooguit INLEG_DAGEN verschillen; elke regel past bij hooguit één bankpost. Wat daarna in de bank overblijft, staat
+// niet in het overzicht en telt mee, ook op dezelfde dag (13-11: twee gelijke stortingen, DEGIRO kende er één; op 17-11 kwam er een terug). De
+// reservering van een iDEAL-storting en het terugdraaien ervan zijn geen bankpost en vallen eerst tegen elkaar weg. Een overzicht zonder enige
+// storting = onbekend: het totaal is dan niet vast te stellen (geldOverzicht), de losse rijen zijn wel bruikbaar voor contant na de portefeuille
+// (review MOET 1, ronde 2). Bedragen: + = naar DEGIRO. Geeft { rijen: [{ datum, tijd, cent, bron }], zonder, onbekend }.
+const INLEG_DAGEN = 5;
+const isInleg = (r) => GELD_RE.test(String(r.omschrijving || '')) && !/valuta/i.test(String(r.omschrijving || ''));
+function inlegRijen(rekening, bank) {
+  const over = [];
+  let zonder = 0, stort = 0;
+  for (const r of rekening || []) {
+    if (!r.datum || r.mutatie_cent == null || !isInleg(r)) continue;
+    stort++;
+    if ((r.mutatie_valuta || 'EUR') !== 'EUR') { zonder++; continue; }
+    over.push({ datum: r.datum, tijd: r.tijd || null, cent: r.mutatie_cent, bron: 'overzicht', reservering: /reserv/i.test(String(r.omschrijving)) });
+  }
+  const vrij = over.slice().sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+  for (const t of vrij.filter((x) => x.reservering && x.cent < 0)) {
+    vrij.splice(vrij.indexOf(t), 1);
+    const i = vrij.findIndex((x) => x.reservering && x.cent === -t.cent && x.datum <= t.datum);
+    if (i >= 0) vrij.splice(i, 1);
+  }
+  // beide rijen op datum, per bedrag de vroegste twee die bij elkaar passen: dat geeft het grootste aantal paren
+  const los = (Array.isArray(bank) ? bank : []).filter((b) => b && b.datum && Number.isInteger(b.cent)).slice().sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)).filter((b) => {
+    const i = vrij.findIndex((x) => x.cent === -b.cent && x.datum >= plusDagen(b.datum, -INLEG_DAGEN) && x.datum <= plusDagen(b.datum, INLEG_DAGEN));
+    if (i >= 0) vrij.splice(i, 1);
+    return i < 0;
+  });
+  return { rijen: over.map((x) => ({ datum: x.datum, tijd: x.tijd, cent: x.cent, bron: x.bron })).concat(los.map((b) => ({ datum: b.datum, tijd: null, cent: -b.cent, bron: 'bank' }))), zonder, onbekend: (rekening || []).length > 0 && !stort };
+}
 const OVERIG_KOSTEN_RE = /kosten|fee|aansluit|connection/i;
 const GEEN_OVERIG_RE = /transactiekosten|transaction|autofx|valuta|currency/i;
 function geldOverzicht(x) {
@@ -822,7 +880,6 @@ function geldOverzicht(x) {
     dividend_cent: 0, dividend_zonder: 0, gerealiseerd_cent: x.gerealiseerd ? x.gerealiseerd.cent : 0, gerealiseerd_onbekend: x.gerealiseerd ? x.gerealiseerd.onbekend : 0,
     resultaat_cent: null, resultaat_reden: null };
   if (reken.length) {
-    let som = 0, stort = 0;
     for (const r of reken) {
       if (!r.datum) continue;
       if (!u.ingelegd_van || r.datum < u.ingelegd_van) u.ingelegd_van = r.datum;
@@ -830,27 +887,23 @@ function geldOverzicht(x) {
       const o = String(r.omschrijving || ''), m = r.mutatie_cent;
       if (m == null) continue;
       const eur = (r.mutatie_valuta || 'EUR') === 'EUR';
-      if (GELD_RE.test(o) && !/valuta/i.test(o)) { stort++; if (eur) som += m; else u.ingelegd_zonder++; }
-      else if (/dividend/i.test(o)) {
+      if (isInleg(r)) continue;   // stortingen en opnames: hieronder, samen met de bank
+      if (/dividend/i.test(o)) {
         const fx = eur ? 1 : wisselOp(x.wissels || {}, r.mutatie_valuta, r.datum);
         if (fx == null) u.dividend_zonder++; else u.dividend_cent += Math.round(m / fx);
       } else if (OVERIG_KOSTEN_RE.test(o) && !GEEN_OVERIG_RE.test(o)) { if (eur) u.kosten_overig_cent += -m; else u.kosten_zonder++; }
     }
-    u.ingelegd_cent = stort ? som : null;   // geen enkele storting in het overzicht = niet vast te stellen (export begint later dan je eerste storting)
-    if (stort) u.ingelegd_bron = 'export';
   }
-  // wv3758 (L12): stortingen en opnames uit de bank-lezer (storting = negatieve bankpost). Review MOET 2: de bank vervangt het rekeningoverzicht
-  // nooit; met een overzicht tellen alleen bankposten NA zijn laatste dag mee (aansluiten op het overzicht), zonder overzicht de bank vanaf zijn
-  // eerste post (de tegel zegt "sinds <datum>"). Een overzicht zonder storting blijft "niet vast te stellen".
-  const bank = Array.isArray(x.bank) ? x.bank.filter((b) => b && b.datum && Number.isInteger(b.cent)) : [];
-  if (bank.length && (!reken.length || u.ingelegd_cent != null)) {
-    const na = reken.length ? bank.filter((b) => b.datum > u.ingelegd_tot) : bank;
-    if (na.length) {
-      u.ingelegd_cent = (u.ingelegd_cent || 0) + na.reduce((s, b) => s - b.cent, 0);
-      u.ingelegd_bank = na.length;
-      u.ingelegd_bron = reken.length ? 'export+bank' : 'bank';
-      for (const b of na) { if (!u.ingelegd_van || b.datum < u.ingelegd_van) u.ingelegd_van = b.datum; if (!u.ingelegd_tot || b.datum > u.ingelegd_tot) u.ingelegd_tot = b.datum; }
-    }
+  // wv3758 (L12) + wv5175: stortingen en opnames uit het rekeningoverzicht plus de bankposten die daar niet in staan (inlegRijen). Zonder overzicht
+  // de bank vanaf zijn eerste post (de tegel zegt "sinds <datum>"). Een overzicht zonder storting blijft "niet vast te stellen" (export begint later).
+  const inleg = inlegRijen(reken, x.bank);
+  if (!inleg.onbekend && (reken.length || inleg.rijen.length)) {
+    u.ingelegd_cent = inleg.rijen.reduce((n, r) => n + r.cent, 0);
+    u.ingelegd_zonder = inleg.zonder;
+    const uitBank = inleg.rijen.filter((r) => r.bron === 'bank');
+    u.ingelegd_bron = !reken.length ? 'bank' : uitBank.length ? 'export+bank' : 'export';
+    if (uitBank.length) u.ingelegd_bank = uitBank.length;
+    for (const b of uitBank) { if (!u.ingelegd_van || b.datum < u.ingelegd_van) u.ingelegd_van = b.datum; if (!u.ingelegd_tot || b.datum > u.ingelegd_tot) u.ingelegd_tot = b.datum; }
   }
   if (tx.length) {
     const fx = x.autofx || new Map();
@@ -879,6 +932,25 @@ function geldOverzicht(x) {
 // volgorde binnen een tijdstip niet vast). kAt(isin, datum) → { datum, slot, valuta } | null; wAt(valuta, datum) → { datum, per_eur } | null.
 const PEIL_OUD_DAGEN = 4;
 const nlDag = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? Number(d.slice(8, 10)) + '-' + Number(d.slice(5, 7)) + '-' + d.slice(0, 4) : String(d));   // tekst voor David: d-m-jjjj
+// wv5175: valt een rij (transactie, rekeningregel, bankpost) ná het moment van een stand? Op dezelfde dag alleen als beide tijden bekend zijn (een
+// portefeuille die op zijn eigen dag is ingelezen kent zijn tijd); anders geldt hij als al verwerkt (niet dubbel tellen).
+function naMoment(x, m) { return x.datum > m.datum || (x.datum === m.datum && !!m.tijd && !!x.tijd && x.tijd > m.tijd); }
+const basisVan = (d) => { const per = new Map(d.posities.map((p) => [p.sleutel, p.basis])); return (sl) => per.get(sl) || d.portefeuille || { datum: d.stand_datum, tijd: null }; };
+const bijTekst = (b) => 'portefeuille van ' + nlDag(b.datum) + ' plus ' + b.transacties + (b.transacties === 1 ? ' transactie' : ' transacties');
+// wv5175: contant ná de ingelezen portefeuille = het contante bedrag daarin + het totaal (incl. kosten) van elke latere transactie + latere stortingen
+// en opnames (d.inleg, elk één keer). totEnMet = t/m die datum (null = alles). cent null = niet vast te stellen (geen contantregel, een transactie
+// zonder bedrag, of een uitkomst onder nul: dan mist er een storting). Dividend en losse kosten sindsdien zitten er niet in (dat zegt de tekst).
+function contantNa(d, totEnMet) {
+  const cash = d.posities.filter((p) => p.regelsoort === 'cash');
+  const m = (cash.find((p) => p.basis) || {}).basis || d.portefeuille;
+  const mee = (x) => naMoment(x, m) && (!totEnMet || x.datum <= totEnMet);
+  let som = 0, zonder = 0;
+  const tx = d.transacties.filter((t) => Number(t.aantal) && mee(t)), inleg = (d.inleg || []).filter(mee);
+  for (const t of tx) { const b = t.totaal_eur_cent != null ? t.totaal_eur_cent : t.waarde_eur_cent != null ? t.waarde_eur_cent + (t.kosten_eur_cent || 0) : null; if (b == null) zonder++; else som += b; }
+  for (const r of inleg) som += r.cent;
+  const totaal = cash.reduce((n, p) => n + (p.waarde_eur_cent || 0), 0) + som;
+  return { verschil: som, transacties: tx.length, inleg: inleg.length, cent: !cash.length || zonder || ((tx.length || inleg.length) && totaal < 0) ? null : totaal };
+}
 const txSleutel = (t) => (t.isin ? 'isin:' + t.isin : 'naam:' + String(t.naam).toLowerCase());
 function waardeOp(d, kAt, wAt, datum) {
   const portef = (d.stand_bron === 'bestand' || d.stand_bron === 'hand') && !!d.stand_datum;
@@ -892,11 +964,13 @@ function waardeOp(d, kAt, wAt, datum) {
       if (p.aantal != null && Number.isFinite(n) && n > 0) { q.aantal += n; if (Number(p.koers) > 0) q.port = p; }
       else q.hand = p;   // handpositie zonder aantal: alleen de ingevoerde waarde
     }
+    const basis = basisVan(d);
     for (const t of d.transacties) {
       const n = Number(t.aantal);
       if (!Number.isFinite(n) || !n) continue;
-      if (t.datum > d.stand_datum && t.datum <= datum) pos(txSleutel(t), t).aantal += n;
-      else if (t.datum > datum && t.datum <= d.stand_datum) pos(txSleutel(t), t).aantal -= n;
+      const na = naMoment(t, basis(txSleutel(t)));   // wv5175: per positie vanaf zijn eigen stand (portefeuille of handinvoer), ook op dezelfde dag
+      if (na && t.datum <= datum) pos(txSleutel(t), t).aantal += n;
+      else if (t.datum > datum && !na) pos(txSleutel(t), t).aantal -= n;
     }
   } else {
     const a = aankoopStand(d.transacties.filter((t) => t.datum <= datum));
@@ -907,7 +981,8 @@ function waardeOp(d, kAt, wAt, datum) {
   const posities = [];
   let effecten = 0, oudste = null;
   for (const p of per.values()) {
-    if (p.hand && !p.aantal) {
+    if (p.hand) {   // zonder aantal in de stand: de ingevoerde waarde blijft staan, ook als er later transacties kwamen (review wv5175 MOET 1)
+      if (p.aantal) zonder.push({ naam: p.naam, reden: 'latere transacties bij eigen invoer zonder aantal' });
       if (d.stand_datum <= datum) { posities.push({ sleutel: p.sleutel, naam: p.naam, isin: p.isin, aantal: null, koers: null, valuta: 'EUR', koers_datum: d.stand_datum, koers_bron: 'handinvoer', wissel: 1, waarde_cent: p.hand.waarde_eur_cent, markering: ['eigen invoer van ' + nlDag(d.stand_datum)] }); effecten += p.hand.waarde_eur_cent; }
       else zonder.push({ naam: p.naam, reden: 'eigen invoer van na de datum' });
       continue;
@@ -942,10 +1017,16 @@ function waardeOp(d, kAt, wAt, datum) {
   let cashOnzeker = false;
   if (portef && d.stand_datum <= datum) {
     cash = d.posities.filter((p) => p.regelsoort === 'cash').reduce((s, p) => s + (p.waarde_eur_cent || 0), 0); cashDatum = d.stand_datum;
+    const c = d.portefeuille && d.portefeuille.datum <= datum ? contantNa(d, datum) : null;   // wv5175: portefeuille plus latere transacties en stortingen
     // review MOET 1: na de portefeuille-datum kan contant veranderd zijn (aankoop, verkoop, storting, dividend); niet bijrekenen, wel zeggen
     const na = (x) => x > d.stand_datum && x <= datum;
-    cashOnzeker = d.transacties.some((t) => na(t.datum)) || (d.rekening_datums || []).some(na);
-    if (cashOnzeker) markering.push('contant bij DEGIRO kan veranderd zijn: je portefeuille is van ' + nlDag(d.stand_datum) + ', daarna zijn er nog mutaties');
+    cashOnzeker = !!(c && (c.transacties || c.inleg)) || d.transacties.some((t) => na(t.datum)) || (d.rekening_datums || []).some(na);
+    if (c && (c.transacties || c.inleg)) {
+      cash = c.cent; cashDatum = d.portefeuille.datum;
+      const delen = [c.transacties ? c.transacties + (c.transacties === 1 ? ' transactie' : ' transacties') : '', c.inleg ? c.inleg + (c.inleg === 1 ? ' storting of opname' : ' stortingen of opnames') : ''].filter(Boolean).join(' en ');
+      markering.push(c.cent == null ? 'contant bij DEGIRO niet vast te stellen: ' + delen + ' na je portefeuille van ' + nlDag(d.portefeuille.datum) + ', lees een nieuwe portefeuille in'
+        : 'contant bij DEGIRO berekend: je portefeuille van ' + nlDag(d.portefeuille.datum) + ' plus ' + delen + '; dividend en losse kosten sindsdien niet');
+    } else if (cashOnzeker) markering.push('contant bij DEGIRO kan veranderd zijn: je portefeuille is van ' + nlDag(d.stand_datum) + ', daarna zijn er nog mutaties');
     else if (d.stand_datum < plusDagen(datum, -PEIL_OUD_DAGEN)) markering.push('contant bij DEGIRO volgens je portefeuille van ' + nlDag(d.stand_datum));
   } else if (posities.length || zonder.length) markering.push(portef ? 'contant bij DEGIRO op deze datum niet bekend (je portefeuille is van later)' : 'contant bij DEGIRO niet bekend (lees je portefeuille-export in)');
   for (const p of posities) for (const x of p.markering) markering.push(p.naam + ': ' + x);
@@ -1024,7 +1105,7 @@ function dalingUit(d, vw) {
     if (p.regelsoort !== 'effect') continue;
     const x = vw && vw.posities ? vw.posities[p.sleutel] : null;
     if (x && x.waarde_cent != null && x.aankoop_cent != null) uit[p.sleutel] = { waarde_cent: x.waarde_cent, aankoop_cent: x.aankoop_cent, datum: x.datum, bron: 'koers' };
-    else if ((d.stand_bron === 'bestand' || d.stand_bron === 'hand') && p.bron !== 'aankoop' && ap[p.sleutel] != null) uit[p.sleutel] = { waarde_cent: p.waarde_eur_cent, aankoop_cent: ap[p.sleutel], datum: d.stand_datum, bron: 'stand' };
+    else if ((d.stand_bron === 'bestand' || d.stand_bron === 'hand') && p.bron !== 'aankoop' && ap[p.sleutel] != null) uit[p.sleutel] = { waarde_cent: p.waarde_eur_cent, aankoop_cent: ap[p.sleutel], datum: p.waarde_datum || d.stand_datum, bron: 'stand' };
   }
   return uit;
 }
@@ -1035,6 +1116,49 @@ function metAankoop(d) {
   if (!a.posities.length && !a.onvolledig) return d;
   return Object.assign({}, d, { posities: d.posities.concat(a.posities), stand_datum: d.transacties.reduce((m, t) => (t.datum > m ? t.datum : m), ''), stand_bron: 'aankoop',
     aankoop_onvolledig: a.onvolledig });
+}
+// wv5175 (gemeten 26-12: een verkoop uit de DEGIRO-mail zat niet in de waarde): de stand = de ingelezen portefeuille plus elke latere transactie met een
+// aantal; een later ingelezen portefeuille vervangt de posities en begint opnieuw. Waarde van een gewijzigde positie = aantal × de koers van de
+// laatste van die transacties (nieuwer dan de portefeuille; de waarde van vandaag komt uit de dagkoers). Meer verkocht dan er was = onvolledig (niet
+// raden, niets beoordelen). Contant: contantNa. stand_bij = wat er bij kwam, voor het label "portefeuille van <datum> plus <n> transacties".
+function metNaStand(d) {
+  const P = d.portefeuille;
+  if (!P || (d.stand_bron !== 'bestand' && d.stand_bron !== 'hand')) return d;
+  const basis = basisVan(d), per = new Map();
+  for (const p of d.posities) if (p.regelsoort === 'effect') per.set(p.sleutel, { p, n: Number(p.aantal), laatste: null });
+  const tijd = (t) => t.datum + ' ' + (t.tijd || '');
+  let n = 0, tot = null, koopTot = null, onvolledig = false;
+  for (const t of d.transacties.slice().sort((a, b) => (tijd(a) < tijd(b) ? -1 : tijd(a) > tijd(b) ? 1 : 0))) {
+    const a = Number(t.aantal), sl = txSleutel(t);
+    if (!Number.isFinite(a) || !a || !naMoment(t, basis(sl))) continue;
+    n++; tot = t.datum; if (a > 0) koopTot = t.datum;
+    const x = per.get(sl) || { p: null, n: 0, laatste: null };
+    if (x.p && (x.p.aantal == null || !Number.isFinite(Number(x.p.aantal)))) { onvolledig = true; continue; }   // review MOET 1: stand zonder aantal (handinvoer) blijft staan, nooit als nul stuks verder rekenen
+    x.n += a; x.laatste = t;
+    if (!(x.n > -1e-9)) { onvolledig = true; x.n = 0; }
+    per.set(sl, x);
+  }
+  const c = contantNa(d, null);
+  if (!n && !c.transacties && !c.inleg) return d;
+  const posities = [];
+  for (const [sl, x] of per) {
+    if (!x.laatste) { posities.push(x.p); continue; }
+    if (x.n < 1e-9) continue;   // helemaal verkocht
+    const t = x.laatste, stuks = Number(x.n.toFixed(6)), perStuk = t.waarde_eur_cent != null ? Math.abs(t.waarde_eur_cent / Number(t.aantal)) : null;
+    const oud = x.p && Number(x.p.aantal) > 0 ? x.p.waarde_eur_cent / Number(x.p.aantal) : null;
+    if (perStuk == null && oud == null) onvolledig = true;
+    posities.push(Object.assign({ sleutel: sl, regelsoort: 'effect', naam: t.naam, isin: t.isin || null, valuta: t.valuta || null, bron: 'bestand' }, x.p || {}, { aantal: String(stuks),
+      waarde_eur_cent: Math.round(stuks * (perStuk != null ? perStuk : oud || 0)), waarde_datum: perStuk != null ? t.datum : (x.p && x.p.basis || P).datum },
+      // de valuta van de positie blijft staan (de dagkoers moet daarbij passen); alleen een transactie in dezelfde valuta geeft de koers
+      perStuk != null && t.koers && (!x.p || !x.p.valuta || x.p.valuta === t.valuta) ? { koers: t.koers, valuta: t.valuta || null, lokaal_cent: Math.round(stuks * Number(t.koers) * 100) } : { lokaal_cent: null }));
+  }
+  const cash = d.posities.filter((p) => p.regelsoort === 'cash');
+  if (c.cent != null && c.verschil) {
+    const i = Math.max(0, cash.findIndex((p) => p.valuta === 'EUR'));
+    cash[i] = Object.assign({}, cash[i], { waarde_eur_cent: cash[i].waarde_eur_cent + c.verschil, lokaal_cent: null });
+  }
+  return Object.assign({}, d, { posities: posities.concat(c.cent == null ? [] : cash), aankoop_onvolledig: !!d.aankoop_onvolledig || onvolledig,
+    stand_bij: { datum: P.datum, transacties: n, inleg: c.inleg, tot, koop_tot: koopTot, contant: c.cent == null ? 'onbekend' : c.transacties || c.inleg ? 'berekend' : 'portefeuille', onvolledig } });
 }
 
 // ── plan: waarden controleren en regels afleiden ──
@@ -1096,6 +1220,12 @@ function regelsUit(vraag, waarden) {
 
 // ── databank ──
 function nuIso() { return new Date().toISOString(); }
+// wv5175: het moment van een stand in Nederlandse tijd: { datum, tijd }. Met een gekozen datum telt de tijd van inlezen alleen als het dezelfde dag was.
+function momentVan(op, datum) {
+  const t = new Date(op), nl = isNaN(t.getTime()) ? null : t.toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  if (!datum) return { datum: nl ? nl.slice(0, 10) : String(op || '').slice(0, 10), tijd: nl ? nl.slice(11, 16) : null };
+  return { datum, tijd: nl && nl.slice(0, 10) === datum ? nl.slice(11, 16) : null };
+}
 function vandaagNl() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); }
 const T = (x, max) => { if (x === null || x === undefined) return null; const t = String(x).trim(); if (t.length > (max || 2000)) throw new Fout(400, 'tekst te lang (hooguit ' + (max || 2000) + ' tekens)'); return t || null; };
 
@@ -1144,7 +1274,12 @@ function maak(o) {
     for (const r of db.prepare('SELECT * FROM plan_antwoord').all()) d.antwoorden[r.vraag] = { tekst: r.tekst, waarden: r.waarden ? JSON.parse(r.waarden) : null, status: r.status, op: r.op };
     for (const r of db.prepare('SELECT sleutel, waarde FROM regel').all()) d.regels[r.sleutel] = JSON.parse(r.waarde);
     d.versies = db.prepare('SELECT versie, op, wat FROM planversie ORDER BY versie DESC LIMIT 20').all().map((r) => Object.assign({}, r));
-    d.posities = db.prepare('SELECT sleutel, regelsoort, naam, isin, aantal, koers, valuta, lokaal_cent, waarde_eur_cent, bron FROM positie').all().map((r) => Object.assign({}, r));
+    d.posities = db.prepare('SELECT sleutel, regelsoort, naam, isin, aantal, koers, valuta, lokaal_cent, waarde_eur_cent, bron, bestand_id, op FROM positie').all().map((r) => Object.assign({}, r));
+    // wv5175: het moment van de stand per positie: de portefeuille (datum die David koos, met de tijd van inlezen als dat dezelfde dag was) of de handinvoer
+    const pb = d.posities.reduce((m, p) => (p.bron === 'bestand' && p.bestand_id > m ? p.bestand_id : m), 0);
+    const pf = pb ? db.prepare('SELECT datum_bestand, op FROM bestand WHERE id = ?').get(pb) : null;
+    d.portefeuille = pf && pf.datum_bestand ? momentVan(pf.op, pf.datum_bestand) : null;
+    for (const p of d.posities) { p.basis = p.bron === 'bestand' ? d.portefeuille : momentVan(p.op, null); delete p.bestand_id; delete p.op; }
     for (const r of db.prepare('SELECT sleutel, soort FROM positie_soort').all()) d.soorten[r.sleutel] = r.soort;
     // wv3783: herkomst voor het scherm ("uit je mail"): de eerste bron wint (INSERT OR IGNORE), dus een mailtransactie blijft 'mail' ook na de export
     d.transacties = db.prepare("SELECT t.sleutel, t.datum, t.tijd, t.naam, t.isin, t.aantal, t.koers, t.valuta, t.waarde_eur_cent, t.wisselkoers, t.kosten_eur_cent, t.totaal_eur_cent, t.bron, " +
@@ -1176,10 +1311,11 @@ function maak(o) {
   // "verschil met je vorige stand" en de lijn op het dashboard. Geen dagkoersen: alleen Davids eigen standen, opnieuw gelezen uit de bewaarde
   // bestanden (een bestand dat de lezer nu weigert, telt niet mee). Cache op de sha256 van de inhoud: een bewaard bestand verandert niet.
   const historieCache = new Map();
-  function historieUit(db) {
+  function historieUit(db) { return portefeuillesUit(db).map((x) => ({ datum: x.datum, belegd_cent: x.belegd_cent, cash_cent: x.cash_cent })); }
+  function portefeuillesUit(db) {   // wv5175: ook de aantallen per positie en het moment, als ankers voor de daglijn
     if (!db) return [];
     const per = new Map();
-    for (const r of db.prepare("SELECT id, datum_bestand, sha256 FROM bestand WHERE soort = 'portefeuille' AND datum_bestand IS NOT NULL ORDER BY datum_bestand, id").all()) per.set(r.datum_bestand, r);
+    for (const r of db.prepare("SELECT id, datum_bestand, sha256, op FROM bestand WHERE soort = 'portefeuille' AND datum_bestand IS NOT NULL ORDER BY datum_bestand, id").all()) per.set(r.datum_bestand, r);
     const uit = [];
     for (const [datum, r] of Array.from(per).slice(-HISTORIE_MAX)) {
       let w = historieCache.get(r.sha256);
@@ -1187,13 +1323,13 @@ function maak(o) {
         try {
           const l = leesBestand(db.prepare('SELECT inhoud FROM bestand WHERE id = ?').get(r.id).inhoud);
           if (l.soort !== 'portefeuille') continue;
-          w = { belegd_cent: 0, cash_cent: 0 };
-          for (const x of l.rijen) w[x.regelsoort === 'cash' ? 'cash_cent' : 'belegd_cent'] += x.waarde_eur_cent;
+          w = { belegd_cent: 0, cash_cent: 0, stukken: {} };
+          for (const x of l.rijen) { w[x.regelsoort === 'cash' ? 'cash_cent' : 'belegd_cent'] += x.waarde_eur_cent; if (x.regelsoort === 'effect') w.stukken[x.sleutel] = Number(x.aantal); }
         } catch (e) { continue; }
         if (historieCache.size >= 4 * HISTORIE_MAX) historieCache.clear();
         historieCache.set(r.sha256, w);
       }
-      uit.push({ datum, belegd_cent: w.belegd_cent, cash_cent: w.cash_cent });
+      uit.push({ datum, tijd: momentVan(r.op, datum).tijd, belegd_cent: w.belegd_cent, cash_cent: w.cash_cent, stukken: w.stukken });
     }
     return uit;
   }
@@ -1257,11 +1393,18 @@ function maak(o) {
     return mailTx.filter((t) => { const binnen = exps.filter((e) => t.datum >= e.van && t.datum <= e.tot); return binnen.length && !binnen.some((e) => e.sl.has(t.sleutel)); })
       .map((t) => ({ sleutel: t.sleutel, datum: t.datum, naam: t.naam }));
   }
+  const rekeningRijen = (db) => (db ? db.prepare('SELECT datum, tijd, omschrijving, mutatie_cent, mutatie_valuta FROM rekening').all() : []);
+  // wv5175: de stand waar alles mee rekent: posities en transacties, stortingen erbij, en de portefeuille bijgewerkt met wat er daarna kwam
+  function leesStand(db, rekening, bank) {
+    const d = leesAlles(db);
+    d.inleg = inlegRijen(rekening, bank).rijen;
+    return metNaStand(metAankoop(d));
+  }
   // Wat de ochtendronde nodig heeft: posities (ISIN, naam, valuta; geen aantallen of bedragen), bedrijven om vanzelf een kaartje voor te maken
   // (geen kaartje en niet door David uitgezet), en de codes die al gevonden zijn.
   function koersData() {
     return metDb((db) => {
-      const d = metAankoop(leesAlles(db));
+      const d = leesStand(db, [], []);   // alleen posities, geen contant
       const k = bereken(d, vandaagF());
       // wv3777: de beurs waar David het laatst handelde (DEGIRO-code uit de transacties, bv. EAM) → welke Euronext-beurs de koers geeft
       const beurs = {};
@@ -1346,7 +1489,8 @@ function maak(o) {
   }
   function overzicht() {
     return metDb((db) => {
-      const d = metAankoop(leesAlles(db));
+      const rekening = rekeningRijen(db), bank = bankStortingen();
+      const d = leesStand(db, rekening, bank);
       const vandaag = vandaagF();
       const kd = koersenUit(db);
       const vandaagW = waardeVandaag(d.posities, kd.koersen, kd.wissels, aankoopPer(d.posities, d.transacties), vandaag);   // wv3728: waarde van vandaag
@@ -1358,13 +1502,13 @@ function maak(o) {
       const bedrijven = bedrijvenUit(db, d, k).map((b) => ({ sleutel: b.sleutel, naam: b.naam, bron: b.bron, kaartje: b.kaartje, voorstel: b.voorstel, uit: uitSet.has(b.sleutel) }));   // wv3728: uit = Davids "Geen nieuws meer"
       // wv3754: daglijn, koerslijntjes per positie (± 30 beursdagen, eigen valuta), wereldindex ernaast en de geld-tegels
       const rk = reeksUit(db);
-      const lijn = daglijn(k.posities, d.transacties, rk.reeks, rk.wissels, d.soorten, vandaag);
+      const lijn = daglijn(k.posities, d.transacties, rk.reeks, rk.wissels, d.soorten, vandaag, { ankers: portefeuillesUit(db), stand_datum: d.stand_datum });
       if (vandaagW) for (const p of k.posities) { const x = vandaagW.posities[p.sleutel]; const r = p.isin && rk.reeks[p.isin]; if (x && x.koers && r) x.reeks = r.filter((y) => y.valuta === x.valuta && y.datum < vandaag).slice(-30).map((y) => ({ datum: y.datum, slot: y.slot })); }
       const as = aankoopStand(d.transacties);
-      const geld = geldOverzicht({ rekening: db ? db.prepare('SELECT datum, omschrijving, mutatie_cent, mutatie_valuta FROM rekening').all() : [], transacties: d.transacties,
-        bank: bankStortingen(), autofx: autofxUit(db), vandaag: vandaagW, wissels: rk.wissels, gerealiseerd: { cent: as.gerealiseerd_cent, onbekend: as.gerealiseerd_onbekend } });
-      for (const p of k.posities) { delete p._ruw; delete p._maat; }
-      return { ok: true, vandaag, vragen: VRAGEN, antwoorden: d.antwoorden, regels: d.regels, versies: d.versies, stand: { datum: d.stand_datum, bron: d.stand_bron,
+      const geld = geldOverzicht({ rekening, transacties: d.transacties,
+        bank, autofx: autofxUit(db), vandaag: vandaagW, wissels: rk.wissels, gerealiseerd: { cent: as.gerealiseerd_cent, onbekend: as.gerealiseerd_onbekend } });
+      for (const p of k.posities.concat(k.cash)) { delete p._ruw; delete p._maat; delete p.basis; }
+      return { ok: true, vandaag, vragen: VRAGEN, antwoorden: d.antwoorden, regels: d.regels, versies: d.versies, stand: { datum: d.stand_datum, bron: d.stand_bron, bij: d.stand_bij || null,
         verdeling: k.verdeling, posities: k.posities, cash: k.cash, lampjes: k.lampjes, volledig: k.volledig, opbouw: k.opbouw, daling_drempel: k.daling_drempel, daling_standaard: k.daling_standaard, historie: historieUit(db), onvolledig: !!d.aankoop_onvolledig, vandaag: vandaagW, daglijn: lijn }, geld, transacties: d.transacties, dagboek, volglijst: volg,
         signalen: k.signalen, signalen_verborgen: k.signalen_verborgen, open_punten: k.open_punten, belang: k.belang, bestanden: d.bestanden, exports: d.exports, rekening_rijen: d.rekening_rijen, stortingen: d.stortingen, uit_mail: d.uit_mail || { aantal: 0, op: null },
         soort_namen: SOORT_NAAM, vault: { ok: vaultOk, op: laatsteVault }, bedrijven,
@@ -1673,7 +1817,7 @@ function maak(o) {
   // Voor beleggen-nieuws.js: wat er nodig is om op te halen en te wegen (geen bedragen; aandeel in % alleen voor de kaart in de app).
   function nieuwsData() {
     return metDb((db) => {
-      const d = metAankoop(leesAlles(db));
+      const d = leesStand(db, [], []);   // alleen posities, geen contant
       const vandaag = vandaagF();
       const k = bereken(d, vandaag);
       const bedrijven = bedrijvenUit(db, d, k).map((b) => { const x = Object.assign({}, b); delete x.voorstel; return x; });
@@ -1788,7 +1932,8 @@ function maak(o) {
     const bronUitleg = { bestand: 'uit je ingelezen portefeuille van DEGIRO', hand: 'met de hand ingevuld', aankoop: 'op aankoopwaarde uit je transacties (geen portefeuille ingelezen)' };
     const laatste = o.dagboek.slice(0, 3).map((d) => ({ datum: d.datum, naam: d.naam, waarom: d.waarom }));
     return { status: 200, body: { ok: true, vandaag: o.vandaag,
-      stand: { datum: s.datum, bron: s.bron, bron_uitleg: bronUitleg[s.bron] || null, belegd_eur: euro(s.verdeling.belegd_cent), contant_eur: euro(s.verdeling.cash_cent),
+      stand: { datum: s.datum, bron: s.bron, bron_uitleg: s.bij && s.bij.transacties ? bijTekst(s.bij) : bronUitleg[s.bron] || null, belegd_eur: euro(s.verdeling.belegd_cent),
+        contant_eur: s.bij && s.bij.contant === 'onbekend' ? null : euro(s.verdeling.cash_cent),
         verdeling_pct: { kern: s.verdeling.kern, tech: s.verdeling.tech, health: s.verdeling.health, leuk: s.verdeling.leuk, zonder_soort: s.verdeling.zonder },
         onvolledig: s.onvolledig, volledig: s.volledig,
         posities: s.posities.map((p) => { const w = v && v.posities ? v.posities[p.sleutel] : null;
@@ -1932,7 +2077,7 @@ function maak(o) {
     if (cent > 1000000000) throw new Fout(400, 'Bedrag: hooguit 10 miljoen');
     if (b.soort != null && b.soort !== '' && !SOORTEN.includes(b.soort)) throw new Fout(400, 'soort: kern, tech, health of leuk');
     return metDb((db) => {
-      const d = metAankoop(leesAlles(db));
+      const d = leesStand(db, rekeningRijen(db), bankStortingen());
       const vandaag = vandaagF();
       const R = d.regels || {};
       const code = naam.toUpperCase();
@@ -2028,7 +2173,9 @@ function maak(o) {
   // ── wv3757 (nr 910 / L10): waarde op een datum (Financiën › Vermogen) en de peilwaarde op 1 januari (alleen lezen, behalve de peil-rij) ──
   function opDatum(db, datum) {
     const d = leesAlles(db);
-    d.rekening_datums = db.prepare('SELECT DISTINCT datum FROM rekening').all().map((r) => r.datum);   // review MOET 1: mutaties na de portefeuille
+    const rekening = rekeningRijen(db);
+    d.rekening_datums = [...new Set(rekening.map((r) => r.datum))];   // review MOET 1: mutaties na de portefeuille
+    d.inleg = inlegRijen(rekening, bankStortingen()).rijen;   // wv5175
     const kq = db.prepare('SELECT datum, slot, valuta FROM koers WHERE isin = ? AND datum <= ? ORDER BY datum DESC LIMIT 1');
     const wq = db.prepare('SELECT datum, per_eur FROM wissel WHERE valuta = ? AND datum <= ? ORDER BY datum DESC LIMIT 1');
     const kAt = (i, x) => kq.get(i, x) || null, wAt = (v, x) => wq.get(v, x) || null;
@@ -2107,4 +2254,4 @@ function maak(o) {
   return { app, gesprek, info, _overzicht: overzicht, nieuwsData, koersData, zetKoersen, zetAutoBedrijven, vulBedrijfAan, metDb, vandaag: vandaagF, waardeOpDatum, peilVastleggen, peilTik, peilInhoud, voorFinancien };
 }
 
-module.exports = { maak, leesBestand, bereken, zoekVorm, pastNaam, aankoopStand, waardeVandaag, aankoopPer, daglijn, geldOverzicht, WERELD, waardeOp, jaarGeld, regelsUit, VRAGEN, LeesFout, ANTHROPIC_ZIN, plusMaanden };
+module.exports = { maak, leesBestand, bereken, zoekVorm, pastNaam, aankoopStand, waardeVandaag, aankoopPer, daglijn, geldOverzicht, inlegRijen, metNaStand, WERELD, waardeOp, jaarGeld, regelsUit, VRAGEN, LeesFout, ANTHROPIC_ZIN, plusMaanden };
