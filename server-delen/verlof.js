@@ -212,7 +212,7 @@ async function appVerlof(req, res, a, route, d) {
     return appWeiger(res, 503, 'Verlof lukte nu niet; probeer het zo opnieuw', 'verlof fout');
   }
 }
-// ── wv5170: wie werkt er. Bron van de memo: wat de extensie Promedico-agenda uit de agenda van de assistentes meestuurt (memo.json, wv5172: memo + eerste blok); is die dag daar niet gezien, dan de dagnotitie
+// ── wv5170: wie werkt er. Bron van de memo: wat de extensie Promedico-agenda uit de agenda van de assistentes meestuurt (memo.json, wv5172/wv5196: memo + de grijze en paarse blokken aan het begin van de dag); is die dag daar niet gezien, dan de dagnotitie
 //    uit Davids eigen agenda (staat.json). Alleen gelezen; tekst gaat hier nooit verder dan leesMemo. ──
 // verlofTeam(van, dagen) is de ingang voor OVIS Scherm: { dagen: [{ datum, gezien_op, groepen, zeker }], verschillen, weg, memo } of null als het niet te lezen is. Toont zelf niets.
 const PROMEDICO_MAP = process.env.PROMEDICO_AGENDA_DIR || '/opt/data/promedico-agenda';
@@ -247,7 +247,7 @@ async function verlofSmal(d, wie) {
     const van = d.dag == null ? vandaag : String(d.dag), dagen = d.dagen == null ? 1 : Number(d.dagen);
     if (!VL.goed(van) || !Number.isInteger(dagen) || dagen < 1 || dagen > 14) return { status: 400, j: { ok: false, fout: 'dag: jjjj-mm-dd, dagen: 1 t/m 14' } };
     const t = verlofTeam(van, dagen);
-    return t ? { status: 200, j: Object.assign({ ok: true, noot: 'Wie er volgens het rooster werkt: Aurore min goedgekeurd verlof, artsen uit het artsenrooster, en de memo uit Promedico (boven de agenda van de assistentes of in het eerste blok) als die er is. verschillen: memo_wel/memo_niet = de memo telde, memo_tegen = de twee plekken spreken elkaar tegen en Aurore bleef staan; memo = alleen tellingen. Ziekte van vandaag staat nergens; zeg dat erbij. zeker false = bron te oud of geen werkdag.' }, t) } : { status: 503, j: { ok: false, fout: 'wie er werkt is nu niet te lezen' } };
+    return t ? { status: 200, j: Object.assign({ ok: true, noot: 'Wie er volgens het rooster werkt: Aurore min goedgekeurd verlof, artsen uit het artsenrooster, en de memo uit Promedico (boven de agenda van de assistentes of in een grijs of paars blok aan het begin van de dag) als die er is. verschillen: memo_wel/memo_niet = de memo telde, memo_tegen = de twee plekken spreken elkaar tegen en Aurore bleef staan; memo = alleen tellingen. Ziekte van vandaag staat nergens; zeg dat erbij. zeker false = bron te oud of geen werkdag.' }, t) } : { status: 503, j: { ok: false, fout: 'wie er werkt is nu niet te lezen' } };
   }
   if (opdracht === 'a4-mail') {
     if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer' } };

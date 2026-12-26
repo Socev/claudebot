@@ -17,7 +17,7 @@
  *   latere gezien_op vervangt; dubbel/ouder = 200 zonder logregel; 8. pagina's opnieuw opbouwen uit de staat (vault-veilig).
  * wv3138: onbekend veld = 400 met de NAAM erin (alleen /^[a-z_]{1,30}$/, anders 'onleesbare naam'); 'herkend' (boolean) toegestaan, false = geen dagen
  *   verwerken, melding + logregel op de weekpagina, eerdere stand blijft.
- * wv5172: over dezelfde weg komen ook promedico-memo@1 (memo en eerste blok uit de agenda van de assistentes) en promedico-opbouw@1; stap 5–7 daarvan staan in promedico-memo.js, geen vaultpagina.
+ * wv5172: over dezelfde weg komen ook promedico-memo@1 (memo en de blokken aan het begin van de dag uit de agenda van de assistentes) en promedico-opbouw@1; stap 5–7 daarvan staan in promedico-memo.js, geen vaultpagina.
  * Nooit in een log: lijf, kop, geheim of tekst. Alleen status en een redencategorie.
  */
 const fs = require('fs');

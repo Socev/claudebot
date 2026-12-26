@@ -41,7 +41,7 @@ function tijdUit(t) {   // "tot 13u", "vanaf 12:30", "8.30-12.00" → dagdeel; t
 }
 // Eén stuk tussen komma's: { wie: [naam], af, aan, extra, deel, tijd, vreemd, ipv }. Alles wat niet zeker te lezen is, is vreemd.
 function stukLees(ruw, namen, noemt) {
-  const t = norm(ruw), { deel: tijd, rest, n, fout } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, tmdag: false, voorop: false, vreemd: fout || /\?/.test(t), ipv: false };
+  const t = norm(ruw), { deel: tijd, rest, n, fout } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean).map((x) => (x.length > 6 && scheelt1(x, 'vakantie') ? 'vakantie' : x)), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, tmdag: false, voorop: false, vreemd: fout || /\?/.test(t), ipv: false };
   let niet = false;
   w.forEach((x, j) => {
     let l = namen.filter((y) => y.voor === x);
@@ -124,6 +124,14 @@ function leesMemo(tekst, mensen) {
   return { er, extra, weg, noemt, kaal, onder, vuil };
 }
 
+// Het begin van de dag (wv5196): de extensie stuurt alle grijze en paarse blokken, met een lege regel ertussen. Elk blok staat op zichzelf, met zijn eigen sinds (sinds_per). "Holter 1 weg" en "Fruit op je werk" gaan over niemand en
+// tellen niet mee; staat er een naam in, iets wat op een naam lijkt, of viel er een regel af ("…"), dan wel.
+function delen(bron, namen) {
+  if (bron.plek !== 'blok') return [bron];
+  const voor = namen.map((m) => woorden(m.naam)[0]).filter(Boolean);
+  return bron.tekst.split('\n\n').map((tekst, i) => Object.assign({}, bron, { tekst }, Array.isArray(bron.sinds_per) ? { sinds_ms: bron.sinds_per[i] } : {})).filter(({ tekst: t }) => /…|\.\.\.[ \t]*$/m.test(t) || woorden(t.replace(/(?<=\p{Ll}{2})(?=\p{Lu}\p{Ll})/gu, ' ')).some((x) => voor.some((v) => v === x || (v.length > 3 && x.length > 2 && scheelt1(v, x)))));
+}
+
 // ── de basis: Aurore en het artsenrooster ──
 const later = (dag, ms) => !!dag && dag > new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });   // Aurore op een latere dag bijgewerkt dan deze memotekst er kwam
 // d = { vandaag, nu: ms, van, dagen (1–21), config: team.json of null, memo: (dag) → [{ plek: 'memo'|'blok', tekst, gezien_ms, sinds_ms? }], één zo'n object of null, fout? }
@@ -159,13 +167,19 @@ function teams(db, d) {
     if (bronnen.length) {
       const kan = b.mensen.filter((m) => m.groep !== 'huisarts' && V.inDienst(opId.get(m.id), dag)), groepVan = new Map(kan.map((m) => [m.id, m.groep])), naamVan = new Map(kan.map((m) => [m.id, m.naam]));
       const arts = new Set([...artsen.keys(), ...b.mensen.filter((m) => m.groep === 'huisarts' && V.inDienst(opId.get(m.id), dag)).map((m) => m.naam)]), namen = kan.concat([...arts].map((naam) => ({ id: 'arts:' + naam, naam })));
-      const lees = bronnen.map((m) => {
-        const l = leesMemo(m.tekst, namen), wie = [...l.er.keys()].filter((id) => groepVan.has(id)), tel = (s) => wie.filter((id) => s.has(id)).length;
-        // Een lijst van wie er is = minstens drie namen. In de memo zonder tijd of onder een kop; in het blok mag er één met een tijd bij ("Mariska tot 11 uur, Abel, Anne"). Twee namen kunnen ook een taak zijn: die halen niemand weg en zetten niemand erbij.
-        const lijst = wie.length >= 3 && (tel(l.onder) >= 3 || tel(l.kaal) >= (m.plek === 'blok' ? 2 : 3));
-        return Object.assign(l, { wie, lijst, sinds: Number.isFinite(m.sinds_ms) ? Math.min(m.sinds_ms, m.gezien_ms) : m.gezien_ms, op: new Date(m.gezien_ms).toISOString() });
+      const lees = bronnen.flatMap((m) => delen(m, namen)).map((m) => {
+        const l = leesMemo(m.tekst, namen), wie = [...l.er.keys()].filter((id) => groepVan.has(id)), tel = (s) => wie.filter((id) => s.has(id)).length, n = wie.length, blok = m.plek === 'blok';
+        // Een lijst van wie er is. Vanaf drie namen: in de memo zonder tijd of onder een kop; in een blok mag er één met een tijd bij ("Mariska tot 11 uur, Abel, Anne").
+        const lijst = n >= 3 && (tel(l.onder) >= 3 || tel(l.kaal) >= (blok ? 2 : 3));
+        // Twee namen (wv5196; op 28 t/m 31-12-2026 was zo'n lijstje vier van de vier keer precies wie er is) kunnen ook een taak of wie er vrij is zijn. Dus alleen als de hele tekst te lezen was, het assistentes
+        // zijn (een POH helpt mee: "Kim en Abel") en Aurore minstens een van die assistentes die dag ook heeft staan.
+        const paar = n === 2 && !l.vuil && (tel(l.onder) === 2 || tel(l.kaal) >= (blok ? 1 : 2)) && wie.every((id) => ['assistent', 'poh'].includes(groepVan.get(id))) && wie.some((id) => groepVan.get(id) === 'assistent' && er.has(id));
+        return Object.assign(l, { plek: m.plek, wie, lijst, paar, sinds: Number.isFinite(m.sinds_ms) ? Math.min(m.sinds_ms, m.gezien_ms) : m.gezien_ms, op: new Date(m.gezien_ms).toISOString() });
       });
-      const op = lees.map((l) => l.op).sort()[0], vuil = lees.reduce((n, l) => n + l.vuil, 0), genoemd = new Set(lees.flatMap((l) => [...l.noemt]).filter((id) => groepVan.has(id)));
+      // Staat iemand van het tweetal elders als weg, of staat dit tweetal niet helemaal in een lijst van elders, dan is niet te zeggen wat dit tweetal betekent.
+      const goedPaar = lees.filter((l) => l.paar && !lees.some((x) => x !== l && (l.wie.some((id) => x.weg.has(id)) || ((x.lijst || x.paar) && !l.wie.every((id) => x.wie.includes(id))))));
+      goedPaar.forEach((l) => { l.lijst = true; });
+      const op = bronnen.map((m) => new Date(m.gezien_ms).toISOString()).sort()[0], vuil = lees.reduce((n, l) => n + l.vuil, 0), genoemd = new Set(lees.flatMap((l) => [...l.noemt]).filter((id) => groepVan.has(id)));
       const mag = (id, l) => !later(laatst.get(id), l.sinds), zeg = (id, soort) => verschillen.push({ dag, wie: id, naam: naamVan.get(id), soort, op });
       let tegen = 0;
       genoemd.forEach((id) => {
@@ -177,10 +191,11 @@ function teams(db, d) {
         if (!er.has(id) && zeker) zeg(id, 'memo_wel');
         if (zeker || (deel && er.has(id))) er.set(id, deel);
       });
-      // Wie op een volledige lijst ontbreekt is er niet: alleen als alles te lezen was, en alleen in een groep waarvan er minstens twee op die lijst staan (Kim is POH maar helpt ook als assistente).
-      const vol = vuil ? [] : lees.filter((l) => l.lijst);
-      [...er.keys()].forEach((id) => { if (!genoemd.has(id) && vol.some((l) => l.wie.filter((x) => groepVan.get(x) === groepVan.get(id)).length > 1 && mag(id, l))) { er.delete(id); zeg(id, 'memo_niet'); } });
-      gelezen.push({ dag, plekken: lees.length, namen: genoemd.size, lijst: lees.some((l) => l.lijst), vuil, tegen });   // alleen tellingen
+      // Wie op een volledige lijst ontbreekt is er niet: alleen als alles te lezen was. Het is de lijst van de assistentes: daar is één assistente op de lijst genoeg ("Kim en Abel"); een andere groep pas als er minstens
+      // twee van op een lijst van drie of meer staan (Kim is POH maar helpt ook als assistente).
+      const vol = vuil ? [] : lees.filter((l) => l.lijst), raakt = (l, groep) => { const n = l.wie.filter((x) => groepVan.get(x) === groep).length; return groep === 'assistent' ? n > 0 : n > 1 && l.wie.length > 2; };
+      [...er.keys()].forEach((id) => { if (!genoemd.has(id) && vol.some((l) => raakt(l, groepVan.get(id)) && mag(id, l))) { er.delete(id); zeg(id, 'memo_niet'); } });
+      gelezen.push({ dag, plekken: new Set(bronnen.map((m) => m.plek)).size, namen: genoemd.size, lijst: lees.some((l) => l.lijst), vuil, tegen });   // alleen tellingen
       team.gezien_op = op > b.aurore_op ? b.aurore_op : op;
     }
     er.forEach((x, id) => { const y = wegLijst.get(id); if (!y) return; y.dagen = y.dagen.filter((q) => q !== dag); if (!y.dagen.length) wegLijst.delete(id); });   // de memo zegt dat ze er wel is

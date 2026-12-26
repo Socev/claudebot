@@ -2,11 +2,11 @@
 /**
  * promedico-memo.js — het rooster uit de agenda van de assistentes (wv5172, David 26-12-2026: "beste klopt nog de memo boven de agenda in Promedico", en: "Het staat op 2 plekken, wisselend").
  *
- * WAT. De extensie (1.1.0) stuurt per dag hooguit twee teksten: de memo boven de agenda en het blok vóór het spreekuur (het eerste blok van de dag, zonder patiënt). Andere blokken, tijden of
- * omschrijvingen uit die agenda komen niet binnen. Zelfde webhook, zelfde geheim, zelfde ontvanger als promedico-agenda@1 (promedico-agenda.js doet geheim, grootte en json; dat contract verandert niet).
+ * WAT. De extensie stuurt per dag hooguit twee teksten: de memo boven de agenda en de grijze en paarse blokken aan het begin van de dag (tot 08:30, zonder patiënt; wv5196, tot 1.1.0
+ * alleen het eerste blok). Andere blokken, tijden of omschrijvingen uit die agenda komen niet binnen. Zelfde webhook, zelfde geheim, zelfde ontvanger als promedico-agenda@1 (promedico-agenda.js doet geheim, grootte en json; dat contract verandert niet).
  *   promedico-memo@1   { schema, extensie, gezien_op, agenda, periode_van, periode_tot, dagen: [{ datum, memo?, blok? }] }   null = gezien en leeg (wist de vorige), veld ontbreekt = niet gezien (vorige blijft)
  *   promedico-opbouw@1 { schema, extensie, gezien_op, reden, agendas, regels }   de opbouw van een scherm dat de extensie niet begreep: soort vak, kleur, tijd, lengte; letters zijn x
- * WAAR. memo.json (0600) naast staat.json: { versie, dagen: { datum: { 'a:<agenda>': { memo: { tekst, gezien_ms, sinds_ms }, blok: {…} } } } }. Per agenda apart: er zijn er twee met die naam in de keuzelijst (gemeten 15-11), en een lege tweede mag de eerste niet wissen. sinds_ms = sinds wanneer de tekst er zo staat. Geen vaultpagina. Een taalmodel leest memo.json niet;
+ * WAAR. memo.json (0600) naast staat.json: { versie, dagen: { datum: { 'a:<agenda>': { memo: { tekst, gezien_ms, sinds_ms }, blok: {…} } } } }. Per agenda apart: er zijn er twee met die naam in de keuzelijst (gemeten 15-11), en een lege tweede mag de eerste niet wissen. sinds_ms = sinds wanneer de tekst er zo staat (sinds_per: per blok, als het er meer zijn). Geen vaultpagina. Een taalmodel leest memo.json niet;
  *   wie-werkt.js haalt er in code alleen { id, dagdeel } uit. opbouw.json = de laatste tien schermen, wel te lezen (er staat geen agendatekst in).
  * PATIËNTCONTROLE per regel (keurTekst van promedico-agenda.js). Valt een regel af, dan komt er "…" voor in de plaats: leesMemo weet dan dat er iets ontbreekt en haalt niemand weg.
  */
@@ -55,8 +55,10 @@ module.exports = function maak(H) {
     return g;
   }
   // → { tekst: string|null, weg: aantal afgevallen regels }
-  function keurMemo(ruw, poort) {
+  // blok = alle grijze en paarse blokken aan het begin van de dag (extensie 1.2.0), met een lege regel ertussen; die lege regel blijft staan, wie-werkt.js leest elk blok apart.
+  function keurMemo(ruw, poort, blokken) {
     if (ruw === null) return { tekst: null, weg: 0 };
+    if (blokken) { const k = String(ruw).split(/\n[ \t]*\n/).map((t) => keurMemo(t, poort)); return { tekst: k.map((x) => x.tekst).filter(Boolean).join('\n\n') || null, weg: k.reduce((n, x) => n + x.weg, 0) }; }
     let weg = 0;
     const uit = String(ruw).split(/[\r\n\v\f\u0085\u2028\u2029]+/).map((r) => {
       const t = H.schoonTekst(r); if (!t || /^\.{3}$/.test(t)) return t ? WEG : '';
@@ -76,8 +78,13 @@ module.exports = function maak(H) {
       velden++;
       const dag = eigen(staat.dagen, d.datum) ? staat.dagen[d.datum] : {}, plek = eigen(dag, sleutel) ? dag[sleutel] : {}, oud = plek[v];
       if (oud && gezienMs <= oud.gezien_ms) { if (gezienMs === oud.gezien_ms) gelijk++; return; }
-      const k = keurMemo(d[v], poort); weg += k.weg; nieuw++;
+      const k = keurMemo(d[v], poort, v === 'blok'); weg += k.weg; nieuw++;
       plek[v] = { tekst: k.tekst, gezien_ms: gezienMs, sinds_ms: oud && oud.tekst === k.tekst ? oud.sinds_ms : gezienMs };
+      // Elk blok zijn eigen sinds: "Holter 1 weg" dat verandert maakt het lijstje ernaast niet nieuwer dan een latere wijziging in Aurore.
+      if (v === 'blok' && k.tekst) {
+        const was = new Map(oud && oud.tekst ? oud.tekst.split('\n\n').map((t, i) => [t, oud.sinds_per ? oud.sinds_per[i] : oud.sinds_ms]) : []), per = k.tekst.split('\n\n').map((t) => (was.has(t) ? was.get(t) : gezienMs));
+        if (per.length > 1) plek[v].sinds_per = per; else plek[v].sinds_ms = per[0];
+      }
       dag[sleutel] = plek; staat.dagen[d.datum] = dag;
     }));
     Object.keys(staat.dagen).forEach((d) => { if (H.datumMs(d) < nuMs - 60 * 86400000) delete staat.dagen[d]; });
@@ -93,6 +100,6 @@ module.exports = function maak(H) {
 module.exports.bronnen = function (memo, dag, nuMs, maxMs) {
   const d = memo && memo.versie === 1 && memo.dagen && eigen(memo.dagen, dag) ? memo.dagen[dag] : null;
   const vers = d && Object.values(d).some((p) => VELDEN.some((v) => p[v] && nuMs - p[v].gezien_ms <= maxMs));
-  return vers ? Object.values(d).flatMap((p) => VELDEN.filter((v) => p[v] && typeof p[v].tekst === 'string' && Number.isFinite(p[v].gezien_ms)).map((v) => ({ plek: v, tekst: p[v].tekst, gezien_ms: p[v].gezien_ms, sinds_ms: p[v].sinds_ms }))) : null;
+  return vers ? Object.values(d).flatMap((p) => VELDEN.filter((v) => p[v] && typeof p[v].tekst === 'string' && Number.isFinite(p[v].gezien_ms)).map((v) => ({ plek: v, tekst: p[v].tekst, gezien_ms: p[v].gezien_ms, sinds_ms: p[v].sinds_ms, ...(p[v].sinds_per ? { sinds_per: p[v].sinds_per } : {}) }))) : null;
 };
 Object.assign(module.exports, { SCHEMA, OPBOUW, zonderTijdvak });

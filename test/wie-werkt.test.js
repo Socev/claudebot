@@ -119,13 +119,39 @@ test('twee plekken (wv5172): boven de agenda en in het eerste blok zijn samen ee
   assert.deepEqual(kijk('Jolien vrij', 'Mia P, Ella, Sterre, Jolien').slice(0, 2), ['Ella,Mia P.,Sterre', 'jolien memo_tegen'], 'tegenspraak zet ook niemand erbij');
   assert.deepEqual(kijk('Mia P ochtend', 'Mia P vanaf 13u, Ella, Sterre').slice(0, 2), ['Ella,Mia P.,Sterre', 'mia memo_tegen'], 'twee dagdelen'); assert.deepEqual(kijk('Mia P', 'Mia P tot 11 uur').slice(0, 2), ['Ella,Mia P. ochtend,Sterre', ''], 'de een zegt meer dan de ander');
   assert.deepEqual(kijk('Sterre: ziek', 'Mia P, Ella, Sterre, Jolien').slice(0, 2), ['Ella,Jolien,Mia P.,Sterre', 'jolien memo_wel']); assert.deepEqual(kijk('Jolien: ziek', 'Mia P, Ella, Jolien').slice(0, 2), ['Ella,Mia P.,Sterre', ''], 'een naam in een kop telt als twijfel');
-  assert.deepEqual(kijk(null, 'Jolien, Ella').slice(0, 2), ['Ella,Mia P.,Sterre', ''], 'twee namen: niemand erbij of eraf'); assert.deepEqual(kijk(null, 'Mia P tot 11, Ella vanaf 12, Jolien tot 13u').slice(0, 2), ['Ella middag,Mia P. ochtend,Sterre', ''], 'drie deeltijden');
+  assert.deepEqual(kijk(null, 'Mia P tot 11, Ella vanaf 12, Jolien tot 13u').slice(0, 2), ['Ella middag,Mia P. ochtend,Sterre', ''], 'drie deeltijden');
   assert.deepEqual(kijk('Taart in de keuken', 'Mia P, Ella, Jolien').slice(0, 2), ['Ella,Jolien,Mia P.,Sterre', 'jolien memo_wel'], 'ergens iets onleesbaars: niemand eraf'); assert.deepEqual(kijk('Sterre?', 'Mia P, Ella, Sterre vrij').slice(0, 2), ['Ella,Mia P.,Sterre', ''], 'twijfel op de ene plek beschermt op beide');
   assert.equal(kort(doe(wereld(), { memo: () => [p('blok', 'Mia P, Ella, Gijsje')] }).dagen[0]).POH, 'Gijsje'); assert.deepEqual(doe(wereld({ personen: (l) => { l.push(mens('roos', 'Roos Bedenksel', 'poh', [9, 9, 9, 9, 0])); return l; } }), { memo: () => [p('blok', 'Mia P, Ella, Gijsje')] }).verschillen.map((x) => x.wie), ['sterre'], 'een POH die meehelpt haalt de andere POH niet weg');
   // elke plek heeft zijn eigen tijd: verlof dat na de memo in Aurore kwam, telt tegen die memo maar niet tegen een blok van vanochtend
   const db = wereld(); vrij(db, 'mia', DAG, DAG, 8.5, '2027-02-28');
   assert.equal(kort(doe(db, { memo: () => [p('memo', 'Mia P extra', { sinds_ms: NU - 5 * 86400000 })] }).dagen[0]).Assistentes, 'Ella,Sterre'); assert.match(kort(doe(db, { memo: () => [p('memo', 'Mia P vrij', { sinds_ms: NU - 5 * 86400000 }), p('blok', 'Mia P extra')] }).dagen[0]).Assistentes, /Mia/);
   assert.deepEqual(doe(wereld(), { memo: () => [p('memo', 'Sterre ziek', { gezien_ms: NU - 73 * 3600000 })] }).memo, []);
+});
+
+// wv5196 (David 26-12-2026 11:34: "het wisselt hoe het boven de dag staat, ook niet altijd eerste blok, wel altijd een grijze of een paarse"): zijn schermafdruk van vier dagen, met verzonnen namen
+test('alle grijze en paarse blokken aan het begin van de dag, en lijstjes van twee', () => {
+  const p = (plek, tekst) => ({ plek, tekst, gezien_ms: NU - 3600000 }), kijk = (m, b, o) => { const r = doe(wereld(), Object.assign({ memo: () => [m && p('memo', m), b && p('blok', b)].filter(Boolean) }, o)), t = r.dagen[0]; return [kort(t).Assistentes, r.verschillen.map((x) => x.wie + ' ' + x.soort).join(','), r.memo[0]]; };
+  // Aurore: maandag Mia, Ella, Sterre (assistentes) en Gijsje (POH)
+  let r = kijk('STERRE VAKANTIE', "'Fruit op je werk' wisseldag\n\nMia P en Ella\n\nSTERRE VAKANTIE"); assert.deepEqual(r, ['Ella,Mia P.', 'sterre memo_niet', { dag: DAG, plekken: 2, namen: 3, lijst: true, vuil: 0, tegen: 0 }], 'dag 1');
+  r = kijk('STERRE VAKANTIE, ELLA VRIJ', 'Holter 1 weg\n\nJolien, Gijsje en Mia P\n\nSTERRE VAKANIE'); assert.deepEqual([r[0], r[1], r[2].vuil, r[2].tegen], ['Jolien,Mia P.', 'sterre memo_niet,ella memo_niet,jolien memo_wel', 0, 0], 'dag 2, met de tikfout');
+  r = kijk('Mia P, Ella', 'Holter 1 weg'); assert.deepEqual([r[0], r[1], r[2].vuil], ['Ella,Mia P.', 'sterre memo_niet', 0], 'dag 3: de memo zegt hier wie er is');
+  r = kijk('Sterre vakantie', 'Holter 1 weg\n\nGijsje en Mia P'); assert.deepEqual([r[0], r[1]], ['Mia P.', 'sterre memo_niet,ella memo_niet'], 'dag 4: een POH helpt mee, Ella staat niet op de lijst');
+  assert.equal(kort(doe(wereld({ personen: (l) => { l.push(mens('roos', 'Roos Bedenksel', 'poh', [9, 9, 9, 9, 0])); return l; } }), { memo: () => [p('blok', 'Gijsje en Mia P')] }).dagen[0]).POH, 'Gijsje,Roos', 'de lijst gaat over de assistentes: een andere POH blijft staan');
+  const niets = 'Ella,Mia P.,Sterre';
+  for (const [m, b, uit, waarom] of [
+    [null, 'Jolien, Ella', 'Ella,Jolien', 'geruild: Jolien erbij, de rest niet op de lijst'], [null, 'Mia P tot 11 uur en Ella', 'Ella,Mia P. ochtend', 'in een blok mag er een met een tijd bij'], ['Assistentes: Mia P, Ella', null, 'Ella,Mia P.', 'onder een kop'],
+    ['Mia P tot 11 uur, Ella', null, 'Ella,Mia P. ochtend,Sterre', 'in de memo twee namen zonder tijd'], [null, 'Mia P', niets, 'een losse naam'], [null, 'Mia P\n\nElla', niets, 'twee losse blokken zijn geen lijst'],
+    [null, 'Overleg Mia P en Ella', niets, 'een taak'], [null, 'Mia P en Ella lunch', niets, 'een taak'], [null, 'Mia P en Ella?', niets, 'vraagteken'], ['Telefoon: Mia P, Ella', null, niets, 'taakverdeling'], [null, 'Mia P en Ella\nHolter ophalen', niets, 'in hetzelfde blok nog iets anders'],
+    [null, 'Mia P en Fenna', niets, 'met de praktijkmanager: een overleg'], [null, 'Mia P en Noor', niets, 'met de PA'], [null, 'Mia P en Tess', niets, 'met een arts'], [null, 'Gijsje en Jolien', niets, 'geen assistente bij die Aurore vandaag ook heeft'],
+    ['Jolien, Ella', 'Mia P en Sterre', niets, 'twee tweetallen zonder iemand gemeen: een ervan kan vrij betekenen'], ['Sterre, Jolien', 'Sterre vakantie\n\nMia P en Ella', niets, 'het tweetal in de memo is hier wie er weg is'],
+    ['Mia P, Ella', 'Mia P en Ella', 'Ella,Mia P.', 'twee keer hetzelfde'], ['Mia P, Ella', 'Mia P, Ella, Sterre', niets, 'samen zijn ze het'], ['Mia P, Ella', 'Mia P, Jolien', niets, 'twee verschillende tweetallen: Aurore blijft'], ['Mia P, Jolien', 'Mia P, Ella, Sterre', niets, 'het tweetal past niet in de langere lijst'], [null, 'Mia P en Ella\n\nEla ruilt', niets, 'lijkt op een naam: niemand eraf'], [null, 'Mia P en Ella\n\n…', niets, 'een afgevallen regel: niemand eraf'],
+    [null, 'Mia P en Ella\n\nSterre om 9 uur bellen', niets, 'over Sterre staat iets wat niet te lezen is'], [null, 'Vrij:\nSterre\n\nMia P en Ella', 'Ella,Mia P.', 'een kop geldt niet voor het volgende blok'], [null, 'Taart\n\nBalie open 8 uur', niets, 'blokken zonder naam doen niets'], ['Sterre anwezig', null, niets, 'alleen vakantie mag een tikfout hebben'],
+  ]) assert.equal(kijk(m, b)[0], uit, waarom + ': ' + m + ' | ' + b);
+  assert.equal(kort(doe(wereld(), { van: '2027-03-05', memo: () => [p('memo', 'Mia P, Ella')] }).dagen[0]).Assistentes, 'Jolien,Sterre', 'vrijdag werken ze volgens Aurore geen van beiden: kan de lijst zijn van wie er vrij is');
+  // elk blok zijn eigen sinds: verlof dat na het lijstje in Aurore kwam wint, ook als "Holter" vanochtend veranderde
+  const db = wereld(), oud = NU - 5 * 86400000; vrij(db, 'mia', DAG, DAG, 8.5, '2027-02-28'); const met = (sinds_per) => kort(doe(db, { memo: () => [Object.assign(p('blok', 'Holter 2 weg\n\nMia P, Ella, Sterre'), { sinds_ms: NU - 3600000, sinds_per })] }).dagen[0]).Assistentes;
+  assert.deepEqual([met([NU - 3600000, oud]), met([oud, NU - 3600000])], ['Ella,Sterre', 'Ella,Mia P.,Sterre']);
+  assert.deepEqual(kijk(null, 'Taart\n\nHolter 1 weg')[2], { dag: DAG, plekken: 1, namen: 0, lijst: false, vuil: 0, tegen: 0 });
 });
 
 // ── de aansluiting: server-delen/verlof.js met een nagebootste pod ──

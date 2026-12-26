@@ -41,6 +41,13 @@ test('gewone roosterregels komen door de patientcontrole; echte kenmerken met ee
   for (const f of ['Mia 8.30-12.00 bel 06-12345678', '06.12-34567890', 'geb 12.03.1965', '12-03-1965', '12.03-1965', 'Jansen, P. 8.30-12.00', 'mw Mia 8.30-12.00', '123456782 8.30-12.00', 'Bakker (M) 9.00-9.15', '3819 AB 8.30-12.00']) assert.deepEqual(M.keurMemo(f, POORT), { tekst: '…', weg: 1 }, f);
   assert.deepEqual(M.keurMemo('Mia\r\n\u200b\n  Ella…', null).tekst, '…\n…', 'zonder poort komt er niets door'); assert.deepEqual([M.keurMemo(' \n ', POORT).tekst, M.keurMemo(null, POORT).tekst], [null, null]);
 });
+test('blokken aan het begin van de dag (wv5196): de lege regel ertussen blijft, patientcontrole per regel; in de memo telt een lege regel niet', async (t) => {
+  const c = maak(t), r = await c.stuur(memo([dag('Mia\n\nElla', "'Fruit op je werk' wisseldag\n\nMia en Ella\nSterre\n \nPietersen, K. (V)\n\n\nSTERRE VAKANIE\n\n ")], null, { extensie: '1.2.0' }));
+  assert.equal(r.j.weggelaten, 1); const x = c.lees().dagen[D]['a:assistentes']; assert.deepEqual([x.memo.tekst, x.blok.tekst], ['Mia\nElla', "'Fruit op je werk' wisseldag\n\nMia en Ella\nSterre\n\n…\n\nSTERRE VAKANIE"]);
+  await c.stuur(memo([dag(undefined, 'Holter 1 weg\n\nMia en Ella\nSterre')], '07:52')); let y = c.lees().dagen[D]['a:assistentes'].blok; assert.deepEqual([y.sinds_per, y.sinds_ms, B(c.lees(), D)[1].sinds_per], [[Date.parse(op('07:52')), Date.parse(op('07:50'))], Date.parse(op('07:52')), y.sinds_per], 'elk blok zijn eigen sinds');
+  await c.stuur(memo([dag(undefined, 'Mia en Ella\nSterre')], '07:53')); y = c.lees().dagen[D]['a:assistentes'].blok; assert.deepEqual([y.sinds_per, y.sinds_ms], [undefined, Date.parse(op('07:50'))], 'het blok ernaast verdween');
+  await c.stuur(memo([dag(undefined, ' \n\n ')], '07:55')); assert.equal(c.lees().dagen[D]['a:assistentes'].blok.tekst, null);
+});
 test('strikte vorm: 400 zonder waarden; fout geheim 401; kapotte staat 503; het oude contract blijft los hiervan', async (t) => {
   const c = maak(t);
   for (const [s, re] of [[memo([dag('x')], null, { tijden: 1 }), /onbekend veld tijden/], [memo([dag('x')], null, { agenda: '' }), /agenda/], [memo([Object.assign(dag('x'), { blokken: [] })]), /onbekend veld blokken/], [memo([dag()]), /geen memo of blok/], [memo([]), /dagen: 1/], [memo([dag(5)]), /geen tekst/], [memo([dag('é'.repeat(1002))]), /geen tekst/], [memo([dag('x', 'y', '2027-03-09')]), /datum/], [memo([dag('x'), dag('y')]), /datum/], [memo([dag('x')], '08:30'), /toekomst/], [memo([dag('x')], null, { periode_tot: '2027-03-09' }), /periode/], [memo([dag('x')], null, { gezien_op: '2027-02-01T07:00:00+01:00' }), /oud/]]) { const r = await c.stuur(s); assert.equal(r.status, 400); assert.match(r.j.fout, re); }
