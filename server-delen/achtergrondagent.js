@@ -184,7 +184,7 @@ async function processAgent(jobId, prompt, explicitSession, ws, keuze, maxMs) {
     const wkVoorwerk = !!(entry && entry.intern_stil === 'wachter-voorwerk');   // wv4189: stil, de pod zet de uitkomst op de wachterkaart
     if (wkVoorwerk) { S.wkVoorwerkAfloop(jobId, entry, r, base); r.files = []; }
     const volledigeUitvoer = (typeof r.output === 'string') ? r.output : '';
-    const stil = zoekUit || wkVoorwerk || agentStil(entry.label, r, r.files);   // wv3248: geslaagde machinekamer:-agent met exact NIETS en geen bestanden
+    const stil = zoekUit || wkVoorwerk || agentStil(entry.label, r, r.files) || !!(entry && entry.intern_stil === 'gmail-stop');   // wv3248: geslaagde machinekamer:-agent met exact NIETS en geen bestanden
     appRapport = stil ? null : (volledigeUitvoer || (r.error ? 'Mislukt: ' + String(r.error) : ''));
     j.status = 'done'; j.done_at = Date.now(); j.result = spillIfLarge(jobId, r);
     jobEindLog(jobId, j, ws);

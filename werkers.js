@@ -177,6 +177,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'reisstand Gambia bij', bron: 'server-delen/gambia.js rolPrimair' },
   { id: 'gmail-opdracht', klokken: ['server-delen/gmail-labels.js:rolPrimair'], naam: 'Socev-labels in Gmail (opdrachten uitvoeren)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 2 min',
     model: 'geen', hartslag: [], uitkomst: 'labels in Gmail zoals Socev ze zette', bron: 'server-delen/gmail-labels.js rolPrimair' },
+  { id: 'gmail-rij', klokken: ['server-delen/gmail-rij.js:gmailRijTik'], naam: 'Meer mails tegelijk uit Gmail (wachtrij van een selectie)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 s; doet niets als er geen klus loopt',
+    model: 'geen', hartslag: [], uitkomst: 'per aangevinkte mail een concept, antwoord, label of taak, met de stand in Gmail', bron: 'server-delen/gmail-rij.js gmailRijTik' },
   { id: 'gmail-wacht', klokken: ['server-delen/gmail-extensie.js:gmailWachtTik'], naam: 'Wacht op jou in Gmail (gesprekken in de inbox lezen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min, 06–23; hooguit 80 gesprekken per dag',
     model: 'claude-sonnet-5-6', hartslag: [], uitkomst: 'de lijst Wacht op jou boven de inbox in Gmail', bron: 'server-delen/gmail-extensie.js gmailWachtTik' },
   { id: 'gmail-spoor', klokken: ['server-delen/gmail-spoor.js:gmailSpoorTik'], naam: 'Label Socev in Gmail, en kopieën van weggehaalde concepten opruimen', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 min; doet niets zolang de registerrij uit staat',

@@ -12,7 +12,7 @@ module.exports = function maak(S) {
 // /opt/data/gmail-opdracht/stand.json {"aan": false} = uit (ontbreekt = aan). De pod schrijft niets in Gmail; het label eraf na afloop gaat via
 // MailMan (wv4283, soort opdracht_weg, aan zodra labelset2["gmail:david"].ids de drie Socev-labels kent).
 const GMAIL_OPDRACHT_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht';
-const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring', 'socev: Vraag uit Gmail', 'socev: Voorstel uit Gmail'];   // wv4720: + vaste kring (B4d)
+const GMAIL_OPDRACHT_LABELS = ['socev: Antwoord uit Gmail', 'socev: Zoek uit vanuit Gmail', 'socev: Todo uit Gmail', 'socev: Mail vaste kring', 'socev: Vraag uit Gmail', 'socev: Voorstel uit Gmail', 'socev: Selectie uit Gmail'];   // wv4720: + vaste kring (B4d)
 function gmailOpdrachtAan() {
   try { const j = JSON.parse(fs.readFileSync(path.join(GMAIL_OPDRACHT_DIR, 'stand.json'), 'utf8')); return !(j && j.aan === false); }
   catch (e) { return !(e && e.code !== 'ENOENT'); }   // ontbreekt = aan; onleesbaar = uit (dicht)
@@ -84,10 +84,14 @@ const gmailOpdracht = (function () {
           if (a.status === 'pending' || a.status === 'running') return 'loopt';
           return a.ok === true ? 'klaar' : a.ok === false ? 'mislukt' : (a.ended ? 'klaar' : 'loopt');
         },
-        startAgent: function (prompt, label) {
+        stopAgent: function (job) {   // wv5109: David drukte op Stop bij de mail; het afgebroken verslag gaat nergens heen (stil), hij deed het zelf
+          const j = jobs && jobs[job], a = S.agentsReg && S.agentsReg[job]; if (!j || j.status === 'done' || !j.progress || typeof j.progress.stoppen !== 'function') return false;
+          if (a) a.intern_stil = 'gmail-stop'; j.progress.stoppen(); return true;
+        },
+        startAgent: function (prompt, label, soort) {
           return new Promise(function (klaar) {
             if (!SECRET || !GMAIL_OPDRACHT_LABELS.includes(label)) return klaar({ ok: false, status: 0 });
-            const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: label, chat_id: '40687', max_minuten: 30, effort: label === 'socev: Vraag uit Gmail' ? 'medium' : undefined });   // wv5076: het vak: 46 s in plaats van bijna twee minuten, zelfde antwoord
+            const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: label, chat_id: '40687', max_minuten: 30, effort: label === 'socev: Vraag uit Gmail' || (label === 'socev: Selectie uit Gmail' && soort === 'vraag') ? 'medium' : undefined });   // wv5076: het vak: 46 s in plaats van bijna twee minuten, zelfde antwoord
             const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/agent', timeout: 15000,
               headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, function (res) {
               let t = '';

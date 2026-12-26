@@ -4852,7 +4852,7 @@ function handleApp(req, res) {
           return appStuur(res, 200, { ok: true }, { sessie: null });
         }
         // wv4900: Socev in Gmail — de privé-extensie is een eigen apparaat met een eigen sleutel (geen app-sessie); server-delen/gmail-extensie.js
-        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes|ronde|overslaan|stuur|terug|beeld|post|postterug|meting|lijst|deed)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
+        if (/^POST \/app\/gmail\/ext\/(koppel|stand|draad|doe|merkjes|ronde|overslaan|stuur|terug|beeld|post|postterug|meting|lijst|deed|selectie)$/.test(route)) return typeof appGmailExt === 'function' ? appGmailExt(req, res, route, d, lichaam) : appWeiger(res, 404, 'onbekend', 'gmail-ext');
         // Vanaf hier: alleen met een pod-sessie (vingerafdruk) op een geldig apparaat. Alleen APP_GLIJD_ROUTES verlengen hem.
         // wv4856: intern leesverzoek = het vaste leesapparaat socev-lezer met een sessie van één verzoek (geen vingerafdruk, niet vers)
         const a = internLees ? appLezer : appApparaat(req, reg);
@@ -8767,8 +8767,11 @@ const { gmailSnel, gmailVakProef } = gmailSnelDeel;
 // ── gmail-spoor: verhuisd naar server-delen/gmail-spoor.js (wv5087: nieuw deel, concept weghalen en het label Socev; kern concept-weg.js en gmail-socevlabel.js) ──
 const gmailSpoorDeel = laadDeel('gmail-spoor', { CONCEPT_LEER_DIR, SERVER_ECHT, appWebhookUrl, conceptLeer, fs, gmailOpdracht, logError, path, potVzRegister, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { gmailSpoor } = gmailSpoorDeel;
+// ── gmail-rij: verhuisd naar server-delen/gmail-rij.js (wv5109: nieuw deel, het vak verandert iets en meer mails tegelijk; kern gmail-doe.js en gmail-rij.js) ──
+const gmailRijDeel = laadDeel('gmail-rij', { SERVER_ECHT, fs, gmailOpdracht, logError, mailman, path, rolPrimair, require, podMap: __dirname });
+const { gmailKopVan, gmailVakDelen, gmailVakDoenAan } = gmailRijDeel;
 // ── gmail-extensie: verhuisd naar server-delen/gmail-extensie.js (wv4900: nieuw deel, Socev in Gmail; kern gmail-extensie.js) ──
-const gmailExtensieDeel = laadDeel('gmail-extensie', { INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
+const gmailExtensieDeel = laadDeel('gmail-extensie', { gmailKopVan, gmailVakDelen, gmailVakDoenAan, INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog, get nu() { return nu; }, require, podMap: __dirname });
 const { appGmailBeheer, appGmailExt, gmailExtBijgewerkt, gmailExtInfo, gmailHandNaarExact, gmailIsFactuur } = gmailExtensieDeel;
 // wv4691 (David 8-12-2026 22:50, Ja op Socevs vraag f7b68f86): Socev leest het stroomverbruik zelf via POST /smal/energie (Socev-sleutel of
 // API_SECRET). Momentopname via homeyNuDraai (≤ 1 per 30 s, gedeeld met de App), 'vers' via de leesronde (≤ 1 per 5 min, in energie-lezen.js),

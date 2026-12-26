@@ -39,6 +39,9 @@
  * { kan | her: concept-id }. Een id van de extensie telt alleen als het een concept van Socev is.
  * SNEL ANTWOORD (wv5107): bij 'draad' legt de pod het gesprek klaar (gmail-snel.js); een vraag uit het vak begint tegelijk met de poort. Stuurt de extensie stroom: true mee (bij 'doe' en 'draad'), dan
  * komt de stand meteen terug, met per lopende vraag fase, bezig en tussen, en volg_ms = over hoeveel tijd hij opnieuw mag vragen. Zonder stroom wacht de pod zelf even, zodat het antwoord er in één keer is.
+ * SELECTIE + HET VAK DOET IETS (wv5109, 0.16): 'selectie' { doe: kijk | zet | keuze | stop | terug | gezien } is één druk op meer aangevinkte mails (gmail-rij.js: wachtrij, hooguit 25 mails, 2 agents tegelijk);
+ * 'lijst' geeft in klussen hoe het ermee staat. Stuurt de extensie bij een vraag doen: true mee en staat vak-doen.json aan, dan voert code uit wat Davids woorden dekken (gmail-vak.js plan, gmail-doe.js); heeft
+ * Socev een vraag, dan staan de knoppen op de pod en komt alleen het nummer terug ('doe' vakkeuze). 'doe' stop breekt een lopende opdracht af.
  * Niets wordt naar David toe gefilterd: het paneel toont wat MailMan weet, ook bij mogelijk medische mail.
  *
  * PUUR waar het kan: socevRegel, codeMaak, codeSchoon, schoonAccount. Alles naar buiten via io (server-delen/gmail-extensie.js).
@@ -54,6 +57,7 @@ const CODE_TEKENS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', CODE_LEN = 6;
 const AANVRAAG_MS = 10 * 60000, CODE_POGINGEN = 5, MAX_EXT = 4, MERKJES_MAX = 100, LAATST_SCHRIJF_MS = 10 * 60000;
 const DOKTERSMATEN = 'doktersmaten@hapleusden.nl';
 const POSTVAK_KNOPPEN = { prive: ['antwoord', 'zoekuit', 'todo', 'facturen', 'brain', 'vraag', 'voorstel'], doktersmaten: ['antwoord', 'zoekuit', 'todo', 'brain', 'vraag', 'voorstel', 'boekhouder'] };
+const KLUS_KNOP = { antwoord: 'antwoord', brain: 'brain', facturen: 'facturen', vraag: 'vraag' };   // wv5109: wat er met meer mails tegelijk kan
 const RONDE_SOORTEN = ['ronde', 'overslaan', 'stuur', 'terug'];
 const VERSIE_RE = /^\d{1,5}(\.\d{1,5}){1,3}$/, ZELF_VANAF = [0, 5, 0];   // vanaf 0.5.0 werkt de extensie zichzelf bij
 const BIJ_STAND = ['gelijk', 'half', 'stuk', 'vast', 'onderweg', 'bezig', 'slaapt'];   // lib/bijwerken.js in de extensie
@@ -139,6 +143,7 @@ function meetSchoon(m) {
  *   laag(draad) → mailLaag-regel|null, laatste(draad) → gmail_id|null, conceptOpen(draden) → Set, naar / naarTerug({draad, naar, postvak, bericht}) → {status, j},
  *   naarStand({draad, postvak}) → { brain, facturen, terug, factuur, kent }, lijst (gmail-lijst.js: stand, vergeet) of niets, deed (gmail-deed.js: toon, tel) of niets, wacht (gmail-lintwacht.js: tel) of niets,
  *   voorstel (mail-voorstel.js: toon, vind) of null, rij(postvak, draad, nr) → voorstelrij|null, beeld(nr) → Buffer|null, post (mail-post.js) of null,
+ *   daad (gmail-doe.js) en wachtrij (gmail-rij.js) of niets, stop(pv, draad, nr), leestNiet(pv, draad) → bool (wv5109),
  *   snel (gmail-snel.js: legStraks, vooruit, wacht) of niets, concept (gmail-concept.js: kies, typ) of niets, conceptWeg (concept-weg.js: stand, weg, terug) of niets, boekhouder (gmail-boekhouder.js: stand, druk, adres) of niets, vak (gmail-vak.js: weeg) of niets, abonnement (gmail-abonnement.js: toon) of niets, knop(x) → Promise<{status, j}>, stand(draad) → [...] , fout(soort, e) } }
  */
 function maak(o) {
@@ -244,6 +249,7 @@ function maak(o) {
     if (soort === 'meting') { try { return meting(d, id, pv); } catch (x) { fout('gmail-ext', x); return weiger(500, 'fout op de pod', 'gmail-ext meting fout'); } }
     if (RONDE_SOORTEN.includes(soort)) return rondeRoute(soort, d, id, pv);
     if (soort === 'deed') return deed(d, id, pv);
+    if (soort === 'selectie') return selectie(d, id, pv);
     const draad = String(d.draad || '');
     if (!ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
     const ber = ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null;
@@ -297,7 +303,7 @@ function maak(o) {
     if (!io.lijst) return weiger(404, 'de lijstjes zitten niet in deze versie van de pod', 'gmail-ext lijst ontbreekt');
     let u;
     try { u = await io.lijst.stand(pv); } catch (e) { fout('gmail-ext', e); return weiger(500, 'Socev kon de lijstjes niet ophalen', 'gmail-ext lijst fout'); }
-    return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, deed: deedTel(pv, null) }, u), stil: true, apparaat: id };
+    return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, deed: deedTel(pv, null) }, u, io.wachtrij ? { selectie: true, klussen: klussen(pv) } : {}), stil: true, apparaat: id };
   }
   // wv5071: wat Socev deed; draad = de open mail (leeg = de lijst). Alleen lezen.
   function deed(d, id, pv) {
@@ -306,6 +312,86 @@ function maak(o) {
     if (draad !== null && !ID_RE.test(draad)) return weiger(400, 'geen gesprek', 'gmail-ext draad');
     try { return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, draad: draad }, io.deed.toon(pv, draad)), stil: true, apparaat: id }; }
     catch (e) { fout('gmail-ext', e); return weiger(500, 'Socev kon zijn logboeken niet lezen', 'gmail-ext deed fout'); }
+  }
+  // ── wv5109: meer aangevinkte mails tegelijk ──
+  function klussen(pv) { try { return io.wachtrij.stand(pv); } catch (e) { fout('gmail-rij', e); return []; } }
+  const kanDoen = function () { try { return !!(io.daad && io.daad.aan()); } catch (e) { fout('gmail-doe', e); return false; } };
+  let exacten = { t: 0, m: new Map() };   // gesprek → mail in de ronde, vijf tellen bewaard: bij 25 mails anders 25 keer hetzelfde uitrekenen
+  function exactIds() { if (nu() - exacten.t > 5000) { const m = new Map(); if (ronde) try { for (const x of ronde.ronde().lijst) if (x.kan) m.set(x.draad, x.id); } catch (e) { fout('gmail-ronde', e); } exacten = { t: nu(), m }; } return exacten.m; }
+  // Kan deze mail mee met de knop? true, of in één zin waarom niet
+  function kijkDraad(pv, draad) {
+    const st = io.stand(draad, pv) || [], n = naarStand(draad, pv) || {}, ex = pv === 'doktersmaten' ? exactIds().get(draad) || null : null, waar = function (v, naam) { return v === 'in' ? 'staat al in ' + naam : v ? 'gaat al naar ' + naam : true; };
+    const bezig = st.some(function (y) { return ['antwoord', 'voorstel'].includes(y.soort) && ['wacht', 'loopt', 'vraag'].includes(y.status); }), heeft = conceptIn(draad, pv) || st.some(function (y) { return ['antwoord', 'voorstel'].includes(y.soort) && y.status === 'concept'; });
+    let niet = false; try { niet = !!(io.leestNiet && io.leestNiet(pv, draad)); } catch (e) { fout('gmail-ext', e); }
+    return { concept: heeft ? 'er staat al een concept' : bezig ? 'Socev is er al mee bezig' : ex ? 'factuur voor Exact' : niet ? 'afzender leest geen antwoord' : true, brain: waar(n.brain, 'Brain'), facturen: waar(n.facturen, 'Facturen'), factuur: !!n.factuur, exact: ex };
+  }
+  // Eén mail uit de wachtrij: precies de weg van een druk in de open mail. o = { act } | { antwoord, aanvulling } | { vraag, weging, meer }
+  async function rijDoe(pv, draad, ber, o) {
+    if (o.act) { const a = o.act, u = ['brain', 'facturen'].includes(a.k) && io.daad ? (a.k === 'facturen' && pv !== 'prive' ? { ok: false, zeg: 'niet vanuit dit postvak' } : io.daad.naar(pv, draad, ber, a.k)) : await io.daad.voer(pv, draad, ber, a, { zin: o.zin }); return { ok: u.ok === true, zeg: u.zeg, fout: u.zeg, over: u.al === true }; }
+    let u;
+    if (o.antwoord) u = await doe({ knop: 'antwoord', bericht: ber, aanvulling: o.aanvulling || '' }, draad, null, pv, { klus: o.klus });
+    else { let gid = null; try { gid = io.laatste(draad, pv); } catch (e) { gid = null; } u = await io.knop({ postvak: pv, soort: 'vraag', draad, gmail_id: gid || ber || draad, bericht: gid || null, ziet: ber, vraag: o.vraag, concept_al: conceptIn(draad, pv), weging: o.weging, meer: o.meer, klus: o.klus }); }
+    if (u.status === 429) return { ok: false, vol: true, fout: u.j.fout };
+    if (u.status >= 300 || !u.j || !u.j.ok) return { ok: false, fout: u.j && u.j.fout || 'niet gelukt' };
+    if (u.j.al === 'concept') return { ok: true, over: true, zeg: 'er staat al een concept' };
+    return { ok: true, opdracht: u.j.opdracht && u.j.opdracht.rij || null, zeg: null };
+  }
+  const klusSleutel = function (s, x) { return crypto.createHash('sha256').update(String(s) + '\n' + x).digest('hex').slice(0, 32); };
+  // Zet één of meer klussen klaar en begin meteen; → antwoord voor het lint
+  function klusZet(pv, d, l, sleutel) {
+    const uit = []; let r = null;
+    for (const x of l) { r = io.wachtrij.zet({ pv, stukken: x.stukken || d.stukken, soort: x.soort, opdracht: x.opdracht, zin: x.zin || null, sleutel: klusSleutel(sleutel, x.soort + JSON.stringify(x.opdracht)), zeker: d.zeker === true }); if (!r.j.ok) break; uit.push(r); }
+    io.wachtrij.pomp();
+    return { r: r, goed: uit };
+  }
+  async function selectie(d, id, pv) {
+    if (!io.wachtrij) return weiger(404, 'meer mails tegelijk zit niet in deze versie van de pod', 'gmail-ext selectie ontbreekt');
+    const wat = String(d.doe || ''), klaar = function (u, extra) { if (io.lijst) io.lijst.vergeet(pv); return { status: u.status, j: Object.assign({}, u.j, extra || {}, { klussen: klussen(pv) }), apparaat: id, reden: 'gmail-ext selectie ' + wat.replace(/[^a-z]/g, '').slice(0, 10) + (u.status >= 300 ? ' ' + u.status : '') }; };
+    try {
+      if (wat === 'kijk') return { status: 200, j: Object.assign({ ok: true, bekend: true, postvak: pv, vak: kanDoen() }, io.wachtrij.kijk(pv, d.stukken)), stil: true, apparaat: id };
+      if (wat === 'stop') return klaar(io.wachtrij.stop(pv, d.klus));
+      if (wat === 'terug') return klaar(io.wachtrij.terug(pv, d.klus));
+      if (wat === 'gezien') return klaar(io.wachtrij.gezien(pv, d.klus));
+      if (!/^[0-9a-f]{16,64}$/.test(String(d.sleutel || '')) && wat !== 'keuze') return weiger(400, 'onbekende druk', 'gmail-ext selectie sleutel');
+      if (wat === 'keuze') {
+        const k = io.daad ? io.daad.vraagKies(pv, 'selectie', d.nr, d.keuze) : { fout: 'dit kan hier niet' };
+        if (k.fout) return klaar({ status: k.al ? 200 : 409, j: { ok: !!k.al, al: !!k.al, fout: k.fout } });
+        if (!k.keuze.acts.length) return klaar({ status: 200, j: { ok: true, vak: { zeg: 'Goed, er gebeurt niets', knop: null, goed: true } } });
+        let st = k.stukken || []; if (k.keuze.deel === 'facturen') { const f = new Set(io.wachtrij.kijk(pv, st).facturen.draden); st = st.filter(function (x) { return f.has(x.draad); }); }
+        const z = klusZet(pv, { stukken: st, zeker: true }, k.keuze.acts.map(function (a) { return { soort: a.k, opdracht: { act: a }, zin: k.zin }; }), 'keuze ' + d.nr);
+        return klaar(z.goed.length ? z.goed[0] : z.r);
+      }
+      if (wat !== 'zet') return weiger(400, 'onbekend', 'gmail-ext selectie soort');
+      const knop = KLUS_KNOP[String(d.knop || '')], n = Array.isArray(d.stukken) ? d.stukken.length : 0;
+      if (!knop || !n) return weiger(400, !n ? 'vink eerst mails aan' : 'onbekende knop', 'gmail-ext selectie knop');
+      if (knop === 'facturen' && pv !== 'prive') return weiger(400, 'vanuit dit postvak gaat er niets naar Facturen', 'gmail-ext selectie facturen');
+      if (knop !== 'vraag') return klaar(klusZet(pv, d, [{ soort: knop, opdracht: knop === 'antwoord' ? { antwoord: true } : { act: { k: knop } } }], d.sleutel).r);
+      return await selectieVraag(d, pv, n, klaar);
+    } catch (e) { fout('gmail-rij', e); return weiger(500, 'fout op de pod; kijk in het lint wat er al begon', 'gmail-ext selectie fout'); }
+  }
+  // Wat hij in het vak boven de lijst typte: dezelfde poort als in de open mail, over alle aangevinkte mails
+  async function selectieVraag(d, pv, n, klaar) {
+    const zin = String(d.vraag || '').trim().slice(0, 1000), R = require('./gmail-rij.js');
+    if (!zin) return klaar({ status: 400, j: { ok: false, fout: 'typ eerst wat er moet gebeuren' } });
+    if (!kanDoen() || !io.vak) return klaar({ status: 409, j: { ok: false, fout: 'het vak voor meer mails staat nog uit' } });
+    if (n > R.MAX) return klaar({ status: 400, j: { ok: false, fout: 'hooguit ' + R.MAX + ' mails tegelijk; vink er minder aan' } });
+    if (n > R.VRAAG_BOVEN && d.zeker !== true) return klaar({ status: 409, j: { ok: false, bevestig: true, n: n, fout: 'dat zijn ' + n + ' mails' } });
+    const st = d.stukken.map(function (x) { return { draad: String(x && x.draad || ''), bericht: x && x.bericht || null }; }).filter(function (x) { return ID_RE.test(x.draad); });
+    const k = await io.vak.weeg2(zin, n), p = VAK.plan(zin, k, { postvak: pv, n: n, facturen: /factu/i.test(zin) ? io.wachtrij.kijk(pv, st).facturen.n : 0, nu: nu() }), zegt = [], l = [];
+    let knop = null, vraag = null;
+    for (const a of p.acts.concat(p.vraag ? p.vraag.keuzes.flatMap(function (x) { return x.acts; }) : [])) if (a.k === 'ronde') { zegt.push('Naar Exact gaat met de lijst: kijk ze na en druk op Stuur'); knop = 'ronde'; break; } else if (a.k === 'terugdraaien') { zegt.push('Terugdraaien staat bij Socev deed'); knop = 'deed'; break; }
+    if (!knop) { for (const a of p.acts) l.push({ soort: a.k, opdracht: { act: a }, zin: zin }); if (p.vraag) vraag = io.daad.vraagZet(pv, 'selectie', p.vraag, zin, st); }
+    const w = { postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], factuur: false }, weging = { doen: p.doen, zelf: p.zelf, zin: p.zin, door: k.door, gedaan: p.acts.map(function (a) { return a.k === 'ronde' ? 'exact' : a.k; }) };
+    if (p.doen.length === 1 && p.doen[0] === 'concept') l.push({ soort: 'antwoord', opdracht: { antwoord: true, aanvulling: zin }, zin: zin });   // dezelfde weg als Zoek en maak concept, met zijn zin erbij
+    else if (p.doen.length && p.samen && st.length > 1) l.push({ soort: 'vraag', stukken: st.slice(0, 1), opdracht: { vraag: zin, weging: weging, meer: st.slice(1).map(function (x) { return x.draad; }) }, zin: zin });
+    else if (p.doen.length) l.push({ soort: 'vraag', opdracht: { vraag: zin, weging: weging }, zin: zin });
+    for (const x of p.zelf.slice(0, 2)) { const y = VAK.antwoord(x, w); if (y) zegt.push(y.zeg); }
+    if (!l.length && !vraag && !zegt.length) zegt.push(VAK.antwoord(null, w).zeg);
+    const z = l.length ? klusZet(pv, Object.assign({}, d, { stukken: st, zeker: true }), l, d.sleutel) : null, mis = z && !z.r.j.ok ? z.r : null;
+    if (vraag) zegt.push(vraag.zeg); if (z && z.goed[0] && z.goed[0].j.zeg) zegt.push(z.goed[0].j.zeg);
+    const vak = zegt.length || vraag ? { zeg: zegt.join('. '), knop: knop, nr: vraag ? vraag.nr : null, keuzes: vraag ? vraag.keuzes : null } : null;
+    if (mis) return klaar(mis, vak && { vak: vak });
+    return klaar({ status: 200, j: Object.assign({ ok: true, klus: z && z.goed[0] ? z.goed[0].j.klus || null : null }, vak ? { vak: vak } : {}) });
   }
   function deedTel(pv, draad) { if (!io.deed) return null; try { return io.deed.tel(pv, draad); } catch (e) { fout('gmail-ext', e); return null; } }
   function factuurKnop(draad, pv) { if (!ronde || pv !== 'doktersmaten') return false; try { const x = ronde.draadRegel(draad); return !!(x && x.hoofd && !x.hoofd.twijfel); } catch (e) { fout('gmail-ext', e); return false; } }
@@ -386,7 +472,25 @@ function maak(o) {
     try { u = soort === 'post' ? await io.post.druk(pv, draad, d.nr) : io.post.terug(draad, d.id); } catch (e) { fout('gmail-ext', e); return weiger(500, 'fout op de pod; er is niets verstuurd', 'gmail-ext post fout'); }
     return { status: u.status, j: Object.assign({}, u.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext ' + soort + (u.status >= 300 ? ' ' + u.status : '') };
   }
-  async function doe(d, draad, id, pv) {
+  // Een terugvraag of uitkomst van het vak, zoals het lint hem toont (wv5109)
+  function vakUit(pv, draad, u, zin) { const v = u.vraag ? io.daad.vraagZet(pv, draad, u.vraag, zin) : null; return { zeg: [u.zeg, v && v.zeg].filter(Boolean).join('. '), knop: v ? null : u.knop || null, goed: !v && !!u.goed, nr: v ? v.nr : null, keuzes: v ? v.keuzes : null }; }
+  async function doe(d, draad, id, pv, x_) {
+    if (d.knop === 'stop' || d.knop === 'vakkeuze' || d.knop === 'vakterug') {   // wv5109
+      const ber = ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null; let u;
+      try {
+        if (d.knop === 'stop') u = io.stop ? io.stop(pv, draad, d.nr) : { status: 404, j: { ok: false, fout: 'stoppen zit niet in deze versie van de pod' } };
+        else if (!io.daad) return weiger(404, 'dit zit niet in deze versie van de pod', 'gmail-ext vak ontbreekt');
+        else if (d.knop === 'vakterug') u = await io.daad.taakTerug(pv, draad, d.nr);
+        else {
+          const k = io.daad.vraagKies(pv, draad, d.nr, d.keuze);
+          if (k.fout) u = { status: k.al ? 200 : 409, j: { ok: !!k.al, al: !!k.al, fout: k.fout } };
+          else if (!k.keuze.acts.length) u = { status: 200, j: { ok: true, vak: { zeg: 'Goed, er gebeurt niets', knop: null, goed: true } } };
+          else { const a = await io.daad.alles(pv, draad, ber, k.keuze.acts, { zin: k.zin, keuze: true, ext: id }); u = { status: 200, j: { ok: true, vak: vakUit(pv, draad, a, k.zin) } }; }
+        }
+      } catch (e) { fout('gmail-doe', e); return weiger(500, 'fout op de pod; kijk bij Socev deed wat er gebeurde', 'gmail-ext ' + d.knop + ' fout'); }
+      if (io.lijst) io.lijst.vergeet(pv);
+      return { status: u.status, j: Object.assign({}, u.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext doe ' + d.knop + (u.status >= 300 ? ' ' + u.status : '') };
+    }
     if (d.knop === 'keuze') {   // wv5083
       let k; try { k = io.concept ? io.concept.kies(pv, draad, d.nr, d.keuze, ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null) : { status: 404, j: { ok: false, fout: 'dit zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-concept', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext keuze fout'); }
       if (io.lijst) io.lijst.vergeet(pv);
@@ -442,11 +546,21 @@ function maak(o) {
     }
     if (knop === 'vraag' && !weging && io.vak && String(d.vraag || '').trim()) {   // wv5076: het open vak. Alleen uitzoeken en klaarzetten gaat door; de rest doet David zelf, en dat zegt het vak
       if (io.snel) try { vs = io.snel.vooruit({ pv, draad, ber, vraag: String(d.vraag).slice(0, 1000) }); } catch (e) { fout('gmail-snel', e); }   // wv5107: de lezer kan alleen lezen, dus hij mag vast beginnen
-      try { weging = await io.vak.weeg(String(d.vraag).slice(0, 1000)); } catch (e) { if (vs) vs.stop(); throw e; }
+      const doet = d.doen === true && kanDoen(), zin = String(d.vraag).slice(0, 1000); let u = null;   // wv5109: mag het vak ook iets veranderen?
+      try {
+        if (!doet) weging = await io.vak.weeg(zin);
+        else {
+          const k = await io.vak.weeg2(zin, 1), p = VAK.plan(zin, k, { postvak: pv, n: 1, nu: nu() });
+          if (p.acts.length) u = await io.daad.alles(pv, draad, ber, p.acts, { zin });
+          if (p.vraag) u = u ? Object.assign(u, { vraag: u.vraag || p.vraag }) : { zeg: '', knop: null, goed: true, vraag: p.vraag };
+          weging = { doen: p.doen, zelf: p.zelf, zin: p.zin, door: k.door, gedaan: p.acts.concat(p.vraag ? p.vraag.keuzes.flatMap(function (y) { return y.acts; }) : []).map(function (a) { return a.k === 'ronde' ? 'exact' : a.k; }).filter(function (y, i, l) { return l.indexOf(y) === i; }) };
+        }
+      } catch (e) { if (vs) vs.stop(); throw e; }
       if (vs && !(weging.doen.length === 1 && weging.doen[0] === 'uitzoeken')) { vs.stop(); vs = null; }   // een concept, bestand of afspraak maakt de agent
       const w = { postvak: pv, knoppen: POSTVAK_KNOPPEN[pv], factuur: factuurKnop(draad, pv) }, over = weging.zelf.slice(0, 2).map(function (k) { return VAK.antwoord(k, w); }).filter(Boolean);
-      vakZegt = over.length ? { zeg: over.map(function (x) { return x.zeg; }).join('. '), knop: (over.find(function (x) { return x.knop; }) || {}).knop || null } : weging.doen.length ? null : VAK.antwoord(null, w);
-      if (!weging.doen.length) return { status: 200, j: { ok: true, vak: vakZegt, wacht: vakZegt.zeg + '.', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext vak zelf ' + (weging.zelf.join('+') || 'niets') };   // wacht: voor een extensie van voor 0.8
+      if (u) { const y = vakUit(pv, draad, u, zin); vakZegt = Object.assign(y, { zeg: [y.zeg].concat(over.map(function (o_) { return o_.zeg; })).filter(Boolean).join('. '), goed: y.goed && !over.length, knop: y.knop || (y.keuzes ? null : (over.find(function (o_) { return o_.knop; }) || {}).knop || null) }); }
+      else vakZegt = over.length ? { zeg: over.map(function (x) { return x.zeg; }).join('. '), knop: (over.find(function (x) { return x.knop; }) || {}).knop || null } : weging.doen.length ? null : VAK.antwoord(null, w);
+      if (!weging.doen.length) return { status: 200, j: { ok: true, vak: vakZegt, wacht: vakZegt.zeg + '.', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext vak ' + (u ? 'doet ' + (weging.gedaan.join('+') || 'niets') + (vakZegt.keuzes ? ' vraagt' : '') : 'zelf ' + (weging.zelf.join('+') || 'niets')) };   // wacht: voor een extensie van voor 0.8
     }
     if (knop === 'boekhouder') {   // wv5078: de pod haalt het stuk op en zet het concept klaar; het antwoord komt meteen, de stand volgt
       try { r = io.boekhouder ? io.boekhouder.druk(draad, ber) : { status: 404, j: { ok: false, fout: 'Naar boekhouder zit niet in deze versie van de pod' } }; } catch (e) { fout('gmail-boekhouder', e); return weiger(500, 'fout op de pod; er staat niets klaar', 'gmail-ext boekhouder fout'); }
@@ -457,7 +571,7 @@ function maak(o) {
       try { gid = io.laatste(draad, pv); } catch (e) { gid = null; }
       try { c = conceptIn(draad, pv); } catch (e) { c = false; }
       if (av) { v = av; if (!v.gmail_id) v.gmail_id = gid || ber || draad; }
-      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, ziet: ber, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, snel: vs || undefined, stroom: d.stroom === true, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
+      try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, ziet: ber, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, snel: vs || undefined, stroom: d.stroom === true, tekenen: d.tekenen === true, zeker: d.zeker === true, klus: x_ && x_.klus || undefined }); }
       catch (e) { if (vs) vs.stop(); fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext knop fout'); }
       if (vs && !vs.gekoppeld) vs.stop();   // deze vraag was hier al beantwoord
       else if (vs && d.stroom !== true) try { await io.snel.wacht([r.j.opdracht.nr], Math.max(0, WACHT_DOE - (Date.now() - t0))); } catch (e) { fout('gmail-snel', e); }
@@ -523,7 +637,7 @@ function maak(o) {
       versies: r.extensies.map(function (e) { return { ext: e.id.slice(0, 6), versie: e.versie || null, op: e.versie_op || null, bij: e.bij || null, paneel: e.paneel || null }; }) }; }
     catch (e) { return { fout: true }; }
   }
-  return { ext, beheer, info, bijgewerkt, _lees: lees };
+  return { ext, beheer, info, bijgewerkt, kijkDraad, rijDoe, _lees: lees };
 }
 
 module.exports = { maak, zelfBij, meetSchoon, MEET_REDEN, MEET_PLEK, MEET_SOORT, DOKTERSMATEN, POSTVAK_KNOPPEN, RONDE_SOORTEN, socevRegel, codeMaak, codeSchoon, schoonAccount, KNOPPEN, CODE_LEN, MAX_EXT, AANVRAAG_MS };

@@ -194,6 +194,7 @@ function maak(io) {
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
       if (r.status === 'vraag') { let c = null; try { c = JSON.parse(r.concept || 'null'); } catch (x) { c = null; } uit.push(Object.assign(e, { wat: 'Concept, wacht op je antwoord', vast: 'nog niet in Gmail', uitleg: 'De vraag staat bij de mail: ' + kort(c && c.vraag && c.vraag.zin || '', 160) })); continue; }   // wv5083
       if (r.status === 'opgegeven' && r.reden === 'nieuwere druk') continue;
+      if (r.status === 'opgegeven' && r.reden === 'gestopt') { uit.push(Object.assign(e, { wat: zin || w3[2], weg: 'gestopt' })); continue; }   // wv5109
       if (r.status === 'opgegeven' && r.reden === 'teruggedraaid') { uit.push(Object.assign(e, { wat: zin ? VDEED[v && v.soort] || 'Concept klaargezet' : w3[0], isConcept: true, weg: 'teruggedraaid' })); continue; }   // wv5087
       const af = function () { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } return a && ID_RE.test(String(a.draad || '')) ? a : null; }, elders = function (a) { return Object.assign({ isConcept: true, cpv: a.postvak || pv, cdraad: a.draad }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); };
       if (zin) e.titel = zin;
@@ -217,6 +218,19 @@ function maak(io) {
       uit.push(e);
     }
     return uit;
+  }
+
+  // ── wv5109: een taak of herinnering die het vak zelf maakte (gmail-doe.js); terugdraaien vinkt hem af in Todoist ──
+  function uitVak(pv, w) {
+    const d = db('opdracht'); if (!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vak_daad'").get()) return [];
+    const f = filter(w, 'x.thread_id', 'x.tijd');
+    return d.prepare(`SELECT x.* FROM vak_daad x WHERE x.postvak = ? AND ${f[0]}`).all(pv, f[1]).map(function (r) {
+      const e = { t: r.tijd, draad: r.thread_id, gid: r.gmail_id, wie: '', titel: kort(r.titel, 160), vanzelf: false, wat: r.soort === 'herinner' ? 'Herinnering gemaakt' : 'Taak gemaakt' };
+      if (r.status === 'klaar') return Object.assign(e, { terug: { soort: 'taak', id: r.id }, uitleg: 'Staat in Todoist. Terugdraaien vinkt hem daar af.' });
+      if (r.status === 'terug') return Object.assign(e, { weg: 'teruggedraaid' });
+      if (r.status === 'bezig') return Object.assign(e, { bezig: true });
+      return Object.assign(e, r.status === 'onzeker' ? { let: true, vast: 'onzeker', uitleg: 'Onzeker of hij in Todoist staat. Kijk daar even.' } : { weg: 'niet gelukt' });
+    });
   }
 
   // ── elk ander concept van Socev; wat al bij een knop of de vaste kring staat niet nog eens ──
@@ -277,6 +291,7 @@ function maak(io) {
     doe('MailMan', function () { return uitMailman(pv, w); });
     doe('Exact', function () { return uitRonde(pv, w); });
     const ops = doe('de knoppen', function () { return uitOpdracht(pv, w); });
+    doe('taken', function () { return uitVak(pv, w); });
     doe('concepten', function () { return uitRegister(pv, w, ops); });
     doe('Facturen', function () { return uitFacturen(pv, w); });
     conceptTerug(pv, uit);

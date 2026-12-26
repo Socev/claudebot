@@ -40,6 +40,8 @@ function postJson(urlStr, payload, cb) {
 // bestanden, of een andere route (socev: weegt NIETS zelf in n8n; david: is ongefilterd op verzoek).
 const AGENT_STIL_RE = /^NIETS\.?$/i;
 function agentStil(label, r, files) {
+  // wv5109: uit een selectie van meer mails: de stand per mail staat in Gmail zelf, ook als er een mislukt; vijf klussen zijn geen vijf berichten. Alleen met een bestand komt hij wel.
+  if (r && !r.tussenstand && /^\s*socev: Selectie uit Gmail\s*$/.test(String(label || ''))) return !(Array.isArray(files) && files.length);
   if (!r || r.ok !== true || r.error || r.tussenstand) return false;
   // wv4963 (less is more): het resultaat van een voorstel uit Gmail staat naast de mail zelf (Meer) en het concept in het gesprek; niet ook nog als bericht in de app. Mislukt of met
   // bestanden: gewoon melden.
