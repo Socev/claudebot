@@ -97,7 +97,7 @@ function letterlijk(gezegd, bron) {
 }
 
 // ── het oor: wanneer praat David, wanneer is hij even stil ──
-// alleen de spraakband (hoogdoorlaat 320 Hz, laagdoorlaat 2800 Hz): motorbrom en bandenruis tellen dan nauwelijks mee, een zacht "Mienke" wel (gemeten 26-12)
+// alleen de spraakband (hoogdoorlaat 320 Hz, laagdoorlaat 2800 Hz): motorbrom en bandenruis tellen dan nauwelijks mee, een zacht uitgesproken naam wel (gemeten 26-12)
 function biquad(soort, f) { const w = 2 * Math.PI * f / RATE, c = Math.cos(w), al = Math.sin(w) / 1.414, a0 = 1 + al, h = soort === 'hoog' ? (1 + c) / 2 : (1 - c) / 2; return [h / a0, (soort === 'hoog' ? -2 : 2) * h / a0, h / a0, -2 * c / a0, (1 - al) / a0]; }
 const HOOG = biquad('hoog', 320), LAAG = biquad('laag', 2800);
 function rmsBand(a, st) {

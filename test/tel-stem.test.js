@@ -55,6 +55,8 @@ toets('geen telefoonnummer blijft', T.nummersUit('In 2027 is het € 1.200.') ==
 const ix = T.naamIndex(['Lieneke Voorbeeld', 'Amadou V', 'Sanne', 'Sanna', 'Anna']);
 toets('naam recht', T.namenRecht('Wat is het nummer van Lineke?', ix) === 'Wat is het nummer van Lieneke?' && T.namenRecht('Heeft Amado al gereageerd?', ix) === 'Heeft Amadou al gereageerd?', T.namenRecht('Wat is het nummer van Lineke?', ix));
 toets('bekende naam en gewoon woord blijven', T.namenRecht('Werkt Sanne of Anna op Maandag in Leusden?', ix) === 'Werkt Sanne of Anna op Maandag in Leusden?');
+const ei = T.naamIndex(['Fenneke Voorbeeld', 'Karin'], ['Fenneke Voorbeeld', 'Karin']);
+toets('eigen mensen: één klank ernaast mag, een heel andere naam niet', T.namenRecht('Werkt Fennoke maandag met Bart in Leusden?', ei) === 'Werkt Fenneke maandag met Bart in Leusden?', T.namenRecht('Werkt Fennoke maandag met Bart in Leusden?', ei));
 // geluid
 const s = T.stilte(150); toets('stilte is een geldige wav', s.toString('ascii', 0, 4) === 'RIFF' && s.length === 44 + 7200 && s.readUInt32LE(40) === 7200);
 const raw = Buffer.alloc(2 * 24000); for (let i = 9600; i < 14400; i++) raw.writeInt16LE(i % 2 ? 9000 : -9000, i * 2);

@@ -202,7 +202,7 @@ function trim(raw, rate, voorMs, naMs) {
 function klank(n) {
   return vlak(n).replace(/[^a-z]/g, '').replace(/ie|ij|y/g, 'i').replace(/ou|au|oe|oo/g, 'o').replace(/ee|ei/g, 'e').replace(/aa/g, 'a').replace(/uu/g, 'u').replace(/ph/g, 'f').replace(/ck|c|q/g, 'k').replace(/z/g, 's').replace(/dt|th/g, 't').replace(/(.)\1+/g, '$1').replace(/h$/, '');
 }
-function naamIndex(namen, eigen) {   // eigen: namen waar hij het vaak over heeft (personeel); daarvoor mag de klank één letter schelen ("Minko" → "Mienke")
+function naamIndex(namen, eigen) {   // eigen: namen waar hij het vaak over heeft (personeel); daarvoor mag de klank één letter schelen ("Joosje" → "Joosja")
   const op = new Map(), ken = new Set(), dicht = new Map();
   (eigen || []).forEach(function (n) { const v = String(n || '').trim().split(/\s+/)[0]; if (/^\p{Lu}\p{Ll}{3,}$/u.test(v)) dicht.set(v, klank(v)); });
   (namen || []).forEach(function (n) { const v = String(n || '').trim().split(/\s+/)[0]; if (!/^\p{Lu}\p{Ll}{3,}$/u.test(v)) return; ken.add(vlak(v)); const k = klank(v); if (!op.has(k)) op.set(k, new Set()); op.get(k).add(v); });
