@@ -92,7 +92,7 @@ test('naar Exact: tien minuten terug, daarna staat er waarom niet; teruggedraaid
   ha(1, v(1, 'wacht')); ha(2, v(2, 'verstuurd')); v(3, 'teruggedraaid'); v(4, 'teruggedraaid', { fout: 'niet verstuurd: er kwam een waarschuwing bij' }); v(5, 'onzeker');
   ha(6, null); ha(7, null, { gemaakt: '2026-12-24T13:40:00.000Z' }); ha(8, null, { status: 'terug', gemaakt: '2026-12-24T13:30:00.000Z' });
   const u = h.d.toon('doktersmaten', null), van = function (n) { return u.vandaag.find(function (r) { return r.draad === G(n); }); };
-  assert.deepEqual([van(1).wat, van(1).terug, van(1).uitleg], ['Naar Exact, inkoop, betaald', { soort: 'exact', id: G(1) }, 'Gaat om 15:01 weg.']);
+  assert.deepEqual([van(1).wat, van(1).terug, van(1).uitleg], ['Gaat 15:01 naar Exact, inkoop, betaald', { soort: 'exact', id: G(1) }, 'Tot dan kan hij terug.']);
   assert.deepEqual([van(2).wat, van(2).vast, van(2).terug], ['Naar Exact, verkoop, verwerkt', 'staat in Exact', undefined]);
   assert.equal(van(3).weg, 'teruggedraaid'); assert.deepEqual([van(4).weg, van(4).uitleg], ['niet verstuurd', 'Er kwam een waarschuwing bij']); assert.equal(van(5).let, true);
   assert.deepEqual([van(6).terug, van(7).terug, van(8).weg], [{ soort: 'exact', id: G(6) }, undefined, 'teruggedraaid']);
@@ -187,4 +187,11 @@ test('wv5132: na tekenen staat de handtekening er apart bij, een agendakaart all
   m = h.d.toon('prive', G(1)).mail; const wat = m.map(function (r) { return r.wat; });
   assert.deepEqual(wat, ['Taak gemaakt', 'Uitgezocht, geen concept', 'Afspraak nagekeken', 'Agendakaart klaargezet', 'Handtekening gezet', 'Zin 1']);
   assert.match(m[3].uitleg, /vingerafdruk/); assert.match(m[2].uitleg, /moet nog/);
+});
+
+test('wv5132: een factuur die David uit de lijst haalde staat erbij, met de weg terug; staat hij er weer in, dan is de regel weg', function () {
+  const h = opzet(); h.zet('ronde', 'bericht', { gmail_id: G(31), draad: G(31), ontvangen: '2026-12-24T08:00:00.000Z', afzender: 'f@y.example', naam: 'Groothandel', onderwerp: 'Herinnering', weg: '2026-12-24T09:00:00.000Z' });
+  let r = h.d.toon('doktersmaten', G(31)).mail.find(function (x) { return /facturenlijst/.test(x.wat); }); assert.ok(r); assert.deepEqual(r.terug, { soort: 'lijst', id: G(31) }); assert.equal(r.vanzelf, false);
+  assert.ok(!h.d.toon('prive', G(31)).mail.some(function (x) { return /facturenlijst/.test(x.wat); }));
+  const h2 = opzet(); h2.zet('ronde', 'bericht', { gmail_id: G(31), draad: G(31), ontvangen: '2026-12-24T08:00:00.000Z', afzender: 'f@y.example', naam: 'Groothandel', onderwerp: 'Herinnering', weg: null }); assert.ok(!h2.d.toon('doktersmaten', G(31)).mail.some(function (x) { return /facturenlijst/.test(x.wat); }));
 });

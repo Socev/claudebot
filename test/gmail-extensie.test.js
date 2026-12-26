@@ -424,3 +424,11 @@ test('wv5132: één antwoordknop: het voorstel en wat hij typte gaan mee; anders
   leeg(); await druk({ aanvulling: '   ' }); assert.match(o.starts[0].prompt, /klikte in zijn privé-Gmail/);
   leeg(); o.conceptDraden.add(DRAAD); r = await druk({ aanvulling: 'nog iets' }); assert.strictEqual(r.j.al, 'concept'); assert.ok(!r.j.mee, 'niet gebruikt, dus blijft het in het vak staan'); assert.strictEqual(o.starts.length, 0, 'er ligt al een concept');
 });
+
+test('wv5132: raadt het lijstje een concept aan, dan is de vaste knop in de mail ook gekleurd; niet als er al iets loopt of het om een ouder bericht gaat', async function () {
+  const o = opzet(), paar = await sleutelpaar(), id = await koppel(o, paar), st = { a: { doe: 'antwoord', zin: 'Karin vraagt of vrijdag klopt.', bericht: BERICHT } };
+  o.io.lijst = { advies: function () { return st.a; }, vergeet: function () {} }; const kijk = async function (ber) { return (await roep(o, paar, 'draad', { ext: id, account: PRIVE, draad: DRAAD, bericht: ber || BERICHT })).j.antwoord; };
+  assert.deepStrictEqual(await kijk(), { zin: 'Karin vraagt of vrijdag klopt.', hoofd: true, waarom: null, los: true });
+  assert.strictEqual(await kijk('18c7a2b3c4d5e6aa'), null, 'nieuwer bericht dan het oordeel'); st.a = { doe: 'open', zin: 'x', bericht: BERICHT }; assert.strictEqual(await kijk(), null);
+  st.a = { doe: 'antwoord', zin: 'x', bericht: BERICHT }; await roep(o, paar, 'doe', { ext: id, account: PRIVE, draad: DRAAD, knop: 'antwoord' }); assert.strictEqual(await kijk(), null, 'loopt al');
+});

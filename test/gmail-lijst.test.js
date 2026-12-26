@@ -49,6 +49,7 @@ test('met oordeel: wie wacht staat erin ook als MailMan hem naar de Brain stuurd
   let u = await k.l.stand('prive');
   assert.deepEqual(namen(u), ['6:open', '5:facturen', '2:antwoord'], 'nooit een concept voor een no-reply; 4 staat al in Facturen; 7 is een nieuwsbrief; 8 kent MailMan niet en heeft nog geen oordeel; 9 beantwoordde hij zelf');
   assert.equal(van(u, 'wacht').l[2].zin, 'Geef je voorkeur door');
+  assert.deepEqual([k.l.advies('prive', D(2)).doe, k.l.advies('prive', D(2)).zin, k.l.advies('prive', D(1)), k.l.advies('doktersmaten', D(2))], ['antwoord', 'Geef je voorkeur door', null, null], 'wv5132: de open mail zegt hetzelfde als het lijstje');
   assert.deepEqual([u.laadt, u.hoeftniet, k.s.lezen], [true, true, [[D(8)]]], 'alleen wat nog geen oordeel heeft wordt gelezen');
   k.o.o[D(8)] = oordeel({ handeling: 'taak' });
   u = await k.l.stand('prive'); assert.deepEqual([namen(u)[0], u.laadt], ['8:todo', false]);

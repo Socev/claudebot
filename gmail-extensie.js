@@ -327,6 +327,9 @@ function maak(o) {
     const n = naarStand(draad, pv); let v = { voorstellen: [], tip: null, antwoord: null, bezig: false }, ps = null, bh = null;
     if (pv === 'doktersmaten' && io.boekhouder) try { bh = io.boekhouder.stand(draad); } catch (e) { fout('gmail-boekhouder', e); }
     try { v = voorstelVoor(draad, pv, ber, x, st, c, n, bh); } catch (e) { fout('gmail-ext', e); }
+    // wv5132: raadt het lijstje "Maak concept" aan en is er geen eigen voorstel, dan krijgt de vaste knop dezelfde kleur (zin = waarom de mail op hem wacht)
+    if (!v.antwoord && !v.bezig && !v.tip && !v.voorstellen.length && !c && !st.some(function (y) { return y.status === 'wacht' || y.status === 'loopt' || y.status === 'vraag'; }) && !(x && x.hoofd && !x.hoofd.twijfel) && io.lijst && io.lijst.advies)
+      try { const a = io.lijst.advies(pv, draad); if (a && a.doe === 'antwoord' && a.zin && (!ber || !a.bericht || a.bericht === ber)) v.antwoord = { zin: a.zin, hoofd: true, waarom: null, los: true }; } catch (e) { fout('gmail-lijst', e); }
     const vr = st.find(function (y) { return y.soort === 'voorstel' && y.stuk; });
     if (vr && io.post) try { ps = io.post.stand(pv, io.rij(pv, draad, vr.nr)); } catch (e) { fout('gmail-ext', e); }
     if (st.some(function (y) { return y.soort === 'voorstel' && y.status === 'concept'; })) c = true;

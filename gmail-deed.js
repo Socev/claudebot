@@ -30,7 +30,7 @@ const UIT = {
   inbox: 'Hij staat in Alle berichten; in Gmail zet je hem terug in je inbox.',
   concept: 'Weghalen doe je nog zelf: open het concept in Gmail en gooi het weg.',
   conceptWeg: 'Het concept staat er niet meer: verstuurd of weggegooid.',
-  conceptKan: 'Kan weg zolang jij er niets aan veranderde; daarna een dag lang terug te zetten.',
+  conceptKan: 'Weghalen kan zolang jij er niets aan veranderde; terugzetten kan daarna nog een dag.',
   exact: 'Het stuk ligt bij Exact; weghalen kan alleen daar.',
   verstuurd: 'De mail is verstuurd; dat is niet terug te halen.'
 };
@@ -48,6 +48,8 @@ function dagStart(ms, terug) {
 // "Marja Visser <marja@…>" of "marja@…" → de naam, anders wat er voor de @ staat
 function naamUit(van) { const s = String(van || ''), m = /^\s*"?([^"<]*?)"?\s*<([^>]*)>/.exec(s), a = (m ? m[2] : s).split(',')[0].trim(); return kort((m && m[1]) || a.split('@')[0] || '', 60); }
 
+// De agendakaart: alleen als het verslag van die klus zegt dat hij er staat; de afspraak zelf zet David er met zijn vingerafdruk in
+function kaartVan(u) { const t = String(u || ''), k = t.split(/[.;\n]/).some(function (z) { return /\bkaart\b[^.]{0,40}\b(?:staat|ligt|klaargezet|gemaakt)\b|\b(?:staat|ligt|klaargezet)\b[^.]{0,40}\b(?:als )?kaart\b/i.test(z) && !/\b(?:geen|niet|nog|moet\w*|kon|kan|kunnen|wordt|zodra|straks|als je|mislukt\w*|lukte)\b/i.test(z); }); return k ? { wat: 'Agendakaart klaargezet', vast: 'wacht op je vingerafdruk', uitleg: 'De kaart staat in Voor jou in de Socev-app; na je vingerafdruk staat hij in je agenda.', link: { tekst: 'Open kaart', voorjou: true } } : { wat: 'Afspraak nagekeken', uitleg: kort(t.replace(/^\s*Uitkomst:\s*/i, ''), 200) }; }
 function maak(io) {
   const nu = io.nu || Date.now;
   const db = function (naam) { const d = io.db(naam); if (!d) throw new Error(naam + ' is niet te openen'); return d; };
@@ -143,14 +145,15 @@ function maak(io) {
   }
 
   // ── Doktersmaten naar Exact ──
+  const zonderBedrag = function (t) { let l = null; try { l = JSON.parse(t || 'null'); } catch (e) { l = null; } return Array.isArray(l) && l.length > 0 && l.every(function (y) { return y && !y.fout && (y.bedrag == null || y.bedrag === ''); }); };   // Socev las het stuk en vond er geen: dat blijft erbij staan
   const STAND = { nog_betalen: ['nog betalen', 'nog betalen'], betaald: ['betaald', 'verwerkt'] };
   function uitRonde(pv, w) {
     if (pv !== 'doktersmaten') return [];
     const d = db('ronde'), uit = [], f = filter(w, 'x.draad', 'x.gemaakt');
     const basis = function (r, o) { return Object.assign({ t: r.gemaakt, draad: r.draad, gid: r.gmail_id, wie: naam(r), titel: kort(r.onderwerp, 160), vanzelf: false }, o); };
-    for (const r of d.prepare(`SELECT x.*, b.naam van_naam, b.afzender, b.onderwerp, (SELECT soort FROM handeling h WHERE h.verzending = x.id ORDER BY h.id DESC LIMIT 1) hand FROM verzending x LEFT JOIN bericht b ON b.gmail_id = x.gmail_id WHERE ${f[0]}`).all(f[1])) {
-      const e = basis(r, { wat: 'Naar Exact, ' + r.doel + (STAND[r.hand] ? ', ' + STAND[r.hand][r.doel === 'verkoop' ? 1 : 0] : '') });
-      if (r.status === 'wacht') Object.assign(e, { terug: { soort: 'exact', id: r.gmail_id }, uitleg: 'Gaat om ' + klok(r.stuur_na) + ' weg.' });
+    for (const r of d.prepare(`SELECT x.*, b.naam van_naam, b.afzender, b.onderwerp, b.stukken bstukken, (SELECT soort FROM handeling h WHERE h.verzending = x.id ORDER BY h.id DESC LIMIT 1) hand FROM verzending x LEFT JOIN bericht b ON b.gmail_id = x.gmail_id WHERE ${f[0]}`).all(f[1])) {
+      const e = basis(r, { wat: 'Naar Exact, ' + r.doel + (STAND[r.hand] ? ', ' + STAND[r.hand][r.doel === 'verkoop' ? 1 : 0] : '') + (zonderBedrag(r.bstukken) ? ', zonder bedrag' : '') });
+      if (r.status === 'wacht') Object.assign(e, { wat: e.wat.replace(/^Naar Exact/, 'Gaat ' + klok(r.stuur_na) + ' naar Exact'), terug: { soort: 'exact', id: r.gmail_id }, uitleg: 'Tot dan kan hij terug.' });
       else if (r.status === 'bezig') e.uitleg = 'Gaat nu weg.';
       else if (r.status === 'verstuurd') Object.assign(e, { spoor: true, vast: 'staat in Exact', uitleg: UIT.exact });
       else if (r.status === 'al_doorgestuurd') Object.assign(e, { vast: 'was er al', uitleg: 'Deze factuur was al doorgestuurd; Socev stuurde hem niet nog eens.' });
@@ -159,6 +162,9 @@ function maak(io) {
       else e.weg = r.status === 'teruggedraaid' ? 'teruggedraaid' : 'niet verstuurd';
       uit.push(e);
     }
+    // wv5132: "Niet sturen" of "Hoort hier niet": de factuur is uit de lijst, de mail bleef staan; terug kan altijd
+    const g = filter(w, 'draad', 'weg');
+    for (const r of d.prepare(`SELECT gmail_id, draad, naam van_naam, afzender, onderwerp, weg FROM bericht WHERE weg IS NOT NULL AND ${g[0]}`).all(g[1])) uit.push(basis(r, { t: r.weg, wat: 'Uit de facturenlijst, niet naar Exact', terug: { soort: 'lijst', id: r.gmail_id }, uitleg: 'De mail bleef staan. Terugdraaien zet hem weer bij Facturen.' }));
     const laatste = d.prepare('SELECT id FROM handeling WHERE gmail_id = ? ORDER BY id DESC LIMIT 1');
     for (const r of d.prepare(`SELECT x.*, b.naam van_naam, b.afzender, b.onderwerp FROM handeling x LEFT JOIN bericht b ON b.gmail_id = x.gmail_id WHERE x.verzending IS NULL AND ${f[0]}`).all(f[1])) {
       const e = basis(r, { wat: 'Op ' + STAND[r.soort][0] + ' gezet' });
@@ -174,8 +180,6 @@ function maak(io) {
   // ── knoppen, vaste kring, getekend stuk ──
   // wv5132: een uitgevoerd voorstel staat er als iets dat gebeurd is (niet in de gebiedende wijs); de zin van het voorstel staat ernaast
   const VDEED = { invullen: 'Ingevuld, concept klaargezet', uitzoeken: 'Uitgezocht, concept klaargezet' }, VKLAAR = { antwoord: 'Uitgezocht, geen concept', teken: 'Nagekeken, geen concept', invullen: 'Nagekeken, geen concept', taak: 'Taak gemaakt', herinner: 'Herinnering gemaakt', uitzoeken: 'Uitgezocht' };
-  // De agendakaart: alleen als het verslag van die klus zegt dat hij er staat; de afspraak zelf zet David er met zijn vingerafdruk in
-  function kaartVan(u) { const t = String(u || ''), k = t.split(/[.;\n]/).some(function (z) { return /\bkaart\b[^.]{0,40}\b(?:staat|ligt|klaargezet|gemaakt)\b|\b(?:staat|ligt|klaargezet)\b[^.]{0,40}\b(?:als )?kaart\b/i.test(z) && !/\b(?:geen|niet|nog|moet\w*|kon|kan|kunnen|wordt|zodra|straks|als je|mislukt\w*|lukte)\b/i.test(z); }); return k ? { wat: 'Agendakaart klaargezet', vast: 'wacht op je vingerafdruk', uitleg: 'De kaart staat in Voor jou in de Socev-app; na je vingerafdruk staat hij in je agenda.' } : { wat: 'Afspraak nagekeken', uitleg: kort(t.replace(/^\s*Uitkomst:\s*/i, ''), 200) }; }
   const w3b = 'Concept aan de boekhouder';
   const DEED = { antwoord: ['Concept klaargezet', 'Uitgezocht, geen concept', 'Concept maken'], kring: ['Concept klaargezet', 'Nagekeken, geen antwoord nodig', 'Concept maken'], zoek_uit: ['Uitgezocht, concept klaargezet', 'Uitgezocht', 'Uitzoeken'],
     todo: ['Taak gemaakt', 'Taak gemaakt', 'Taak maken'], boekhouder: ['Concept aan de boekhouder', 'Concept aan de boekhouder', 'Concept aan de boekhouder maken'], vraag: ['Vraag beantwoord, concept klaargezet', 'Vraag beantwoord', 'Vraag beantwoorden'], voorstel: ['', '', ''] };
@@ -186,7 +190,7 @@ function maak(io) {
       let v = null, stuk = null; try { v = JSON.parse(r.voorstel || 'null'); stuk = JSON.parse(r.stuk || 'null'); } catch (e) { v = null; }
       const w3 = DEED[r.soort] || ['Opdracht klaar', 'Opdracht klaar', 'Opdracht'], zin = r.soort === 'voorstel' ? kort(v && v.zin || 'Voorstel uitgevoerd', 120) : null;
       const e = { t: r.klaar || r.gestart || r.gezien, draad: r.thread_id, gid: r.bericht || r.gmail_id, wie: '', titel: r.soort === 'vraag' ? kort(r.vraag, 160) : '', vanzelf: r.soort === 'kring', job: r.job_id, van: r.gestart || r.gezien };
-      if (stuk && stuk.naam ) uit.push({ t: r.gestart || r.gezien, draad: r.thread_id, gid: e.gid, wie: '', titel: kort(stuk.naam, 160), vanzelf: false, wat: 'Handtekening gezet', vast: 'op jouw druk', uitleg: 'Op bladzijde ' + (Number(stuk.pagina) || 1) + ' van ' + kort(stuk.naam, 120) + ', op jouw druk. Versturen doe jij.' });
+      if (stuk && stuk.naam ) uit.push({ t: r.gestart || r.gezien, draad: r.thread_id, gid: e.gid, wie: '', titel: kort(stuk.naam, 160), vanzelf: false, wat: 'Handtekening gezet', vast: 'op jouw druk', uitleg: 'Op bladzijde ' + (Number(stuk.pagina) || 1) + ' van ' + kort(stuk.naam, 120) + ', op jouw druk. Dit stuk gaat alleen weg als jij het concept verstuurt.' });
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
       if (r.status === 'vraag') { let c = null; try { c = JSON.parse(r.concept || 'null'); } catch (x) { c = null; } uit.push(Object.assign(e, { wat: 'Concept, wacht op je antwoord', vast: 'nog niet in Gmail', uitleg: 'De vraag staat bij de mail: ' + kort(c && c.vraag && c.vraag.zin || '', 160) })); continue; }   // wv5083
       if (r.status === 'opgegeven' && r.reden === 'nieuwere druk') continue;
@@ -339,4 +343,4 @@ function maak(io) {
   }
   return { toon, tel, spoor };
 }
-module.exports = { maak, dagStart, naamUit, PV };
+module.exports = { maak, dagStart, naamUit, PV, kaartVan };

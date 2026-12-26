@@ -42,6 +42,7 @@
 const fs = require('fs');
 const path = require('path');
 const VAK = require('./gmail-vak.js');   // wv5076
+const DEED = require('./gmail-deed.js');   // kaartVan: staat de agendakaart er volgens het verslag echt
 
 const SOORTEN = {
   antwoord: { label: 'Socev/Antwoord', zoek: 'label:socev-antwoord', agent: 'socev: Antwoord uit Gmail' },
@@ -577,7 +578,7 @@ function maak(o) {
     const u = { soort: r.soort, status: r.status, sinds: r.gezien, gestart: r.gestart || null, klaar: r.klaar || null, vraag: r.soort === 'vraag' || r.soort === 'voorstel' ? r.vraag || null : undefined };
     if (r.soort === 'vraag') { const w = json(r.voorstel); u.nr = r.id; if (w && w.zin) u.zin = w.zin; if (w && Array.isArray(w.bronnen) && w.bronnen.length) u.bronnen = w.bronnen; const loopt = r.status === 'loopt' || r.status === 'wacht', s = loopt && snel ? snel.toon(r.id) : null; if (s) Object.assign(u, s); else if (loopt && w && w.eerst) Object.assign(u, { fase: 'verder', bezig: 'Socev zoekt nog verder…', tussen: w.eerst.tekst, bronnen: w.eerst.bronnen }); }
     if (r.concept) { const c = conceptWeg(), t = c && c.toon(r); if (t) { for (const b of t.bronnen) if (b.mail) { b.link = gmailLink(b.mail.postvak) + b.mail.draad; delete b.mail; } u.concept = t; if (r.uitkomst) u.uitkomst = r.uitkomst; } }   // wv5083
-    if (r.soort === 'voorstel') { const v = json(r.voorstel) || {}, s = json(r.stuk); Object.assign(u, { nr: r.id, voorstel: v.id || null, wat: v.soort || null, zin: v.zin || '', stuk: s ? { naam: s.naam, pagina: s.pagina, gezet: s.gezet } : null }); }
+    if (r.soort === 'voorstel') { const v = json(r.voorstel) || {}, s = json(r.stuk); Object.assign(u, { nr: r.id, voorstel: v.id || null, wat: v.soort || null, zin: v.zin || '', knop: v.knop || null, stuk: s ? { naam: s.naam, pagina: s.pagina, gezet: s.gezet } : null }); }
     return u;
   }
   /*
@@ -735,7 +736,7 @@ function maak(o) {
       const eerst = r.soort === 'vraag' && (r.status === 'mislukt' || r.status === 'opgegeven') ? (json(r.voorstel) || {}).eerst : null;
       if (eerst) { const a = VAK.schoon(eerst.tekst); return Object.assign(o, { status: 'klaar', uitkomst: eerst.tekst, bronnen: eerst.bronnen }, a ? { antwoord: a.tekst, kort: a.kort } : {}); }   // wv5107
       const bk = balkVan(r); if (bk) o.balk = bk;
-      if (r.status === 'klaar' || r.status === 'concept' || r.status === 'mislukt') { const u = r.uitkomst || uitkomstVan(r.job_id); if (u) { o.uitkomst = u; if (r.soort === 'vraag') { const a = VAK.schoon(u); if (a) { o.antwoord = a.tekst; o.kort = a.kort; } } } }
+      if (r.status === 'klaar' || r.status === 'concept' || r.status === 'mislukt') { const u = r.uitkomst || uitkomstVan(r.job_id); if (u) { o.uitkomst = u; if (r.soort === 'vraag') { const a = VAK.schoon(u); if (a) { o.antwoord = a.tekst; o.kort = a.kort; } } if (o.wat === 'afspraak' && r.status === 'klaar') o.kaart = !!DEED.kaartVan(u).link; } }
       return o;
     });
   }

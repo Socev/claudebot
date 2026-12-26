@@ -152,6 +152,10 @@ const hoofdletter = function (t) { return t.charAt(0).toUpperCase() + t.slice(1)
 // wv5132: "en stuur hem terug naar Willem" belooft meer dan er gebeurt: Socev zet het antwoord klaar, David verstuurt. Alleen de woorden, de prompt blijft gelijk.
 const TERUG = /\s+en\s+(?:stuur|mail|zend|verstuur|retourneer)\b(?:(?!\b(?:aan|naar|en)\b)[^,;])*?(?:\s*(?:\bterug\b)?\s*\b(?:aan|naar)\s+([\p{L}'’-]+(?:\s+(?!terug\b)[\p{L}'’-]+){0,3}))?(?:\s+terug)?$/iu;
 const klaarZin = function (t, kortweg) { return String(t || '').replace(TERUG, function (h, wie) { return kortweg ? ' en zet klaar' : ' en zet het antwoord ' + (wie ? 'aan ' + wie + ' ' : '') + 'klaar'; }); };
+// Een afspraak zet Socev niet zelf in de agenda: er komt een kaart, en David bevestigt met zijn vingerafdruk. De knop zegt dat ook (beoordeling 26-12-2026: "belooft te veel").
+const AGENDA = /^(?:(?:zet|plan|plaats|noteer|blokkeer|boek|reserveer|voeg)\s+)?(.{3,}?)(?:\s+(?:toe\s+)?(?:in|aan)\s+(?:je |de |davids |mijn )?agenda(?:\s+toe)?)?$/i;
+const kaartKnop = function (t) { const m = AGENDA.exec(String(t || '')), u = 'Agendakaart: ' + (m ? m[1] : t); return /\b(?:agendakaart|kaart klaar)/i.test(t) ? t : u.length <= KNOP_MAX + 4 ? u : 'Agendakaart klaarzetten'; };
+const kaartZin = function (t) { const m = AGENDA.exec(String(t || '')); return /\b(?:agendakaart|kaart klaar)/i.test(t) ? t : 'Zet een kaart klaar voor je agenda: ' + (m ? m[1] : t); };
 /*
  * Keurt één voorstel van het model. → { ok: true, v: { soort, zin, knop, zeker, stappen, bijlage, bijlage_mail } } of { ok: false, reden }.
  * Een niet-goedgekeurd voorstel wordt nooit "gerepareerd": dan is er geen knop. Is alleen de korte knoptekst niet goed, dan staat de hele zin op de knop.
@@ -177,7 +181,7 @@ function keur(d, g) {
   for (const t of [zin].concat(stappen)) { const r = bezwaar(t, bron, bd, mee); if (r) return nee(r); }
   const kn = plat(d.knop, 60), knop = kn.length >= 5 && kn.length <= KNOP_MAX && !bezwaar(kn, bron, bd, mee) ? hoofdletter(kn) : null, zeker = Number.isInteger(d.zeker) ? Math.max(0, Math.min(100, d.zeker)) : 0;
   const stuurt = d.soort === 'teken' || d.soort === 'invullen';
-  const v = { soort: d.soort, zin: hoofdletter(stuurt ? klaarZin(zin) : zin), knop: knop && stuurt ? klaarZin(knop, true) : knop, zeker, stappen, bijlage: null, bijlage_mail: null };
+  const v = { soort: d.soort, zin: hoofdletter(stuurt ? klaarZin(zin) : d.soort === 'afspraak' ? kaartZin(zin) : zin), knop: knop && stuurt ? klaarZin(knop, true) : knop && d.soort === 'afspraak' ? kaartKnop(knop) : knop, zeker, stappen, bijlage: null, bijlage_mail: null };
   if (g.postvak !== 'prive' && v.soort === 'facturen') return nee('postvak');
   if (v.soort === 'exact') return nee('vaste knop');   // een factuur in Doktersmaten heeft zijn eigen knoppen (gmail-ronde.js); privé gaat hij via Facturen
   if (v.soort === 'taak' && g.vanzelf === 'Facturen' && /\b(?:betaal\w*|betalen|voldoen|overmaken|factuur)\b/i.test(v.zin)) return nee('gaat vanzelf');   // wv5107: betalen van een factuur loopt al via Facturen
@@ -378,4 +382,4 @@ function maak(io) {
   const ging = function (pv, draad, na) { return io.gewoonte ? io.gewoonte.naarBoekhouder(pv, draad, na) : null; };   // voor gmail-boekhouder.js
   return { toon, vind, vers, kijk, ging, tik, opruim, health, _maakVoor: maakVoor, _rij: rij };
 }
-module.exports = { klaarZin, stilDoor, wilStukken, getallen, datums, maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };
+module.exports = { klaarZin, kaartKnop, kaartZin, stilDoor, wilStukken, getallen, datums, maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };

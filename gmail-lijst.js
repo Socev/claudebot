@@ -103,6 +103,7 @@ function maak(io) {
       return { draad: z.draad, wie: kort(z.wie || (k && k.wie) || '', 60), wat: kort(z.wat || (k && k.wat) || '', 160), datum: z.laatste || null, zin: vr ? 'Vraag: ' + vr : v && v.status === 'klaar' ? v.zin : z.o && z.o.zin || null, doe: vr ? 'open' : daad(z, v, z.o, pv), bezig: druk.bezig.has(z.draad), bericht: z.gmail_id || null };
     };
     const wl = (w || []).filter(function (z) { return !inConcept.has(z.draad); }).sort(function (a, b) { return String(b.laatste).localeCompare(String(a.laatste)); }).map(rij);
+    c.rijen = wl;
     const zet = function (k, l) { if (l.length) uit.push({ k: k, n: l.length, l: l.slice(0, TOON_MAX) }); };
     zet('wacht', wl);
     zet('concept', (con || []).slice().sort(function (a, b) { return String(b.datum).localeCompare(String(a.datum)); }).map(function (x) {
@@ -114,6 +115,8 @@ function maak(io) {
   }
   // wv5071 (Socev deed): staat er in dit gesprek nu nog een concept? Alleen als er ruim na `na` in Gmail gekeken is, anders null (niet bekend); er wordt hier niets opgevraagd.
   function conceptNog(pv, draad, na) { const c = bewaard.get(pv); return c && c.concepten && c.concepten_t > Date.parse(na) + 300000 ? c.concepten.some(function (x) { return x.draad === draad; }) : null; }
+  // wv5132: wat het lijstje bij deze mail aanraadt, zodat de open mail hetzelfde zegt; alleen uit wat er al ligt
+  function advies(pv, draad) { const c = bewaard.get(pv), r = c && c.rijen && c.rijen.find(function (x) { return x.draad === draad; }); return r ? { doe: r.doe, zin: r.zin, bericht: r.bericht } : null; }
   function vergeet(pv) { const c = bewaard.get(pv); if (c) c.t = 0; }   // na een druk: de volgende vraag kijkt opnieuw in Gmail
   // Davids kruisje: alleen de regel weg (of terug); de mail blijft zoals hij is. → { ok, al }
   function hoeftNiet(pv, draad, bericht, terug) {
@@ -126,6 +129,6 @@ function maak(io) {
     for (const pv of ['prive', 'doktersmaten']) { const c = ververs(pv); if (c.loopt) await c.loopt; try { if (nu() - (c.inbox_t || 0) < OUD_MS) wachtVan(pv, c, true); } catch (e) { io.fout('gmail-lijst', e); } }
     if (io.wacht) try { io.wacht.opruim(); } catch (e) { io.fout('gmail-lijst', e); }
   }
-  return { stand, vergeet, conceptNog, hoeftNiet, tik, health: function () { return io.wacht ? io.wacht.health() : null; } };
+  return { stand, advies, vergeet, conceptNog, hoeftNiet, tik, health: function () { return io.wacht ? io.wacht.health() : null; } };
 }
 module.exports = { maak, daad, naamUit, ACTIE_MIN };
