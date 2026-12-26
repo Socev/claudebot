@@ -8756,7 +8756,7 @@ const betaalkaartDeel = laadDeel('betaalkaart', { appLogLees, appPushAlle, appPu
 const { betaalSmal, betaalkaartInfo, betaalkaartNaBankRonde, betaalkaartStart } = betaalkaartDeel;
 if (typeof betaalkaartStart === 'function') setTimeout(function () { try { betaalkaartStart(); } catch (e) { logError('betaalkaart', e); } }, 45000).unref();
 // ── plattegrond: verhuisd naar server-delen/plattegrond.js (wv4886: nieuw deel, OVIS Plattegrond; patroon zoals een geknipt deel). ──
-const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
+const plattegrondDeel = laadDeel('plattegrond', { appSbRpc, appStaat, appStuur, appTeller, appWeiger, fs, logError, path, require, podMap: __dirname });
 const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
 const verlofDeel = laadDeel('verlof', { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, smalCf, velden, get APP_UIT() { return APP_UIT; }, get berichtIntern() { return berichtIntern; }, get facturenSpecMailluik() { return facturenSpecMailluik; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, get ovisBoxRij() { return ovisBoxRij; }, get potVzVerstuur() { return potVzVerstuur; }, get potVzVerzenderOk() { return potVzVerzenderOk; }, require, podMap: __dirname });

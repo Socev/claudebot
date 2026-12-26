@@ -2,7 +2,7 @@
 // server-delen/plattegrond.js — wv4886: OVIS Plattegrond (Apps › Plattegrond). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError } = S;
+  const { appSbRpc, appStaat, appStuur, appTeller, appWeiger, fs, logError, path } = S;
 // ── wv4886 (David 17-12-2026 12:09, "Ja, en bouw door"): OVIS Plattegrond — kamers bewerkbaar, gekoppeld aan artsenrooster en pc's ──────
 // WAAROM. David wil de plattegrond van de praktijk (eerst Tolgaarde, uit zijn Gemini-app) in de eigen app: kamers bewerken, pc's als laag,
 // en zien wie er volgens de agendaplanning in welke kamer zit. HOE. De kern (plattegrond.js) bewaart één json per locatie in
@@ -22,6 +22,16 @@ appStaat.tellers.plattegrond_bewaar = [];
 function pgDag(ms) { return new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }); }
 // kalenderdag + n (review ZOU 2: geen 24-uursstappen, die rond de klokwissel een dag overslaan of dubbel geven)
 function pgDagPlus(ymd, n) { const [j, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(j, m - 1, d + n)).toISOString().slice(0, 10); }
+// wv5200: wie bij welke code in het artsenrooster hoort (Tolgaarde), uit dezelfde lijst als verlof en de tv: personen.json. Zonder die lijst blijft het de code.
+function pgNamen() {
+  const uit = new Map();
+  try {
+    const c = JSON.parse(fs.readFileSync(path.join(process.env.VERLOF_DIR || '/opt/data/verlof', 'personen.json'), 'utf8')), voor = (n) => String(n || '').trim().split(' ')[0], zet = (code, naam) => { if (typeof code === 'string' && code && voor(naam)) uit.set(code.toLowerCase(), voor(naam)); };
+    Object.entries(c.buiten_vast || {}).forEach(([code, naam]) => zet(code, naam));
+    Object.entries(c.initialen || {}).forEach(([wie, code]) => zet(code, ((Array.isArray(c.personen) ? c.personen : []).find((p) => p && p.sleutel === wie) || {}).naam));
+  } catch (e) { if (e.code !== 'ENOENT') logError('plattegrond-namen', e); }
+  return uit;
+}
 // van/aantal (wv4887): Socev vraagt ook een andere dag of week; de app blijft vandaag + 6.
 async function pgRooster(doc, nuMs, vanDag, aantal) {
   const praktijk = doc && doc.locatie && typeof doc.locatie.praktijk === 'string' ? doc.locatie.praktijk : '';
@@ -40,7 +50,8 @@ async function pgRooster(doc, nuMs, vanDag, aantal) {
       pgRoosterCache.set(sleutel, { t: nuMs, r });
     } catch (e) { logError('plattegrond-rooster', e); return { dagen: [], fout: 'Het rooster is nu niet te lezen.', feed: null }; }
   }
-  const gekoppeld = PG.roosterKoppel(doc, r.dagen);
+  const gekoppeld = PG.roosterKoppel(doc, r.dagen), namen = praktijk === 'tolgaarde' ? pgNamen() : new Map();
+  gekoppeld.forEach((d) => d.artsen.forEach((a) => { const naam = a.init && namen.get(a.init.toLowerCase()); if (naam) a.naam = naam; }));
   // elke dag van de reeks, ook zonder artsen (weekend), zodat de app een vaste rij dagen kan tonen
   const dagen = [];
   for (let i = 0; i < n; i++) {

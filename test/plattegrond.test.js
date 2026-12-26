@@ -132,10 +132,10 @@ test('roosterInit en roosterKoppel', () => {
 // De routes (server-delen/plattegrond.js) met een nagebootste server: sessie en poort zitten in handleApp, hier alleen de afhandeling.
 const DEEL = process.env.PLATTEGROND_DEEL || path.join(__dirname, '..', 'server-delen', 'plattegrond.js');   // wv4887: kruisproef op een andere versie
 function deel(map, rpc, alles) {
-  process.env.PLATTEGROND_DIR = map;
+  process.env.PLATTEGROND_DIR = map; process.env.VERLOF_DIR = map;   // wv5200: personen.json staat in de proefmap of nergens, nooit de echte
   delete require.cache[require.resolve(DEEL)];
   const tellers = {};
-  const S = { podMap: path.join(__dirname, '..'), require: (p) => require(path.join(__dirname, '..', p)),
+  const S = { fs, path, podMap: path.join(__dirname, '..'), require: (p) => require(path.join(__dirname, '..', p)),
     appSbRpc: rpc, appStaat: { tellers }, appTeller: () => true, logError: () => {},
     appStuur: (res, status, obj) => { res.status = status; res.body = obj; return obj; },
     appWeiger: (res, status, fout) => { res.status = status; res.body = { ok: false, fout }; return res.body; } };
@@ -188,6 +188,17 @@ test('routes: lezen met rooster, bewaren, 409, versies, terug', async () => {
   res = nepRes();
   await ap({}, res, {}, 'POST /app/plattegrond/bewaar', { locatie: '../x', rev: 1 });
   assert.strictEqual(res.status, 400);
+});
+test('wv5200: naam bij de code uit personen.json; onbekende code, kapotte lijst of Groenhouten = alleen de code', async () => {
+  const m = met(tmp()), vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  const rpc = async () => ({ dagen: [{ datum: vandaag, praktijk: 'tolgaarde', artsen: ['AB', 'ZZ 8-12', 'QQ'] }, { datum: vandaag, praktijk: 'groenhouten', artsen: ['AB'] }], feeds: [] });
+  const lees = async (ap) => { const res = nepRes(); await ap({}, res, {}, 'GET /app/plattegrond/proef', undefined); return res.body.rooster.dagen[0].artsen.map((a) => a.naam); };
+  fs.writeFileSync(path.join(m, 'personen.json'), JSON.stringify({ personen: [{ sleutel: 'ab', naam: 'Abeltje Proef' }], initialen: { ab: 'AB', weg: 'QQ' }, buiten_vast: { ZZ: 'Zus Verzonnen' } }));
+  assert.deepStrictEqual(await lees(deel(m, rpc)), ['Abeltje', 'Zus', undefined]);
+  const g = zaad(); g.locatie.praktijk = 'groenhouten'; fs.writeFileSync(path.join(m, 'proef.json'), JSON.stringify(g));
+  assert.deepStrictEqual(await lees(deel(m, rpc)), [undefined]);
+  fs.writeFileSync(path.join(m, 'proef.json'), JSON.stringify(zaad())); fs.writeFileSync(path.join(m, 'personen.json'), '{kapot');
+  assert.deepStrictEqual(await lees(deel(m, rpc)), [undefined, undefined, undefined]);
 });
 test('routes: rooster kapot geeft toch de plattegrond', async () => {
   const m = met(tmp());

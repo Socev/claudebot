@@ -1594,6 +1594,8 @@ function maak(o) {
     const opTv = infoSchermen(vandaag).map((x) => x.id);
     const inh = schermInhoud(s, t), logo = logoSvg();
     const lijst = [{ id: 'hoofd', soort: 'hoofd', titel: 'Komende weken', looptijd_s: opTv.length || inh.nieuws || inh.medisch || inh.jarig_dag || inh.week ? INFO_HOOFD_S : null, aan: true, uit: false }];
+    // wv5200: buiten de schermtijd is de envelop zwart; de app laat dan zien wat er in schermtijd op staat (alleen dit voorbeeld, de tv blijft donker)
+    if (s.rust && !s.leeg) lijst[0].html = bouwHtml({ gemaakt: s.gemaakt || t, houdbaar_tot: t + HOUDBAAR_MS, leeg: false, logoSvg: logo, inhoud: Object.assign({}, inh, { info: [], week: null, nieuws: null, medisch: null, jarig_dag: null }), toon: 0 });
     // wv4141: felicitatiepagina (alleen met de registerrij); voorbeeld met wie vandaag jarig is, of de uitlegregel
     if (toestemming()) {
       const jdNu = s.inhoud && s.inhoud.datum === vandaag && Array.isArray(s.inhoud.jarig_dag) ? s.inhoud.jarig_dag : [];

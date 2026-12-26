@@ -9,6 +9,7 @@
 //     Samen zijn ze één bron: zegt één plek iets over iemand, dan telt dat; spreken ze elkaar tegen, dan blijft die persoon zoals Aurore zegt en komt het op de lijst (memo_tegen).
 //   · de memo wint, behalve als Aurore voor die persoon en dag later is bijgewerkt dan deze memotekst er kwam (sinds_ms; onbekend = de laatste blik).
 // Een verkeerde naam is erger dan geen naam: is de bron te oud of de uitkomst niet geloofwaardig, dan zeker: false (de tv laat het blok weg).
+// afwezig (wv5200) = wie die dag op het rooster staat en er niet is, met de reden; alleen voor David (Apps › Verlof) en Socev, nooit voor de tv.
 // Zuiver: geen netwerk, geen klok, geen log. Toets: test/wie-werkt.test.js
 const V = require('./verlof.js'), B = require('./verlof-beeld.js');
 
@@ -135,14 +136,16 @@ function delen(bron, namen) {
 // ── de basis: Aurore en het artsenrooster ──
 const later = (dag, ms) => !!dag && dag > new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });   // Aurore op een latere dag bijgewerkt dan deze memotekst er kwam
 // d = { vandaag, nu: ms, van, dagen (1–21), config: team.json of null, memo: (dag) → [{ plek: 'memo'|'blok', tekst, gezien_ms, sinds_ms? }], één zo'n object of null, fout? }
-// → { dagen: [team], verschillen: [{ dag, wie, naam, soort: memo_wel|memo_niet|memo_tegen, op }], weg: [{ wie, naam, dagen, zin }], memo: [{ dag, plekken, namen, lijst, vuil, tegen }] = alleen tellingen }
+// → { dagen: [team], verschillen: [{ dag, wie, naam, soort: memo_wel|memo_niet|memo_tegen, op }], weg: [{ wie, naam, dagen, zin }], memo: [{ dag, plekken, namen, lijst, vuil, tegen }] = alleen tellingen,
+//   afwezig: [{ datum, feest: naam of null, mensen: [{ wie, naam, waarom: verlof soort | school | les | stage | bekend | memo, tot: laatste dag of null, deel: een deel van de dag, stand, zin }] }] }
 function teams(db, d) {
   const { beeld: b } = B.beeld(db, { vandaag: d.vandaag, nu: new Date(d.nu).toISOString(), fout: d.fout }), stand = V.metaLees(db, 'stand', null), ar = V.metaLees(db, 'artsenrooster', null) || { dagen: {} }, inst = stand.instel || {}, perCode = new Map(Object.entries(inst.initialen || {}).map(([k, c]) => [c, k])), opId = new Map(stand.personen.concat(stand.eruit || []).map((p) => [p.sleutel, p]));
   const nul = Date.parse(b.van), auroreOk = d.nu - Date.parse(b.aurore_op) <= AURORE_MAX && Date.parse(b.aurore_op) <= d.nu + UUR, artsenOk = !!b.artsenrooster_op && d.nu - Date.parse(b.artsenrooster_op) <= ARTSEN_MAX;
-  const regels = (d.config && Array.isArray(d.config.weg) ? d.config.weg : []).filter((x) => x && opId.has(x.wie) && V.goed(x.van) && (!x.tot || V.goed(x.tot)) && V.goed(x.gezet)), verschillen = [], gelezen = [], wegLijst = new Map(), uit = [];
+  const regels = (d.config && Array.isArray(d.config.weg) ? d.config.weg : []).filter((x) => x && opId.has(x.wie) && V.goed(x.van) && (!x.tot || V.goed(x.tot)) && V.goed(x.gezet)), verschillen = [], gelezen = [], wegLijst = new Map(), uit = [], afwezig = [];
   for (let k = 0, dag = d.van; k < Math.max(1, Math.min(21, d.dagen || 1)); k++, dag = V.plus(dag, 1)) {
     const i = Math.round((Date.parse(dag) - nul) / 86400000), team = { datum: dag, gezien_op: b.aurore_op, groepen: [], zeker: false };
-    uit.push(team);
+    const thuis = { datum: dag, feest: V.feest(dag), mensen: [] };
+    uit.push(team); afwezig.push(thuis);
     if (i < 0 || i >= b.n) continue;
     const vast = !V.feest(dag) && V.weekdag(dag) < 5, er = new Map(), laatst = new Map();
     b.mensen.filter((m) => m.groep !== 'huisarts' && V.inDienst(opId.get(m.id), dag)).forEach((m) => {
@@ -205,7 +208,16 @@ function teams(db, d) {
     const toon = (n) => (tel.get(voor(n)) > 1 ? voor(n) + ' ' + ((/\p{Lu}/u.exec(n.split(' ').slice(1).join(' ')) || [''])[0]) + '.' : voor(n)).replace(/ \.$/, '');
     team.groepen = GROEPEN.map(([id, groep]) => ({ groep, mensen: mensen.filter((m) => m.groep === id).map((m) => ({ naam: toon(m.naam), dagdeel: m.dagdeel })).sort((x, y) => x.naam.localeCompare(y.naam, 'nl')) })).filter((g) => g.mensen.length);
     team.zeker = auroreOk && vast && mensen.some((m) => m.groep !== 'huisarts');
+    if (vast) b.mensen.filter((m) => m.werk[i] > 0 && V.inDienst(opId.get(m.id), dag)).forEach((m) => {
+      const arts = m.groep === 'huisarts', goed = m.verlof.filter((x) => x.stand === 'goedgekeurd'), v = goed.find((x) => x.dagen.some((y) => y[0] === i && y[1] > 0)), u = goed.reduce((n, x) => n + x.dagen.filter((y) => y[0] === i).reduce((q, y) => q + y[1], 0), 0);   // aangevraagd is nog geen verlof
+      const is = (o) => thuis.mensen.push(Object.assign({ wie: m.id, naam: m.naam, waarom: 'memo', tot: null, deel: false, stand: null, zin: '' }, o)), bekend = wegLijst.get(m.id);
+      if (v) return is({ waarom: v.soort, tot: v.tot, deel: m.werk[i] - u > 100, stand: v.stand });
+      if (arts || er.has(m.id)) return;
+      if (m.elders[i]) return is({ waarom: m.elders[i] });
+      if (bekend && bekend.dagen.includes(dag)) return is({ waarom: 'bekend', zin: bekend.zin });
+      is({});
+    });
   }
-  return { dagen: uit, verschillen, weg: [...wegLijst.values()], memo: gelezen };
+  return { dagen: uit, verschillen, weg: [...wegLijst.values()], memo: gelezen, afwezig };
 }
 module.exports = { teams, leesMemo, GROEPEN, AURORE_MAX, MEMO_MAX };

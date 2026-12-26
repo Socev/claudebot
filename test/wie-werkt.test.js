@@ -43,6 +43,16 @@ test('weg: op het rooster maar niet op de tv, met een regel voor David; vervalt 
   assert.match(kort(doe(db, { config }).dagen[0]).Assistentes, /Mia/);
   assert.match(kort(doe(wereld(), { config, memo: memo('Mia P, Ella, Sterre') }).dagen[0]).Assistentes, /Mia/, 'de memo zegt dat ze er wel is'); assert.deepEqual(doe(wereld(), { config, memo: memo('Mia P, Ella, Sterre') }).weg, []);
 });
+test('wv5200 afwezig: wie op het rooster staat en er niet is, met de reden; artsen alleen met verlof; feestdag met zijn naam', () => {
+  const db = wereld(); vrij(db, 'ella', '2027-03-01', '2027-03-03', 16); vrij(db, 'sterre', '2027-03-01', '2027-03-01', 4); vrij(db, 'gijsje', '2027-03-02', '2027-03-02', 9, null, 'gevraagd'); vrij(db, 'arts', '2027-03-03', '2027-03-03', 9); vrij(db, 'arts', '2027-03-01', '2027-03-01', 9, null, 'gevraagd');
+  const config = { weg: [{ wie: 'mia', van: '2027-02-01', tot: null, gezet: '2027-02-10', zin: 'met verlof' }] }, r = doe(db, { config, dagen: 7 }), l = (i) => r.afwezig[i].mensen.map((m) => [m.wie, m.waarom, m.tot, m.deel, m.stand, m.zin].join(' ')).sort();
+  assert.deepEqual(r.afwezig.map((x) => x.datum), r.dagen.map((x) => x.datum));
+  assert.deepEqual(l(0), ['ella vakantie 2027-03-03 false goedgekeurd ', 'mia bekend  false  met verlof', 'sterre vakantie 2027-03-01 true goedgekeurd ']);
+  assert.deepEqual(l(1), ['mia bekend  false  met verlof'], 'aangevraagd en wel op het rooster = gewoon aanwezig');
+  assert.deepEqual(l(2), ['arts vakantie 2027-03-03 false goedgekeurd ', 'ella vakantie 2027-03-03 false goedgekeurd ']); assert.deepEqual(l(3), ['mia bekend  false  met verlof', 'noor les  false  ']); assert.deepEqual(l(5), []);
+  assert.deepEqual(doe(db, { van: '2027-03-29' }).afwezig, [{ datum: '2027-03-29', feest: 'Tweede Paasdag', mensen: [] }]);
+  assert.deepEqual(doe(db, { memo: memo('Jolien, Sterre') }).afwezig[0].mensen.filter((m) => m.waarom === 'memo').map((m) => m.wie), ['mia']);
+});
 test('memo lezen: lijst, vrij, dagdeel, plakwerk, tikfout; een onbekend woord maakt de regel onbruikbaar', () => {
   const n = P().map((x) => ({ id: x.sleutel, naam: x.naam })), l = (t) => { const r = W.leesMemo(t, n); return [[...r.er].map((x) => x.join(' ').trim()).join(','), [...r.weg].join(','), r.vuil]; };
   assert.deepEqual(l('Mia, Ella en Sterre'), ['mia,ella,sterre', '', 0]);

@@ -9,7 +9,7 @@ module.exports = function maak(S) {
 // grootboek in VERLOF_DIR (verlof.sqlite, alleen-toevoegen); dit deel haalt na elke geslaagde Nmbrs-ronde de verlofaanvragen, roosters en
 // dienstverbanden van Tolgaarde op (alleen GET, via nmbrsSmal) en geeft de routes. Wie meetelt en welke cao: VERLOF_DIR/personen.json.
 // Het A4 komt in Bestanden (knop) en gaat elke 1e vanzelf naar Cynthia (fase 3, wv5035, onderaan; registerrij verlof-a4-cynthia). Log: alleen aantallen, geen namen.
-//   GET  /app/verlof[/<jaar>]                 → tabel, open verzoeken, open punten
+//   GET  /app/verlof[/<jaar>]                 → tabel, open verzoeken, open punten; zonder jaar ook rooster: veertien dagen wie er is en wie er weg is (wv5200)
 //   GET  /app/verlof/<persoon>/<jaar>         → regels met bron
 //   POST /smal/verlof {opdracht: berichten, sinds?, spoor?} (machinekamer) → fase 2 met de hand draaien
 //   POST /app/verlof/a4     { dag? }          → pdf in Bestanden
@@ -195,7 +195,7 @@ async function appVerlof(req, res, a, route, d) {
       res._app.stil = true;
       if (m && m[1] && m[1] !== jr) return appStuur(res, 200, Object.assign({ ok: true }, verlofDb((db) => VL.detail(db, m[1], jaar, vandaag))));
       const t = jr ? null : verlofTeam(vandaag, 14);   // wv5170: alleen voor David, niet op verlof.tolgaarde.nl
-      return appStuur(res, 200, Object.assign({ ok: true }, verlofDb((db) => VL.scherm(db, jaar, vandaag)), t ? { rooster_nakijken: { verschillen: t.verschillen, weg: t.weg } } : {}));
+      return appStuur(res, 200, Object.assign({ ok: true }, verlofDb((db) => VL.scherm(db, jaar, vandaag)), t ? { rooster_nakijken: { verschillen: t.verschillen, weg: t.weg }, rooster: t.dagen.map((x, i) => Object.assign({}, x, { feest: t.afwezig[i].feest, weg: t.afwezig[i].mensen })) } : {}));
     }
     if (route === 'POST /app/verlof/a4') {
       if (!appTeller('verlof_afdruk', 20, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens verlof a4');
