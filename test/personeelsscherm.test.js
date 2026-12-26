@@ -423,7 +423,7 @@ test('fase 2 infoschermen: zonder Ja niets; met Ja op precies deze kaart wel; ei
   assert.deepStrictEqual(i.info.map((x) => x.kop), ['Proefinfo een', 'Proefinfo twee']);
   await f.m.publiceer();
   let h = html(f.D);
-  assert.match(h, /<section class="paneel aan" data-s="20">/); assert.strictEqual((h.match(/class="paneel info"/g) || []).length, 2);
+  assert.match(h, /<section class="paneel aan" data-s="20">/); assert.strictEqual((h.match(/class="paneel info(?: smal| laag)?"/g) || []).length, 2);
   assert.match(h, /Proefinfo een/); assert.match(h, /Bron: Verzonnen bron 1/); assert.doesNotMatch(h, /Info 1\/2/);
   // kruisproeven: Nee, andere hash, tekst na de Ja gewijzigd, vraag-id van een andere kaart, rij zonder het woord infoschermen
   const kruis = [
@@ -482,7 +482,7 @@ test('fase 2 rotatie: het script wisselt op de wandklok (20 s hoofdscherm, 9 s p
   const doc = PS.bouwHtml({ gemaakt: 0, houdbaar_tot: Date.parse('2027-01-01T00:00:00Z'), leeg: false, inhoud: { agenda: [], artsen: null, jarig: null,
     info: [Object.assign({ set: '2026-11-13' }, SET.schermen[0]), Object.assign({ set: '2026-11-13' }, SET.schermen[1])] } });
   const scr = /<script>([\s\S]*?)<\/script>/.exec(doc)[1];
-  const panelen = [...doc.matchAll(/<section class="paneel( info)?( aan)?" data-s="(\d+)"(?: data-b="\d+" data-n="\d+")?(?: data-tot="(\d+)")?/g)].map((m) => {
+  const panelen = [...doc.matchAll(/<section class="paneel( info(?: smal| laag)?)?( aan)?" data-s="(\d+)"(?: data-b="\d+" data-n="\d+")?(?: data-tot="(\d+)")?/g)].map((m) => {
     const cls = new Set(['paneel'].concat(m[2] ? ['aan'] : []));
     return { s: m[3], tot: m[4] || null, cls, getAttribute: (k) => (k === 'data-s' ? m[3] : k === 'data-tot' ? m[4] || null : null),
       classList: { remove: (c) => cls.delete(c), toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }, querySelectorAll: () => [] };   // wv3154: geen bladen
@@ -585,13 +585,13 @@ test('wv3020 voorbeeld per scherm: eigen doek met dat paneel zichtbaar, titel, l
   assert.deepStrictEqual(st.schermen.map((x) => [x.soort, x.titel, x.looptijd_s]), [['hoofd', 'Komende weken', 20], ['info', 'Gefeliciteerd (jarig vandaag)', 20], ['info', 'Proefinfo een', Number(infoS(SET.schermen[0]))], ['info', 'Proefinfo twee', Number(infoS(SET.schermen[1]))]]);
   assert.strictEqual(st.schermen[0].html, undefined); assert.strictEqual(st.voorbeeld_html, ruw(f.D));
   const h = kaal(st.schermen[3].html);
-  assert.match(h, /<section class="paneel info aan" data-s="\d+"/); assert.match(h, /<section class="paneel" data-s="20">/);
+  assert.match(h, /<section class="paneel info(?: smal| laag)? aan" data-s="\d+"/); assert.match(h, /<section class="paneel" data-s="20">/);
   assert.doesNotMatch(h, /Proefinfo een/);
   assert.strictEqual(st.schermen[2].van, '2026-11-13'); assert.strictEqual(st.schermen[2].tot, '2026-12-11');
   assert.match(st.schermen[1].html, /<section class="paneel jarig aan"/); assert.match(st.schermen[1].html, /Fenna/);
   // bouwHtml zonder toon = hoofdscherm zichtbaar (zoals de tv zonder script)
   const d = PS.bouwHtml({ gemaakt: 0, houdbaar_tot: 1, leeg: false, inhoud: { agenda: [], info: [Object.assign({}, SET.schermen[0], { set: SET.set })] } });
-  assert.match(d, /<section class="paneel aan" data-s="20">/); assert.match(d, /<section class="paneel info" data-s="\d+"/);
+  assert.match(d, /<section class="paneel aan" data-s="20">/); assert.match(d, /<section class="paneel info(?: smal| laag)?" data-s="\d+"/);
 });
 
 test('wv3020 aanvraag: precies één rij met Davids woorden letterlijk; zelfde tekst dezelfde dag = geen tweede; grenzen; mislukt = niets bewaard', async () => {
@@ -804,7 +804,7 @@ test('wv3023 bouwHtml: nieuws na Komende weken, vóór de infoschermen; app-voor
   assert.ok(h.indexOf('paneel nieuws') < h.indexOf('paneel info'));
   assert.match(h, /Kop met &lt;b&gt; &amp; &quot;aanhalingstekens&quot;/); assert.match(h, /<span class="nt">gisteren<\/span>/);
   const t = PS.bouwHtml({ gemaakt: T0, houdbaar_tot: T0 + 1, leeg: false, inhoud: { agenda: [], nieuws, info: [Object.assign({}, SET.schermen[0], { set: SET.set })] }, toon: 2 });
-  assert.match(t, /<section class="paneel info aan"/); assert.match(t, /<section class="paneel nieuws" /);
+  assert.match(t, /<section class="paneel info(?: smal| laag)? aan"/); assert.match(t, /<section class="paneel nieuws" /);
   const leeg = PS.bouwHtml({ gemaakt: T0, houdbaar_tot: T0 + 1, leeg: false, inhoud: { agenda: [], nieuws: { items: [] }, info: [] }, toon: 1 });
   assert.match(leeg, /Nu geen recent nieuws/); assert.doesNotMatch(nieuwsPaneel(leeg), /data-tot/);
 });
@@ -1070,7 +1070,7 @@ test('wv3154 rotatie: elke keer dat Medisch nieuws langskomt het volgende blad (
   assert.deepStrictEqual(bladen, [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (k + 2 * c) % 7), 'elk bericht komt om de beurt');
   // toon: index in de app; info staat na de twee medische panelen
   const t3 = PS.bouwHtml({ gemaakt: MT0, houdbaar_tot: MT0 + DAG, leeg: false, inhoud: { agenda: [], medisch: { nieuws: it(2, 'B'), belangrijk: [] }, info: [Object.assign({ set: '2026-11-13' }, SET.schermen[0])] }, toon: 2 });
-  assert.match(t3, /<section class="paneel info aan"/); assert.doesNotMatch(t3, /Belangrijk/, 'lege Belangrijk niet op de tv');
+  assert.match(t3, /<section class="paneel info(?: smal| laag)? aan"/); assert.doesNotMatch(t3, /Belangrijk/, 'lege Belangrijk niet op de tv');
 });
 
 test('wv3154 kop en samenvatting altijd ge-escaped; app-voorbeeld zonder berichten = uitlegregel', () => {
@@ -1795,4 +1795,27 @@ test('wv5169 voorbeeld per scherm in de app toont dat scherm zelf, ook als de we
   const f = weekOpzet({ tekst: ['i. artsen van vandaag (voornaam en dagdeel). ' + PS.NIEUWS_ZIN] }); f.zet(Date.parse('2026-11-18T09:00:00Z')); await f.m.tik(); assert.ok(weekPaneel(html(f.D)), 'week staat op de tv');
   const st = await f.m.appStand(); assert.ok(st.schermen.some((x) => x.id === PS.NIEUWS_ID));
   for (const x of st.schermen.slice(1)) { const aan = [...x.html.matchAll(/<section class="paneel([^"]*) aan"/g)].map((m) => m[1].trim().split(' ')[0]); assert.strictEqual(aan.length, 1, x.titel); assert.strictEqual(aan[0] === 'week', x.id === PS.WEEK_ID, x.titel + ' toont ' + aan[0]); }
+});
+
+// ── wv5174: een ruimte per onderwerp achter de tekst, dagbeeld en avondbeeld ──
+test('wv5174 ruimtes: elke ruimte een keer in het bestand, precies één aan, alleen de lichtversie van nu; bestand < 700 kB', () => {
+  const D = require('../personeelsscherm-beeld.json');
+  for (const r of ['overleg', 'koffie', 'lees', 'spreek', 'omroep', 'feest', 'straat']) for (const l of ['dag', 'grijs', 'avond']) assert.ok(D['s-' + r + '-' + l].length > 5000, r + l);
+  const bouw = (iso, soort) => { const t = Date.parse(iso); return PS.bouwHtml({ gemaakt: t, houdbaar_tot: t + 3600000, leeg: false, inhoud: { weer: { temp: 4, soort }, agenda: [], info: [{ kop: 'Uit de wijk', intro: '', bron: 'b', tot: '2027-01-14', punten: [{ titel: 'a', tekst: 'b' }] }, { kop: 'Nieuw in de wijk', intro: '', bron: 'b', tot: '2027-01-14', punten: [{ titel: 'a', tekst: 'b' }] }] } }); };
+  for (const [iso, soort, l] of [['2026-12-28T10:15:00+01:00', 'zon', 'dag'], ['2026-12-28T10:15:00+01:00', 'regen', 'grijs'], ['2026-12-28T15:45:00+01:00', 'zon', 'avond'], ['2026-12-28T08:30:00+01:00', 'zon', 'avond'], ['2027-06-21T17:30:00+02:00', 'wolk', 'grijs']]) {
+    const h = bouw(iso, soort), s = [...h.matchAll(/<img class="sc( aan)?" data-r="(s-[a-z]+-[a-z]+)"/g)];
+    assert.deepStrictEqual(s.map((x) => x[2]).sort(), ['s-overleg-' + l, 's-straat-' + l], iso + soort); assert.strictEqual(s.filter((x) => x[1]).length, 1);
+    assert.match(h, new RegExp('<div id="doek" class="' + (l === 'avond' ? 'avond' : 'dag') + '">')); assert.ok(h.length < 700000);
+  }
+});
+test('wv5174 kalender aan de muur: vijf weken vanaf deze maandag, vandaag en alleen getoonde afspraken gemerkt', () => {
+  const t = Date.parse('2026-12-30T10:15:00+01:00'), h = PS.bouwHtml({ gemaakt: t, houdbaar_tot: t + 3600000, leeg: false, inhoud: { agenda: [{ datum: '2027-01-07', wd: 'do', dg: '7', mn: 'jan', titel: 'Proefborrel', tijd: '17:00', label: 'HAGRO' }] } });
+  const k = /<div class="kd">([\s\S]*?)<\/div>/.exec(h)[1], d = [...k.matchAll(/<span( class="([a-z]+)")?>(\d+)<\/span>/g)].map((x) => (x[2] || '') + x[3]);
+  assert.strictEqual(d.length, 35); assert.deepStrictEqual(d.slice(0, 4), ['weg28', 'weg29', 'nu30', '31']); assert.deepStrictEqual(d.filter((x) => /^af/.test(x)), ['af7']);
+});
+test('wv5174 tik: als het buiten donker wordt komt er een nieuwe envelop met het avondbeeld, ook zonder nieuwe inhoud', async () => {
+  const f = medOpzet(), t = Date.parse('2026-11-16T15:30:00+01:00'), v = () => f.D.sq.prepare('SELECT volgnr FROM envelop').get().volgnr;
+  f.zet(t); await f.m.tik(); assert.match(ruw(f.D), /<div id="doek" class="dag">/); const v0 = v();
+  f.zet(t + 5 * 60000); await f.m.tik(); assert.strictEqual(v(), v0, 'nog licht: geen nieuwe envelop');
+  f.zet(Date.parse('2026-11-16T15:50:00+01:00')); await f.m.tik(); assert.ok(v() > v0); assert.match(ruw(f.D), /<div id="doek" class="avond">/);
 });
