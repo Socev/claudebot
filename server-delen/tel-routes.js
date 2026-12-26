@@ -221,7 +221,7 @@ async function telBeurtStart(t, tekst, extra, o) {
   const jid = vlug ? crypto.randomBytes(8).toString('hex') : undefined, midden = jid && o && o.midden && typeof S.middenStart === 'function' ? S.middenStart('hoofd', tekst, jid, {}) : null;   // wv5214: de kleine zoeksessie; weet die het zeker, dan is dat het antwoord
   const st = await appStartBeurt({ id: t.app_apparaat || t.id }, 'hoofd', '[AUTO] ' + veilig + (extra || '') + (vlug ? S.telAutoKort : ''),   // wv4016: extra = context van 🎤 Reageer
     { beurt_id: null, soort: 'tel', tekst: '[AUTO] ' + tekst, tel: t.id, job_id: jid, bijStartVoor: midden ? function () { return midden.wacht(); } : undefined, bijStart: function () { return telHoofdStart(bezig, veilig, ontvangen); } });
-  if (vlug && st && st.job_id) S.telVoorstem(st.job_id, S.telSpreektekst);
+  if (vlug && st && st.job_id && !(o && o.praat)) S.telVoorstem(st.job_id, S.telSpreektekst);
   return st;
 }
 function telHoofdStart(wachtte, veilig, ontvangen) {

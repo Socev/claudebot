@@ -1,0 +1,115 @@
+'use strict';
+// server-delen/tel-praat.js — wv5216 (26-12-2026): een echt gesprek in de auto. Nieuw deel (geen knipsel); patroon: LEESMIJ.md. De motor en het waarom staan in tel-keten.js.
+module.exports = function maak(S) {
+  const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
+  const { appAccessOk, appRolOk, appSleutelMasker, appTeller, appYmd, crypto, fs, jobs, logError, path, reqPath, telApparaat, telAudit, telBeurtStart, telConfig, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
+// ── wv5216 (David 26-12-2026 ± 16:50) ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ROUTE. Websocket op GET /tel/uit?lijst=praat: de tunnel en Access laten op dit adres alleen de bestaande /tel-paden door, en controleren de sleutels zoals bij elk ander
+// verzoek. Alleen Onderweg (6.9 of nieuwer), één gesprek tegelijk per telefoon. Binair = geluid (IMA ADPCM, 24 kHz mono, ws-klein.js), tekst = stand:
+//   pod → app {"stand":"luistert|hoort|zoekt|antwoordt"} {"leeg":1} {"klaar":"<reden>","nog":n} {"fout":"…"}; app → pod {"stop":1}.
+// BRONNEN. Weten de vaste registers het (snelProbeer), dan is dat het antwoord, met een gewone afgeronde beurt in het gesprek van de Socev-app (snelBeurt). Anders een gewone
+// Socev-beurt in de hoofdchat (telBeurtStart, met de middenweg ervoor), precies als met de knop. Die beurt staat als item met vlag praat in de tel-rij: de gewone lus slaat hem
+// over zolang het gesprek open is. Gaat het gesprek dicht of valt het net weg, dan gaat de vlag eraf en leest Onderweg het antwoord voor zoals altijd.
+// GRENZEN. Het gesprek zelf doet niets: geen versturen, betalen, afspraak of wissen. Wat Socev klaarzet, bevestigt David zoals nu. Duur per dag begrensd (PRAAT_S_PER_DAG); kosten ± 1 dollarcent per gesprek (uitschrijven, duiden, stem).
+// UIT zonder herstart: bestand /opt/data/tel-praat-uit; Onderweg valt dan terug op de gewone knop.
+const PRAAT_UIT = process.env.TEL_PRAAT_UIT || '/opt/data/tel-praat-uit';
+const PRAAT_S_PER_DAG = 90 * 60, PRAAT_PER_UUR = 40, PRAAT_VERSIE = 23, ZOEK_MAX_MS = 150 * 1000, DUID_MS = 1800, STT_NOGEENS_MS = 900;
+const DUID_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+let TG = null, TK = null, WK = null, TS = null;
+try { TG = require('./tel-gesprek.js'); TK = require('./tel-keten.js'); WK = require('./ws-klein.js'); TS = require('./tel-stem.js'); } catch (e) { logError('tel-praat', e); TK = null; }
+const staat = { open: {}, n: 0, sec: 0, dag: '', dagSec: 0, reden: {}, tel: {}, eerste: [], antwoord: [] }, openerLaatst = [];
+function dagSec() { const d = appYmd(Date.now()); if (staat.dag !== d) { staat.dag = d; staat.dagSec = 0; } return staat.dagSec; }
+function telPraatAan() { try { return !!TK && typeof S.telUitschrijf === 'function' && typeof S.telStemPcm === 'function' && !!process.env.GEMINI_API_KEY_AUTO && !!S.telSnelstemAan && S.telSnelstemAan() && !fs.existsSync(PRAAT_UIT); } catch (e) { return false; } }
+// Van "en haar nummer?" een hele vraag (± 0,35 s). Zelfde model en masker als de tussenzin.
+async function duid(regels, tekst) {
+  const g = regels.map(function (x) { return x.wie + ': ' + String(x.t).trim(); }).join('\n') || '(nog niets)', w = await woorden();
+  const r = await fetch(DUID_URL, { method: 'POST', signal: AbortSignal.timeout(DUID_MS), headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY_AUTO, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: TK.DUID_SYS }] }, contents: [{ role: 'user', parts: [{ text: appSleutelMasker((w ? 'Woordenlijst: ' + w + '\n\n' : '') + 'Gesprek tot nu toe:\n' + g + '\n\nDavids laatste woorden: ' + tekst) }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 260, thinkingConfig: { thinkingLevel: 'minimal' } } }) });
+  if (!r.ok) { await r.text().catch(function () {}); throw new Error('duiden ' + r.status); }
+  const j = await r.json(); let d = JSON.parse(((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (p) { return p.text || ''; }).join('')); if (Array.isArray(d)) d = d[0];
+  const t = function (x, n) { return String(x || '').replace(/\s+/g, ' ').trim().slice(0, n); };
+  return { soort: /^(vraag|gesprek|ander|niets)$/.test(d && d.soort) ? d.soort : 'niets', vraag: t(d && d.vraag, 500), over: t(d && d.over, 60), zeg: t(d && d.zeg, 400), vervangt: !!(d && d.vervangt === true) };
+}
+// Dezelfde woordenlijst als de uitschrijver (praktijken, bedrijven, plaatsen); hooguit 80 ms wachten.
+async function woorden() { try { if (typeof S.appSpraakHint !== 'function') return ''; const h = await Promise.race([S.appSpraakHint(), new Promise(function (r) { setTimeout(function () { r(null); }, 80); })]); return h && h.tekst ? String(h.tekst).slice(0, 700) : ''; } catch (e) { return ''; } }
+// Uitschrijven; duurt het langer dan 0,9 s (1 op 30), dan een tweede verzoek ernaast en de eerste die klaar is telt.
+function schrijf(t, raw) {
+  const een = function () { return S.telUitschrijf(TS.wav(raw, TG.RATE), { t: t, soort: 'wav', s: raw.length / 2 / TG.RATE }).then(function (r) { return r && r.tekst || ''; }); };
+  return new Promise(function (ok, nee) { let open = 1, af = false; const klaar = function (x) { if (!af) { af = true; clearTimeout(tm); ok(x); } }, mis = function (e) { if (--open === 0 && !af) { af = true; clearTimeout(tm); nee(e); } };
+    const tm = setTimeout(function () { if (!af) { open++; een().then(klaar, mis); } }, STT_NOGEENS_MS); een().then(klaar, mis); });
+}
+
+// ── het gesprek zelf ──
+function gesprek(ws, t, req) {
+  const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0;
+  const zeg = function (x) { ws.tekst(JSON.stringify(x)); };
+  const item = function (id) { return telRij().find(function (y) { return y.id === id; }); };
+  const los = function (v) { const x = v.job && item(v.job); if (x) { x.gespeeld = true; telRijBewaar(); } };   // hij wil dit niet meer horen; het antwoord staat in de app
+  const g = TK.maakKeten({ duid: duid, stem: S.telStemPcm,
+    opener: function (tekst) { const z = TS.kiesOpener(TS.soortVraag(tekst), openerLaatst), pcm = S.telOpenerPcm(z); if (!pcm) return null; openerLaatst.push(z); if (openerLaatst.length > 12) openerLaatst.shift(); return { tekst: z, pcm: pcm }; },
+    uit: function (b) { if (ws.wacht > 100000) return g.stop('lijn weg'); ws.data(inpak(b)); },   // 8 s achterstand = de lijn is dood; wat hij niet hoorde leest Onderweg straks voor
+    leeg: function () { zeg({ leeg: 1 }); },
+    stand: function (s) { if (s !== stand) { stand = s; zeg({ stand: s }); } },
+    stt: function (raw) { return schrijf(t, raw); },
+    snel: async function (vraag) { if (typeof S.snelProbeer !== 'function') return null; const r = await S.snelProbeer('hoofd', vraag, {}); return r && r.tekst ? { tekst: r.kaal || r.tekst, r: r } : null; },
+    bijSnel: function (v, hit) { try { if (typeof S.snelBeurt === 'function') S.snelBeurt({ id: t.app_apparaat || t.id }, 'hoofd', { tekst: '[AUTO] ' + (v.vraag || v.tekst), ontvangen: Date.now(), soort: 'tel', tel: t.id }, hit.r); } catch (e) { logError('tel-praat-log', e); } },
+    zoek: async function (vraag, v) {
+      if (telUit() || !(await appRolOk())) return { tekst: 'Dat kan nu even niet.' };
+      const st = await telBeurtStart(t, vraag, '', { midden: true, praat: true });
+      if (!st || !st.job_id) { logError('tel-praat', new Error('start ' + (st && st.fout))); return null; }
+      v.job = st.job_id; items[st.job_id] = v;
+      telRij().push({ id: st.job_id, vr: st.job_id, apparaat: t.id, soort: 'bezig', praat: !g.dicht, t_start: Date.now(), tot: Date.now() + S.TEL_TTL_MS, k: { in: 'praat', tekens_in: vraag.length } }); telRijBewaar();
+      // als gespeeld geboekt wordt het pas als hij het ook zei (gezegd): valt de lijn net dan weg, dan leest Onderweg het alsnog voor
+      const kom = async function (ms) { const eind = Date.now() + ms; while (Date.now() < eind) { const x = item(st.job_id); if (!x || v.oud || g.dicht) return null; if (x.soort !== 'bezig') return { tekst: x.spreek }; await new Promise(function (r) { setTimeout(r, 60); }); } return false; };
+      const r = await kom(ZOEK_MAX_MS); return r === false ? { tekst: 'Dit duurt langer. Ik lees het voor zodra ik het heb.', later: kom(15 * 60000) } : r;
+    },
+    vervalt: los, gezegd: los, nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; telRijBewaar(); telWek(t.id); } },
+    bronZin: function (v) { const j = v.job && jobs[v.job], l = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : []; return TS.voortgangZin(l, staat.n); },
+    log: function (w) { if (/^(stt|stem|duiden|zoek|.*-fout)$/.test(w)) logError('tel-praat-' + w, new Error(String(arguments[1] || '').slice(0, 160))); },   // nooit wat hij zei
+    klaar: function (reden, info) {
+      delete staat.open[t.id];
+      // wat nog loopt gaat de gewone weg: Onderweg leest het voor zodra het er is (drukte hij op stop, dan hoeft hij wat er al lag niet meer te horen)
+      Object.keys(items).forEach(function (id) { const x = item(id); if (!x || !x.praat || x.gespeeld) return; if (reden === 'knop' && x.soort !== 'bezig') x.gespeeld = true; else x.praat = false; }); telRijBewaar(); setTimeout(function () { telWek(t.id); }, 300);
+      const nog = Object.keys(items).filter(function (id) { const x = item(id); return x && !x.gespeeld; }).length;
+      zeg({ klaar: reden, nog: nog }); setTimeout(function () { ws.sluit(1000); }, 200);
+      const i = info, duw = function (l, x) { if (x) { l.push(x); if (l.length > 50) l.shift(); } }; dagSec(); staat.n++; staat.sec += i.sec; staat.dagSec += i.sec; staat.reden[reden] = (staat.reden[reden] || 0) + 1; duw(staat.eerste, i.eerste); duw(staat.antwoord, i.antwoord);
+      Object.keys(i.tel).forEach(function (k) { staat.tel[k] = (staat.tel[k] || 0) + i.tel[k]; });
+      telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, s: i.sec, reden: 'gesprek ' + reden + ' · ' + i.vragen + ' vragen · eerste ' + i.eerste + ' ms · antwoord ' + i.antwoord + ' ms · ' + Object.keys(i.tel).filter(function (k) { return i.tel[k]; }).map(function (k) { return k + ' ' + i.tel[k]; }).join(' ') });
+    } });
+  regelT = setInterval(function () { if (g.dicht) return clearInterval(regelT); const ap = telApparaat(req); if (telUit() || !telPraatAan() || !ap.t || ap.t.id !== t.id) g.stop('uit'); }, 2000);   // ook als de telefoon intussen is ontkoppeld if (regelT.unref) regelT.unref();
+  return g;
+}
+
+// ── de deur: zelfde controles als handleTel ──
+function telPraatPad(req) { return reqPath(req) === '/tel/uit' && /[?&]lijst=praat(&|$)/.test(String(req.url || '')); }
+function telPraatUpgrade(req, sock, head) {
+  let t = null; const weg = function (code, tekst, reden) { telAudit({ route: '/tel/uit', m: 'WS', status: code, apparaat: t ? t.id : null, reden: 'gesprek: ' + reden }, !t);
+    const b = Buffer.from(JSON.stringify({ ok: false, fout: tekst })); try { sock.end('HTTP/1.1 ' + code + ' Nee\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ' + b.length + '\r\n\r\n' + b.toString()); } catch (e) { } setTimeout(function () { try { sock.destroy(); } catch (e) { } }, 1000).unref(); };
+  sock.on('error', function () {});
+  (async function () {
+    if (telUit()) return weg(503, 'de telefoonkoppeling staat uit (noodstop)', 'tel-uit');
+    if (!(await appRolOk())) return weg(503, 'Socev draait nu op de andere kant', 'rol passief');
+    const af = await appAccessOk(req, telConfig()); if (af) return weg(403, 'niet toegestaan', 'access: ' + af);
+    const ap = telApparaat(req); if (!ap.t) return weg(ap.kapot ? 503 : 401, 'niet toegestaan', ap.fout || 'register');
+    t = ap.t; if (telSoort(t) !== 'onderweg') return weg(404, 'onbekend', 'geen onderweg-sleutel');
+    if (!telPraatAan()) return weg(409, 'het gesprek staat uit', 'uit');
+    if (!appTeller('tel-alles', S.TEL_VERZOEKEN_PER_UUR, 3600000) || !appTeller('tel-praat', PRAAT_PER_UUR, 3600000)) return weg(429, 'te vaak dit uur', 'grens uur');
+    if (dagSec() >= PRAAT_S_PER_DAG) return weg(429, 'genoeg gesprekken voor vandaag', 'grens dag');
+    if (staat.open[t.id]) { try { staat.open[t.id].stop('nieuw gesprek'); } catch (e) { logError('tel-praat', e); } }
+    const hd = WK.handdruk(req); if (!hd) return weg(400, 'geen websocket', 'handdruk');
+    if (sock.destroyed) return;
+    sock.write(hd); telStaat.hartslag[t.id] = Date.now(); let g = null;
+    const ws = WK.open(sock, head, { data: function (b) { const p = WK.uitpak(b); if (p && g) { telStaat.hartslag[t.id] = Date.now(); g.in(p); } }, tekst: function (s) { let j = null; try { j = JSON.parse(s); } catch (e) { return; } if (j && j.stop && g) g.stop('knop'); }, dicht: function () { if (g) g.stop('lijn weg'); } });
+    if (S.telSnelstemWarm) S.telSnelstemWarm();
+    try { g = gesprek(ws, t, req); } catch (e) { ws.sluit(1011); throw e; }
+    if (!g.dicht) staat.open[t.id] = g;
+    telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, reden: 'gesprek open' });
+  })().catch(function (e) { logError('tel-praat', e); weg(500, 'fout op de pod', 'uitzondering'); });
+}
+function telPraatInfo() { const med = function (l) { return l.length ? l.slice().sort(function (a, b) { return a - b; })[Math.floor(l.length / 2)] : null; };
+  return { aan: telPraatAan(), open: Object.keys(staat.open).length, gesprekken: staat.n, minuten: Math.round(staat.sec / 6) / 10, vandaag_min: Math.round(dagSec() / 6) / 10, eerste_geluid_ms: med(staat.eerste), antwoord_ms: med(staat.antwoord), reden: staat.reden, tel: staat.tel, vanaf_versie: PRAAT_VERSIE }; }
+function telPraatBezig() { return Object.keys(staat.open).length; }   // een uitrol wacht tot het gesprek klaar is
+  return { telPraatAan, telPraatBezig, telPraatInfo, telPraatPad, telPraatUpgrade };
+};

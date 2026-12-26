@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { TEL_CODES_PER_DAG, TEL_CODE_MS, TEL_REGISTER, appSchrijfJson, appSha, appStuur, appSysteem, appSysteemVan, appTelegram, appTeller, appVastVersEis, appVersOk, appWeiger, crypto, logError, ritRondeBestand, telAntwoordPoll, telBezig, telGeldig, telIngericht, telKostenRegel, telLuistert, telOchtendStand, telOpruim, telRegister, telRij, telRijBewaar, telRitNu, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telAanwezig, telSnelstemInfo
+  // via S.<naam> (verandert of bestaat pas later in server.js): telAanwezig, telPraatInfo, telSnelstemInfo
 // ── in de app: ⚙ → Telefoon (koppelcode alleen op de Pixel met een verse vingerafdruk) ──
 function telAppStand(req, res, a) {
   let t = null, fout = null;
@@ -84,6 +84,7 @@ function telInfo() {
     beurten_lopend: rij.filter(function (x) { return x.soort === 'bezig'; }).length, items_klaar: rij.filter(function (x) { return x.soort !== 'bezig' && !x.tussen && !x.gespeeld && !x.opzij; }).length,
     zelf: Object.assign({ aanwezig: (function () { try { const w = S.telAanwezig(); return w.ok ? 'ja' : w.reden; } catch (e) { return 'fout'; } })() }, telStaat.zelf),
     ochtend: (function () { try { return telOchtendStand(); } catch (e) { return { fout: true }; } })(),   // wv4152
+    praat: (function () { try { return S.telPraatInfo ? S.telPraatInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5216: het gesprek in de auto
     snelstem: (function () { try { return S.telSnelstemInfo ? S.telSnelstemInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5215: tussenzin, eerste geluid, uitschrijven
     rit_ronde: (function () { try { return ritRondeBestand ? ritRondeBestand.stand() : null; } catch (e) { return { fout: true }; } })() };   // wv4739
 }

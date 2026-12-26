@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_VOORLEES_TEKST_MAX, TEL_AFZEGGEN, TEL_DELEN_MAX, TEL_DELEN_PER_DAG, TEL_LEASE_MS, TEL_RIJ, TEL_TTL_MS, appGeminiStem, appLeesStreng, appSchrijfJson, appSpreektekst, appTeller, appVoorleesDelen, appVraagLeeg, jobs, logError, telKostenRegel, telLuistert, telOnderwegVelden, telStaat, telStuur, telVraagzin } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telPraatBezig, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken
 // ── uit-rij: per beurt één item; op schijf (zonder audio) zodat een herstart geen antwoord kwijtraakt ──
 function telRij() {
   if (telStaat.rij) return telStaat.rij;
@@ -16,7 +16,8 @@ function telRij() {
   // Wat bij de vorige processtart nog liep, komt nooit meer af (een uitrol wacht erop; dit is dus een crash): fout-item.
   let om = 0;
   telStaat.rij.forEach(function (x) { if (x.soort === 'bezig') { x.soort = 'fout'; x.spreek = TEL_AFZEGGEN; x.t_klaar = nu; x.tot = nu + TEL_TTL_MS; om++; } });
-  telStaat.rij.forEach(function (x) { if (x.tussen && !x.opzij) x.opzij = nu; });   // wv5215: een tussenzin van vóór de herstart hoort nergens meer bij
+  telStaat.rij.forEach(function (x) { if (x.tussen && !x.opzij) x.opzij = nu; if (x.praat) x.praat = false; });   // wv5216: het gesprek van vóór de herstart is weg, het antwoord gaat de gewone weg
+     // wv5215: een tussenzin van vóór de herstart hoort nergens meer bij
   if (om) telRijBewaar();
   return telStaat.rij;
 }
@@ -45,7 +46,7 @@ function telOpruim() {
 function telBezig(apparaat) { return telRij().some(function (x) { return x.apparaat === apparaat && x.soort === 'bezig'; }) ? 'ja' : 'nee'; }
 function telVolgende(apparaat) {
   const nu = Date.now();
-  const open = telRij().filter(function (x) { return x.apparaat === apparaat && x.soort !== 'bezig' && !x.gespeeld && nu < x.tot; });
+  const open = telRij().filter(function (x) { return x.apparaat === apparaat && x.soort !== 'bezig' && !x.gespeeld && !x.praat && nu < x.tot; });   // wv5216: praat = het open gesprek spreekt dit zelf uit
   // Nooit twee tegelijk (Fable-review diff #1): zolang een uitgegeven item nog speelt (lease loopt, niet gespeeld), wacht de rest.
   // Een aankondiging houdt alleen de ± 20 s van belletje + zin vast; het wachten op een tik heeft geen lease (wv275, Fable #2).
   if (open.some(function (x) { return x.lease_tot > nu; })) return null;
@@ -62,7 +63,7 @@ function telVolgende(apparaat) {
 const TEL_VOORLEES_WACHT_MS = 2 * 60 * 1000;
 function telNietVoorgelezen() {
   const nu = Date.now();
-  return telStaat.inBehandeling + telRij().filter(function (x) {   // inBehandeling: een vraag die nog wordt uitgeschreven (nog geen beurt)
+  return telStaat.inBehandeling + (S.telPraatBezig ? S.telPraatBezig() : 0) + telRij().filter(function (x) {   // inBehandeling: een vraag die nog wordt uitgeschreven (nog geen beurt)
     if (x.soort === 'bezig' || x.gespeeld || x.opzij || nu >= x.tot) return false;
     // iets uit zichzelf telt pas als de telefoon de inhoud ophaalt (deel >= 1, niet de aankondiging); een aanbod dat op een tik wacht houdt geen uitrol tegen
     const t = x.soort === 'zelf' ? (x.deel_n ? x.deel_t || 0 : 0) : Math.max(x.t_klaar || 0, x.uitgifte_t || 0, x.deel_t || 0);
@@ -190,7 +191,7 @@ function telNaBeurt(jobId, antwoord, ok) {
   x.k.spreek_tekens = x.spreek.length;
   if (x.vr && S.telTussenWeg) S.telTussenWeg(x.vr);   // wv5215: het antwoord is er; een tussenzin die nog niet weg is, vervalt
   // Luistert de telefoon, dan deel 1 alvast maken (snel geluid); anders pas als hij het vraagt.
-  const alvast = telLuistert(x.apparaat) && !telStaat.gestopt;
+  const alvast = !x.praat && telLuistert(x.apparaat) && !telStaat.gestopt;   // wv5216: in een gesprek spreekt het model
   if (alvast) { const p = telAudio(x, 1); if (p) p.catch(function () {}); }
   const goed = telRijBewaar();
   telWek(x.apparaat);

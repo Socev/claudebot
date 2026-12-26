@@ -202,16 +202,19 @@ function trim(raw, rate, voorMs, naMs) {
 function klank(n) {
   return vlak(n).replace(/[^a-z]/g, '').replace(/ie|ij|y/g, 'i').replace(/ou|au|oe|oo/g, 'o').replace(/ee|ei/g, 'e').replace(/aa/g, 'a').replace(/uu/g, 'u').replace(/ph/g, 'f').replace(/ck|c|q/g, 'k').replace(/z/g, 's').replace(/dt|th/g, 't').replace(/(.)\1+/g, '$1').replace(/h$/, '');
 }
-function naamIndex(namen) {
-  const op = new Map(), ken = new Set();
+function naamIndex(namen, eigen) {   // eigen: namen waar hij het vaak over heeft (personeel); daarvoor mag de klank één letter schelen ("Minko" → "Mienke")
+  const op = new Map(), ken = new Set(), dicht = new Map();
+  (eigen || []).forEach(function (n) { const v = String(n || '').trim().split(/\s+/)[0]; if (/^\p{Lu}\p{Ll}{3,}$/u.test(v)) dicht.set(v, klank(v)); });
   (namen || []).forEach(function (n) { const v = String(n || '').trim().split(/\s+/)[0]; if (!/^\p{Lu}\p{Ll}{3,}$/u.test(v)) return; ken.add(vlak(v)); const k = klank(v); if (!op.has(k)) op.set(k, new Set()); op.get(k).add(v); });
-  return { op: op, ken: ken };
+  return { op: op, ken: ken, dicht: dicht };
 }
+function eenVerschil(a, b) { if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++; let j = 0; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++; return Math.max(a.length, b.length) - i - j <= 1; }
 function namenRecht(tekst, ix) {
   if (!ix || !ix.op.size) return tekst;
   return String(tekst).replace(/(?<=\p{L}[^.!?]*\s)\p{Lu}\p{Ll}{3,}(?!\p{L})/gu, function (w) {   // niet het eerste woord van een zin
     if (ix.ken.has(vlak(w))) return w;
-    const s = ix.op.get(klank(w)); return s && s.size === 1 ? Array.from(s)[0] : w;
+    const k = klank(w), s = ix.op.get(k); if (s) return s.size === 1 ? Array.from(s)[0] : w;
+    const l = ix.dicht && k.length >= 4 ? Array.from(ix.dicht).filter(function (x) { return eenVerschil(k, x[1]); }) : []; return l.length === 1 ? l[0][0] : w;
   });
 }
 

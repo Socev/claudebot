@@ -49,7 +49,7 @@ function namenVers() {   // loopt achter de vraag om; een koude lijst houdt niet
   if (Date.now() - naamCache.t < 30 * 60000) return;
   naamCache.t = Date.now(); naamCache.personeel = personeelNamen();
   naamCache.p = Promise.resolve(typeof S.eindjesSql === 'function' ? S.eindjesSql("select distinct split_part(weergavenaam, ' ', 1) as v from secondbrain.contacten where weergavenaam is not null") : [])
-    .then(function (r) { naamCache.ix = TSM.naamIndex(naamCache.personeel.map(function (x) { return x.naam; }).concat((Array.isArray(r) ? r : []).map(function (x) { return x.v; }))); }).catch(function (e) { logError('tel-namen', e); });
+    .then(function (r) { naamCache.ix = TSM.naamIndex(naamCache.personeel.map(function (x) { return x.naam; }).concat((Array.isArray(r) ? r : []).map(function (x) { return x.v; })), naamCache.personeel.map(function (x) { return x.naam; })); }).catch(function (e) { logError('tel-namen', e); });   // wv5216: eigen mensen mogen één klank schelen
 }
 const tssVlak = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
 // Wie kan hij bedoelen? Alleen als hij een losse voornaam noemt die twee of drie mensen op de praktijken nu hebben. Niet uit zijn contacten: dan noemt hij
@@ -134,6 +134,19 @@ async function telStemStroom(tekst, meet) {
   }
   tssTel.stem.stroom++; tssDuw(tssTel.stem.ms, Date.now() - t0);
   return TSM.wav(TSM.trim(raw, rate, 40, 260), rate);
+}
+// wv5216: dezelfde stem, stukje voor stukje (eerste klank na ± 0,3 s) voor het gesprek in de auto. op(pcm24k), weg() = niet meer nodig. Vaste zinnetjes en openers van schijf.
+function telOpenerPcm(z) { try { const b = fs.readFileSync(openerPad(z)); return b.length > 2000 ? TSM.trim(b.subarray(44), 24000, 20, 100) : null; } catch (e) { if (e.code !== 'ENOENT') logError('tel-opener', e); return null; } }
+async function telStemPcm(tekst, op, weg) {
+  const al = tekst.length < 80 ? telOpenerPcm(tekst) : null; if (al) return op(al);
+  if (!stemMag()) throw new Error('dagplafond');
+  const t0 = Date.now(), r = await fetch(TSS_GEMINI + TSS_STEM_MODEL + ':streamGenerateContent?alt=sse', { method: 'POST', signal: AbortSignal.timeout(Math.min(60000, 8000 + 60 * tekst.length)), headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY_AUTO, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: tekst }] }], generationConfig: { responseModalities: ['AUDIO'], seed: 7, speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TSS_STEM } } } } }) });
+  if (!r.ok || !r.body) throw Object.assign(new Error('Gemini-stroom ' + r.status), { status: r.status });
+  const dec = new TextDecoder(); let b = '', eerste = false;
+  const regel = function (l) { if (l.indexOf('data:') !== 0) return; const c = ((JSON.parse(l.slice(5)).candidates || [])[0] || {}).content; ((c && c.parts) || []).forEach(function (p) { if (!p.inlineData || !/^audio\/(?:l16|pcm)/i.test(p.inlineData.mimeType || '')) return; if (!eerste) { eerste = true; tssTel.stem.stroom++; tssDuw(tssTel.stem.ms, Date.now() - t0); } op(Buffer.from(p.inlineData.data, 'base64')); }); };
+  for await (const c of r.body) { if (weg()) return; b += dec.decode(c, { stream: true }); let i; while ((i = b.indexOf('\n')) >= 0) { regel(b.slice(0, i).trim()); b = b.slice(i + 1); } }
+  if (b.trim()) regel(b.trim()); if (!eerste) throw new Error('Gemini-stroom leeg');
 }
 function telStemTerugval() { tssTel.stem.terugval++; }
 function stemMag() { return appTeller('tel-delen', S.TEL_DELEN_PER_DAG, 86400000); }
@@ -310,5 +323,5 @@ function telSnelstemInfo() {
     uitschrijven: { snel: tssTel.stt.snel, terugval: tssTel.stt.terugval, ms: m(tssTel.stt.ms) }, app: { aan: !fs.existsSync(ASS_UIT), snel: tssTel.app.snel, terugval: tssTel.app.terugval, ms: m(tssTel.app.ms) }, stem: { stroom: tssTel.stem.stroom, terugval: tssTel.stem.terugval, ms: m(tssTel.stem.ms) }, alvast: tssTel.voorstem, namen: naamCache.personeel.length };
 }
   const telAutoKort = TSM ? TSM.AUTO_KORT : '';
-  return { appUitschrijf, appUitschrijfWarm, telAutoKort, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
+  return { appUitschrijf, appUitschrijfWarm, telAutoKort, telOpenerPcm, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemPcm, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
 };
