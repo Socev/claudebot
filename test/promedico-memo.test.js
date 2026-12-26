@@ -10,14 +10,14 @@ function maak(t) {
   return { stuur, lees, dir, klok, ont, geschreven };
 }
 const op = (u) => '2027-03-01T' + u + ':00+01:00', memo = (dagen, u, o) => Object.assign({ schema: 'promedico-memo@1', extensie: '1.1.0', gezien_op: op(u || '07:50'), agenda: 'Assistentes', periode_van: '2027-03-01', periode_tot: '2027-03-05', dagen }, o);
-const D = '2027-03-01', dag = (m, b, d) => Object.assign({ datum: d || D }, m === undefined ? {} : { memo: m }, b === undefined ? {} : { blok: b });
+const B = (s, d, nu) => MEMO.bronnen(s, d, nu || NU, 72 * 3600000), D = '2027-03-01', dag = (m, b, d) => Object.assign({ datum: d || D }, m === undefined ? {} : { memo: m }, b === undefined ? {} : { blok: b });
 
 test('memo en blok komen in memo.json (0600), geen vaultpagina, geen tekst in antwoord, log of health', async (t) => {
   const c = maak(t), r = await c.stuur(memo([dag('Mia vakantie\nElla ziek', 'Sterre tot 11 uur, Jolien, Noor'), dag(null, null, '2027-03-02')]));
   assert.deepEqual([r.status, r.j, r.log], [200, { ok: true, uitkomst: 'verwerkt', weggelaten: 0 }, 'memo verwerkt 2 dagen']);
   const s = c.lees(); assert.deepEqual(s.dagen[D]['a:assistentes'], { memo: { tekst: 'Mia vakantie\nElla ziek', gezien_ms: Date.parse(op('07:50')), sinds_ms: Date.parse(op('07:50')) }, blok: { tekst: 'Sterre tot 11 uur, Jolien, Noor', gezien_ms: Date.parse(op('07:50')), sinds_ms: Date.parse(op('07:50')) } });
   assert.equal(fs.statSync(path.join(c.dir, 'memo.json')).mode & 0o777, 0o600); assert.deepEqual([c.geschreven, fs.existsSync(path.join(c.dir, 'staat.json'))], [[], false]); assert.doesNotMatch(JSON.stringify([r, c.ont.health()]), /Mia|Sterre|vakantie/);
-  assert.deepEqual(MEMO.bronnen(s, D).map((x) => x.plek), ['memo', 'blok']); assert.deepEqual(MEMO.bronnen(s, '2027-03-02'), [], 'gezien en leeg'); assert.equal(MEMO.bronnen(s, '2027-03-03'), null, 'niet gezien'); assert.equal(MEMO.bronnen(null, D), null);
+  assert.deepEqual(B(s, D).map((x) => x.plek), ['memo', 'blok']); assert.deepEqual(B(s, '2027-03-02'), [], 'gezien en leeg'); assert.equal(B(s, '2027-03-03'), null, 'niet gezien'); assert.equal(B(null, D), null); assert.equal(B(s, D, NU + 73 * 3600000), null, 'te lang geleden gezien: dan mag de dagnotitie weer');
 });
 test('leeg wist de vorige, een ontbrekend veld niet; dubbel en ouder doen niets; sinds blijft bij dezelfde tekst', async (t) => {
   const c = maak(t); await c.stuur(memo([dag('Mia ziek', 'Ella, Sterre, Noor')], '07:00')); await c.stuur(memo([dag(undefined, 'Ella, Sterre, Noor')], '07:30'));
@@ -28,7 +28,7 @@ test('leeg wist de vorige, een ontbrekend veld niet; dubbel en ouder doen niets;
 });
 test('twee agendas voor de assistentes: elk zijn eigen plek, een lege tweede wist de eerste niet', async (t) => {
   const c = maak(t); await c.stuur(memo([dag('Mia ziek', null)], '07:00')); await c.stuur(memo([dag(null, 'Ella tot 11 uur')], '07:10', { agenda: 'T. Assistente' })); await c.stuur(memo([dag('x')], '07:20', { agenda: '__proto__' }));
-  assert.deepEqual(MEMO.bronnen(c.lees(), D).map((x) => [x.plek, x.tekst]), [['memo', 'Mia ziek'], ['blok', 'Ella tot 11 uur'], ['memo', 'x']]);
+  assert.deepEqual(B(c.lees(), D).map((x) => [x.plek, x.tekst]), [['memo', 'Mia ziek'], ['blok', 'Ella tot 11 uur'], ['memo', 'x']]);
 });
 test('patientcontrole per regel: alleen die regel valt af en laat een spoor na, zodat er niemand op grond van een onvolledige lijst verdwijnt', async (t) => {
   const c = maak(t), r = await c.stuur(memo([dag('Mia tot 11 uur\nPietersen, K. (V)\nElla\nbel 06 1234 5678\nSterre', 'Mw. Verzonnen 12-03-1950')]));

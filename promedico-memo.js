@@ -89,9 +89,10 @@ module.exports = function maak(H) {
   }
   return { toetsMemo, toetsOpbouw, keurMemo, verwerkMemo, opbouwErbij, leeg, goed };
 };
-// Voor wie-werkt.js: (dag) → de teksten die er die dag staan. Is de assistente-agenda voor die dag gezien, dan telt alleen die (ook als hij leeg was); anders null.
-module.exports.bronnen = function (memo, dag) {
+// Voor wie-werkt.js: de teksten die er die dag staan. Is de assistente-agenda voor die dag kort geleden gezien (maxMs), dan telt alleen die (ook als hij leeg was); anders null en mag de dagnotitie uit Davids eigen agenda.
+module.exports.bronnen = function (memo, dag, nuMs, maxMs) {
   const d = memo && memo.versie === 1 && memo.dagen && eigen(memo.dagen, dag) ? memo.dagen[dag] : null;
-  return d ? Object.values(d).flatMap((p) => VELDEN.filter((v) => p[v] && typeof p[v].tekst === 'string' && Number.isFinite(p[v].gezien_ms)).map((v) => ({ plek: v, tekst: p[v].tekst, gezien_ms: p[v].gezien_ms, sinds_ms: p[v].sinds_ms }))) : null;
+  const vers = d && Object.values(d).some((p) => VELDEN.some((v) => p[v] && nuMs - p[v].gezien_ms <= maxMs));
+  return vers ? Object.values(d).flatMap((p) => VELDEN.filter((v) => p[v] && typeof p[v].tekst === 'string' && Number.isFinite(p[v].gezien_ms)).map((v) => ({ plek: v, tekst: p[v].tekst, gezien_ms: p[v].gezien_ms, sinds_ms: p[v].sinds_ms }))) : null;
 };
 Object.assign(module.exports, { SCHEMA, OPBOUW, zonderTijdvak });

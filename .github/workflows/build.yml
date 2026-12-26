@@ -613,6 +613,7 @@ jobs:
           node --no-warnings --test test/verlof-beeld.test.js
           node --no-warnings --test test/verlof-ruil.test.js
           node --no-warnings --test test/wie-werkt.test.js
+          node --no-warnings --test test/promedico-memo.test.js
           node --test test/cijfer-meester-model.test.js
           node --test test/cijfermeester-bot.test.js
           node test/cijfermeester-bot-cli.cjs

@@ -220,7 +220,7 @@ let promedicoMemo = null;
 try { promedicoMemo = require('./promedico-memo.js'); } catch (e) { logError('verlof-memo', e); }
 function verlofMemoLezer() {
   const lees = (n) => { try { return JSON.parse(fs.readFileSync(path.join(PROMEDICO_MAP, n), 'utf8')); } catch (e) { return null; } }, d = (lees('staat.json') || {}).datums, m = promedicoMemo ? lees('memo.json') : null;   // geen memo = Aurore telt
-  return (dag) => { const u = m ? promedicoMemo.bronnen(m, dag) : null; if (u) return u; const x = d && Object.hasOwn(d, dag) ? d[dag] : null; return x && x.dag && typeof x.dag.dagnotitie === 'string' && Number.isFinite(x.gezien_ms) ? { tekst: x.dag.dagnotitie, gezien_ms: x.gezien_ms, sinds_ms: x.notitie_ms } : null; };
+  return (dag) => { const u = m ? promedicoMemo.bronnen(m, dag, Date.now(), WW.MEMO_MAX) : null; if (u) return u; const x = d && Object.hasOwn(d, dag) ? d[dag] : null; return x && x.dag && typeof x.dag.dagnotitie === 'string' && Number.isFinite(x.gezien_ms) ? { tekst: x.dag.dagnotitie, gezien_ms: x.gezien_ms, sinds_ms: x.notitie_ms } : null; };
 }
 function verlofTeam(van, dagen) {
   if (!VL || !WW || !fs.existsSync(path.join(VERLOF_DIR, 'verlof.sqlite'))) return null;
