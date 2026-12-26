@@ -104,6 +104,14 @@ const RUST_TEKST = 'Het scherm staat aan op werkdagen van 07:00 tot 18:30.';
 // Leeg = zwart met een kleine klok. Vorm = mock-up 3 van het plan (vaste rand links, podium rechts), huisstijl Tolgaarde.
 // inhoud = { dag_tekst, klok_tekst, weer, agenda[], artsen[]|null, jarig[]|null } (zie verzamel()); artsen/jarig null = vak weg
 // (geen toestemmingsrij). Alle tekst gaat door esc().
+// lichte versie van een uur na zonsopkomst (niet voor 09:00) tot een uur voor zonsondergang in Leusden; daarbuiten brandt de lamp
+function dagLicht(ms) {
+  const a = amsDelen(ms), n = Math.floor((ms - Date.UTC(Number(a.datum.slice(0, 4)), 0, 0)) / 86400000), g = Math.PI / 180;
+  const decl = -23.44 * Math.cos(g * 360 / 365 * (n + 10)), b = g * 360 * (n - 81) / 365, eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
+  const c = (Math.sin(-.833 * g) - Math.sin(52.13 * g) * Math.sin(decl * g)) / (Math.cos(52.13 * g) * Math.cos(decl * g)), half = Math.acos(Math.max(-1, Math.min(1, c))) / g * 4;
+  const noen = 720 - 4 * 5.43 - eot, u = new Date(ms), m = u.getUTCHours() * 60 + u.getUTCMinutes();   // minuten UTC
+  return a.uur >= 9 && m >= noen - half + 30 && m < noen + half - 60;
+}
 const WD_KORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 const MND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 const WD_LANG = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
@@ -116,6 +124,9 @@ function beeld(id, klas) {
   const b = Object.prototype.hasOwnProperty.call(BEELD, id) && /^[A-Za-z0-9+/=]+$/.test(String(BEELD[id])) ? BEELD[id] : '';
   return b ? `<img class="${klas}" alt="" src="data:image/webp;base64,${b}">` : '';
 }
+// wv5174 (David 26-12-2026: "werk toe naar een 9 of misschien wel 9,5"): per onderwerp een 3D-ruimte over het hele doek (zelfde bestand, sleutels
+// s-<ruimte>-dag (zon), -grijs (bewolkt) en -avond; mk-scripts/personeelsscherm/kerst/scene, Blender). In het bestand op de tv zit alleen de versie van nu.
+const RUIMTE = { kalender: 'overleg', ploeg: 'koffie', krant: 'lees', lamp: 'lees', medisch: 'spreek', megafoon: 'omroep', taart: 'feest', wijk: 'straat', hart: 'straat' };
 const WEER_BEELD = { zon: 'zon', regen: 'regen', sneeuw: 'sneeuw', wolk: 'wolk' };
 // pictogram bij een infoscherm: op woorden in de kop; anders de lamp
 function infoBeeld(kop) {
@@ -146,7 +157,7 @@ function overTekst(n) { return n === 0 ? 'vandaag' : n === 1 ? 'morgen' : n < 14
 // wv3020: toon = welk paneel zonder script zichtbaar is (0 = Komende weken, k = infoscherm k; voor het voorbeeld per scherm in de app).
 // wv5169: vorm van 26-12-2026. Links een vaste rand die drie vragen beantwoordt (hoe laat en welk weer, wie werkt er vandaag, wat is er vandaag),
 // rechts het podium met één ding tegelijk, groot genoeg voor vier meter. Donker grafiet (geen schermvullend wit in een donkere kamer). Wisselen
-// met alleen opacity/transform (het kastje is een Pi 3B). Een paneel met bladen (.blad) toont ze om de beurt: data-b = seconden per blad,
+// met alleen opacity/transform (het kastje is een Pi 3B). wv5174: achter alles een 3D-ruimte per onderwerp (RUIMTE), zonder kaders; overdag licht. Een paneel met bladen (.blad) toont ze om de beurt: data-b = seconden per blad,
 // data-n = bladen per beurt. Zonder script (voorbeeld in de app) wisselen de bladen met een css-animatie; op de tv zet het script die uit.
 function bouwHtml({ gemaakt, houdbaar_tot, leeg, rust, logoSvg, inhoud, toon }) {
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'";
@@ -166,6 +177,7 @@ var P=document.querySelectorAll('.paneel'),nu=Math.floor(n.getTime()/1000),in_=9
 function r(e){var u=+e.getAttribute('data-s')||20;L.push([e,S,u]);S+=u;}for(i=0,j=0;i<V.length;i++){if(j===2){r(V[0]);j=0;}r(V[i]);if(i>0)j++;}
 var q=nu%S,c=Math.floor(nu/S);for(i=0;i<L.length;i++){if(q>=L[i][1]&&q<L[i][1]+L[i][2]){a=L[i][0];al=L[i][1];rest=L[i][1]+L[i][2]-q;}}in_=q-al;
 for(i=0;i<V.length;i++){V[i].classList.toggle('aan',V[i]===a);if(V[i]!==a)continue;var B=V[i].querySelectorAll('.blad'),bs=+V[i].getAttribute('data-b')||0,bn=+V[i].getAttribute('data-n')||1,bi=B.length?(bs?c*bn+Math.min(bn-1,Math.floor(in_/bs)):c)%B.length:0,G=V[i].querySelectorAll('.tegel');for(j=0;j<B.length;j++)B[j].classList.toggle('aan',j===bi);for(j=0;j<G.length;j++)G[j].classList.toggle('op',j===bi);if(bs&&in_%bs<2)in_=0;}}
+var ra=a&&a.querySelector&&a.querySelector('[data-r]'),rn=ra&&ra.getAttribute('data-r'),Z=document.querySelectorAll('.sc');if(rn)for(i=0;i<Z.length;i++)Z[i].classList.toggle('aan',Z[i].getAttribute('data-r')===rn);
 p();if(E&&E.classList&&E.classList.contains('start'))setTimeout(function(){E.classList.remove('start');},400);
 if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>50000&&in_>=3&&rest>3)location.reload();}t();setInterval(t,1000);})();`;
   const kop = (extra) => `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta http-equiv="refresh" content="${extra}"><meta name="color-scheme" content="dark"><title>OVIS Scherm</title>`;
@@ -189,7 +201,12 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
   // wv4208 (nr 921 = L21): QR-code naar het artikel bij de bron; alleen als i.qr (registerrij personeelsscherm-qr op de tv, altijd in het app-voorbeeld)
   const qrBij = (url, dom, px) => { const u = i.qr ? openbareUrl(url, dom) : ''; const svg = u ? qrSvg(u, px || QR_PX) : ''; return svg ? `<div class="qrv">${svg}<span>Lees verder</span></div>` : ''; };
   const merk = logoSvg ? `<img class="merk" alt="Huisartsenpraktijk Tolgaarde" src="data:image/svg+xml;base64,${Buffer.from(logoSvg).toString('base64')}">` : '';
-  const ph = (b, titel, h1Id, bij) => `<div class="tint t-${b}"></div><div class="ph"><h1${h1Id ? ` id="${h1Id}"` : ''}${String(titel).length > 18 ? ` class="${String(titel).length > 28 ? 'lang' : 'mid'}"` : ''}>${esc(titel)}${bij ? `<small>${esc(bij)}</small>` : ''}</h1>${beeld(b, 'pic')}</div>`;
+  // de ruimte achter een paneel: elke ruimte een keer in het bestand; het script zet bij een wissel de juiste aan
+  beeld('zon', '');   // leest het beeldbestand in; ontbreekt dat (of een ruimte), dan de donkere vlakke achtergrond met witte letters
+  const wil = !dagLicht(Number(gemaakt) || 0) ? 'avond' : i.weer && i.weer.soort === 'zon' ? 'dag' : 'grijs';   // zon op de muur alleen als de zon schijnt
+  const licht = Object.keys(RUIMTE).every((k) => BEELD['s-' + RUIMTE[k] + '-' + wil]) ? wil : 'avond', ruimtes = [];
+  const ruimte = (b) => { const n = 's-' + (RUIMTE[b] || 'overleg') + '-' + licht; if (!ruimtes.includes(n)) ruimtes.push(n); return n; };
+  const ph = (b, titel, h1Id, bij) => `<div class="ph" data-r="${ruimte(b)}"><h1${h1Id ? ` id="${h1Id}"` : ''}${String(titel).length > 18 ? ` class="${String(titel).length > 28 ? 'lang' : 'mid'}"` : ''}>${esc(titel)}${bij ? `<small>${esc(bij)}</small>` : ''}</h1></div>`;
 
   // ── de vaste rand ──
   const w = i.weer;
@@ -233,13 +250,16 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
   if (!dagRijen.length) dagRijen.push('<div class="stil">Geen afspraken vandaag</div>');
   if (vrijeRij() && jarigStraks.length) dagRijen.push(dagRij(jarigStraks[0].wanneer.replace(/^[a-z]{2} /, ''), jarigStraks[0].naam + ' jarig'));
   for (const a of agStraks) if (vrijeRij()) dagRijen.push(dagRij(a.dg + ' ' + a.mn, a.titel));
-  const dagHtml = `<div class="kaart dag${team.length && dagRijen.length > 1 ? ' krap' : ''}"><h2>Vandaag</h2>${dagRijen.slice(0, ruim).join('')}</div>`;
+  const dagHtml = `<div class="kaart vdg${team.length && dagRijen.length > 1 ? ' krap' : ''}"><h2>Vandaag</h2>${dagRijen.slice(0, ruim).join('')}</div>`;
 
   // ── Komende weken: zoveel afspraken als er met lucht passen (een titel van twee regels is hoger), hooguit vijf ──
-  let agN = 0, agH = 0; for (const a of ag.slice(0, 5)) { agH += (hoog(net(a.titel), 46, agN ? 700 : 680, 1.12, true) > 60 ? 186 : 140) + 14 + (agN ? 0 : 36); if (agN >= 3 && agH > 862) break; agN++; }
-  const agHtml = ag.length ? ag.slice(0, agN).map((a, k) => { const n = a.datum ? dagenTot(vandaag, a.datum) : null; return `<div class="rij${k === 0 ? ' eerst' : ''}"><div class="dat"><span class="dg">${esc(a.dg)}</span><span class="mn">${esc(a.mn)}</span></div><div class="wat"><div class="tt${a.titel.length > 90 ? ' l3' : ''}">${net(a.titel)}</div><div class="sub">${esc([(WD_LANG[WD_KORT.indexOf(a.wd)] || a.wd), a.tijd].join(' · '))}</div></div><div class="eind">${n != null && n >= 0 ? `<span class="over">${overTekst(n)}</span>` : ''}<span class="chip">${esc(a.label)}</span></div></div>`; }).join('')
-    + (agN < ag.length && agH <= 800 ? `<div class="later"><b>Daarna</b> ${esc(ag[agN].dg + ' ' + ag[agN].mn)} · ${net(ag[agN].titel)}</div>` : '')
+  let agN = 0, agH = 0; for (const a of ag.slice(0, 5)) { agH += Math.min(hoog(a.titel, 46, 640, 1.12, true), (a.titel.length > 50 ? 3 : 2) * 52) + 88; if (agN >= 3 && agH > 700) break; agN++; }
+  const agHtml = ag.length ? ag.slice(0, agN).map((a, k) => { const n = a.datum ? dagenTot(vandaag, a.datum) : null; return `<div class="rij${k === 0 ? ' eerst' : ''}"><div class="dat"><span class="dg">${esc(a.dg)}</span><span class="mn">${esc(a.mn)}</span></div><div class="wat"><div class="tt${a.titel.length > 50 ? ' l3' : ''}">${net(a.titel)}</div><div class="sub">${n != null && n >= 0 ? `<b>${overTekst(n)}</b> · ` : ''}${esc([a.wd + ' ' + a.tijd, a.label].join(' · '))}</div></div></div>`; }).join('')
+    + (agN < ag.length && agH <= 760 ? `<div class="later"><b>Daarna</b> ${esc(ag[agN].dg + ' ' + ag[agN].mn)} · ${net(ag[agN].titel)}</div>` : '')
     : `<div class="niets">Geen afspraken in de komende weken.</div>`;
+  // de kalender aan de muur: vijf weken vanaf deze maandag, vandaag rood, dagen met een afspraak gemerkt
+  const kalHtml = (() => { const m0 = plusDag(vandaag, -((new Date(vandaag + 'T12:00:00Z').getUTCDay() + 6) % 7)), dg = Array.from({ length: 35 }, (_, k) => plusDag(m0, k)), mn = [...new Set(dg.slice(0, 33).map((d) => MND_KORT[Number(d.slice(5, 7)) - 1]))];
+    return `<div class="kal"><div class="km">${mn.join(' · ')}</div><div class="kd">${['m', 'd', 'w', 'd', 'v', 'z', 'z'].map((x) => `<i>${x}</i>`).join('')}${dg.map((d) => `<span${d === vandaag ? ' class="nu"' : d < vandaag ? ' class="weg"' : ag.slice(0, agN).some((a) => a.datum === d) ? ' class="af"' : ''}>${Number(d.slice(8))}</span>`).join('')}</div></div>`; })();
   // wv3015: infoschermen (alleen wat verzamel() na Davids Ja doorliet); einde van de dag 'tot' op de wandklok (CET; in de zomer hooguit een uur later)
   const info = Array.isArray(i.info) ? i.info.slice(0, INFO_MAX) : [];
   // wv3023: nieuws (NOS): alleen wat schermInhoud doorliet (registerzin, niet uit, ≤ 6 uur oud).
@@ -262,15 +282,16 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
   const nwTijd = (ms) => { const a = amsDelen(ms); return a.datum === nwDag ? String(a.uur).padStart(2, '0') + ':' + String(a.min).padStart(2, '0') : 'gisteren'; };
   let plek = 0;
   const jarigHtml = jd ? `<section class="paneel jarig${zicht === ++plek ? ' aan' : ''}" data-s="${INFO_S}" data-tot="${Date.parse(plusDag(nwDag, 1) + 'T00:00:00+01:00')}">`
-    + `<div class="tint t-taart"></div>${beeld('ballonwit', 'bal b2')}${beeld('ballon', 'bal b1')}${beeld('ballon', 'bal b3')}${beeld('ballonwit', 'bal b4')}${beeld('taart', 'taart')}<h1>Gefeliciteerd!</h1>`
-    + (jd.length ? `<div class="jarigen j${Math.min(6, jd.length)}">${jd.slice(0, 6).map((x) => `<div class="jr"><div class="jn">${esc(x.naam)}</div><div class="jw">${x.wanneer === 'vandaag' ? 'is vandaag jarig' : 'was ' + esc(x.wanneer) + ' jarig'}</div></div>`).join('')}</div>`
+    + `<h1 data-r="${ruimte('taart')}">Gefeliciteerd!</h1>`
+    + (jd.length ? `<div class="jarigen j${Math.min(6, jd.length)}">${jd.slice(0, 6).map((x) => `<div class="jr"><div class="jn" style="font-size:${grootst(jd.length < 2 ? 190 : jd.length < 3 ? 130 : jd.length < 5 ? 84 : 60, 44, (f) => jd.every((y) => String(y.naam).length * f * .58 <= 800))}px">${esc(x.naam)}</div><div class="jw">${x.wanneer === 'vandaag' ? 'is vandaag jarig' : 'was ' + esc(x.wanneer) + ' jarig'}</div></div>`).join('')}</div>`
       : '<div class="niets">Op een verjaardag staat hier de felicitatie (alleen de voornaam). Op maandag ook wie in het weekend jarig was.</div>')
     + '</section>' : '';
   // wv4149: vijf werkdagen onder elkaar; vandaag rood, voorbije dagen gedimd, feestdag met naam; weg op de wandklok na de vrijdag van de week
-  const wkNaam = (x) => { const m = /^(\S+)\s+(.+)$/.exec(String(x.naam)); return `<span class="an"><b>${esc(m ? m[1] : x.naam)}</b>${x.wanneer && x.wanneer !== 'hele dag' ? `<em>${esc(x.wanneer)}</em>` : ''}${m ? `<span class="ach">${esc(m[2])}</span>` : ''}</span>`; };
+  const wkNaam = (x) => { const m = /^(\S+)\s+(.+)$/.exec(String(x.naam)); return `<span class="an"><b>${esc(m ? m[1] : x.naam)}</b>${wkVol && x.wanneer && x.wanneer !== 'hele dag' ? `<em>${esc(x.wanneer)}</em>` : ''}${!wkVol && x.wanneer && x.wanneer !== 'hele dag' ? `<span class="ach"><em>${esc(x.wanneer)}</em>${m ? ' ' + esc(m[2]) : ''}</span>` : m ? `<span class="ach">${esc(m[2])}</span>` : ''}</span>`; };
   // hooguit vier verschillende artsen in de week: ieder een vaste kolom, zodat je in één blik ziet wie wanneer werkt
   const wkWie = wk ? [...new Set(wk.dagen.flatMap((d) => d.artsen.map((x) => x.naam)))].sort((a, b) => a.localeCompare(b, 'nl')) : [];
   const wkVast = wkWie.length > 0 && wkWie.length <= 4 && wk.dagen.every((d) => new Set(d.artsen.map((x) => x.naam)).size === d.artsen.length);
+  const wkVol = !!wk && !wkVast && wk.dagen.some((d) => d.artsen.length > 3);
   const wkRij = (d) => wkVast && d.artsen.length ? wkWie.map((n) => { const x = d.artsen.find((y) => y.naam === n); return x ? wkNaam(x) : '<span></span>'; }).join('') : d.artsen.slice(0, WEEK_NAMEN_MAX).map(wkNaam).join('') + (d.artsen.length > WEEK_NAMEN_MAX ? `<span class="an">+${d.artsen.length - WEEK_NAMEN_MAX}</span>` : '');
   const wkMeest = wk ? Math.max(0, ...wk.dagen.map((d) => Math.min(d.artsen.length, WEEK_NAMEN_MAX))) : 0;
   const weekHtml = wk ? `<section class="paneel week${wkVast && wkWie.length === 4 ? ' vier' : !wkVast && wkMeest > 3 ? ' vol' : ''}${zicht === ++plek ? ' aan' : ''}" data-s="${WEEK_S}"${wk.maandag ? ` data-tot="${Date.parse(plusDag(wk.maandag, 5) + 'T00:00:00+01:00')}"` : ''}>${ph('ploeg', wk.kop || 'Deze week op Tolgaarde', '', 'Artsen en waarnemers')}`
@@ -278,9 +299,10 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
       + `<div class="wn">${d.feestdag ? `<span class="fd">${esc(d.feestdag)}</span>` : ''}${d.artsen.length ? wkRij(d) : d.feestdag ? '' : '<span class="leeg">Geen rooster bekend</span>'}</div></div>`).join('')}</div>`
       : '<div class="niets">Nog geen rooster voor deze week binnen.</div>')
     + '</section>' : '';
-  const nwLang = !!nw && nw.items.slice(1, NIEUWS_N).some((x) => [...x.kop].length > 76);   // de koppen onder de opening allemaal even groot
+  // de koppen onder de opening allemaal even groot, de opening een maat groter: de grootste letter waarbij alle koppen helemaal passen
+  const nwF = nw ? grootst(42, 26, (f) => nw.items.slice(0, NIEUWS_N).reduce((h, x, k) => h + hoog(x.kop, k ? f : f * 1.34, 640, 1.15, true) + 46, 0) <= 800) : 0;
   const nieuwsHtml = nw ? `<section class="paneel nieuws${zicht === ++plek ? ' aan' : ''}" data-s="${INFO_S}"${nw.items.length ? ` data-tot="${Number(nw.nieuwste) + NIEUWS_OUD_MS}"` : ''}>${ph('krant', 'Nieuws')}`
-    + (nw.items.length ? nw.items.slice(0, NIEUWS_N).map((x, k) => `<div class="nws"><span class="nt">${esc(nwTijd(x.ms))}</span><span class="nk${k ? (nwLang ? ' lang' : '') : [...x.kop].length > 76 ? ' lang' : ''}">${bijeen(x.kop)}</span></div>`).join('')
+    + (nw.items.length ? nw.items.slice(0, NIEUWS_N).map((x, k) => `<div class="nws"><span class="nt">${esc(nwTijd(x.ms))}</span><span class="nk" style="font-size:${Math.round(k ? nwF : nwF * 1.34)}px">${bijeen(x.kop)}</span></div>`).join('')
       : '<div class="niets">Nu geen recent nieuws: de NOS is niet bereikbaar of het nieuwste bericht is ouder dan 6 uur. Dan staat dit scherm niet op de tv.</div>')
     + '<div class="voet">Bron: NOS</div></section>' : '';
   const mdTeam = !!(md && md.team);   // wv4210: met de teamrij ook voor wie
@@ -294,10 +316,10 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
         const q = qrBij(x.url, medischDomein(x.bron), QR_PX);
         const vw = mdTeam && typeof x.voor === 'string' && VOOR_WIE[x.voor] ? `<span class="mvoor">voor ${esc(VOOR_WIE[x.voor])}</span>` : '';   // wv4210: alleen met de teamvlag (Codex ZOU 1)
         const zin = mdTeam && typeof x.zin === 'string' ? x.zin : '';
-        const zf = zin.length > 60 ? 33 : 42, vrij = 640 - hoog(zin, zf, 640, 1.2, true) - (zin ? 50 : 0), kf = grootst(88, 48, (f) => kopDelen(x.kop).reduce((h, y) => h + hoog(y, f, 1000, 1.1, true), 0) <= (zf < 42 ? 190 : 290) && String(x.kop).split(/\s+/).every((y) => y.length * f * .58 < 1000));
-        const tf = grootst(56, 30, (f) => kopDelen(x.kop).reduce((h, y) => h + hoog(y, kf, 1000, 1.1, true), 0) + hoog(x.tekst, f, q ? 680 : 1000, 1.28) <= vrij);
+        const zf = zin.length > 60 ? 33 : 42, vrij = 640 - hoog(zin, zf, 740, 1.2, true) - (zin ? 50 : 0), kf = grootst(84, 46, (f) => kopDelen(x.kop).reduce((h, y) => h + hoog(y, f, 800, 1.1, true), 0) <= (zf < 42 ? 200 : 300) && String(x.kop).split(/\s+/).every((y) => y.length * f * .58 < 800));
+        const tf = grootst(60, 32, (f) => kopDelen(x.kop).reduce((h, y) => h + hoog(y, kf, 800, 1.1, true), 0) + hoog(x.tekst, f, 800, 1.3) <= vrij);
         return `<div class="blad mb${k === 0 ? ' aan' : ''}"${bladStijl(n, k, MEDISCH_BLAD_S)}><div class="mm"><span class="chip a">${esc(br)}</span>${vw}<span class="md">· ${esc(mdDatum(x.ms))}</span>${n > 1 ? `<span class="tel">${k + 1} van ${n}</span>` : ''}</div>`
-          + `<div class="mk" style="font-size:${kf}px">${kopDelen(x.kop).map(esc).join(' <br>')}</div><div class="mo"><div class="ml">${x.tekst ? `<div class="mt" style="font-size:${tf}px">${esc(x.tekst)}</div>` : ''}${zin ? `<div class="mz"${zf < 42 ? ' style="font-size:33px"' : ''}>${esc(zin)}</div>` : ''}</div>${q}</div></div>`;
+          + `<div class="mk" style="font-size:${kf}px">${kopDelen(x.kop).map(esc).join(' <br>')}</div><div class="mo"><div class="ml">${x.tekst ? `<div class="mt" style="font-size:${tf}px">${esc(x.tekst)}</div>` : ''}${zin ? `<div class="mz"${zf < 42 ? ' style="font-size:33px"' : ''}>${esc(zin)}</div>` : ''}</div></div><div class="poster">${q || beeld(b, 'ppic')}</div></div>`;
       }).join('')}</div>` : `<div class="niets">${leegTekst}</div>`) + '</section>';
   };
   const medHtml = (mdN ? mdPaneel(mdN, ++plek, 'Medisch nieuws', 'medisch', '', 'Nog geen berichten van de afgelopen 30 dagen binnen.') : '')
@@ -308,14 +330,16 @@ if(typeof location!=='undefined'&&location.protocol==='file:'&&Date.now()-W0>500
   const ptTitel = (t) => { const m = new RegExp('^(\\d{1,2}) (' + MND_KORT.join('|') + '):? +(\\S.*)$').exec(t); return m ? `<span class="pd"><b>${m[1]}</b>${m[2]}</span><span class="pw">${net(m[3][0].toUpperCase() + m[3].slice(1))}</span>` : net(t); };
   const infoHtml = jarigHtml + weekHtml + nieuwsHtml + medHtml + info.map((sc, k) => { const n = bladTijd(sc.punten.length, INFO_BLAD_S), q = sc.bron_url ? qrBij(sc.bron_url, null, 150) : '';
     // vrije hoogte in de kaart: paneel min kop, inleiding, wegwijzer en bron; de grootste letter waarbij elk punt past (alle punten even groot)
-    const vrij = 1010 - 162 - (sc.intro ? hoog(sc.intro, 36, 880, 1.22) + 18 : 0) - (q ? 204 : n > 1 ? 24 : 0) - 18 - hoog('Bron: ' + sc.bron, 29, 1116, 1.2) - 64;
-    const pf = grootst(92, 40, (f) => sc.punten.every((x) => hoog(x.titel, f, 1000, 1.1, true) + hoog(x.tekst, f * .74, 1000, 1.28) + (x.tekst ? 16 : 0) + (x.tot ? 70 : 0) <= vrij));
-    return `<section class="paneel info${zicht === k + 1 + plek ? ' aan' : ''}" data-s="${infoS(sc)}" data-b="${INFO_BLAD_S}" data-n="${n}" data-tot="${Date.parse(plusDag(sc.tot, 1) + 'T00:00:00+01:00')}">${ph(infoBeeld(sc.kop), sc.kop)}`
+    const ib = infoBeeld(sc.kop), rm = RUIMTE[ib], opPoster = rm === 'spreek', vrij = (rm === 'straat' ? 740 : 950) - 170 - (sc.intro ? hoog(sc.intro, 34, 800, 1.24) + 16 : 0) - (q && !opPoster ? 196 : n > 1 ? 40 : 0) - 16 - hoog('Bron: ' + sc.bron, 32, 800, 1.2) - 10;
+    const pf = grootst(92, 32, (f) => sc.punten.every((x) => hoog(x.titel, f, ptTitel(x.titel).startsWith('<span') ? 640 : 800, 1.1, true) + hoog(x.tekst, f * .7, 800, 1.3) + (x.tekst ? 16 : 0) + (x.tot ? 70 : 0) <= vrij));
+    return `<section class="paneel info${rm === 'straat' ? ' laag' : ''}${zicht === k + 1 + plek ? ' aan' : ''}" data-s="${infoS(sc)}" data-b="${INFO_BLAD_S}" data-n="${n}" data-tot="${Date.parse(plusDag(sc.tot, 1) + 'T00:00:00+01:00')}">${ph(ib, sc.kop)}`
     + (sc.lab ? `<div class="stand">${esc(sc.lab)}</div>` : '') + (sc.intro ? `<p class="intro">${esc(sc.intro)}</p>` : '')
-    + `<div class="bladen">${sc.punten.map((x, m) => `<div class="blad punt${m === 0 ? ' aan' : ''}"${bladStijl(n, m, INFO_BLAD_S)}><div class="pt${ptTitel(x.titel).startsWith('<span class="pd"') ? ' md_' : ''}" style="font-size:${pf}px">${ptTitel(x.titel)}</div>${x.tekst ? `<div class="px" style="font-size:${Math.round(pf * .74)}px">${net(x.tekst)}</div>` : ''}${x.tot && !x.titel.includes(ptDatum(x.tot)) ? `<div class="ptot">t/m ${esc(ptDatum(x.tot))}</div>` : ''}</div>`).join('')}</div>`
-    + (n > 1 || q ? `<div class="onder"><div class="tegels${n < 2 ? ' n1' : ''}" style="grid-template-columns:repeat(${n},1fr)">${sc.punten.map((x, m) => `<div class="tegel${m === 0 ? ' op' : ''}"${n > 1 ? ` style="animation:t${n} ${n * INFO_BLAD_S}s ${m * INFO_BLAD_S}s infinite"` : ''}></div>`).join('')}</div>${q}</div>` : '')
+    + `<div class="bladen">${sc.punten.map((x, m) => `<div class="blad punt${m === 0 ? ' aan' : ''}"${bladStijl(n, m, INFO_BLAD_S)}><div class="pt${ptTitel(x.titel).startsWith('<span class="pd"') ? ' md_' : ''}" style="font-size:${pf}px">${ptTitel(x.titel)}</div>${x.tekst ? `<div class="px" style="font-size:${Math.round(pf * .7)}px">${net(x.tekst)}</div>` : ''}${x.tot && !x.titel.includes(ptDatum(x.tot)) ? `<div class="ptot">t/m ${esc(ptDatum(x.tot))}</div>` : ''}</div>`).join('')}</div>`
+    + (opPoster ? `<div class="poster op">${q || beeld('medisch', 'ppic')}</div>` : rm === 'overleg' ? kalHtml : '') + (n > 1 || (q && !opPoster) ? `<div class="onder"><div class="tegels${n < 2 ? ' n1' : ''}" style="grid-template-columns:repeat(${n},1fr)">${sc.punten.map((x, m) => `<div class="tegel${m === 0 ? ' op' : ''}"${n > 1 ? ` style="animation:t${n} ${n * INFO_BLAD_S}s ${m * INFO_BLAD_S}s infinite"` : ''}></div>`).join('')}</div>${opPoster ? '' : q}</div>` : '')
     + `<div class="voet">Bron: ${esc(sc.bron)}</div></section>`; }).join('');
-  const wissel = Object.keys(bladen).map((n) => { const p = 100 / n; return `@keyframes b${n}{0%,${(p - .01).toFixed(2)}%{opacity:1;visibility:visible}${p.toFixed(2)}%,100%{opacity:0;visibility:hidden}}@keyframes t${n}{0%,${(p - .01).toFixed(2)}%{background:#fff}${p.toFixed(2)}%,100%{background:rgba(255,255,255,.2)}}`; }).join('');
+  const wissel = Object.keys(bladen).map((n) => { const p = 100 / n; return `@keyframes b${n}{0%,${(p - .01).toFixed(2)}%{opacity:1;visibility:visible}${p.toFixed(2)}%,100%{opacity:0;visibility:hidden}}@keyframes t${n}{0%,${(p - .01).toFixed(2)}%{background:var(--i)}${p.toFixed(2)}%,100%{background:var(--l)}}`; }).join('');
+  const podium = `<section class="paneel${zicht === 0 ? ' aan' : ''}" data-s="${INFO_HOOFD_S}">${ph('kalender', 'Komende weken', 'agenda')}${agHtml}${kalHtml}</section>${infoHtml}`;
+  const ruimteAan = (/class="paneel[^"]* aan"[\s\S]*?data-r="([^"]+)"/.exec(podium) || [])[1] || ruimtes[0];
   return `${kop(90)}
 <style>${basis}
 html,body,#doek{background:#222327;color:#d3d4d8}#doek{display:flex}
@@ -331,7 +355,7 @@ html,body,#doek{background:#222327;color:#d3d4d8}#doek{display:flex}
 em{font-style:normal;font-weight:bold;font-size:28px;line-height:1;color:#2b2c31;background:#d3d4d8;border-radius:10px;padding:5px 10px 6px;margin-left:12px;white-space:nowrap}
 .grs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:-2px}.gr{border-top:2px solid rgba(255,255,255,.13);padding:9px 0 11px}.k2{grid-column:span 2}.k3{grid-column:1/-1}.gl{font-size:33px;line-height:42px;color:#d3d4d8;white-space:nowrap}.gm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.k2 .gm{grid-template-columns:repeat(2,minmax(0,1fr))}.k1 .gm{grid-template-columns:1fr}.mens{color:#fff;font-weight:bold;line-height:1.16;white-space:nowrap}.mens.br{grid-column:span 2}.werk.team h2{margin-bottom:14px}.werk.team{padding-bottom:10px}
 .mens em{font-size:.64em;vertical-align:.12em;padding:.12em .3em .16em;margin-left:.3em;border-radius:8px}.mens{color:#fff;font-weight:bold;line-height:1.18;white-space:nowrap}
-.dag{margin-top:auto}.dr{display:flex;align-items:center;gap:18px;margin-top:14px;font-size:38px;line-height:1.14;color:#d3d4d8}.dr:first-of-type{margin-top:0}.dt{flex:none;min-width:112px;text-align:center;font-weight:bold;color:#fff;background:#4a4b53;border-radius:14px;padding:9px 12px;font-size:32px;white-space:nowrap}.dr.nu .dt{background:#ED1C24}.dr.nu .dw{color:#fff;font-weight:bold}
+.vdg{margin-top:auto}.dr{display:flex;align-items:center;gap:18px;margin-top:14px;font-size:38px;line-height:1.14;color:#d3d4d8}.dr:first-of-type{margin-top:0}.dt{flex:none;min-width:112px;text-align:center;font-weight:bold;color:#fff;background:#4a4b53;border-radius:14px;padding:9px 12px;font-size:32px;white-space:nowrap}.dr.nu .dt{background:#ED1C24}.dr.nu .dw{color:#fff;font-weight:bold}
 .dw{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.dpic{width:80px;height:80px;flex:none;margin:-8px 16px -8px 16px}
 .krap .dw{-webkit-line-clamp:1}.krap .dw.twee{-webkit-line-clamp:2;font-size:32px}.krap .dr{margin-top:11px}.krap .dr{font-size:34px}.krap .dpic{width:60px;height:60px;margin:-8px 26px}
 .podium{position:relative;flex:1;min-width:0}.tint{position:absolute;inset:-24px -14px -14px 0;z-index:-1;background:linear-gradient(155deg,var(--b),var(--c) 82%)}.t-kalender{--b:#5d4a8c;--c:#251d3d}.t-ploeg{--b:#435c85;--c:#1c2638}.t-krant{--b:#2d687f;--c:#142b36}.t-medisch{--b:#2a736c;--c:#12302e}.t-megafoon{--b:#74232a;--c:#2c1013}.t-wijk{--b:#467a52;--c:#1b3322}.t-hart{--b:#7f3d6b;--c:#331a2c}.t-lamp{--b:#86683a;--c:#382b18}.t-taart{--b:#98304a;--c:#3b1522}
@@ -362,14 +386,42 @@ em{font-style:normal;font-weight:bold;font-size:28px;line-height:1;color:#2b2c31
 .info .voet{padding-top:16px;margin-top:0}
 .jarig{align-items:center;justify-content:center;text-align:center}.jarig h1{font-size:88px;margin-top:14px}.jarig{padding-bottom:0}.taart{width:490px;height:490px;margin:-10px 0 0}.jarigen{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 60px;margin-top:14px}.jn{font-size:200px;font-weight:bold;color:#fff;line-height:1.05}.jw{font-size:46px}.j3 .jn,.j4 .jn{font-size:92px}.j5 .jn,.j6 .jn{font-size:70px}.j2 .jn{font-size:120px}.j5 .jw,.j6 .jw,.j4 .jw,.j3 .jw{font-size:36px}
 .bal{position:absolute;width:280px;height:280px}.b1{left:20px;top:210px}.b2{left:190px;top:90px;width:210px;height:210px}.b3{right:10px;top:200px}.b4{right:170px;top:90px;width:200px;height:200px}.jarig.aan .bal{animation:zweef 7s ease-in-out infinite alternate}.jarig.aan .b2{animation-delay:-3s}.jarig.aan .b3{animation-delay:-5s}.jarig.aan .b4{animation-delay:-1.5s}@keyframes zweef{from{transform:translateY(16px) rotate(-3deg)}to{transform:translateY(-20px) rotate(3deg)}}
+
+.dag{--i:#121317;--j:#2b2d34;--l:rgba(28,29,34,.16)}.avond{--i:#fff;--j:#dde0e8;--l:rgba(255,255,255,.18)}
+html,body,#doek{background:#15161c;color:var(--j)}.sc{position:absolute;left:-14px;top:-8px;width:1948px;height:1096px;opacity:0;transition:opacity 0s 1.2s}.sc.aan{opacity:1;z-index:0;transition:opacity 1.2s ease-in-out}.sc:not(.aan){z-index:-1}.rail,.podium{z-index:1}
+.rail{width:640px;padding:40px 20px 142px 48px;gap:28px}.rail::after,.rail::before{display:none}
+#klok{font-size:140px;color:var(--i)}.weer .t{color:var(--i);font-size:64px}.wpic{width:104px;height:104px}.datum{color:var(--i);font-weight:normal;font-size:42px}.w3{color:var(--j);font-size:32px;justify-content:flex-start;gap:34px}.w3 b{color:var(--i)}
+.kaart{background:none;box-shadow:none;border-radius:0;padding:0}h2{color:var(--j);font-size:33px;font-weight:normal;margin-bottom:10px}.pers,.mens{color:var(--i)}.pers{font-weight:bold}.stil{color:var(--j)}
+.gr{border-top:0;padding:0 0 16px}.gl{color:var(--j);font-size:33px;line-height:40px}.werk.team h2{display:none}.werk.team{padding:0}
+em{background:none;color:var(--j);font-weight:normal;padding:0!important}.mens em{padding:0;margin-left:.35em}
+.dr{color:var(--j)}.dr.nu .dw{color:var(--i)}.dt{background:none;color:var(--i);padding:0;min-width:92px;text-align:left}.dr.nu .dt{background:none;color:var(--r)}.dag{--r:#c4121a}.avond{--r:#ff6a6f}.krap .dpic,.dpic{width:64px;height:64px;margin:-12px 14px -12px 14px}
+.podium{position:static}.podium .paneel{left:690px;right:0;top:0;bottom:0;padding:48px 0 40px;width:800px;transform:translateY(18px)}.podium .paneel.aan{transform:none}
+.merk{left:690px;top:48px;width:88px;height:88px;padding:8px 0 8px 3px}.ph{height:88px;margin-bottom:34px;padding:0 0 0 112px}h1{color:var(--i);font-size:64px}
+.rij,.rij.eerst{background:none;box-shadow:none;border-radius:0;padding:0;margin:0;min-height:0;max-height:none;flex:none;align-items:flex-start;gap:30px;padding:18px 0 20px;border-top:2px solid var(--l)}.ph+.rij{border-top:0;padding-top:0}
+.dat,.rij.eerst .dat{background:none;color:var(--i);width:120px;min-height:0;align-self:flex-start;align-items:flex-start}.dat .dg,.rij.eerst .dg{font-size:84px;line-height:.86}.dat .mn,.rij.eerst .mn{font-size:36px;font-weight:normal;color:var(--j);margin-top:6px}.rij.eerst .dg{color:var(--r)}
+.tt{color:var(--i)}.sub{color:var(--j);font-size:36px}.sub b{color:var(--i);font-weight:bold}.later{color:var(--j);padding:14px 0 0}.later b{color:var(--i)}
+.kal{position:absolute;left:846px;top:242px;width:318px;height:350px;color:#26272c}.km{height:71px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:36px;font-weight:bold}.kd{display:grid;grid-template-columns:repeat(7,1fr);padding:10px 10px 0;text-align:center;font-size:30px;line-height:41px;font-weight:bold}.kd i{font-style:normal;font-size:24px;line-height:30px;color:#4d4f57;font-weight:normal}.kd span{height:42px;margin:0 auto;width:42px}.kd .weg{color:#a9abb2}.kd .nu{background:#ED1C24;color:#fff;border-radius:50%;font-weight:bold}.kd .af{font-weight:bold;color:#c4121a;box-shadow:inset 0 -3px 0 #ED1C24}
+.med .bladen{margin-top:-8px}.med .blad{background:none;box-shadow:none;border-radius:0;padding:0}.med .mm{color:var(--j);font-size:34px;margin-bottom:20px}.med .mm .chip.a{font-size:32px;padding:6px 16px;border-radius:10px}.med .mvoor{color:var(--i)}.med .md{color:var(--j)}.med .mk{color:var(--i);line-height:1.08}.med .mt{color:var(--j);line-height:1.3}.med .mo{margin-top:30px;display:block;flex:none}
+.poster{position:absolute;left:847px;top:79px;width:298px;height:343px;display:flex;align-items:center;justify-content:center}.poster .qr rect{fill:none}.poster .qrv{color:#26272c;gap:0}.poster .qrv span{margin-top:-8px}.ppic{width:200px;height:200px}
+
+.niets{color:var(--j);font-size:42px}.voet{color:var(--j);font-size:32px;line-height:1.2}
+.wk{gap:0;flex:none;margin-top:-6px}.wr,.wr.nu{background:none;box-shadow:none;border-radius:0;padding:16px 0;min-height:150px;max-height:none;flex:none;gap:14px;border-top:2px solid var(--l)}.wr:first-child{border-top:0}.wr.voorbij{opacity:.45}.wd2,.wr.nu .wd2{background:none;color:var(--i);width:146px;justify-content:flex-start;align-items:baseline;align-self:center;gap:0}.wr.nu .wd2{color:var(--r)}.wd2 .wd{font-size:36px;font-weight:normal;width:58px;flex:none}.wd2 .dg{font-size:72px}
+.wn{color:var(--j);gap:4px 16px}.an b{color:var(--i);font-size:46px}.an{font-size:32px;letter-spacing:-.3px}.an em{color:var(--i);font-weight:bold;font-size:30px;margin-left:0;vertical-align:0}h1 small{color:var(--j);font-size:34px;margin-top:2px}.ach{color:var(--j)}.wn .leeg,.wn .fd{font-size:40px;color:var(--i)}.wn .leeg{color:var(--j)}
+.vier .wn{grid-template-columns:1fr 1fr;gap:6px 18px}.vier .an{font-size:28px}.vier .an b{font-size:36px}.vier .ach{display:inline;margin-left:9px}.vier .an em{font-size:26px}
+.vol .wr{min-height:150px;padding:9px 0}.vol .wn{gap:5px 14px}.vol .an{font-size:25px;line-height:1.05}.vol .an b{font-size:32px;line-height:1.05}.vol .an em{margin-left:6px;font-size:23px;font-weight:normal;color:var(--j)}
+.nws,.ph+.nws{background:none;border-radius:0;border-top:2px solid var(--l);padding:22px 0;margin:0;gap:24px;flex:none;max-height:none;align-items:baseline}.ph+.nws{border-top:0;padding-top:0}.nt,.ph+.nws .nt{background:none;border-radius:0;padding:0;width:126px;text-align:left;color:var(--j);font-weight:normal;font-size:36px}.ph+.nws .nt{color:var(--r);font-weight:bold}.nk,.ph+.nws .nk{color:var(--i);line-height:1.14;-webkit-line-clamp:5}.nieuws .voet{margin-top:14px;padding-left:150px}
+.med .mz{background:none;color:var(--i);border-radius:0;border-left:10px solid var(--r);padding:4px 0 6px 24px;margin-top:30px}.bel .mm .chip.a{background:#ED1C24;color:#fff}.bel .qrv{color:#26272c}
+.info{padding-bottom:130px!important}.laag{padding-bottom:340px!important}.laag .tegels{max-width:640px}.intro{color:var(--j);font-size:34px;line-height:1.24;max-width:none;margin:-14px 0 16px}.info .blad{background:none;box-shadow:none;border-radius:0;padding:0;justify-content:flex-start}.pt{color:var(--i)}.px{color:var(--j);line-height:1.3;margin-top:16px}.pd{background:none;color:var(--j);width:120px;text-align:left;font-size:32px;padding:0}.pd b{color:var(--r);font-size:84px;line-height:.9}.md_{align-items:flex-start;gap:24px}.ptot{background:none;color:var(--r);padding:0;margin-top:14px}.stand{color:var(--j)}
+.tegel{height:8px;background:var(--l)}.tegel.op{background:var(--i)}.onder{margin-top:12px;gap:40px}.qrv{color:var(--j)}.poster.op{top:241px}
+.podium .jarig{align-items:flex-start;justify-content:flex-start;text-align:left;padding-top:290px}.jarig h1{font-size:76px;margin:0}.jarigen{justify-content:flex-start;gap:16px 60px;margin-top:6px}.jn{color:var(--i);line-height:1.08}.jw{color:var(--j);font-size:40px!important;margin-top:4px}
 .js .blad,.js .tegel{animation:none!important}.start *{transition:none!important}${wissel}
 ${rustCss}body.rust,body.rust #doek{background:#000}body.rust #rust{display:flex}body.rust .rail,body.rust .podium{display:none}
 .oud-tekst{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:52px;color:#d3d4d8;margin:0}body.oud .podium>*,body.oud .weer,body.oud .w3,body.oud .kaart{display:none}body.oud .podium .oud-tekst{display:flex}
 </style></head>
 <body data-soort="scherm" data-gemaakt="${Number(gemaakt)}" data-houdbaar="${Number(houdbaar_tot)}">
-<div id="doek"><div class="rail"><div><div class="boven"><div id="klok">${esc(i.klok_tekst || '')}</div>${weerHtml}</div><div class="datum"><div id="wd">${esc(i.wd_tekst || '')}</div> <div id="dag">${esc(i.dag_tekst || '')}</div></div>${teamHoog > 535 - ruim * 56 ? '' : weer3}</div>
+<div id="doek" class="${licht === 'avond' ? 'avond' : 'dag'}">${ruimtes.map((n) => beeld(n, 'sc' + (n === ruimteAan ? ' aan' : '')).replace(' alt=', ` data-r="${n}" alt=`)).join('')}<div class="rail"><div><div class="boven"><div id="klok">${esc(i.klok_tekst || '')}</div>${weerHtml}</div><div class="datum"><div id="wd">${esc(i.wd_tekst || '')}</div> <div id="dag">${esc(i.dag_tekst || '')}</div></div>${teamHoog > 535 - ruim * 56 ? '' : weer3}</div>
 ${werkHtml}${dagHtml}</div>
-<div class="podium"><section class="paneel${zicht === 0 ? ' aan' : ''}" data-s="${INFO_HOOFD_S}">${ph('kalender', 'Komende weken', 'agenda')}${agHtml}</section>${infoHtml}${merk}<p class="oud-tekst">Dit scherm wordt bijgewerkt.</p></div>${rustBlok('', '')}</div>
+<div class="podium">${podium}${merk}<p class="oud-tekst">Dit scherm wordt bijgewerkt.</p></div>${rustBlok('', '')}</div>
 <script>${klokScript}</script></body></html>`;
 }
 
@@ -1834,7 +1886,7 @@ function maak(o) {
     // wv4208: schermtijd — wissel tussen rust en gewoon = nieuwe envelop; in de rust geeft nieuwe inhoud geen nieuwe (zelfde zwarte) envelop
     const rustNu = !s.leeg && !inhoudVenster(t);
     if (nieuw && rustNu && s.rust) nieuw = false;
-    if (nieuw || !s.gemaakt || t - s.gemaakt > OPNIEUW_MS || !s.houdbaar_tot || !!s.rust !== rustNu) {
+    if (nieuw || !s.gemaakt || t - s.gemaakt > OPNIEUW_MS || !s.houdbaar_tot || !!s.rust !== rustNu || (!rustNu && !s.leeg && dagLicht(t) !== dagLicht(s.gemaakt))) {   // wv5174: dagbeeld <-> avondbeeld
       try { await publiceer(); } catch (e) { wijzig((x) => { x.fout = 'Het scherm kon niet worden bijgewerkt.'; }); fout('personeelsscherm-publiceer', new Error(String(e && e.message).slice(0, 80))); }
     }
     let live;
