@@ -52,6 +52,15 @@ function titelVan(tekst) {
   }
   return 'Leeg blad';
 }
+// wv5201: waar gaat het blad over — de tekst ná de titelregel, zonder Markdown-tekens, op één regel, hooguit 140 tekens; een titel boven 70 tekens kapt af, dan hoort de rest bij het begin (app: de regel onder de titel)
+function beginVan(tekst) {
+  const regels = String(tekst).slice(0, 4000).split('\n').map(function (r) { return r.trim().replace(/^[#> ]+/, '').replace(/^- \[[ xX]\] /, '').replace(/^[-*] /, '').replace(/\*\*/g, '').replace(/`/g, '').trim(); }).filter(Boolean);
+  const knip = regels.length && regels[0].length > 70 ? regels[0].lastIndexOf(' ', 70) + 1 || 70 : 0;   // vanaf een heel woord
+  const eerste = knip ? regels[0].slice(knip) : '';
+  const s = (eerste ? '…' : '') + [eerste].concat(regels.slice(1)).filter(Boolean).join(' · ').trim();
+  if (!s) return null;
+  return s.length > 140 ? s.slice(0, 140).trim() + '…' : s;
+}
 // blad-id yyyyMMdd-HHmmss-xxxx = moment van aanmaken (Nederlandse tijd); alleen als terugval voor 'laatst'
 function aangemaaktVan(id) {
   const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-/.exec(id || '');
@@ -144,7 +153,7 @@ function maak(o) {
     const b = s.bladen.get(id), f = s.vlaggen.get(id) || { archief: false, vast: false }, sw = steekVan(f.steekwoorden);
     return { id: id, titel: titelVan(b.tekst), regels: b.tekst ? b.tekst.split('\n').length : 0, tekens: b.tekst.length,
       laatst: b.laatst || aangemaaktVan(id), gesloten: f.archief, vast: f.vast, inbox: b.tekst.indexOf('# Inbox\n') === 0,
-      steekwoorden: sw.steekwoorden, categorie: sw.categorie };
+      steekwoorden: sw.steekwoorden, categorie: sw.categorie, begin: beginVan(b.tekst) };
   }
 
   async function lijst(code) {
@@ -237,4 +246,4 @@ function maak(o) {
   return { lijst, blad, zoek, vang, koppel, werkt, vergeet, health, vandaag };
 }
 
-module.exports = { maak, pasToe, titelVan, VANG_MAX, nieuweRegels, nlDag };
+module.exports = { maak, pasToe, titelVan, beginVan, VANG_MAX, nieuweRegels, nlDag };

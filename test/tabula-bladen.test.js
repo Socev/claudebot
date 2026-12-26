@@ -142,3 +142,12 @@ function vul(l) {
   console.log('goed ' + goed + ', fout ' + fouten);
   process.exit(fouten ? 1 : 0);
 })();
+
+// wv5201: begin = waar het blad over gaat (de tekst na de titel, één regel, hele woorden)
+require('node:test')('beginVan: tekst na de titel, zonder opmaak, hooguit 140 tekens', () => {
+  const { beginVan } = require('../tabula-bladen.js');
+  assert.strictEqual(beginVan('# Inbox\n\n- [ ] melk\n**brood**'), 'melk · brood');
+  assert.strictEqual(beginVan('alleen een titel'), null);
+  assert.strictEqual(beginVan('Alles tests zeggen: GROEN. Maar moeten we het wel doen? Ik weet het niet zeker'), '…niet zeker');
+  assert.ok(beginVan('t\n' + 'x '.repeat(300)).length <= 141);
+});
