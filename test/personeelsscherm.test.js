@@ -1495,7 +1495,7 @@ test('wv4208 infoscherm met openbare bron: bron_url op Davids kaart en in de cod
   for (const vuil of ['https://www.welzijnoprecept.nl/proef?utm_source=x', 'http://www.welzijnoprecept.nl/proef', 'https://personeel.socev.dev/a', 'geen adres'])
     assert.strictEqual(PS._t.infoNorm(Object.assign({}, sc, { bron_url: vuil })), null, vuil);
   const h = PS.bouwHtml({ gemaakt: MT0, houdbaar_tot: MT0 + 3600000, leeg: false, inhoud: { agenda: [], qr: true, info: [Object.assign({ set: SET.set }, met.schermen[0])] } });
-  assert.match(h, /<\/div><div class="qrv"><svg class="qr"[\s\S]*?<div class="voet">Bron: [^<]+<\/div>/);
+  assert.match(h, /<\/div><div class="qrv"><svg class="qr"[\s\S]*?<div class="voet"[^>]*>Bron: [^<]+<\/div>/);
   const h2 = PS.bouwHtml({ gemaakt: MT0, houdbaar_tot: MT0 + 3600000, leeg: false, inhoud: { agenda: [], qr: false, info: [Object.assign({ set: SET.set }, met.schermen[0])] } });
   assert.doesNotMatch(h2, /class="qr"/, 'zonder qr-vlag (geen rij) geen code');
 });
@@ -1518,7 +1518,7 @@ test('wv4209 mededeling: David zet een punt in Komende weken (label Praktijk), d
   let r = await post(f.m, 'mededeling', { titel: 'Proefborrel om half vijf', datum: '2026-11-20', tijd: '16:30' });
   assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.al, false);
   let h = html(f.D);
-  assert.match(h, /Proefborrel om half vijf<\/div><div class="sub"><b>over 4 dagen<\/b> · vr 16:30 · Praktijk<\/div>/);
+  assert.match(h, /Proefborrel om half vijf<\/div><div class="sub(?: lang)?"><b>over 4 dagen<\/b> · vr 16:30 · Praktijk<\/div>/);
   assert.strictEqual((fs.statSync(path.join(f.dir, 'punten.json')).mode & 0o777), 0o600);
   let st = await stand4209(f.m);
   assert.deepStrictEqual(st.mededelingen.map((x) => [x.titel, x.datum, x.tijd, x.door]), [['Proefborrel om half vijf', '2026-11-20', '16:30', 'david']]);
@@ -1529,7 +1529,7 @@ test('wv4209 mededeling: David zet een punt in Komende weken (label Praktijk), d
     r = await post(f.m, 'mededeling', b); assert.strictEqual(r.status, 400, w);
   }
   r = await post(f.m, 'mededeling', { titel: 'Proefdag zonder tijd', datum: '2026-11-17' });
-  assert.strictEqual(r.status, 200); assert.match(html(f.D), /Proefdag zonder tijd<\/div><div class="sub"><b>[a-z0-9 ]+<\/b> · di hele dag/);
+  assert.strictEqual(r.status, 200); assert.match(html(f.D), /Proefdag zonder tijd<\/div><div class="sub(?: lang)?"><b>[a-z0-9 ]+<\/b> · di hele dag/);
   const id = (await stand4209(f.m)).mededelingen.find((x) => x.titel === 'Proefborrel om half vijf').id;
   r = await post(f.m, 'mededeling', { weg: id }); assert.strictEqual(r.status, 200);
   assert.doesNotMatch(html(f.D), /Proefborrel/); assert.strictEqual((await post(f.m, 'mededeling', { weg: id })).status, 404);
@@ -1565,7 +1565,7 @@ test('wv4209 feestdagen: alleen met de eigen rij, Eerste en Tweede op één rege
   const t = Date.parse('2026-12-14T09:00:00Z');
   let f = fase4209({}); let i = await f.m.verzamel(t);
   assert.deepStrictEqual(i.agenda.filter((a) => a.label === 'Feestdag').map((a) => [a.dg, a.titel]), [['25', 'Eerste en Tweede Kerstdag'], ['1', 'Nieuwjaarsdag']]);
-  await f.m.publiceer(); assert.match(html(f.D), /Eerste en Tweede Kerstdag<\/div><div class="sub"><b>over \d+ (dagen|weken)<\/b> · vr hele dag · Feestdag<\/div>/);
+  await f.m.publiceer(); assert.match(html(f.D), /Eerste en Tweede Kerstdag<\/div><div class="sub(?: lang)?"><b>over \d+ (dagen|weken)<\/b> · vr hele dag · Feestdag<\/div>/);
   for (const [w, o] of [['geen rij', { vz: false }], ['rij uit', { vzStatus: 'uit' }], ['rij zonder de zin', { vzTekst: [PS.VANZELF_ZIN] }]]) {
     f = fase4209(o); i = await f.m.verzamel(t); assert.ok(!i.agenda.some((a) => a.label === 'Feestdag'), w);
   }
