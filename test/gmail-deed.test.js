@@ -183,8 +183,8 @@ test('wv5132: na tekenen staat de handtekening er apart bij, een agendakaart all
   op(1, 'teken', 'loopt', null, { stuk: '{"naam":"Overeenkomst (getekend).pdf","pagina":2}' });
   let m = h.d.toon('prive', G(1)).mail; const hand = m.find(function (r) { return r.wat === 'Handtekening gezet'; });
   assert.ok(hand, 'ook terwijl het concept nog komt'); assert.match(hand.uitleg, /bladzijde 2 van Overeenkomst/); assert.equal(hand.terug, undefined);
-  op(2, 'afspraak', 'klaar', 'Uitkomst: de kaart staat in Voor jou.'); op(3, 'afspraak', 'klaar', 'De kaart kon niet in de app gezet worden.'); op(4, 'antwoord', 'klaar', 'Er is geen antwoord nodig.'); op(5, 'taak', 'klaar', 'x');
+  op(2, 'afspraak', 'klaar', 'Uitkomst: de kaart staat in Voor jou.'); op(3, 'afspraak', 'klaar', 'De kaart moet nog worden klaargezet; dat kon niet.'); op(4, 'antwoord', 'klaar', 'Er is geen antwoord nodig.'); op(5, 'taak', 'klaar', 'x');
   m = h.d.toon('prive', G(1)).mail; const wat = m.map(function (r) { return r.wat; });
   assert.deepEqual(wat, ['Taak gemaakt', 'Uitgezocht, geen concept', 'Afspraak nagekeken', 'Agendakaart klaargezet', 'Handtekening gezet', 'Zin 1']);
-  assert.match(m[3].uitleg, /vingerafdruk/); assert.match(m[2].uitleg, /kon niet/);
+  assert.match(m[3].uitleg, /vingerafdruk/); assert.match(m[2].uitleg, /moet nog/);
 });

@@ -363,13 +363,14 @@ function maak(o) {
   }
   // Het voorstel "antwoord" bij deze mail, of een kaal antwoord als David alleen iets bijtypte; null = de gewone knop (ook als er al een concept of een antwoord loopt: die weg zegt dat zelf)
   async function antwoordMet(draad, pv, ber, aanvulling) {
+    const kaal = aanvulling ? { id: crypto.createHash('sha256').update(pv + '\n' + draad + '\n' + (ber || '')).digest('hex').slice(0, 16), soort: 'antwoord', zin: 'Zoek en maak concept', stappen: [], bijlage: null, gmail_id: ber } : null;   // wat hij typte gaat altijd mee, ook als het voorstel niet te lezen is (Codex MOET)
     try {
       const st = io.stand(draad, pv) || [];
       if (conceptIn(draad, pv) || st.some(function (y) { return ['antwoord', 'voorstel'].includes(y.soort) && y.status === 'concept'; }) || st.some(function (y) { return y.soort === 'antwoord' && ['wacht', 'loopt', 'vraag'].includes(y.status); })) return null;
       const r = io.voorstel ? io.voorstel.toon(pv, draad, ber) : null, l = r && !r.bezig && (r.lijst || []).find(function (y) { return y.soort === 'antwoord'; }), v = l ? io.voorstel.vind(pv, draad, l.id, ber) : null;
       if (v && (await io.voorstel.vers(pv, draad, v)).ok) return v;   // kwam er intussen een nieuwer bericht, dan geldt de zin niet meer en leest Socev gewoon het hele gesprek
-      return aanvulling ? { id: crypto.createHash('sha256').update(pv + '\n' + draad + '\n' + (ber || '')).digest('hex').slice(0, 16), soort: 'antwoord', zin: 'Zoek en maak concept', stappen: [], bijlage: null, gmail_id: ber } : null;
-    } catch (e) { fout('gmail-ext', e); return null; }
+      return kaal;
+    } catch (e) { fout('gmail-ext', e); return kaal; }
   }
   function beeld(d, draad, id, pv) {   // de getekende bladzijde, alleen van een rij uit dit gesprek
     const r = io.rij ? io.rij(pv, draad, d.nr) : null, b = r && r.stuk ? io.beeld(r.nr) : null;
@@ -459,7 +460,7 @@ function maak(o) {
       else if (vs && d.stroom !== true) try { await io.snel.wacht([r.j.opdracht.nr], Math.max(0, WACHT_DOE - (Date.now() - t0))); } catch (e) { fout('gmail-snel', e); }
     }
     if (io.lijst) io.lijst.vergeet(pv);
-    const j = Object.assign({}, r.j, vakZegt ? { vak: vakZegt } : {}, { draad: draadStand(draad, pv, ber) });
+    const j = Object.assign({}, r.j, vakZegt ? { vak: vakZegt } : {}, av && String(d.aanvulling || '').trim() && r.status < 300 && r.j.ok ? { mee: true } : {}, { draad: draadStand(draad, pv, ber) });
     return { status: r.status, j, apparaat: id, reden: 'gmail-ext doe ' + String(d.knop) + (d.terug === true ? ' terug' : '') + (r.j && r.j.al ? ' al' : '') + (r.status >= 300 ? ' ' + r.status : '') };
   }
   function merkjes(d, id, pv) {

@@ -420,7 +420,7 @@ test('wv5132: één antwoordknop: het voorstel en wat hij typte gaan mee; anders
   let q = r.j.draad.opdrachten.find(function (x) { return x.soort === 'voorstel'; }); assert.deepStrictEqual([q.wat, q.status, q.vraag], ['antwoord', 'loopt', 'zeg dat het goed is']); assert.strictEqual(r.j.draad.antwoord, null, 'loopt al');
   await druk({ aanvulling: 'zeg dat het goed is' }); assert.strictEqual(o.starts.length, 1, 'twee keer drukken = één klus');
   leeg(); st.vers = false; await druk({}); assert.strictEqual(o.starts.length, 1); assert.doesNotMatch(o.starts[0].prompt, /Antwoord Piet over het stuk/, 'nieuwer bericht: de kale knop'); assert.match(o.starts[0].prompt, /klikte in zijn privé-Gmail/);
-  leeg(); st.l = []; await druk({ aanvulling: 'bedank hem' }); assert.match(o.starts[0].prompt, /bedank hem/); assert.match(o.starts[0].prompt, /nooit versturen/i);
+  leeg(); st.l = []; await druk({ aanvulling: 'bedank hem' }); assert.match(o.starts[0].prompt, /bedank hem/); leeg(); const goed = o.io.voorstel.toon; o.io.voorstel.toon = function () { throw new Error('stuk'); }; r = await druk({ aanvulling: 'bedank hem ook' }); assert.match(o.starts[0].prompt, /bedank hem ook/, 'voorstel niet te lezen: zijn tekst gaat toch mee'); assert.strictEqual(r.j.mee, true); o.io.voorstel.toon = goed; assert.match(o.starts[0].prompt, /nooit versturen/i);
   leeg(); await druk({ aanvulling: '   ' }); assert.match(o.starts[0].prompt, /klikte in zijn privé-Gmail/);
-  leeg(); o.conceptDraden.add(DRAAD); r = await druk({ aanvulling: 'nog iets' }); assert.strictEqual(r.j.al, 'concept'); assert.strictEqual(o.starts.length, 0, 'er ligt al een concept');
+  leeg(); o.conceptDraden.add(DRAAD); r = await druk({ aanvulling: 'nog iets' }); assert.strictEqual(r.j.al, 'concept'); assert.ok(!r.j.mee, 'niet gebruikt, dus blijft het in het vak staan'); assert.strictEqual(o.starts.length, 0, 'er ligt al een concept');
 });
