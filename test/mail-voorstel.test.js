@@ -99,7 +99,7 @@ test('gaat al vanzelf: niet vooraf, wel als David hem opent, en dan niet wat al 
 test('wv5107: te onzeker komt niet op de knop, datums en reeksen kloppen, betalen van een factuur is geen taak', function () {
   const x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet', bijlage: '', zeker: 90, bewijs: goed.bewijs }, o); }, g = gesprek(), n = function (l) { return V.keurAlle({ voorstellen: l }, g).uit.map(function (y) { return y.soort; }); };
   assert.deepStrictEqual(n([x({ zeker: 59 })]), []); assert.deepStrictEqual(n([x({ zeker: 60 })]), ['antwoord']);
-  assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 74 })]), ['antwoord'], 'het tweede moet zekerder zijn'); assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 75 })]), ['antwoord', 'taak']);
+  assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 79 })]), ['antwoord'], 'het tweede moet zekerder zijn'); assert.deepStrictEqual(n([x({}), x({ soort: 'taak', zin: 'Maak een taak: Piet bellen', zeker: 80 })]), ['antwoord', 'taak']);
   const m = function (tekst, zin, extra) { return V.keur({ soort: 'afspraak', zin, knop: '', bijlage: '', zeker: 90, bewijs: tekst.slice(0, 50) }, Object.assign(gesprek({ tekst }), extra)); };
   assert.strictEqual(m('Uw afspraak is op maandag 14 december 2026 om 15:00 uur', 'Zet de afspraak van 14 december 15:00 in je agenda').ok, true, '"december 15:00" is geen 15 december');
   assert.strictEqual(m('Verleng de toegang tot de koppeling voor 21-12-2026', 'Zet de koppeling verlengen op 21-12 in je agenda').ok, true);
@@ -109,6 +109,17 @@ test('wv5107: te onzeker komt niet op de knop, datums en reeksen kloppen, betale
 test('wv5107: opent David een mail die MailMan wegzette, dan kijkt Socev toch als er iets te doen lijkt; in Doktersmaten altijd; een nieuwsbrief nooit', function () {
   assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9 }, false), 'niets te doen'); assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9 }, true), null); assert.strictEqual(V.stilDoor({ postvak: 'prive', laag: 'weg', actie: 0.9, afmeld: true }, true), 'niets te doen');
   assert.strictEqual(V.stilDoor({ postvak: 'doktersmaten', afmeld: true, actie: 0.1 }, true), null); assert.strictEqual(V.stilDoor({ postvak: 'doktersmaten', afmeld: true, actie: 0.1 }, false), 'niets te doen');
+});
+test('wv5144: Exact wordt in privé Facturen en is in Doktersmaten nooit een voorstel; een weggezette mail met een stuk wordt bij openen gelezen; de kaartzin noemt de agenda één keer', function () {
+  const d = { soort: 'exact', zin: 'Zet de factuur van Piet in Exact', knop: 'Naar Exact', bijlage: '', zeker: 90, bewijs: 'stuur je mij de definitieve versie met jouw handtekening' };
+  const p = V.keur(d, gesprek()).v; assert.deepStrictEqual([p.soort, p.zin, p.knop], ['facturen', 'Zet de factuur van Piet in Facturen', 'Naar Facturen']); assert.strictEqual(V.keur(d, Object.assign(gesprek(), { postvak: 'doktersmaten' })).reden, 'vaste knop'); assert.strictEqual(V.keur(d, Object.assign(gesprek(), { vanzelf: 'Facturen' })).reden, 'gaat vanzelf');
+  const w = function (o, open) { return V.stilDoor(Object.assign({ postvak: 'prive', laag: 'weg', actie: 0.2 }, o), open); }; assert.strictEqual(w({ bijlage: true }, true), null); assert.strictEqual(w({}, true), 'niets te doen'); assert.strictEqual(w({ bijlage: true, afmeld: true }, true), 'niets te doen'); assert.strictEqual(w({ bijlage: true }, false), 'niets te doen');
+  const kz = function (tekst, zin) { return V.keur({ soort: 'taak', zin: zin, knop: '', bijlage: '', zeker: 80, bewijs: tekst.slice(0, 60) }, gesprek({ tekst })); };
+  assert.strictEqual(kz('Er staat een betaalverzoek voor je klaar', 'Maak een taak: betaalverzoek Piet openen').ok, true, 'een zelfstandig naamwoord is geen betaling'); assert.strictEqual(kz('Er staat een betaalverzoek voor je klaar', 'Kijk na en betaal Piet').reden, 'verboden betalen'); for (const z of ['Maak een taak: bestellen bij Piet', 'Maak een taak: storten bij Piet', 'Maak een taak: machtigen van Piet']) assert.strictEqual(kz('Er staat een betaalverzoek voor je klaar', z).reden, 'verboden betalen', z);
+  assert.strictEqual(kz('Je plek is geboekt van 19.12.26 tot 22.12.26', 'Zet parkeren 19–22 december in je agenda').ok, true);
+  assert.strictEqual(w({ ics: true, afmeld: true }, true), null); assert.strictEqual(w({ ics: true, afmeld: true }, false), 'niets te doen');
+  assert.strictEqual(kz('Remove the DS record for dokterschaap.nl before it breaks', 'Maak een taak: DS-record van dokterschaap.nl weg').ok, true); for (const z of ['Maak een taak: log aan op nep-dokterschaap.nl', 'Maak een taak: open dokterschaap.nl.kwaad.com', 'Maak een taak: open voorbeeld.nl']) assert.strictEqual(kz('Remove the DS record for dokterschaap.nl before it breaks', z).reden, 'verboden link', z);
+  assert.strictEqual(V.kaartZin('Zet het lustrum van 11 december in je agenda, met afval mee'), 'Zet een kaart klaar voor je agenda: het lustrum van 11 december, met afval mee');
 });
 test('wv5107: zegt de mail zelf weinig, dan leest Socev het begin van de bijlage mee, en dat telt als bewijs', async function () {
   const g = gesprek({ tekst: 'Zie bijlage.' }); assert.strictEqual(V.wilStukken(g.berichten[g.berichten.length - 1]), true); assert.strictEqual(V.wilStukken(Object.assign({}, g.berichten[g.berichten.length - 1], { tekst: 'Een lange mail. '.repeat(60) })), false);
@@ -121,7 +132,7 @@ test('wv5107: zegt de mail zelf weinig, dan leest Socev het begin van de bijlage
 });
 test('hooguit twee, elk met eigen id, korte knoptekst en zekerheid; Exact komt nooit als voorstel (wv5078)', async function () {
   const bew = 'stuur je mij de definitieve versie met jouw handtekening', x = function (o) { return Object.assign({ soort: 'antwoord', zin: 'Antwoord Piet over de overeenkomst', knop: 'Antwoord Piet over 2026', bijlage: '', zeker: 80, bewijs: bew }, o); };
-  const b = bak({ lijst: [x({ soort: 'exact', zin: 'Stuur de factuur van Piet naar Exact' }), Object.assign({}, goed, { knop: 'Teken en antwoord Piet', zeker: 88 }), x({}), x({ soort: 'taak', zin: 'Bel Piet over de overeenkomst' })],
+  const b = bak({ lijst: [x({ soort: 'exact', zin: 'Stuur de factuur van Piet naar Exact', zeker: 40 }), Object.assign({}, goed, { knop: 'Teken en antwoord Piet', zeker: 88 }), x({}), x({ soort: 'taak', zin: 'Bel Piet over de overeenkomst' })],
     gewoonte: { tik: async function () {}, stand: function () { return {}; }, zin: function (y) { b.st.gew = y; return 'Eerder bij deze afzender (3 mails): 3 keer beantwoord.'; } } });
   await b.m.tik(); const t = b.m.toon('prive', D1, B1), l = t.lijst; assert.strictEqual(l.length, 2); assert.deepStrictEqual(l.map(function (y) { return [y.soort, y.knop, y.zeker]; }), [['teken', 'Teken en antwoord Piet', 88], ['antwoord', 'Antwoord Piet over 2026', 80]]);
   assert.match(b.st.vraag, /^Eerder bij deze afzender \(3 mails\)/); assert.match(t.gewoonte, /3 keer beantwoord/); assert.match(b.st.gew.van, /Piet Proef/);
@@ -137,7 +148,7 @@ test('een voorstel van voor wv5078 blijft staan; "geen" van de oude prompt wordt
   oud('geen', 'david_laatste'); assert.strictEqual(b.m.toon('prive', D1, B1), null);
 });
 test('leeg krijgt één herkansing (wv5051): daarna een voorstel, of voorgoed stil', async function () {
-  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt, versie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3)').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
+  const b = bak(), zet = function (id, p) { b.db.prepare('INSERT OR REPLACE INTO doevoorstel (postvak, draad, gmail_id, id, status, door, reden, pogingen, gemaakt, bijgewerkt, versie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' + V.VERSIE + ')').run('prive', D1, B1, id, 'geen', 'auto', 'leeg', p, '2026-12-22T09:00:00Z', '2026-12-22T09:00:00Z'); };
   await b.m.tik(); assert.strictEqual(b.st.roep, 1);
   zet('oud', 1); await b.m.tik(); assert.strictEqual(b.st.roep, 2); assert.strictEqual(b.m._rij('prive', D1, B1).status, 'klaar');
   zet('oud', 1); assert.ok(b.m.toon('prive', D1, B1).bezig);

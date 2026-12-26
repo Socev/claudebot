@@ -1652,14 +1652,14 @@ function maak(o) {
     d = isObj(d) ? d : {};
     const p = postvak('gmail:david');
     if (!p || !zakenAan(p)) return [];
-    const kol = 'SELECT z.thread_id, z.laag, z.laag_reden, z.afgehandeld, z.inbox, z.laatste, z.beantwoord, z.laatste_besluit, b.id bid, b.gmail_id, b.afzender, b.van_naam, b.onderwerp, b.afmeld, b.marker, b.marker_soorten, b.reden breden, b.jev, b.stroom, b.namen_weg FROM zaak z LEFT JOIN besluit b ON b.id = z.laatste_besluit WHERE z.postvak = ? AND ';
+    const kol = 'SELECT z.thread_id, z.laag, z.laag_reden, z.afgehandeld, z.inbox, z.laatste, z.beantwoord, z.laatste_besluit, b.id bid, b.gmail_id, b.afzender, b.van_naam, b.onderwerp, b.afmeld, b.bijlagen, b.marker, b.marker_soorten, b.reden breden, b.jev, b.stroom, b.namen_weg FROM zaak z LEFT JOIN besluit b ON b.id = z.laatste_besluit WHERE z.postvak = ? AND ';
     const rijen = d.draad != null
       ? (ID_RE.test(String(d.draad)) ? db.prepare(kol + 'z.thread_id = ?').all(p.id, String(d.draad)) : [])
       : db.prepare(kol + "z.laag = 'jij' AND z.afgehandeld IS NULL AND z.laatste >= ? ORDER BY z.laatste DESC LIMIT 200").all(p.id, String(d.sinds || iso()));
     return rijen.map(function (r) {
       return { draad: r.thread_id, laag: r.laag, reden: r.laag_reden, afgehandeld: r.afgehandeld || null, inbox: r.inbox, laatste: r.laatste, beantwoord: r.beantwoord || null,
         besluit: r.bid || null, gmail_id: r.gmail_id || null, afzender: r.namen_weg ? null : r.afzender || null, naam: r.namen_weg ? null : r.van_naam || null, onderwerp: r.namen_weg ? null : r.onderwerp,
-        afmeld: !!r.afmeld, slot: r.laag_reden === 'slotje' || !!r.marker || r.marker_soorten === 'zorgmail' || r.breden === 'zorgmail', jev: ruwVan(r), stroom: r.stroom || null };
+        afmeld: !!r.afmeld, slot: r.laag_reden === 'slotje' || !!r.marker || r.marker_soorten === 'zorgmail' || r.breden === 'zorgmail', jev: ruwVan(r), stroom: r.stroom || null, bijlage: heeftDraadBijlage(r), ics: /"(?:text\/calendar|application\/ics)"/.test(String(r.bijlagen || '')) };
     });
   }
   /*

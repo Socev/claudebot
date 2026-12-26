@@ -51,7 +51,7 @@ const gewoonteIo = {
 };
 function prive(z) {
   const j = z.jev || {};
-  return { postvak: 'prive', draad: z.draad, gmail_id: z.gmail_id, laatste: z.laatste, laag: z.laag, reden: z.reden, stroom: z.stroom, afgehandeld: z.afgehandeld, beantwoord: z.beantwoord, inbox: z.inbox, afmeld: z.afmeld,
+  return { postvak: 'prive', draad: z.draad, gmail_id: z.gmail_id, laatste: z.laatste, laag: z.laag, reden: z.reden, stroom: z.stroom, afgehandeld: z.afgehandeld, beantwoord: z.beantwoord, inbox: z.inbox, afmeld: z.afmeld, bijlage: z.bijlage === true, ics: z.ics === true,
     actie: typeof j.actie_anders === 'number' ? j.actie_anders : typeof j.actie === 'number' ? j.actie : null, injectie: Math.max(Number(j.injectie) || 0, Number(j.aan_ai) || 0),
     vanzelf: z.laag !== 'socev' ? null : z.reden === 'facturen' ? 'Facturen' : z.reden === 'second_brain' ? 'Brain' : null };
 }
