@@ -161,7 +161,7 @@ function plan(zin, k, w) {
   const z = String(zin), nuMs = w.nu || Date.now(), n = w.n || 1, dm = w.postvak === 'doktersmaten', norm = function (t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
   const zelf = k.zelf.slice(); for (const [naam, re] of VERBODEN) if (!zelf.includes(naam) && re.test(z)) zelf.push(naam);
   if (zelf.includes('voortaan')) return { doen: k.doen, zin: k.zin, samen: k.samen, zelf: zelf, acts: [], vraag: null };   // een vaste afspraak is meer dan één keer: niets doen (stap 8)
-  const woorden = new Set(norm(z).split(/[^a-z0-9]+/)), eigen = !!k.taak && norm(k.taak).split(/[^a-z0-9]+/).every(function (x) { return x.length < 3 || woorden.has(x); });   // de taak in zijn eigen woorden, anders het onderwerp van de mail
+  const woorden = new Set(norm(z).split(/[^a-z0-9]+/)), eigen = !!k.taak && norm(k.taak).split(/[^a-z0-9]+/).every(function (x) { return woorden.has(x) || (x.length < 3 && !/\d/.test(x)); });   // de taak in zijn eigen woorden, anders het onderwerp van de mail
   const kaal = eigen ? norm(z).replace(norm(k.taak), ' ') : z, twijfel = n > 1 && k.deel || NIET.test(kaal) || ALS.test(kaal) || k.deel, isVraag = vraagzin(z), acts = [], ronde = k.direct.filter(function (x) { return x === 'exact' || x === 'label'; });
   let onzeker = false, moment = null;
   const letterlijk = k.wanneer && norm(z).includes(norm(k.wanneer)), tijd = letterlijk ? wanneer(k.wanneer, nuMs) : null;
@@ -183,11 +183,13 @@ function plan(zin, k, w) {
   }
   const u = { doen: k.doen, zin: k.zin, samen: n > 1 && k.samen, zelf: zelf, acts: [], vraag: null };
   if (!acts.length) return u;
-  if (moment && !onzeker && acts.length === 1) {   // alleen het moment is onduidelijk
-    const zet = function (d) { return acts.map(function (a) { return a.k === moment ? Object.assign({}, a, { wanneer: dagErbij(nuMs, d) }) : a; }); };
-    u.vraag = { zeg: moment === 'taak' ? 'Voor wanneer is de taak?' : 'Wanneer zal ik je herinneren?', keuzes: [{ tekst: 'Morgen', acts: zet(1) }, { tekst: 'Over een week', acts: zet(7) }, { tekst: 'Laat maar', acts: [] }] }; return u;
+  if (moment && !onzeker) {   // de rest is duidelijk en gebeurt; alleen voor die ene handeling vraagt Socev het moment (Codex MOET)
+    const een = acts.filter(function (a) { return a.k === moment; }), op = function (d) { return een.map(function (a) { return Object.assign({}, a, { wanneer: dagErbij(nuMs, d) }); }); };
+    u.acts = acts.filter(function (a) { return a.k !== moment; });
+    u.vraag = { zeg: moment === 'taak' ? 'Voor wanneer is de taak?' : 'Wanneer zal ik je herinneren?', keuzes: [{ tekst: 'Morgen', acts: op(1) }, { tekst: 'Over een week', acts: op(7) }, { tekst: 'Laat maar', acts: [] }] }; return u;
   }
-  if (onzeker || moment) {
+  if (onzeker) {
+    for (const a of acts) if (a.k === 'herinner' && !a.wanneer) a.wanneer = dagErbij(nuMs, 7);   // de dag staat dan in de vraag
     const wat = acts.map(actZin).join(' en '), fac = n > 1 && acts.length === 1 && acts[0].k === 'facturen' && w.facturen > 0 && w.facturen < n;
     u.vraag = fac ? { zeg: 'Welke gaan naar Facturen?', keuzes: [{ tekst: w.facturen === 1 ? 'Alleen de factuur' : 'Alleen de ' + w.facturen + ' facturen', acts: acts, deel: 'facturen' }, { tekst: 'Alle ' + n, acts: acts }, { tekst: 'Geen', acts: [] }] }
       : { zeg: (n > 1 ? 'Bij alle ' + n + ': ' : 'Bedoel je: ') + wat + '?', keuzes: [{ tekst: 'Ja', acts: acts }, { tekst: 'Nee', acts: [] }] };

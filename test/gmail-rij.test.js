@@ -22,6 +22,8 @@ test('plan: twijfel, ontkenning, voorwaarde, vraag of een handeling zonder zijn 
     ['zet dit erbij', { direct: ['taak'], taak: 'iets heel anders' }], ['leg vast', { direct: ['terugdraaien'] }]]) {
     const p = plan(z, o); assert.strictEqual(p.acts.length, 0, z); assert.ok(p.vraag && p.vraag.keuzes.length === 2 && p.vraag.keuzes[1].acts.length === 0, z);
   }
+  const g = plan('taak 10 euro terugvragen', { direct: ['taak'], taak: '99 euro terugvragen' }); assert.strictEqual(g.acts[0].titel, '');   // een bedrag dat hij niet typte komt er niet in
+  const b = plan('naar brain en herinner me na kerst', { direct: ['brain', 'herinner'], wanneer: 'na kerst' }); assert.deepStrictEqual([ks(b), b.vraag.keuzes[0].tekst, b.vraag.keuzes[0].acts.map(function (a) { return a.k; })], [['brain'], 'Morgen', ['herinner']]);
   assert.ok(plan('kun je deze naar brain doen?', { direct: ['brain'] }).acts.length);
   const w = plan('herinner me na kerst', { direct: ['herinner'], wanneer: 'na kerst' }); assert.strictEqual(w.acts.length, 0); assert.strictEqual(w.vraag.keuzes.length, 3);
   assert.strictEqual(plan('herinner me vrijdag', { direct: ['herinner'], wanneer: '12 januari' }).acts.length, 0);   // het model noemt een dag die hij niet typte
@@ -110,8 +112,9 @@ test('Naar Facturen neemt alleen de facturen; het vak vraagt welke', async funct
   const w = wereld(); for (const n of [1, 3]) w.naarStand[id(n)] = { factuur: true }; w.model = function () { return { direct: ['facturen'], deel: true }; };
   assert.deepStrictEqual((await w.roep('selectie', { doe: 'kijk', stukken: st(1, 4) })).facturen.draden, [id(1), id(3)]);
   const a = await w.roep('selectie', { doe: 'zet', knop: 'vraag', vraag: 'de facturen naar facturen', stukken: st(1, 4), sleutel: sl() }); assert.strictEqual(w.naar.length, 0); assert.strictEqual(a.vak.keuzes[0].tekst, 'Alleen de 2 facturen');
-  await w.roep('selectie', { doe: 'keuze', nr: a.vak.nr, keuze: 0 }); await w.rij.pomp(); assert.deepStrictEqual(w.naar.map(function (x) { return x.draad; }), [id(1), id(3)]);
-  assert.ok((await w.roep('selectie', { doe: 'keuze', nr: a.vak.nr, keuze: 1 })).al); await w.rij.pomp(); assert.strictEqual(w.naar.length, 2);
+  await w.roep('selectie', { doe: 'keuze', nr: a.vak.nr, keuze: 0, stukken: st(2, 4) }); await w.rij.pomp(); assert.strictEqual(w.naar.length, 0, 'andere mails aangevinkt: niets');
+  await w.roep('selectie', { doe: 'keuze', nr: a.vak.nr, keuze: 0, stukken: st(1, 4) }); await w.rij.pomp(); assert.deepStrictEqual(w.naar.map(function (x) { return x.draad; }), [id(1), id(3)]);
+  assert.ok((await w.roep('selectie', { doe: 'keuze', nr: a.vak.nr, keuze: 1, stukken: st(1, 4) })).al); await w.rij.pomp(); assert.strictEqual(w.naar.length, 2);
 });
 test('een vraag over alle mails samen is één opdracht met alle gesprekken; waarschuwt MailMan bij één ervan, dan staat dat erin', async function () {
   const w = wereld(); w.model = function () { return { doen: ['uitzoeken'], samen: true, zin: 'vergelijken' }; };

@@ -41,7 +41,7 @@ function maak(io) {
     let kop = {}; try { kop = await io.kop(pv, draad) || {}; } catch (e) { io.fout('gmail-doe', e); }
     const wie = VAK.titelSchoon(kop.wie), over = VAK.titelSchoon(kop.onderwerp), her = a.k === 'herinner';
     const titel = kort(a.titel ? groot(a.titel) : her ? 'Nog kijken naar de mail' + (wie ? ' van ' + wie : '') + (over ? ': ' + over : '') : over ? (wie ? wie + ': ' : '') + over : 'Mail' + (wie ? ' van ' + wie : '') + ' afhandelen', 200);
-    const w = a.wanneer || null, sleutel = crypto.createHash('sha256').update([pv, draad, a.k, titel, w ? w.dag + (w.tijd || '') : ''].join('\n')).digest('hex').slice(0, 32), d = db();
+    const w = a.wanneer || null, sleutel = crypto.createHash('sha256').update([pv, draad, a.k, a.titel || '', w ? w.dag + (w.tijd || '') : ''].join('\n')).digest('hex').slice(0, 32), d = db();   // alleen uit Davids eigen woorden, nooit uit de kop van de mail: die kan intussen anders zijn (Codex MOET)
     const naam = her ? 'De herinnering' : 'De taak', dag = w ? ' voor ' + VAK.datumZin(w) : '';
     const oud = d.prepare('SELECT * FROM vak_daad WHERE sleutel = ?').get(sleutel);
     if (oud && oud.status === 'bezig' && nu() - Date.parse(oud.tijd) < BEZIG_MS && Date.parse(oud.tijd) >= start) return { ok: true, al: true, zeg: naam + ' wordt net gemaakt' };
@@ -139,6 +139,7 @@ function maak(io) {
     const nr = Number(db().prepare('INSERT INTO vak_vraag (postvak, thread_id, zin, zeg, keuzes, stukken, tijd) VALUES (?, ?, ?, ?, ?, ?, ?)').run(pv, waar, zin || null, v.zeg, JSON.stringify(v.keuzes.slice(0, 3)), stukken ? JSON.stringify(stukken) : null, iso()).lastInsertRowid);
     return { nr: nr, zeg: v.zeg, keuzes: v.keuzes.slice(0, 3).map(function (k) { return { tekst: k.tekst, nee: !k.acts.length }; }) };
   }
+  function vraagStukken(pv, waar, nr) { const r = db().prepare('SELECT stukken FROM vak_vraag WHERE nr = ? AND postvak = ? AND thread_id = ?').get(Number(nr) || 0, pv, waar); return r ? JSON.parse(r.stukken || '[]') : null; }   // bij welke mails hoort deze vraag
   // Zijn druk op een van de knoppen → { keuze: { tekst, acts, deel }, zin, stukken } of { fout }
   function vraagKies(pv, waar, nr, i) {
     const d = db(), r = d.prepare('SELECT * FROM vak_vraag WHERE nr = ? AND postvak = ? AND thread_id = ?').get(Number(nr) || 0, pv, waar);
@@ -148,6 +149,6 @@ function maak(io) {
     return { keuze: k, zin: r.zin, stukken: JSON.parse(r.stukken || 'null') };
   }
   function opruim() { const t = iso(nu() - 60 * DAG); db().prepare('DELETE FROM vak_vraag WHERE tijd < ?').run(t); db().prepare('DELETE FROM vak_daad WHERE tijd < ?').run(t); }
-  return { voer, alles, naar, taakTerug, vraagZet, vraagKies, opruim, aan: function () { return io.aan() === true; }, _db: db };
+  return { voer, alles, naar, taakTerug, vraagZet, vraagStukken, vraagKies, opruim, aan: function () { return io.aan() === true; }, _db: db };
 }
 module.exports = { maak, VRAAG_MS };

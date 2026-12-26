@@ -354,6 +354,8 @@ function maak(o) {
       if (wat === 'gezien') return klaar(io.wachtrij.gezien(pv, d.klus));
       if (!/^[0-9a-f]{16,64}$/.test(String(d.sleutel || '')) && wat !== 'keuze') return weiger(400, 'onbekende druk', 'gmail-ext selectie sleutel');
       if (wat === 'keuze') {
+        const zelfde = io.daad ? io.daad.vraagStukken(pv, 'selectie', d.nr) : null, ids = function (l) { return (Array.isArray(l) ? l : []).map(function (x) { return String(x && x.draad || ''); }).sort().join(); };
+        if (zelfde && ids(zelfde) !== ids(d.stukken)) return klaar({ status: 409, j: { ok: false, fout: 'je vinkte intussen andere mails aan; typ het nog eens' } });   // Codex MOET: de vraag hoort bij precies deze mails
         const k = io.daad ? io.daad.vraagKies(pv, 'selectie', d.nr, d.keuze) : { fout: 'dit kan hier niet' };
         if (k.fout) return klaar({ status: k.al ? 200 : 409, j: { ok: !!k.al, al: !!k.al, fout: k.fout } });
         if (!k.keuze.acts.length) return klaar({ status: 200, j: { ok: true, vak: { zeg: 'Goed, er gebeurt niets', knop: null, goed: true } } });
