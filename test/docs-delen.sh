@@ -94,7 +94,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
   const r1 = D.render('# A\n\n- een\n  vervolg\n- twee\n  - sub\n\n| a | b |\n|---|---|\n| [[x\\|y]] | z<br>q |\n\n%% open tot het eind', 'a.md');
   toets('1 lijst teruggevouwen, sublijst, tabel met \\| in wikilink en <br>, open %% weg', /<li>\s*een vervolg\s*<\/li>/.test(r1.body) && /<ul><li>\s*sub/.test(r1.body) && /<td>y<\/td><td>z<br>q<\/td>/.test(r1.body) && r1.body.indexOf('open tot') < 0, r1.body);
   toets('1 pagina: CSP-vriendelijk (geen script, geen externe bronnen), noindex, licht', !/<script|src=|@import|url\(/i.test(r1.html) && /noindex/.test(r1.html) && /color-scheme:light/.test(r1.html), r1.html.slice(0, 300));
-  // wv1889: render draait bij Delen in het serverproces; elke vreemde regel van 2 MB moet lineair blijven (was kwadratisch/kubisch)
+  // wv1889: render draait bij Delen in het serverproces; elke vreemde regel van 2 MB moet lineair blijven (was kwadratisch/kubisch); op een drukke pod geldt TOETS_TIJDFACTOR (wv5214: vals rood bij load 20)
   const M2 = 2 * 1024 * 1024, herhaal = (p) => p.repeat(Math.ceil(M2 / p.length));
   const traag = [];
   for (const [naam, s] of [['[[', herhaal('[[')], ['[', herhaal('[')], ['**', herhaal('**')], ['![', herhaal('![')], ['![[', herhaal('![[')], ['[a](', herhaal('[a](')],
@@ -102,7 +102,7 @@ toets('BSN-masker (echte appBsnMasker): streepjesvorm gezien, telefoonnummer met
     ['tabelscheiding', 'a|b\n|-' + ' '.repeat(M2) + 'x'], ['tabelscheiding 2', 'a|b\n-' + ' '.repeat(M2) + '|x']]) {
     const t0 = Date.now();
     try { D.render(s, 'x.md'); } catch (e) { traag.push(naam + ': ' + e.message); continue; }
-    if (Date.now() - t0 >= 1000) traag.push(naam + ': ' + (Date.now() - t0) + ' ms');
+    if (Date.now() - t0 >=  1000 * Math.max(1, Number(process.env.TOETS_TIJDFACTOR) || 1)) traag.push(naam + ': ' + (Date.now() - t0) + ' ms');
   }
   toets('1 render lineair: 2 MB "[[", "[", "**", beeld, embed, link, kop, tabelscheiding elk < 1 s (wv1889)', traag.length === 0, traag);
   const r2 = D.render('## Kop ## \n\n- [a](https://example.org/a "t") ![b](x.png) ![[e]] [c]() [d](javascript:x)\n\nx|y\n|:-:| - |\n1|2\n\n * * *\n', 'b.md');
