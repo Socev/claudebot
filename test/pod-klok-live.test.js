@@ -82,6 +82,19 @@ test('tikker: wegwerp → rol wegwerp en p_agents null; geen geldig /agents → 
   await p.ctx.START('werkvoorraad-tikker', TICK);
   assert.deepStrictEqual([p.st.rpc[0][1].p_health, p.st.rpc[0][1].p_agents], [null, null]);
 });
+test('wv5179 tikker: max-agents = alle plekken bezet, geen fout: rij via startfout terug op open, nooit een box-rij; een andere startfout wel', async function () {
+  const rpc = { mk_werkvoorraad_tik: { start: true, id: 6, label: 'l', prompt: 'p', max_minuten: 30 }, mk_werkvoorraad_startfout: {} };
+  const basis = { 'GET /health': { status: 200, j: {} }, 'GET /agents': { status: 200, j: {} } };
+  const vol = { ok: false, error: 'max-agents', uitleg: 'Er lopen al 5 achtergrondagents (maximum 5); wacht tot er één klaar is.' };
+  const o = opstelling({ ...basis, 'POST /agent': { status: 429, j: vol } }, rpc);
+  for (let i = 0; i < 4; i++) await o.ctx.START('werkvoorraad-tikker', TICK);
+  assert.strictEqual(o.st.box.length, 0);
+  o.st.uitkomst.forEach(function (u) { assert.strictEqual(u[1].ok, true); assert.match(u[1].wat, /alle plekken bezet/); });
+  assert.deepStrictEqual(o.st.rpc[1], ['mk_werkvoorraad_startfout', { p_id: 6, p_fout: JSON.stringify(vol).slice(0, 200) }]);
+  const p = opstelling({ ...basis, 'POST /agent': { status: 500, j: { ok: false, error: 'spawn', uitleg: 'max-agents' } } }, rpc);
+  for (let i = 0; i < 3; i++) await p.ctx.START('werkvoorraad-tikker', TICK);
+  assert.strictEqual(p.st.uitkomst[0][1].ok, false); assert.strictEqual(p.st.box.length, 1);
+});
 test('fouten: tikker pas na 3 op rij één box-rij, niet nog eens; na een goede run opnieuw tellen (ook na herstart)', async function () {
   const routes = { 'GET /health': { status: 200, j: {} }, 'GET /agents': { status: 200, j: {} } };
   const rpc = { mk_werkvoorraad_tik: { gooi: 'rpc mk_werkvoorraad_tik http 503' } };

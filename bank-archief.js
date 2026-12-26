@@ -1409,8 +1409,12 @@ function vasteLastenRekening(a, rek) {
     return rek;
   }
   const l = Array.from(reks.values()).filter(function (r) { return r.bron !== 'bunq' && !isAfgescheiden(r.eigenaar); });
-  if (l.length !== 1) throw new Error('rekening: noem de rekening (bijvoorbeeld rekening="Vaste lasten")');
-  return l[0].rek;
+  if (l.length === 1) return l[0].rek;
+  // wv5179: sinds 4-11-2026 is er een tweede niet-bunq-rekening (eigenaar David); dan de enige met eigenaar samen, zoals vasteRekening in
+  // financien-app.js (wv2620). Zonder deze regel mislukte de maandtabel vanaf de decemberronde. Nul of meer dan één: nog steeds weigeren.
+  const samen = l.filter(function (r) { return /^samen$/i.test(String(r.eigenaar || '')); });
+  if (samen.length !== 1) throw new Error('rekening: noem de rekening (bijvoorbeeld rekening="Vaste lasten")');
+  return samen[0].rek;
 }
 // Posten van één rekening, gesplitst: lasten (kandidaat voor een reeks), naar een externe rekening (steun) en interne bijschrijvingen.
 function vastePosten(a, rek) {

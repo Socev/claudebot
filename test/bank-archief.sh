@@ -380,9 +380,10 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
         [A.machtigingVan('Naam: X Machtiging: 0000 4356 2 Omschrijving: y'), A.naamNorm('PayPal (Europe) S.a r.l.'), A.naamNorm('PayPal Europe S.a.r.l. e')]);
       const BV = path.join(W, 'bank-vl'), v = A.open(BV);
       const IV = { vl: 'NL00ABNA0555555555', pr: 'NL11BUNQ0000000071', el: 'NL08BUNQ0000000073' };
-      A.rekeningenSync(v, { vl: { uid: 'u7', bank: 'ABN AMRO', naam: 'Vaste lasten', iban: IV.vl, sessie: 's7' },
+      const VLREK = { vl: { uid: 'u7', bank: 'ABN AMRO', naam: 'Vaste lasten', iban: IV.vl, sessie: 's7' },
         pr: { bron: 'bunq', uid: 'bunq-71', bunq_id: 71, naam: 'Privé', soort: 'lopend', iban: IV.pr, status: 'ACTIVE' },
-        el: { bron: 'bunq', uid: 'bunq-73', bunq_id: 73, naam: 'Elizabeth', soort: 'lopend', iban: IV.el, status: 'ACTIVE' } });
+        el: { bron: 'bunq', uid: 'bunq-73', bunq_id: 73, naam: 'Elizabeth', soort: 'lopend', iban: IV.el, status: 'ACTIVE' } };
+      A.rekeningenSync(v, VLREK);
       const mnd = []; for (let y = 2025, m = 1; y < 2026 || m <= 6; m++) { if (m > 12) { m = 1; y++; } mnd.push(y + '-' + String(m).padStart(2, '0')); if (y === 2026 && m === 6) break; }
       const dg = (ym, d) => ym + '-' + String(d).padStart(2, '0');
       const inc = (mach, naam) => 'SEPA Incasso algemeen doorlopend Incassant: NL00ZZZ999999990000 Naam: ' + naam + ' Machtiging: ' + mach + ' Omschrijving: termijn';
@@ -524,6 +525,15 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
       toets('rand: huurstap +25% in wonen is een prijsstap, niet wisselend', rr.length === 1 && rr[0].wijze === 'vast' && rr[0].bedrag === 1250 && rr[0].bedrag_vorig === 1000, rr);
       const vlB = A.vasteLasten(v, { maand: '2026-06', rek: 'pr' });
       toets('vl: andere rekening dan de vaste-lastenrekening: standaard_rekening false (bank.py schrijft dan niet)', vlB.standaard_rekening === false && vlr.standaard_rekening === true, [vlB.standaard_rekening, vlr.standaard_rekening]);
+      // wv5179: een tweede niet-bunq-rekening (eigenaar David, zoals sinds 4-11-2026) → zonder rekening= blijft het de gezamenlijke
+      A.rekeningenSync(v, Object.assign({}, VLREK, { eb2: { uid: 'u99', bank: 'Rabobank', naam: 'Eigen betaal', iban: 'NL66RABO0000000006', sessie: 's9' } }));
+      A.corrigeer(v, { rek: 'eb2', eigenaar: 'David' });
+      const vl2 = A.vasteLasten(v, { maand: '2026-06' }), vlE = A.vasteLasten(v, { maand: '2026-06', rek: 'eb2' });
+      toets('wv5179: twee niet-bunq-rekeningen → zelfde vaste-lastenrekening en zelfde totaal, de andere is geen standaard', vl2.standaard_rekening === true && vl2.rekening === vlr.rekening &&
+        vl2.totaal_per_maand === vlr.totaal_per_maand && vlE.standaard_rekening === false, [vl2.rekening, vl2.totaal_per_maand, vlE.standaard_rekening]);
+      A.corrigeer(v, { rek: 'eb2', eigenaar: 'samen' });
+      let foD = null; try { A.vasteLasten(v, { maand: '2026-06' }); } catch (e) { foD = e.message; }
+      toets('wv5179: twee gezamenlijke niet-bunq-rekeningen → niet gokken', /noem de rekening/.test(foD || ''), foD);
       v.db.close();
     }
 

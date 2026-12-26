@@ -336,7 +336,9 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
     fs.rmSync(path.join(BD, 'kaarten.json')); for (const k of Object.keys(VJ)) delete VJ[k];
     E.sessies['sess-0002'].tot = new Date(Date.now() + 9.5 * 86400000).toISOString();
     g.__rpcFout = true;
+    const rpc0 = RPC.length;
     u = await h.bankRonde();
+    toets('wv5179: stempel twee keer geprobeerd en de logregel zegt waarom', RPC.slice(rpc0).filter((x) => x === 'mk_hartslag_stempel').length === 2 && logs.some((x) => /"opdracht":"ronde"/.test(x) && /stempel niet weggeschreven/.test(x)), logs.slice(-3));
     toets('pod: Supabase weg → geen hartslag, kaartfout gemeld, niets in het geheugen', u.geslaagd && u.hartslag === false && u.kaarten.fouten.length >= 1 && !fs.readFileSync(path.join(BD, 'kaarten.json'), 'utf8').includes('bank-verleng'), u);
     g.__rpcFout = false; nulTellers();
     u = await h.bankRonde();
@@ -404,6 +406,11 @@ ebApi.listen(0, '127.0.0.1', () => bunqApi.listen(0, '127.0.0.1', async function
     E.afkap = false;
     toets('pod: A10 afgekapte ABN-opvraag → box-rij "venster schuift niet op", geen hartslag', !u.geslaagd && u.hartslag === false &&
       /## \[direct\] [^\n]*Enable Banking: transactie-opvraag afgekapt, venster schuift niet op/.test(fs.readFileSync(BOX, 'utf8')), u.fouten);
+    // wv5179: één mislukte saldo-opvraag → de logregel noemt bank, opvraag en HTTP-code, zonder rekening, naam of bedrag
+    nulTellers(); zetStand((s) => { Object.keys(s.opgehaald).forEach((x) => { delete s.opgehaald[x].saldo; }); }); E.forceer.balances = 502; const l0 = logs.length;
+    u = await h.bankRonde(); delete E.forceer.balances;
+    const rr = logs.slice(l0).find((x) => /"opdracht":"ronde"/.test(x)) || '';
+    toets('wv5179: logregel zegt welke opvraag misging', u.hartslag === false && /"waarom":"enablebanking:storing\(ABN AMRO saldo HTTP 502\)/.test(rr) && !/NL\d\d|Gezamenlijk|1234/.test(rr), [rr, u.fouten]);
     kluisFout = true; vm.runInContext('bankSleutelCache = null', ctx);
     u = await h.bankRonde();
     toets('pod: kluis onbereikbaar → ronde niet ok, geen hartslag, geen kaartwerk', !u.ok && !u.geslaagd && u.hartslag === false && !u.kaarten, u);

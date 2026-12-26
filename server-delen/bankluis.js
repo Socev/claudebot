@@ -562,6 +562,22 @@ async function bankKaarten(toest) {
   try { bankKaartenSchrijf(k); } catch (e) { logError('bank-kaart', e); uit.fouten.push('kaarten.json niet schrijfbaar'); }
   return { kaarten: uit, hoofd: hoofd };
 }
+// wv5179: waarom gaf de ronde geen stempel? bron:reden(waar)xN per fout voor de logregel; geen tekst van de bank, geen bedrag, IBAN of naam.
+function bankFoutenKort(l) {
+  const s = function (x, n) { return String(x == null ? '' : x).replace(/[^A-Za-z0-9 .-]/g, '').replace(/\d{4,}/g, '#').slice(0, n); };
+  return (Array.isArray(l) ? l : []).slice(0, 6).map(function (f) {
+    const w = (Array.isArray(f && f.waar) ? f.waar : []).slice(0, 6).map(function (x) { return s(x, 60); }).join(',');
+    return s(f && f.bron, 20) + ':' + s(f && f.reden, 20) + (w ? '(' + w + ')' : '') + (f && f.aantal > 1 ? 'x' + f.aantal : '');
+  }).join(';').slice(0, 400) || undefined;
+}
+const BANK_STEMPEL_PAUZE_MS = 5000;   // wv5179: 25-12 07:02 faalde alleen de stempel (fetch), vijf seconden later deed de databank het weer
+async function bankStempel(p) {
+  try { await appSbRpc('mk_hartslag_stempel', p); return true; }
+  catch (e) { logError('bank-ronde-hartslag', e); }
+  await new Promise(function (r) { setTimeout(r, BANK_STEMPEL_PAUZE_MS); });
+  try { await appSbRpc('mk_hartslag_stempel', p); return true; }
+  catch (e) { logError('bank-ronde-hartslag-2', e); return false; }
+}
 async function bankRonde() {
   const r = await bankKind(['ronde'], null, 900000);
   const j = r.j || {};
@@ -571,8 +587,7 @@ async function bankRonde() {
     fout: j.ok === true ? undefined : String(j.fout || 'ronde faalde').slice(0, 200) };
   if (uit.ok && j.stempel === true) {
     const n = ((j.rekeningen || {}).enablebanking || 0) + ((j.rekeningen || {}).bunq || 0);
-    try { await appSbRpc('mk_hartslag_stempel', { p_component: 'bank-ronde', p_gemeten_rijen: n, p_bevindingen: (j.fouten || []).length }); uit.hartslag = true; }
-    catch (e) { logError('bank-ronde-hartslag', e); uit.hartslag = false; }
+    uit.hartslag = await bankStempel({ p_component: 'bank-ronde', p_gemeten_rijen: n, p_bevindingen: (j.fouten || []).length });
   } else uit.hartslag = false;
   if (uit.ok && Array.isArray(j.toestemming)) uit.kaarten = (await bankKaarten(j.toestemming)).kaarten;
   // wv765: PayPal-ontvangstbewijzen van de laatste dagen inlezen en koppelen (eigen hartslag; een fout raakt de bank-ronde niet)
@@ -640,7 +655,7 @@ async function bankRonde() {
     bankBoxRij(Object.assign({}, m, { kaart: kaart }));
   });
   schrijfLog(S.nu() + ' bank ' + velden({ opdracht: 'ronde', ok: uit.ok, geslaagd: uit.geslaagd, code: r.code, hartslag: uit.hartslag,
-    fouten: (j.fouten || []).length || undefined, kaarten: uit.kaarten ? uit.kaarten.gezet.length + uit.kaarten.gesloten.length || undefined : undefined }));
+    fouten: (j.fouten || []).length || undefined, waarom: bankFoutenKort(j.fouten) || (uit.ok ? (j.stempel === true && !uit.hartslag ? 'stempel niet weggeschreven' : undefined) : 'ronde faalde'), kaarten: uit.kaarten ? uit.kaarten.gezet.length + uit.kaarten.gesloten.length || undefined : undefined }));
   return uit;
 }
 // Asynchroon (Fable wv685 #5): n8n start de ronde (POST /bank-ronde, antwoord 202 meteen) en haalt na een paar minuten de

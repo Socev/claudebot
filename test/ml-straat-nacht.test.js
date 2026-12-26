@@ -15,7 +15,9 @@ test('start: los proces, meteen klaar; niet te starten = fout', async () => {
 test('uitslag: van vannacht en gelukt = ok; niets, kapot, van gisteren, blijven steken of mislukt = fout met reden', async () => {
   const m = M.maak({ script, map }); assert.match((await m.uitslag(ctx)).reden, /geen uitslag/); zet('{'); assert.match((await m.uitslag(ctx)).reden, /geen uitslag/);
   const u = { start: '2026-12-26T01:05:03', wat: 'nacht', ok: true, bezig: false, gedaan: ['ronde cafe'], minuten: 31 };
-  zet({ ...u, start: '2026-12-25T01:05:03' }); assert.equal((await m.uitslag(ctx)).ok, false); zet({ ...u, wat: 'ronde' }); assert.equal((await m.uitslag(ctx)).ok, false);
+  zet({ ...u, start: '2026-12-25T01:05:03' }); assert.equal((await m.uitslag(ctx)).ok, false); zet({ ...u, wat: 'stand' }); assert.match((await m.uitslag(ctx)).reden, /geen uitslag/);
+  zet({ ...u, start: '2026-12-26T03:00:18', wat: 'ronde' }); const h = await m.uitslag(ctx); assert.equal(h.ok, true); assert.equal(h.detail.met_de_hand, true);   // wv5179
+  zet({ ...u, start: '2026-12-25T03:00:18', wat: 'ronde' }); assert.match((await m.uitslag(ctx)).reden, /geen uitslag/); zet({ ...u, wat: 'ronde', ok: false, fout: 'x1' }); assert.match((await m.uitslag(ctx)).reden, /x1/);
   zet({ ...u, ok: false, bezig: true }); assert.match((await m.uitslag(ctx)).reden, /niet afgemaakt/); zet({ ...u, ok: false, fout: 'toets openingen' }); assert.match((await m.uitslag(ctx)).reden, /toets openingen/);
-  zet(u); assert.deepEqual(await m.uitslag(ctx), { ok: true, detail: { gedaan: ['ronde cafe'], anders: {}, minuten: 31 } });
+  zet(u); assert.deepEqual(await m.uitslag(ctx), { ok: true, detail: { gedaan: ['ronde cafe'], anders: {}, minuten: 31, met_de_hand: undefined } });
 });

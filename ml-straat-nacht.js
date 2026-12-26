@@ -29,10 +29,11 @@ function maak(o) {
     if (!fs.existsSync(script)) return { ok: true, al_gedaan: true, detail: { niet_aanwezig: true } };
     let u = null;
     try { u = JSON.parse(fs.readFileSync(uit, 'utf8')); } catch (e) { /* niets of half: hieronder */ }
-    if (!u || u.wat !== 'nacht' || String(u.start).slice(0, 10) !== ctx.datum) return { ok: false, reden: 'De straat: geen uitslag van vannacht' };
+    // wv5179: een ronde met de hand op dezelfde datum overschrijft de uitslag van 01:05 en doet hetzelfde werk; die telt dus ook
+    if (!u || ['nacht', 'ronde'].indexOf(u.wat) < 0 || String(u.start).slice(0, 10) !== ctx.datum) return { ok: false, reden: 'De straat: geen uitslag van vannacht' };
     if (u.bezig) return { ok: false, reden: 'De straat: begonnen maar niet afgemaakt' };
     if (!u.ok) return { ok: false, reden: 'De straat: ' + String(u.fout || 'mislukt').slice(0, 160) };
-    return { ok: true, detail: { gedaan: u.gedaan || [], anders: u.anders || {}, minuten: u.minuten } };
+    return { ok: true, detail: { gedaan: u.gedaan || [], anders: u.anders || {}, minuten: u.minuten, met_de_hand: u.wat === 'ronde' || undefined } };
   }
   return { start, uitslag };
 }

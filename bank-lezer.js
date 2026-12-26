@@ -1086,10 +1086,13 @@ const opdrachten = {
       const s = standLees(), ctx = bunqCtx(), vandaag = dag(), grens = plusDagen(vandaag, -BEWAAR_DAGEN);
       const tel = { saldo: { bank: 0, vers: 0, grens: 0, fout: 0 }, transacties: { bank: 0, vers: 0, grens: 0, fout: 0, posten: 0 } };
       const fouten = [];
-      const fout = function (bron, reden, tekst) {
-        const f = fouten.find(function (x) { return x.bron === bron && x.reden === reden; });
-        if (f) f.aantal++; else fouten.push({ bron: bron, reden: reden, tekst: String(tekst || '').slice(0, 200), aantal: 1 });
+      // waar (wv5179): welke bank en welke opvraag (en de HTTP-code), voor de logregel van de pod; nooit een rekening, naam of bedrag
+      const fout = function (bron, reden, tekst, waar) {
+        let f = fouten.find(function (x) { return x.bron === bron && x.reden === reden; });
+        if (f) f.aantal++; else fouten.push(f = { bron: bron, reden: reden, tekst: String(tekst || '').slice(0, 200), aantal: 1 });
+        if (waar && (f.waar || []).indexOf(waar) < 0 && (f.waar || []).length < 6) f.waar = (f.waar || []).concat([waar]);
       };
+      const waarBij = function (bank, soort, e) { return schoon(bank || 'bank', 30) + ' ' + soort + (e && Number.isInteger(e.status) ? ' HTTP ' + e.status : ''); };
       const vers = function (iso) { return !!iso && Date.now() - Date.parse(iso) < RONDE_VERS_MS; };
       const vanafVoor = function (o) { const v = o && o.transacties ? plusDagen(dag(o.transacties), -10) : plusDagen(vandaag, -30); return v < grens ? grens : v; };
       const ebDuid = async function (rek, e) {
@@ -1150,7 +1153,7 @@ const opdrachten = {
           } catch (e) {
             const f = await ebDuid(rek, e);
             tel[soort].fout++;
-            fout('enablebanking', f.reden, f.tekst);
+            fout('enablebanking', f.reden, f.tekst, waarBij(rek.bank, soort, e));
             if (f.reden === 'sleutel') ebSleutel = false;
             if (f.reden === 'sleutel' || f.reden === 'toestemming' || f.reden === 'grens') stop = true;
           }
@@ -1171,7 +1174,7 @@ const opdrachten = {
         else if (bh.length && !bh.every(function (h) { return rondeMag(s, h, 'saldo'); })) tel.saldo.grens += bh.length;
         else {
           try { await bunqLijstBij(s, ctx); bh = bunqRekeningen(s); bh.forEach(function (h) { rondeTel(s, h, 'saldo'); }); tel.saldo.bank += bh.length; }
-          catch (e) { const f = bqDuid(e); tel.saldo.fout++; fout('bunq', f.reden, f.tekst); stop = BUNQ_STOP.indexOf(f.reden) >= 0; }
+          catch (e) { const f = bqDuid(e); tel.saldo.fout++; fout('bunq', f.reden, f.tekst, waarBij('bunq', 'rekeninglijst', e)); stop = BUNQ_STOP.indexOf(f.reden) >= 0; }
           standSchrijf(s);
         }
         bh = bunqRekeningen(s);
@@ -1188,7 +1191,7 @@ const opdrachten = {
           }
           catch (e) {
             const f = bqDuid(e);
-            tel.transacties.fout++; fout('bunq', f.reden, f.tekst);
+            tel.transacties.fout++; fout('bunq', f.reden, f.tekst, waarBij('bunq', 'transacties', e));
             if (BUNQ_STOP.indexOf(f.reden) >= 0) { standSchrijf(s); break; }
           }
           standSchrijf(s);
