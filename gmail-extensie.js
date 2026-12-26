@@ -324,7 +324,7 @@ function maak(o) {
     let x = null;
     if (ronde && pv === 'doktersmaten') try { x = ronde.draadRegel(draad); } catch (e) { fout('gmail-ext', e); }
     if (st.some(function (x) { return x.soort === 'antwoord' && x.status === 'concept'; })) c = true;
-    const n = naarStand(draad, pv); let v = { voorstellen: [], tip: null, bezig: false }, ps = null, bh = null;
+    const n = naarStand(draad, pv); let v = { voorstellen: [], tip: null, antwoord: null, bezig: false }, ps = null, bh = null;
     if (pv === 'doktersmaten' && io.boekhouder) try { bh = io.boekhouder.stand(draad); } catch (e) { fout('gmail-boekhouder', e); }
     try { v = voorstelVoor(draad, pv, ber, x, st, c, n, bh); } catch (e) { fout('gmail-ext', e); }
     const vr = st.find(function (y) { return y.soort === 'voorstel' && y.stuk; });
@@ -332,16 +332,17 @@ function maak(o) {
     if (st.some(function (y) { return y.soort === 'voorstel' && y.status === 'concept'; })) c = true;
     const ab = abo(draad, pv, ber, st); let cw = null;
     if (io.conceptWeg) try { const s = io.conceptWeg.stand(pv, draad); cw = s && s.kan && (c || (bh && bh.stand === 'concept')) && !(io.lijst && io.lijst.conceptNog && io.lijst.conceptNog(pv, draad, s.gemaakt) === false) ? Object.assign({ kan: s.kan }, s.onzeker ? { onzeker: s.onzeker } : {}) : s && s.her ? { her: s.her, op: s.weg } : null; } catch (e) { fout('concept-weg', e); }
-    return { ok: true, bekend: true, postvak: pv, volg_ms: st.some(function (y) { return y.soort === 'vraag' && y.fase && y.fase !== 'verder'; }) ? VOLG_MS : st.some(function (y) { return y.fase === 'verder'; }) ? VERDER_MS : null, knoppen: POSTVAK_KNOPPEN[pv], draad, opzeggen: ab === true ? { zin: 'Uitzoeken hoe ik dit opzeg', vraag: ABO_VRAAG } : null, socev: socevRegel(l), concept: c, concept_weg: cw, opdrachten: st, voorstel: v.bezig ? { bezig: true } : v.voorstellen[0] || null, voorstellen: v.voorstellen, tip: v.tip, boekhouder: bh && !bh.leest ? bh : null, post: ps,
+    return { ok: true, bekend: true, postvak: pv, volg_ms: st.some(function (y) { return y.soort === 'vraag' && y.fase && y.fase !== 'verder'; }) ? VOLG_MS : st.some(function (y) { return y.fase === 'verder'; }) ? VERDER_MS : null, knoppen: POSTVAK_KNOPPEN[pv], draad, opzeggen: ab === true ? { zin: 'Uitzoeken hoe ik dit opzeg', vraag: ABO_VRAAG } : null, socev: socevRegel(l), concept: c, concept_weg: cw, opdrachten: st, voorstel: v.bezig ? { bezig: true } : v.voorstellen[0] || null, voorstellen: v.voorstellen, tip: v.tip, antwoord: v.antwoord, boekhouder: bh && !bh.leest ? bh : null, post: ps,
       naar: n, deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig) || ab === null || !!(bh && bh.leest), exact: x };
   }
   /*
    * wv4963/wv5078: de voorstellen bij deze mail → { voorstellen: [hooguit 2], tip: { knop, zin, waarom } | null, bezig }. Niet bij een factuur in Doktersmaten (daar blijft de afwerking voorop),
    * niet als dit voorstel al uitgevoerd wordt of is, en niet als er al een concept staat of een antwoord loopt en het voorstel ook maar een antwoord is. Bij tekenen blijft het staan, met
    * concept_al (dan past er geen tweede concept bij). Staat er in het lint al een vaste knop voor, dan wordt het een tip: die knop krijgt kleur, er komt geen tweede knop.
+   * wv5132: ook een antwoord. Twee knoppen die allebei een concept maken gaven verschillende uitkomsten; nu is er alleen Zoek en maak concept, en die neemt het voorstel mee (doe). antwoord = { zin, hoofd, waarom }.
    */
   function voorstelVoor(draad, pv, ber, exact, st, concept, n, bh) {
-    const uit = { voorstellen: [], tip: null, bezig: false };
+    const uit = { voorstellen: [], tip: null, antwoord: null, bezig: false };
     if (!io.voorstel || (exact && exact.hoofd && !exact.hoofd.twijfel)) return uit;
     const r = io.voorstel.toon(pv, draad, ber); if (!r) return uit;
     if (r.bezig) return Object.assign(uit, { bezig: true });
@@ -353,12 +354,22 @@ function maak(o) {
       if (v.soort === 'facturen') { if (pv === 'prive' && (!n || !n.facturen)) tip('facturen'); return; }
       if (v.soort === 'boekhouder' && pv === 'doktersmaten') { if (bh && bh.stand === 'kan') tip('boekhouder'); return; }
       if (v.soort === 'boekhouder' && !(io.boekhouder && io.boekhouder.adres(true))) return;
-      if (v.soort === 'antwoord' && (concept || st.some(function (y) { return y.soort === 'antwoord' && loopt(y); }))) return;
+      if (v.soort === 'antwoord') { if (!concept && !st.some(function (y) { return y.soort === 'antwoord' && loopt(y); })) uit.antwoord = { zin: v.zin, hoofd: i === 0 && !zwak, waarom: r.gewoonte || null }; return; }
       if ((v.soort === 'taak' || v.soort === 'herinner') && st.some(function (y) { return y.soort === 'todo' && y.status !== 'mislukt'; })) return;
       if (v.soort === 'uitzoeken' && st.some(function (y) { return y.soort === 'zoek_uit' && y.status !== 'mislukt'; })) return;
       uit.voorstellen.push(Object.assign({}, v, { concept_al: concept, zwak: zwak || i > 0, waarom: r.gewoonte || null }));
     });
     return uit;
+  }
+  // Het voorstel "antwoord" bij deze mail, of een kaal antwoord als David alleen iets bijtypte; null = de gewone knop (ook als er al een concept of een antwoord loopt: die weg zegt dat zelf)
+  async function antwoordMet(draad, pv, ber, aanvulling) {
+    try {
+      const st = io.stand(draad, pv) || [];
+      if (conceptIn(draad, pv) || st.some(function (y) { return ['antwoord', 'voorstel'].includes(y.soort) && y.status === 'concept'; }) || st.some(function (y) { return y.soort === 'antwoord' && ['wacht', 'loopt', 'vraag'].includes(y.status); })) return null;
+      const r = io.voorstel ? io.voorstel.toon(pv, draad, ber) : null, l = r && !r.bezig && (r.lijst || []).find(function (y) { return y.soort === 'antwoord'; }), v = l ? io.voorstel.vind(pv, draad, l.id, ber) : null;
+      if (v && (await io.voorstel.vers(pv, draad, v)).ok) return v;   // kwam er intussen een nieuwer bericht, dan geldt de zin niet meer en leest Socev gewoon het hele gesprek
+      return aanvulling ? { id: crypto.createHash('sha256').update(pv + '\n' + draad + '\n' + (ber || '')).digest('hex').slice(0, 16), soort: 'antwoord', zin: 'Zoek en maak concept', stappen: [], bijlage: null, gmail_id: ber } : null;
+    } catch (e) { fout('gmail-ext', e); return null; }
   }
   function beeld(d, draad, id, pv) {   // de getekende bladzijde, alleen van een rij uit dit gesprek
     const r = io.rij ? io.rij(pv, draad, d.nr) : null, b = r && r.stuk ? io.beeld(r.nr) : null;
@@ -391,7 +402,7 @@ function maak(o) {
       } catch (e) { fout('concept-weg', e); return weiger(500, 'fout op de pod; kijk onder de mail of het concept er staat', 'gmail-ext conceptweg fout'); }
       return { status: w.status, j: Object.assign({}, w.j, { draad: draadStand(draad, pv, ber) }), apparaat: id, reden: 'gmail-ext doe conceptweg' + (d.terug === true ? ' terug' : '') + (w.status >= 300 ? ' ' + (w.j.reden || w.status) : '') };
     }
-    const knop = KNOPPEN[String(d.knop || '')];
+    let knop = KNOPPEN[String(d.knop || '')];
     if (!knop) return weiger(400, 'onbekende knop', 'gmail-ext knop');
     if (!POSTVAK_KNOPPEN[pv].includes(String(d.knop))) return weiger(400, 'die knop is er niet in deze mailbox', 'gmail-ext knop postvak');
     let r;
@@ -400,6 +411,12 @@ function maak(o) {
     if (knop === 'voorstel') {
       v = io.voorstel ? io.voorstel.vind(pv, draad, String(d.voorstel || ''), ber) : null;
       if (!v) return { status: 409, j: { ok: false, fout: 'er kwam iets nieuws binnen; kijk even naar het nieuwe voorstel', draad: draadStand(draad, pv, ber) }, apparaat: id, reden: 'gmail-ext voorstel verouderd' };
+    }
+    // wv5132: Zoek en maak concept is de enige knop voor een antwoord. Las Socev al wat er te antwoorden valt, of typte David er iets bij, dan gaat dat mee (zelfde weg als het voorstel); anders blijft het de kale knop.
+    let av = null;
+    if (knop === 'antwoord') {
+      av = await antwoordMet(draad, pv, ber, String(d.aanvulling || '').trim());
+      if (av) knop = 'voorstel';
     }
     if (v) {   // rechtstreeks in Gmail: is dit nog het nieuwste bericht?
       const nu_ = await io.voorstel.vers(pv, draad, v);
@@ -435,6 +452,7 @@ function maak(o) {
       let gid = null, c = false;
       try { gid = io.laatste(draad, pv); } catch (e) { gid = null; }
       try { c = conceptIn(draad, pv); } catch (e) { c = false; }
+      if (av) { v = av; if (!v.gmail_id) v.gmail_id = gid || ber || draad; }
       try { r = await io.knop({ postvak: pv, soort: knop, draad, gmail_id: v ? v.gmail_id : gid || ber || draad, bericht: v ? v.gmail_id : gid || null, ziet: ber, vraag: v ? d.aanvulling : d.vraag, concept_al: c, voorstel: v || undefined, weging: weging || undefined, snel: vs || undefined, stroom: d.stroom === true, tekenen: d.tekenen === true, zeker: d.zeker === true }); }
       catch (e) { if (vs) vs.stop(); fout('gmail-ext', e); return weiger(500, 'fout op de pod', 'gmail-ext knop fout'); }
       if (vs && !vs.gekoppeld) vs.stop();   // deze vraag was hier al beantwoord

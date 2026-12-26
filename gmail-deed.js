@@ -172,6 +172,10 @@ function maak(io) {
   }
 
   // ── knoppen, vaste kring, getekend stuk ──
+  // wv5132: een uitgevoerd voorstel staat er als iets dat gebeurd is (niet in de gebiedende wijs); de zin van het voorstel staat ernaast
+  const VDEED = { invullen: 'Ingevuld, concept klaargezet', uitzoeken: 'Uitgezocht, concept klaargezet' }, VKLAAR = { antwoord: 'Uitgezocht, geen concept', teken: 'Nagekeken, geen concept', invullen: 'Nagekeken, geen concept', taak: 'Taak gemaakt', herinner: 'Herinnering gemaakt', uitzoeken: 'Uitgezocht' };
+  // De agendakaart: alleen als het verslag van die klus zegt dat hij er staat; de afspraak zelf zet David er met zijn vingerafdruk in
+  function kaartVan(u) { const t = String(u || ''), k = /\bkaart\b/i.test(t) && !/\b(?:geen|niet|mislukt\w*|lukte)\b[^.\n]{0,60}\bkaart\b|\bkaart\b[^.\n]{0,60}\b(?:niet|mislukt\w*)\b/i.test(t); return k ? { wat: 'Agendakaart klaargezet', vast: 'wacht op je vingerafdruk', uitleg: 'De kaart staat in Voor jou in de Socev-app; na je vingerafdruk staat hij in je agenda.' } : { wat: 'Afspraak nagekeken', uitleg: kort(t.replace(/^\s*Uitkomst:\s*/i, ''), 200) }; }
   const w3b = 'Concept aan de boekhouder';
   const DEED = { antwoord: ['Concept klaargezet', 'Uitgezocht, geen concept', 'Concept maken'], kring: ['Concept klaargezet', 'Nagekeken, geen antwoord nodig', 'Concept maken'], zoek_uit: ['Uitgezocht, concept klaargezet', 'Uitgezocht', 'Uitzoeken'],
     todo: ['Taak gemaakt', 'Taak gemaakt', 'Taak maken'], boekhouder: ['Concept aan de boekhouder', 'Concept aan de boekhouder', 'Concept aan de boekhouder maken'], vraag: ['Vraag beantwoord, concept klaargezet', 'Vraag beantwoord', 'Vraag beantwoorden'], voorstel: ['', '', ''] };
@@ -182,16 +186,19 @@ function maak(io) {
       let v = null, stuk = null; try { v = JSON.parse(r.voorstel || 'null'); stuk = JSON.parse(r.stuk || 'null'); } catch (e) { v = null; }
       const w3 = DEED[r.soort] || ['Opdracht klaar', 'Opdracht klaar', 'Opdracht'], zin = r.soort === 'voorstel' ? kort(v && v.zin || 'Voorstel uitgevoerd', 120) : null;
       const e = { t: r.klaar || r.gestart || r.gezien, draad: r.thread_id, gid: r.bericht || r.gmail_id, wie: '', titel: r.soort === 'vraag' ? kort(r.vraag, 160) : '', vanzelf: r.soort === 'kring', job: r.job_id, van: r.gestart || r.gezien };
+      if (stuk && stuk.naam ) uit.push({ t: r.gestart || r.gezien, draad: r.thread_id, gid: e.gid, wie: '', titel: kort(stuk.naam, 160), vanzelf: false, wat: 'Handtekening gezet', vast: 'op jouw druk', uitleg: 'Op bladzijde ' + (Number(stuk.pagina) || 1) + ' van ' + kort(stuk.naam, 120) + ', op jouw druk. Versturen doe jij.' });
       if (r.status === 'wacht' || r.status === 'loopt') { uit.push(Object.assign(e, { t: r.gestart || r.gezien, wat: zin || w3[2], bezig: true })); continue; }
       if (r.status === 'vraag') { let c = null; try { c = JSON.parse(r.concept || 'null'); } catch (x) { c = null; } uit.push(Object.assign(e, { wat: 'Concept, wacht op je antwoord', vast: 'nog niet in Gmail', uitleg: 'De vraag staat bij de mail: ' + kort(c && c.vraag && c.vraag.zin || '', 160) })); continue; }   // wv5083
       if (r.status === 'opgegeven' && r.reden === 'nieuwere druk') continue;
-      if (r.status === 'opgegeven' && r.reden === 'teruggedraaid') { uit.push(Object.assign(e, { wat: zin || w3[0], isConcept: true, weg: 'teruggedraaid' })); continue; }   // wv5087
+      if (r.status === 'opgegeven' && r.reden === 'teruggedraaid') { uit.push(Object.assign(e, { wat: zin ? VDEED[v && v.soort] || 'Concept klaargezet' : w3[0], isConcept: true, weg: 'teruggedraaid' })); continue; }   // wv5087
       const af = function () { let a = null; try { a = JSON.parse(r.af || 'null'); } catch (x) { a = null; } return a && ID_RE.test(String(a.draad || '')) ? a : null; }, elders = function (a) { return Object.assign({ isConcept: true, cpv: a.postvak || pv, cdraad: a.draad }, conceptUitleg(a.postvak || pv, a.draad, r.klaar)); };
-      if (r.status === 'concept') Object.assign(e, { wat: zin || w3[0], isConcept: true }, conceptUitleg(pv, r.thread_id, r.klaar), stuk ? { titel: 'Met jouw handtekening' } : {});
+      if (zin) e.titel = zin;
+      if (r.status === 'concept') Object.assign(e, { wat: zin ? VDEED[v && v.soort] || 'Concept klaargezet' : w3[0], isConcept: true }, conceptUitleg(pv, r.thread_id, r.klaar));
       else if (r.status === 'klaar' && v && v.soort === 'boekhouder') { const a = af(); if (a) Object.assign(e, { wat: w3b }, elders(a)); else e.wat = zin; }
-      else if (r.status === 'klaar' && af()) Object.assign(e, { wat: zin ? zin : w3[0] }, elders(af()));   // wv5087: het concept dat uit een vraag of uitzoekklus kwam staat er nu bij
-      else if (r.status === 'klaar') Object.assign(e, { wat: zin || w3[1] }, r.soort === 'todo' || (v && (v.soort === 'taak' || v.soort === 'herinner')) ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
-      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt' }, (r.soort === 'boekhouder' || r.concept) && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
+      else if (r.status === 'klaar' && af()) Object.assign(e, { wat: zin ? VDEED[v && v.soort] || 'Concept klaargezet' : w3[0] }, elders(af()));   // wv5087: het concept dat uit een vraag of uitzoekklus kwam staat er nu bij
+      else if (r.status === 'klaar' && v && v.soort === 'afspraak' && r.soort === 'voorstel') Object.assign(e, kaartVan(r.uitkomst));
+      else if (r.status === 'klaar') Object.assign(e, { wat: zin ? VKLAAR[v && v.soort] || zin : w3[1] }, r.soort === 'todo' || (v && (v.soort === 'taak' || v.soort === 'herinner')) ? { vast: 'staat in Todoist', uitleg: 'Weghalen doe je in Todoist.' } : {});
+      else Object.assign(e, { wat: zin || w3[2], weg: 'niet gelukt', titel: r.soort === 'vraag' ? e.titel : '' }, (r.soort === 'boekhouder' || r.concept) && r.uitkomst ? { uitleg: kort(r.uitkomst, 200) } : {});
       uit.push(e);
     }
     const g = filter(w, 'x.draad', 'x.gemaakt'), heeft = d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'post'").get();

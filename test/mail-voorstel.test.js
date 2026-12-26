@@ -56,10 +56,16 @@ function bak(o) {
   return { m, st, z, db };
 }
 const een = function (b) { return b.m.toon('prive', D1, B1).lijst[0]; };
+test('wv5132: "stuur hem terug" belooft meer dan er gebeurt; er staat dat het antwoord klaargezet wordt', function () {
+  const k = V.klaarZin;
+  assert.strictEqual(k('Teken de overeenkomst en stuur hem terug naar Willem'), 'Teken de overeenkomst en zet het antwoord aan Willem klaar');
+  assert.strictEqual(k('Teken het contract en mail het naar Piet terug'), 'Teken het contract en zet het antwoord aan Piet klaar');
+  assert.strictEqual(k('Teken en stuur terug', true), 'Teken en zet klaar'); for (const z of ['Teken en antwoord Willem', 'Teken de overeenkomst en zet het antwoord aan Willem klaar']) assert.strictEqual(k(z), z);
+});
 test('vooraf: één aanroep per bericht, daarna staat het klaar; een nieuwer bericht krijgt een eigen voorstel', async function () {
   const b = bak(); await b.m.tik(); await b.m.tik();
   assert.strictEqual(b.st.roep, 1);
-  const v = een(b); assert.strictEqual(v.zin, goed.zin); assert.match(v.id, /^[0-9a-f]{16}$/);
+  const v = een(b); assert.strictEqual(v.zin, V.klaarZin(goed.zin)); assert.match(v.id, /^[0-9a-f]{16}$/);
   assert.ok(b.m.vind('prive', D1, v.id, B1)); assert.strictEqual(b.m.vind('prive', D1, 'f'.repeat(16), B1), null);
   b.z.gmail_id = '18c7a2b3c4d5e6fa'; assert.strictEqual(b.m.vind('prive', D1, v.id, null), null);
   b.z.gmail_id = B1; b.z.beantwoord = '2026-12-22T09:00:00Z'; assert.strictEqual(b.m.toon('prive', D1, B1), null, 'beantwoord = weg');

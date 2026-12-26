@@ -149,6 +149,9 @@ function bezwaar(t, bron, bd, mee) {
 }
 const plat = function (t, n) { return kort(t, n).replace(/[.!]+$/, '').replace(/^["'“”‘’]+|["'“”‘’]+$/g, ''); };
 const hoofdletter = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+// wv5132: "en stuur hem terug naar Willem" belooft meer dan er gebeurt: Socev zet het antwoord klaar, David verstuurt. Alleen de woorden, de prompt blijft gelijk.
+const TERUG = /\s+en\s+(?:stuur|mail|zend|verstuur|retourneer)\b(?:(?!\b(?:aan|naar|en)\b)[^,;])*?(?:\s*(?:\bterug\b)?\s*\b(?:aan|naar)\s+([\p{L}'’-]+(?:\s+(?!terug\b)[\p{L}'’-]+){0,3}))?(?:\s+terug)?$/iu;
+const klaarZin = function (t, kortweg) { return String(t || '').replace(TERUG, function (h, wie) { return kortweg ? ' en zet klaar' : ' en zet het antwoord ' + (wie ? 'aan ' + wie + ' ' : '') + 'klaar'; }); };
 /*
  * Keurt één voorstel van het model. → { ok: true, v: { soort, zin, knop, zeker, stappen, bijlage, bijlage_mail } } of { ok: false, reden }.
  * Een niet-goedgekeurd voorstel wordt nooit "gerepareerd": dan is er geen knop. Is alleen de korte knoptekst niet goed, dan staat de hele zin op de knop.
@@ -173,7 +176,8 @@ function keur(d, g) {
   const mee = new Set(l.flatMap(function (b) { return kaal([b.van, b.aan, b.cc, ondertekend(b.tekst)].join(' ')).split(' '); }));
   for (const t of [zin].concat(stappen)) { const r = bezwaar(t, bron, bd, mee); if (r) return nee(r); }
   const kn = plat(d.knop, 60), knop = kn.length >= 5 && kn.length <= KNOP_MAX && !bezwaar(kn, bron, bd, mee) ? hoofdletter(kn) : null, zeker = Number.isInteger(d.zeker) ? Math.max(0, Math.min(100, d.zeker)) : 0;
-  const v = { soort: d.soort, zin: hoofdletter(zin), knop, zeker, stappen, bijlage: null, bijlage_mail: null };
+  const stuurt = d.soort === 'teken' || d.soort === 'invullen';
+  const v = { soort: d.soort, zin: hoofdletter(stuurt ? klaarZin(zin) : zin), knop: knop && stuurt ? klaarZin(knop, true) : knop, zeker, stappen, bijlage: null, bijlage_mail: null };
   if (g.postvak !== 'prive' && v.soort === 'facturen') return nee('postvak');
   if (v.soort === 'exact') return nee('vaste knop');   // een factuur in Doktersmaten heeft zijn eigen knoppen (gmail-ronde.js); privé gaat hij via Facturen
   if (v.soort === 'taak' && g.vanzelf === 'Facturen' && /\b(?:betaal\w*|betalen|voldoen|overmaken|factuur)\b/i.test(v.zin)) return nee('gaat vanzelf');   // wv5107: betalen van een factuur loopt al via Facturen
@@ -374,4 +378,4 @@ function maak(io) {
   const ging = function (pv, draad, na) { return io.gewoonte ? io.gewoonte.naarBoekhouder(pv, draad, na) : null; };   // voor gmail-boekhouder.js
   return { toon, vind, vers, kijk, ging, tik, opruim, health, _maakVoor: maakVoor, _rij: rij };
 }
-module.exports = { stilDoor, wilStukken, getallen, datums, maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };
+module.exports = { klaarZin, stilDoor, wilStukken, getallen, datums, maak, SOORTEN, MAX, KNOP_MAX, SCHEMA, SYSTEEM, VERBODEN, keur, keurAlle, vraag, bericht, zonderCitaat, kort, kaal };

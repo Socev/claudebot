@@ -111,10 +111,10 @@ test('knoppen, vaste kring en conceptregister: elk concept één keer, vanzelf o
   h.besluit(1); h.label(1, 'OVERIG'); h.zet('mailman', 'concept_klaar', { postvak: 'gmail:david', gmail_id: G(1), thread_id: G(1), bron_tijd: NU, gezet: '2026-12-24T10:15:00.000Z' });
   const u = h.d.toon('prive', null), van = function (n) { return plat(u.vandaag.filter(function (r) { return r.draad === G(n); })); };
   assert.deepEqual(van(1), ['Concept klaargezet ~', 'Label OVERIG ~'], 'het register en CONCEPT_KLAAR herhalen hem niet');
-  assert.deepEqual([van(2), van(3), van(4), van(5), van(6)], [['Concept klaargezet'], ['Taak gemaakt'], ['Uitzoeken'], ['Concept maken [niet gelukt]'], ['Teken de overeenkomst']]);
+  assert.deepEqual([van(2), van(3), van(4), van(5), van(6)], [['Concept klaargezet'], ['Taak gemaakt'], ['Uitzoeken'], ['Concept maken [niet gelukt]'], ['Concept klaargezet', 'Handtekening gezet']]);
   assert.deepEqual([van(7), van(8), van(9)], [['Concept vervangen', 'Concept klaargezet'], ['Concept klaargezet ~'], []]);
   assert.equal(u.vandaag.find(function (r) { return r.draad === G(8); }).wie, 'Karin');
-  assert.deepEqual([u.loopt, h.d.tel('prive', G(4)).loopt, h.d.tel('prive', G(4)).n, u.n], [1, 0, 0, 8]);
+  assert.deepEqual([u.loopt, h.d.tel('prive', G(4)).loopt, h.d.tel('prive', G(4)).n, u.n], [1, 0, 0, 9]);
   assert.equal(opzet({ nog: false, reg: [{ aangemaakt: '2026-12-24T11:00:00.000Z', thread_id: G(7), aan: 'p@y.example' }] }).d.toon('prive', G(7)).mail[0].vast, 'concept weg');
 });
 test('Facturen: wat verstuurd is staat erbij, geen factuur is doorgestreept, uit de inbox gehaald ook', function () {
@@ -176,4 +176,15 @@ test('wv5087: spoor voor het label Socev: concept, Brain, Facturen en Exact; nie
   const sinds = '2026-12-23T00:00:00.000Z';
   assert.deepStrictEqual(h.d.spoor('prive', { sinds }).map(function (x) { return x.draad; }).sort(), [G(2), G(5)]); assert.strictEqual(h.d.spoor('prive', { sinds }).find(function (x) { return x.draad === G(2); }).gid, G(2));
   assert.strictEqual(h.d.spoor('prive', { draad: G(5) }).length, 1); h.s.stuk = 'intake'; assert.throws(function () { h.d.spoor('prive', { draad: G(2) }); }, /niet te lezen/);
+});
+
+test('wv5132: na tekenen staat de handtekening er apart bij, een agendakaart alleen als het verslag dat zegt, en een voorstel staat er als gedaan', function () {
+  const h = opzet(), op = function (n, soort, status, uitkomst, x) { h.zet('opdracht', 'opdracht', Object.assign({ soort: 'voorstel', thread_id: G(1), gmail_id: G(n + 100), status, uitkomst: uitkomst, bron: 'knop', gezien: '2026-12-24T10:00:00.000Z', gestart: '2026-12-24T10:0' + n + ':00.000Z', klaar: status === 'loopt' ? null : '2026-12-24T10:0' + n + ':30.000Z', postvak: 'prive', voorstel: JSON.stringify({ zin: 'Zin ' + n, soort }) }, x)); };
+  op(1, 'teken', 'loopt', null, { stuk: '{"naam":"Overeenkomst (getekend).pdf","pagina":2}' });
+  let m = h.d.toon('prive', G(1)).mail; const hand = m.find(function (r) { return r.wat === 'Handtekening gezet'; });
+  assert.ok(hand, 'ook terwijl het concept nog komt'); assert.match(hand.uitleg, /bladzijde 2 van Overeenkomst/); assert.equal(hand.terug, undefined);
+  op(2, 'afspraak', 'klaar', 'Uitkomst: de kaart staat in Voor jou.'); op(3, 'afspraak', 'klaar', 'De kaart kon niet in de app gezet worden.'); op(4, 'antwoord', 'klaar', 'Er is geen antwoord nodig.'); op(5, 'taak', 'klaar', 'x');
+  m = h.d.toon('prive', G(1)).mail; const wat = m.map(function (r) { return r.wat; });
+  assert.deepEqual(wat, ['Taak gemaakt', 'Uitgezocht, geen concept', 'Afspraak nagekeken', 'Agendakaart klaargezet', 'Handtekening gezet', 'Zin 1']);
+  assert.match(m[3].uitleg, /vingerafdruk/); assert.match(m[2].uitleg, /kon niet/);
 });
