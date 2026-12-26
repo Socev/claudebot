@@ -8,7 +8,11 @@
  *
  * WAT. POST /smal/afgevinkt {secret, sinds: JJJJ-MM-DD} → { ok, sinds, vinkjes: [{ waar, taak, op }], blind: [bron] }
  *   waar  voor-jou        machinekamer.voor_jou: status gedaan, gesloten_door david, gesloten_op ≥ sinds
+ *         voor-jou-niet-nodig   idem, status vervallen met "Niet meer nodig" (wv5186, David 26-12-2026: "Is al geprint, gister ook afgevink, en
+ *                         nu staat het er weer"): hij tikte 25-12 Niet meer nodig op de briefingvraag over de kaartjes; alleen Gedaan telde, dus
+ *                         nakijk.py vond niets en de vraag kwam de volgende ochtend letterlijk terug. 16 van die tikken in 3 weken.
  *         lijstje         n8n voorwerk_portie: keuze gedaan, lijstdag ≥ sinds − 14, getikt_op ≥ sinds (anders de lijstdag)
+ *         lijstje-laten-vallen  idem, keuze laten_vallen (wv5186, zelfde reden)
  *         ochtendbericht  briefing-punten.json: Gedaan / Klopt niet onder een ochtendbericht (correctiesVoorWachter, ≤ 14 dagen)
  *   op    JJJJ-MM-DD (Nederlandse tijd) van het vinkje.
  * Alleen lezen; elke bron los (een fout = die bron in blind, de rest gaat door). sinds hooguit 30 dagen terug. Hooguit 400 vinkjes.
@@ -33,7 +37,7 @@ function dagAms(x) {
 function plat(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 300); }
 
 /**
- * o: { vandaag() → JJJJ-MM-DD, voorJou(sinds) → [{ titel, gesloten_op }], portie(sinds) → [{ titel|regel, getikt_op, datum, keuze }],
+ * o: { vandaag() → JJJJ-MM-DD, voorJou(sinds) → [{ titel, vraag (volle briefingvraag bij een ingekorte titel), status, bewijs, gesloten_op }], portie(sinds) → [{ titel|regel, getikt_op, datum, keuze }],
  *      briefing(dagen) → [{ dag, stand, tekst }] }
  */
 function maak(o) {
@@ -50,12 +54,12 @@ function maak(o) {
     try {
       const r = await o.voorJou(sinds);
       if (!Array.isArray(r)) throw new Error('geen lijst');
-      for (const x of r) if (x && !UITSTEL_RE.test(String(x.bewijs || ''))) zet('voor-jou', x.titel, x.gesloten_op);
+      for (const x of r) if (x && !UITSTEL_RE.test(String(x.bewijs || ''))) zet(x.status === 'vervallen' ? 'voor-jou-niet-nodig' : 'voor-jou', x.vraag || x.titel, x.gesloten_op);
     } catch (e) { blind.push('voor-jou'); }
     try {
       const r = await o.portie(plusDagen(sinds, -LIJST_TERUG));   // Codex wv4818 MOET 1: een oudere lijstregel kan later zijn afgevinkt; getikt_op beslist (zet)
       if (!Array.isArray(r)) throw new Error('geen lijst');
-      for (const x of r) if (x && x.keuze === 'gedaan') zet('lijstje', x.titel || x.regel, x.getikt_op || (x.datum ? x.datum + 'T12:00:00Z' : null));
+      for (const x of r) if (x && (x.keuze === 'gedaan' || x.keuze === 'laten_vallen')) zet(x.keuze === 'gedaan' ? 'lijstje' : 'lijstje-laten-vallen', x.titel || x.regel, x.getikt_op || (x.datum ? x.datum + 'T12:00:00Z' : null));
     } catch (e) { blind.push('lijstje'); }
     try {
       const dagen = Math.min(14, Math.max(1, Math.round((Date.parse(vandaag + 'T12:00:00Z') - Date.parse(sinds + 'T12:00:00Z')) / 864e5) || 1));

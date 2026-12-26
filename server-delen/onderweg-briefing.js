@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): nu, telTikVoorstel
+  // via S.<naam> (verandert of bestaat pas later in server.js): nu, telTikVoorstel, briefingVragenEerder
 // ── wv4016 (Onderweg — dagbriefing als gesprek, fase 1; David Ja 22-11 22:33 met vingerafdruk, vraag-id c4d5ba57) ─────────────────
 // Ontwerp: vault 01_Ontwikkeling/Onderweg - dagbriefing als gesprek (bouwplan 24-11-2026).md (Codex NO-GO, 2 MOET verwerkt: fase 2
 // apart; een gesproken ja voert niets uit, alleen de tik). Toets: test/tel-poort.sh § 8y.
@@ -56,9 +56,12 @@ async function briefingAutovragenZet(av, tekst, dag) {
   if (!(await appRolOk())) return { gezet: 0, reden: 'reserve' };
   let model = null;
   try { model = BP.punten(tekst, dag, { bestaat: appBriefingVaultBestaat }); } catch (e) { logError('briefing-autovragen', e); }
-  let gezet = 0, fouten = 0, vervallen = 0;
+  let gezet = 0, fouten = 0, vervallen = 0, herhaald = 0, eerder = [];
+  // wv5186: een vraag die David in de laatste 14 dagen al beantwoordde wordt niet opnieuw een kaart; lezen mislukt = gewoon vragen
+  try { if (av.vragen.length) eerder = await S.briefingVragenEerder(); } catch (e) { logError('briefing-autovragen', e); }
   for (let i = 0; i < av.vragen.length && i < BP.AV_MAX; i++) {
     const v = av.vragen[i];
+    if (BP.alGevraagd(v.vraag, eerder)) { herhaald++; continue; }   // het nummer (i) blijft staan: een beantwoorde kaart van vandaag wordt zo nooit overschreven
     // wv4260: titel <= 90 en waarom <= 400 (databankgrenzen); een ingekorte titel krijgt de volle vraag vooraan in waarom én in herkomst
     const kt = BP.kaartVanVraag(v.vraag, v.uitleg);
     const hb = { dag: dag, punt: model ? BP.puntBij(model, v.punt) : null, gevoelig: v.gevoelig };
@@ -86,9 +89,9 @@ async function briefingAutovragenZet(av, tekst, dag) {
     }
   } catch (e) { logError('briefing-autovragen', e); }
   appStaat.vjCache = null;
-  if (typeof schrijfLog === 'function') schrijfLog(S.nu() + ' briefing-autovragen ' + velden({ dag: dag, vragen: av.vragen.length, gezet: gezet, fouten: fouten + av.fouten.length, vervallen: vervallen }));
+  if (typeof schrijfLog === 'function') schrijfLog(S.nu() + ' briefing-autovragen ' + velden({ dag: dag, vragen: av.vragen.length, gezet: gezet, herhaald: herhaald, fouten: fouten + av.fouten.length, vervallen: vervallen }));
   setTimeout(function () { telGesprekVooruit().catch(function (e) { logError('tel-gesprek', e); }); }, 2000);
-  return { gezet: gezet, fouten: fouten, vervallen: vervallen };
+  return { gezet: gezet, fouten: fouten, vervallen: vervallen, herhaald: herhaald };
 }
 
 const TEL_GESPREK_PER_UUR = 60;

@@ -5215,7 +5215,7 @@ const { TEL_KAARTSTEM_PER_DAG, telVoorstelKort, telVoorstelRoute, telVoorstelVan
 const jaVingerafdrukDeel = laadDeel('ja-vingerafdruk', { appAudit, appGelijk, appKnop, appRegister, appRolOk, appSha, appStaat, appTeller, appVoorJouKnop, appVragen, crypto, logError, telSessieOk, telSoort, telStaat, telStuur, telWeiger, require, podMap: __dirname });
 const { telAppSessieVan, telUitdagingRoute, telViaApp, telVingerJa, telVingerPubOk } = jaVingerafdrukDeel;
 // ── onderweg-briefing: verhuisd naar server-delen/onderweg-briefing.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const onderwegBriefingDeel = laadDeel('onderweg-briefing', { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden, get nu() { return nu; }, get telTikVoorstel() { return telTikVoorstel; }, require, podMap: __dirname });
+const onderwegBriefingDeel = laadDeel('onderweg-briefing', { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden, get nu() { return nu; }, get telTikVoorstel() { return telTikVoorstel; }, get briefingVragenEerder() { return briefingVragenEerder; }, require, podMap: __dirname });
 const { TEL_TIK_PER_UUR, appGevStrengst, appVjBriefing, appVjBriefingContext, appVjBriefingVerlopen, briefingAutovragenZet, telBijVoor, telGesprekRoute, telGesprekStem, telTikRoute } = onderwegBriefingDeel;
 // ── onderweg-herhaal: verhuisd naar server-delen/onderweg-herhaal.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const onderwegHerhaalDeel = laadDeel('onderweg-herhaal', { APP_JOB_RE, TEL_TIK_PER_UUR, appAgendaBezig, appAgendaKnoppen, appAgendaPlat, appAgendaRoute, appAndersBericht, appAudit, appGelijk, appRolOk, appSha, appTeller, crypto, logError, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telWeiger, require, podMap: __dirname });
@@ -8650,15 +8650,23 @@ const AFGEVINKT_MOD = (function () { try { return require('./afgevinkt.js'); } c
 const afgevinkt = AFGEVINKT_MOD ? AFGEVINKT_MOD.maak({
   vandaag: function () { return appYmd(Date.now()); },
   voorJou: async function (sinds) {
-    const r = await smalSbQuery("select titel, gesloten_op, bewijs from machinekamer.voor_jou where status = 'gedaan' and gesloten_door = 'david' and gesloten_op >= (" + smalDollar(sinds) + "::date - 1) order by gesloten_op desc limit 400");
+    const r = await smalSbQuery("select titel, herkomst->'briefing'->>'vraag' as vraag, status, gesloten_op, bewijs from machinekamer.voor_jou where (status = 'gedaan' or (status = 'vervallen' and bewijs like '%Niet meer nodig%')) and gesloten_door = 'david' and gesloten_op >= (" + smalDollar(sinds) + "::date - 1) order by gesloten_op desc limit 400");
     if (r.status !== 200) throw new Error('databank ' + r.status);
     return r.rijen;
   },
-  portie: function (sinds) {
-    return appN8nRijen(APP_PORTIE_TABEL, { type: 'and', filters: [{ columnName: 'keuze', condition: 'eq', value: 'gedaan' }, { columnName: 'datum', condition: 'gte', value: sinds }] }, 400);
+  portie: async function (sinds) {
+    const van = function (k) { return appN8nRijen(APP_PORTIE_TABEL, { type: 'and', filters: [{ columnName: 'keuze', condition: 'eq', value: k }, { columnName: 'datum', condition: 'gte', value: sinds }] }, 400); };
+    return (await van('gedaan')).concat(await van('laten_vallen'));   // wv5186
   },
   briefing: function (dagen) { return BP && typeof BP.correctiesVoorWachter === 'function' ? BP.correctiesVoorWachter(appBriefingPuntenLees(), appYmd(Date.now()), dagen) : Promise.reject(new Error('geen BP')); }
 }) : null;
+// wv5186: de vragen uit eerdere ochtendberichten waar David zelf iets op antwoordde (Ja, Nee, Anders, Gedaan, Niet meer nodig; 14 dagen),
+// voor de poort in briefingAutovragenZet (BP.alGevraagd). Alleen lezen.
+async function briefingVragenEerder() {
+  const r = await smalSbQuery("select titel, herkomst->'briefing'->>'vraag' as vraag, bewijs from machinekamer.voor_jou where sleutel like 'briefing-%' and gesloten_door = 'david' and gesloten_op >= now() - interval '14 days' order by gesloten_op desc limit 60");
+  if (r.status !== 200) throw new Error('databank ' + r.status);
+  return r.rijen.filter(function (x) { return x && !(AFGEVINKT_MOD && AFGEVINKT_MOD.UITSTEL_RE.test(String(x.bewijs || ''))); }).map(function (x) { return String(x.vraag || x.titel || ''); });   // uitstel is geen antwoord
+}
 async function afgevinktSmal(d) {
   if (!afgevinkt) return { status: 404, j: { ok: false, fout: 'afgevinkt.js zit niet in deze release' } };
   return { status: 200, j: await afgevinkt.haal(d) };

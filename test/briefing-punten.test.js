@@ -227,6 +227,42 @@ test('kaartVanVraag: titel <= 90 met ?, waarom <= 400, volle vraag vooraan bij i
   assert.strictEqual(av.vragen.length, 0);   // na slice(0,300) geen ? meer aan het eind: valt al in autovragen weg (bestaand gedrag)
 });
 
+test('wv5186: alGevraagd herkent een al beantwoorde vraag, ook anders gezegd, en laat een andere zaak door', () => {
+  const vel = 'Zal ik het vel met de 16-jaar-kaartjes 4 keer in kleur op A4 printen op de praktijkprinter?';
+  assert.strictEqual(P.alGevraagd(vel, ['Zal ik iets anders uitzoeken?', vel]), vel);
+  for (const v of ['Zal ik de 16-jaar-kaartjes voor Daan printen?', 'Zal ik het vel kaartjes 4 keer op de praktijk printen?']) assert.strictEqual(P.alGevraagd(v, [vel]), vel, v);
+  const nee = [
+    ['Zal ik een mail aan Proefzeker klaarzetten over het verzuim?', 'Zal ik een mail aan Proefzeker klaarzetten om de naam op de polissen te laten aanpassen?'],
+    ['Zal ik een mail aan Proefzeker klaarzetten over de naam op de polissen?', 'Zal ik een mail aan Voorbeeldnet klaarzetten over de naam op de polissen?'],
+    ['Zal ik de proefborrel van vr 8-1 in je agenda zetten met locatie?', 'Zal ik de proefborrel van vr 11-12 in je agenda zetten met locatie?'],
+    ['Zal ik de proefborrel van 8 januari met locatie noteren?', 'Zal ik de proefborrel van 11 december met locatie noteren?'],
+    ['Zal ik voor Groenhouten de folder printen in kleur?', 'Zal ik voor Tolgaarde de folder printen in kleur?'],
+    ['Zal ik uitzoeken hoe het zit?', 'Zal ik uitzoeken waar het is?']
+  ];
+  nee.forEach((x) => { assert.strictEqual(P.alGevraagd(x[0], [x[1]]), null, x[0]); assert.strictEqual(P.alGevraagd(x[1], [x[0]]), null, x[1]); });
+  assert.strictEqual(P.alGevraagd('Zal ik de proefborrel van 8 januari met locatie noteren?', ['Zal ik de proefborrel van vr 8-1 met locatie noteren?']) !== null, true, 'zelfde datum in twee schrijfwijzen');
+  assert.strictEqual(P.alGevraagd(vel, null), null);
+  assert.strictEqual(P.alGevraagd('', [vel]), null);
+});
+
+test('wv5186: briefingAutovragenZet slaat een beantwoorde vraag over, houdt de nummers, en vraagt gewoon als lezen mislukt', async () => {
+  const gezet = [], log = [], fouten = [];
+  const maakDeel = (eerder) => require('../server-delen/onderweg-briefing.js')({
+    podMap: require('path').join(__dirname, '..'), require: require, BP: P, APP_BRIEFING_PUNT_ID: /^p/, appStaat: { tellers: {} }, telStaat: {}, nu: () => 'nu',
+    appRolOk: async () => true, appBriefingVaultBestaat: () => false, appVjPunten: async () => [], appSbRpc: async (n, a) => { gezet.push(a.p.sleutel + '|' + a.p.titel); return { sleutel: a.p.sleutel }; },
+    logError: (w) => fouten.push(w), schrijfLog: (r) => log.push(r), velden: (o) => JSON.stringify(o), appYmd: () => DAG, appBriefingLaad: async () => null, briefingVragenEerder: eerder
+  });
+  const v = (t) => ({ punt: 'x', vraag: t, uitleg: 'Uitleg bij de proefvraag.', gevoelig: '-' });
+  const av = { vragen: [v('Zal ik het proefvel met kaartjes printen?'), v('Zal ik de proefgarage bellen over de keuring?')], fouten: [] };
+  const r = await maakDeel(async () => ['Zal ik het proefvel met kaartjes printen?']).briefingAutovragenZet(av, 'tekst', DAG);
+  assert.deepStrictEqual(gezet, ['briefing-' + DAG + '-2|Zal ik de proefgarage bellen over de keuring?']);
+  assert.strictEqual(r.gezet, 1); assert.strictEqual(r.herhaald, 1);
+  assert.ok(/"herhaald":1/.test(log.join('')));
+  gezet.length = 0;
+  const r2 = await maakDeel(async () => { throw new Error('databank'); }).briefingAutovragenZet(av, 'tekst', DAG);
+  assert.strictEqual(r2.gezet, 2); assert.strictEqual(r2.herhaald, 0); assert.strictEqual(fouten[0], 'briefing-autovragen');
+});
+
 test('server: briefingAutovragenZet gebruikt kaartVanVraag en slaat niet-briefingkaarten over', () => {
   const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const f = src.slice(src.indexOf('async function briefingAutovragenZet'), src.indexOf('const TEL_GESPREK_PER_UUR'));

@@ -40,6 +40,14 @@ function mk(o) {
     const alle = [].concat(...Object.values(W.CATALOGUS).map((c) => Object.values(c)));
     toets('1b elke rust-knop van de wachters is uitstel, elke andere niet', alle.length > 8 && alle.every((k) => A.UITSTEL_RE.test('David tikte "' + k[0]) === (k[1] === 'rust')), alle.filter((k) => A.UITSTEL_RE.test('David tikte "' + k[0]) !== (k[1] === 'rust')));
   }
+  // wv5186 (26-12): "Niet meer nodig" op de briefingvraag telt ook, met de volle vraag; laten vallen op het lijstje ook; elk met eigen waar
+  {
+    const g = '2026-12-14T07:14:58Z';
+    const { m } = mk({ vj: [{ titel: 'Zal ik het proefvel 4 keer in kleur op A4 printen op de…?', vraag: 'Zal ik het proefvel 4 keer in kleur op A4 printen op de praktijkprinter?', status: 'vervallen', bewijs: 'app 14-12 08:14: David tikte Niet meer nodig', gesloten_op: g }],
+      p: [{ keuze: 'laten_vallen', titel: 'Laat maar', getikt_op: g, datum: '2026-12-14' }] });
+    const r = await m.haal({ sinds: '2026-12-14' });
+    toets('1c Niet meer nodig en laten vallen komen terug', JSON.stringify(r.vinkjes.map((x) => x.waar + ':' + x.taak).sort()) === JSON.stringify(['lijstje-laten-vallen:Laat maar', 'voor-jou-niet-nodig:Zal ik het proefvel 4 keer in kleur op A4 printen op de praktijkprinter?']), r);
+  }
   // 2. Nederlandse dag: 23:30Z op 13-12 is 14-12 00:30 in Amsterdam
   {
     const { m } = mk({ vj: [{ titel: 'Laat', gesloten_op: '2026-12-13T23:30:00Z' }, { titel: 'Te vroeg', gesloten_op: '2026-12-13T12:00:00Z' }] });
@@ -101,7 +109,8 @@ function mk(o) {
     const pas = /const SMAL_ALLEEN_PAS = new Set\(\[([^\]]*)\]\)/.exec(sv);
     toets('8 niet alleen-beurtpas (nakijk.py draait met de Socev-sleutel)', pas && !/'afgevinkt'/.test(pas[1]));
     toets('8 getter afgevinktSmal in het S-object', /get afgevinktSmal\(\) \{ return afgevinktSmal; \}/.test(sv));
-    toets('8 voor_jou alleen gedaan door david', /status = 'gedaan' and gesloten_door = 'david'/.test(sv));
+    toets('8 voor_jou alleen gedaan of Niet meer nodig, door david', /\(status = 'gedaan' or \(status = 'vervallen' and bewijs like '%Niet meer nodig%'\)\) and gesloten_door = 'david'/.test(sv));
+    toets('8 lijstje: gedaan en laten_vallen', /await van\('gedaan'\)\)\.concat\(await van\('laten_vallen'\)\)/.test(sv));
     toets('8 release: afgevinkt.js optioneel', /RELEASE_OPTIONEEL="[^"]*\bafgevinkt\.js\b/.test(us));
   }
   console.log('\n' + goed + ' groen, ' + fouten + ' rood');

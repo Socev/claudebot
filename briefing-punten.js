@@ -379,6 +379,42 @@ function puntBij(model, begin) {
   pp.forEach(function (p) { const n = norm(p.tekst).split(' ').filter(function (x) { return w.has(x); }).length; if (n > bestN) { best = p.id; bestN = n; } });
   return best;
 }
+// wv5186 (David 26-12-2026: "dit stel je voor de 3e keer voor. Is al geprint, gister ook afgevink, en nu staat het er weer"): stelde een
+// eerder ochtendbericht deze vraag al en antwoordde David, dan wordt hij niet nog eens een kaart. Vaste code, naast nakijk.py (dat hangt af van
+// de kernwoorden die het taalmodel kiest). Zelfde vraag = dezelfde platte tekst, of minstens twee en 60 % van de woorden die de zaak noemen
+// (zonder "klaarzetten", "uitzoeken" e.d.). Noemen beide een datum of een naam en delen ze er geen, dan is het een andere vraag. Teruggetoetst op
+// de 22 briefingvragen van 25-11 t/m 26-12: twee vallen samen, de kaartjes en de kerstpakketten (4-12, toen al besteld). Geeft de eerdere vraag of null.
+const VRAAG_STOP = new Set(['klaar', 'klaarzetten', 'zetten', 'uitzoeken', 'opzoeken', 'zoeken', 'maken', 'opmaken', 'laten', 'vragen', 'sturen', 'versturen', 'agenda',
+  'concept', 'conceptmail', 'mailconcept', 'mailtje', 'appje', 'bericht', 'korte', 'tekst', 'opnieuw', 'morgen', 'vanavond', 'jullie', 'waarin', 'twee', 'drie', 'vier', 'vijf',
+  'kunt', 'gaat', 'wilt', 'waar', 'welke', 'hoeveel', 'erbij']);
+const VRAAG_MAAND = 'jan|feb|mrt|maa|apr|mei|jun|jul|aug|sep|okt|nov|dec';
+function vraagKern(s) {
+  const t = plat(s), datum = new Set(), naam = new Set(), l = t.toLowerCase();
+  let m, re = /(?<![\d-])(\d{1,2})-(\d{1,2})(?![\d])/g;
+  while ((m = re.exec(l)) !== null) datum.add(Number(m[1]) + '-' + Number(m[2]));
+  re = new RegExp('(?<!\\d)(\\d{1,2}) (' + VRAAG_MAAND + ')[a-z]*', 'g');
+  while ((m = re.exec(l)) !== null) { const i = VRAAG_MAAND.split('|').indexOf(m[2]); datum.add(Number(m[1]) + '-' + (i < 3 ? i + 1 : i)); }   // mrt en maa zijn allebei 3
+  (t.match(/(?<=[^\s.:!?]\s)\p{Lu}[\p{L}\d.&'-]{2,}/gu) || []).forEach(function (x) { naam.add(x.toLowerCase().replace(/[^\p{L}\d]+$/u, '')); });
+  return { plat: norm(t), datum: datum, naam: naam, w: Array.from(actieWoorden(t)).filter(function (w) { return !VRAAG_STOP.has(w); }) };
+}
+function woordGelijk(a, b) {
+  if (a === b) return true;
+  const kort = a.length < b.length ? a : b, lang = kort === a ? b : a;
+  return kort.length >= 5 && lang.indexOf(kort.slice(0, Math.max(5, Math.min(kort.length, 7)))) === 0;
+}
+function alGevraagd(vraag, eerdere) {
+  const v = vraagKern(vraag), anders = function (a, b) { return a.size > 0 && b.size > 0 && !Array.from(a).some(function (x) { return b.has(x); }); };
+  if (!v.plat) return null;
+  return (Array.isArray(eerdere) ? eerdere : []).find(function (e) {
+    const o = vraagKern(e);
+    if (!o.plat) return false;
+    if (o.plat === v.plat) return true;
+    if (anders(v.datum, o.datum) || anders(v.naam, o.naam)) return false;
+    const kl = v.w.length <= o.w.length ? v.w : o.w, gr = kl === v.w ? o.w : v.w;
+    const g = kl.filter(function (x) { return gr.some(function (y) { return woordGelijk(x, y); }); }).length;
+    return g >= 2 && g / kl.length >= 0.6;
+  }) || null;
+}
 const GESPREK_NIET = /geld deze maand|uit je apps|gambia-weekreview/i;
 const TAK_KOP = /^[^\p{L}]*(later|ter info|socev zelf)\s*$/iu;   // wv4514
 // wv4514 Codex MOET 1: een Later-punt met een datum vooraan t/m overmorgen (of voorbij) hoort bij Vandaag (vaste regel; app: dagenTot in
@@ -827,5 +863,5 @@ function klein(tekst, o) {
 }
 
 module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, laterDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, alGevraagd, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };
