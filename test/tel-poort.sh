@@ -718,6 +718,83 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8 uitgifte voor Tasker: zonder tekst/wedervraag (zoals voorheen)', r.j.id === id8T && r.j.tekst === undefined && r.j.wedervraag === undefined, r.j);
     await tel('POST', '/tel/gespeeld/' + id8T, { sleutel: TK3 });
     toets('8 knopvraag-veld: vaste vraagzin = knopvraag ja, geen wedervraag', (function () { const v = H.telOnderwegVelden({ soort: 'antwoord', spreek: H.telSpreektekst('Klaar.\n\nVRAAG AAN DAVID: Zal ik verder?') }); return v.knopvraag === 'ja' && v.wedervraag === 'nee'; })());
+    // ── 8st. wv5206 (David 26-12): herstart midden in het afleveren; het oude antwoord niet vóór het nieuwe, en de uitrol wacht ──
+    {
+      H.appStaat.tellers['tel-beurt'] = []; H.appStaat.tellers['tel-beurtdag'] = [];
+      H.telStaat.rij.forEach((x) => { if (x.soort !== 'bezig' && !x.gespeeld) x.gespeeld = 'opgeruimd'; });
+      const nog = () => { try { return H.__haal('telNietVoorgelezen')(); } catch (e) { return 'ontbreekt'; } };
+      const uit = (q) => tel('GET', '/tel/uit' + (q || ''), { sleutel: OW2 });
+      const vraag = async (t, antw, sl) => { const v = await tel('POST', '/tel/beurt', { sleutel: sl || OW2, ct: 'text/plain', body: t }); await tik(); afmaken[v.j.id](antw); await tik(); return v.j.id; };
+      const item = (id) => H.telStaat.rij.find((x) => x.id === id);
+      const breekAf = (id, n, ms, sl) => new Promise((ok) => {   // de telefoon vraagt het geluid, de verbinding valt weg (zoals bij een herstart)
+        const q = http.request({ host: '127.0.0.1', port: srv.address().port, path: '/tel/deel/' + id + '/' + n, headers: { 'cf-access-jwt-assertion': jwt(), authorization: 'Bearer ' + (sl || OW2) }, agent: false }, (s2) => s2.resume());
+        q.on('error', () => {}); q.end(); setTimeout(() => { q.destroy(); setTimeout(ok, 40); }, ms); });
+      toets('8st rustig: niets houdt de uitrol op', nog() === 0, nog());
+      // a. het gewone verloop: tellen tot het gespeeld is
+      const a1 = await vraag('vraag a', 'Antwoord a.');
+      toets('8st klaar antwoord houdt de uitrol op', nog() === 1, nog());
+      await uit(); await tel('GET', '/tel/deel/' + a1 + '/1', { sleutel: OW2 });
+      toets('8st terwijl hij speelt ook', nog() === 1, nog());
+      r = await uit('?fouten=2');
+      toets('8st geluid wel aangekomen: niet nog een keer (het kan nog spelen)', !r.j.id && item(a1).deel_ok === 1, { r: r.j, x: item(a1) });
+      await tel('POST', '/tel/gespeeld/' + a1, { sleutel: OW2 });
+      toets('8st gespeeld: uitrol mag', nog() === 0, nog());
+      // b. geluid kwam niet aan: bij de eerstvolgende lange vraag meteen opnieuw, zonder op de lease te wachten
+      st.ttsTraag = 250;
+      const b1 = await vraag('vraag b', 'Antwoord b.');
+      r = await uit(); toets('8st b uitgegeven', r.j.id === b1, r.j);
+      await breekAf(b1, 1, 60);
+      const opS = JSON.parse(fs.readFileSync(path.join(DATA, 'tel-uit.json'), 'utf8')).items.find((x) => x.id === b1);
+      toets('8st b op schijf: gevraagd, niet aangekomen (dus ook na een herstart te zien)', opS && opS.deel_n === 1 && !opS.deel_ok, opS);
+      r = await uit();
+      toets('8st b meteen opnieuw mee', r.j.id === b1 && item(b1).uitgegeven === 2, r.j);
+      toets('8st b in de audit, zonder inhoud', /geluid niet aangekomen, opnieuw 1/.test(audit()) && !/Antwoord b/.test(audit()));
+      // een deel dat nog gemaakt wordt is geen mislukking
+      delete H.telStaat.audio[b1];
+      const loopt = tel('GET', '/tel/deel/' + b1 + '/1', { sleutel: OW2 }); await wacht(60);
+      r = await uit(); toets('8st b terwijl het deel nog gemaakt wordt: niet nog een keer', !r.j.id, r.j);
+      await loopt;
+      await tel('POST', '/tel/gespeeld/' + b1, { sleutel: OW2 });
+      // c. Davids geval: geluid mislukt, hij stelt een nieuwe vraag; het nieuwe antwoord komt, het oude niet meer vanzelf
+      const c1 = await vraag('vraag c1', 'Antwoord c1.');
+      await uit(); await breekAf(c1, 1, 60);
+      const c2 = await vraag('vraag c2', 'Antwoord c2.');
+      r = await uit(); toets('8st c na een nieuwe vraag: meteen het nieuwe antwoord', r.j.id === c2, { r: r.j, c1, c2 });
+      st.ttsTraag = 0;
+      await tel('GET', '/tel/deel/' + c2 + '/1', { sleutel: OW2 }); await tel('POST', '/tel/gespeeld/' + c2, { sleutel: OW2 });
+      r = await uit(); toets('8st c het oude komt daarna niet alsnog', !r.j.id && nog() === 0, r.j);
+      toets('8st c het oude is niet als gespeeld geboekt en nog op te vragen', !item(c1).gespeeld && (await tel('GET', '/tel/deel/' + c1 + '/1', { sleutel: OW2 })).status === 200, item(c1));
+      const c3 = await vraag('vraag c3', 'Antwoord c3.');
+      r = await uit(); toets('8st c zolang hij het oude zelf laat spelen wacht het volgende (Codex MOET 1)', !r.j.id, r.j);
+      item(c1).lease_tot = 0; r = await uit(); toets('8st c daarna het volgende, niet het oude', r.j.id === c3, r.j);
+      await tel('POST', '/tel/gespeeld/' + c3, { sleutel: OW2 });
+      // zelf-item: de aankondiging houdt de uitrol niet op, de inhoud wel (Codex ZOU 1)
+      const z1 = { id: 'abababababababab', apparaat: item(c1).apparaat, soort: 'zelf', spreek: 'Zelf.', aankondiging: 'Aankondiging.', aangeboden_n: 2, uitgifte_t: Date.now(), tot: Date.now() + 600000, k_gelogd: 'nvt' };
+      H.telStaat.rij.push(z1);
+      await tel('GET', '/tel/deel/' + z1.id + '/0', { sleutel: OW2 }); const nz0 = nog();
+      await tel('GET', '/tel/deel/' + z1.id + '/1', { sleutel: OW2 });
+      toets('8st zelf: aankondiging telt niet, inhoud wel', nz0 === 0 && nog() === 1, { nz0, n: nog() });
+      z1.gespeeld = 'opgeruimd';
+      // d. twee vragen vlak na elkaar, nog niets opgehaald: allebei, op volgorde
+      const d1 = await vraag('vraag d1', 'Antwoord d1.'), d2 = await vraag('vraag d2', 'Antwoord d2.');
+      r = await uit(); const e1 = r.j.id; await tel('POST', '/tel/gespeeld/' + e1, { sleutel: OW2 });
+      r = await uit(); const e2 = r.j.id; await tel('POST', '/tel/gespeeld/' + e2, { sleutel: OW2 });
+      toets('8st d twee vragen achter elkaar: beide antwoorden, op volgorde', e1 === d1 && e2 === d2, { e1, e2, d1, d2 });
+      // e. Tasker houdt zijn oude gedrag; een telefoon die weg is houdt de uitrol hooguit 2 min op
+      const t1 = await vraag('vraag t', 'Antwoord t.', TK3);
+      await tel('GET', '/tel/uit', { sleutel: TK3 }); st.ttsTraag = 250; delete H.telStaat.audio[t1]; await breekAf(t1, 1, 60, TK3); st.ttsTraag = 0;
+      r = await tel('GET', '/tel/uit', { sleutel: TK3 }); toets('8st e Tasker: lease blijft zoals hij was', !r.j.id, r.j);
+      const xt = item(t1); toets('8st e telt mee', nog() === 1, nog());
+      ['t_klaar', 'uitgifte_t', 'deel_t'].forEach((k) => { xt[k] -= 121000; });
+      toets('8st e twee minuten niets gehoord: houdt niets meer op', nog() === 0, nog());
+      xt.gespeeld = 'opgeruimd';
+      H.telStaat.inBehandeling++; toets('8st f een vraag die nog wordt uitgeschreven telt ook', nog() === 1, nog()); H.telStaat.inBehandeling--;
+      // g. /health lopend.onopgehaald (server.js) neemt hem mee, en blijft heel als de telefoonpoort stuk is
+      const lj = src.slice(src.indexOf('function lopendeJobs()'), src.indexOf('// wv3548 (2B04)'));
+      const teld = (f) => vm.runInNewContext(lj + ';lopendeJobs().onopgehaald', Object.assign({ jobs: { a: { status: 'done', done_at: Date.now() } }, appWeesVast: {}, Date, Object, logError: () => {} }, f ? { telNietVoorgelezen: f } : {}));
+      toets('8st g lopend.onopgehaald = resultaten + niet voorgelezen antwoorden', teld(() => 2) === 3 && teld(null) === 1 && teld(() => { throw new Error('x'); }) === 1);
+      H.appStaat.tellers['tel-beurt'] = []; H.appStaat.tellers['tel-beurtdag'] = [];
+    }
     // telActief: wie plek Auto meldt gaat voor, bij gelijkspel Onderweg
     await tel('GET', '/tel/uit?plek=Auto', { sleutel: TK3 });
     await tel('GET', '/tel/uit?plek=Thuis', { sleutel: OW2 });

@@ -237,7 +237,15 @@ async function telDeel(req, res, t, id, n) {
   if (!process.env.GEMINI_API_KEY_AUTO) return telWeiger(res, 503, 'voorlezen staat nu niet aan op de pod', 'geen gemini-sleutel');
   if (n >= 1 && x.ochtend) { if (!x.ochtend_tik) { x.ochtend_tik = Date.now(); telRijBewaar(); } telOchtendTel(x.ochtend, 'getikt'); }   // wv4152: David tikte op het aanbod (deel 0 = alleen de aankondiging; Codex MOET 1)
   if (n >= 1) x.lease_tot = Math.max(x.lease_tot || 0, Date.now() + TEL_LEASE_MS);   // wie afspeelt, houdt het item vast (deel 0 = aankondiging niet: wv275)
-  if (!(x.deel_t >= x.uitgifte_t)) { x.deel_t = Date.now(); telRijBewaar(); } else x.deel_t = Date.now();   // wv622: de telefoon heeft dit item ontvangen (op schijf: ook na een herstart niet meer vrijgeven)
+  const eerste = !(x.deel_t >= x.uitgifte_t) || x.deel_n !== n;
+  x.deel_t = Date.now();
+  if (eerste) { x.deel_n = n; x.deel_ok = null; telRijBewaar(); }   // wv622: de telefoon heeft dit item ontvangen (op schijf: ook na een herstart niet meer vrijgeven)
+  // wv5206: is dit deel echt de deur uit? deel_ok = het laatst helemaal verstuurde deel (op schijf), deelOpen = er loopt nog een verzoek
+  if (n >= 1) {
+    telStaat.deelOpen[x.id] = (telStaat.deelOpen[x.id] || 0) + 1;
+    res.on('finish', function () { if (res.statusCode === 200 && x.deel_n === n) { x.deel_ok = n; telRijBewaar(); } });
+    res.on('close', function () { if (--telStaat.deelOpen[x.id] <= 0) delete telStaat.deelOpen[x.id]; });
+  }
   let wav;
   try {
     const p = telAudio(x, n);

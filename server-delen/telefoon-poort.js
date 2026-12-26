@@ -63,7 +63,7 @@ const TEL_AFZEGGEN = 'Dat is niet gelukt. Kijk even in de app.';
 appStaat.tellers['tel-alles'] = []; appStaat.tellers['tel-beurt'] = []; appStaat.tellers['tel-beurtdag'] = []; appStaat.tellers['tel-koppel'] = [];
 appStaat.tellers['tel-codes'] = []; appStaat.tellers['tel-delen'] = [];
 const telStaat = { code: null, polls: {}, hartslag: {}, audio: {}, delen: {}, rij: null, inBehandeling: 0, voorAuth: { minuut: 0, n: 0, overgeslagen: 0 }, gestopt: false,
-  plek: {}, zelf: { merk: 0, merk_mis: 0, hint: 0, items: 0, niet_aanwezig: 0, niets: 0, dubbel: 0 }, telefoon: {}, soort: {} };   // soort: wv3700 (apparaat-id -> tasker|onderweg)   // wv275; telefoon: wv622
+  plek: {}, zelf: { merk: 0, merk_mis: 0, hint: 0, items: 0, niet_aanwezig: 0, niets: 0, dubbel: 0 }, telefoon: {}, soort: {}, deelOpen: {} };   // soort: wv3700 (apparaat-id -> tasker|onderweg)   // wv275; telefoon: wv622
 
 function telUit() { return fs.existsSync(TEL_UIT) || fs.existsSync(APP_UIT); }
 function telConfig() {

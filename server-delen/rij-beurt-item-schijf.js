@@ -48,10 +48,49 @@ function telVolgende(apparaat) {
   // Nooit twee tegelijk (Fable-review diff #1): zolang een uitgegeven item nog speelt (lease loopt, niet gespeeld), wacht de rest.
   // Een aankondiging houdt alleen de ± 20 s van belletje + zin vast; het wachten op een tik heeft geen lease (wv275, Fable #2).
   if (open.some(function (x) { return x.lease_tot > nu; })) return null;
-  const eigen = open.find(function (x) { return x.soort !== 'zelf'; });
+  const eigen = open.find(function (x) { return x.soort !== 'zelf' && !x.opzij; });   // wv5206: opzij = niet meer vanzelf; vraagt de telefoon hem zelf op, dan telt zijn lease hierboven gewoon
   if (eigen) return eigen;
   // uit zichzelf: meteen, dan één herhaling na TEL_ZELF_HERHAAL_MS; daarna alleen nog met een tik af te spelen (deel n)
-  return open.find(function (x) { return (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+  return open.find(function (x) { return !x.opzij && (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+}
+// wv5206 (David 26-12: "de eerste vraag lukte het voorlezen niet, bij de tweede kwam eerst het oude antwoord"). De pod herstartte 2 s nadat
+// het antwoord was uitgegeven; de telefoon kreeg geen geluid, en het item bleef 3 min vastgehouden en kwam ná de volgende vraag terug.
+// 1. telNietVoorgelezen telt mee in /health lopend.onopgehaald: een uitrol wacht tot het antwoord is afgespeeld. Per item hooguit
+//    TEL_VOORLEES_WACHT_MS na zijn laatste teken van leven (klaar, uitgegeven, deel gevraagd), dus een telefoon die weg is houdt niets op.
+const TEL_VOORLEES_WACHT_MS = 2 * 60 * 1000;
+function telNietVoorgelezen() {
+  const nu = Date.now();
+  return telStaat.inBehandeling + telRij().filter(function (x) {   // inBehandeling: een vraag die nog wordt uitgeschreven (nog geen beurt)
+    if (x.soort === 'bezig' || x.gespeeld || x.opzij || nu >= x.tot) return false;
+    // iets uit zichzelf telt pas als de telefoon de inhoud ophaalt (deel >= 1, niet de aankondiging); een aanbod dat op een tik wacht houdt geen uitrol tegen
+    const t = x.soort === 'zelf' ? (x.deel_n ? x.deel_t || 0 : 0) : Math.max(x.t_klaar || 0, x.uitgifte_t || 0, x.deel_t || 0);
+    return nu - t < TEL_VOORLEES_WACHT_MS;
+  }).length;
+}
+// 2. Gevraagd geluid dat nooit aankwam (toch een herstart, een crash): vraagt Onderweg weer om werk, dan is zijn poging voorbij en gaat het
+//    antwoord meteen opnieuw mee, in plaats van na de lease van 3 min. Alleen Onderweg: zijn lus vraagt pas verder als hij klaar is met
+//    voorlezen. Een deel dat wel aankwam (deel_ok) of nog gemaakt wordt (deelOpen) blijft vast: dat kan nog spelen.
+function telGeluidMislukt(apparaat) {
+  const nu = Date.now(); let los = 0;
+  telRij().forEach(function (x) {
+    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.gespeeld || x.opzij || !(x.lease_tot > nu)) return;
+    if (!(x.deel_t >= x.uitgifte_t) || !x.deel_n || x.deel_ok === x.deel_n || telStaat.deelOpen[x.id] || (x.uitgegeven || 0) >= 4) return;
+    x.lease_tot = 0; los++;
+  });
+  if (los) telRijBewaar();
+  return los;
+}
+// 3. Een nieuwe vraag van dezelfde telefoon: een ouder antwoord waarvan hij het geluid al vroeg, komt niet meer vanzelf vóór het nieuwe.
+//    Het staat in de app en blijft op te vragen; het wordt niet als gespeeld geboekt. Nooit opgehaalde antwoorden blijven gewoon in de rij
+//    (twee vragen vlak na elkaar = twee antwoorden).
+function telOudOpzij(apparaat) {
+  const nu = Date.now(); let n = 0;
+  telRij().forEach(function (x) {
+    if (x.apparaat !== apparaat || x.soort === 'bezig' || x.soort === 'zelf' || x.gespeeld || x.opzij || !(x.deel_t >= x.uitgifte_t)) return;
+    x.opzij = nu; x.lease_tot = 0; n++;
+  });
+  if (n) telRijBewaar();
+  return n;
 }
 // Wat hardop gaat: alles tot een regel "Verder in de app:" (of "Verder in Telegram:"), zonder de VRAAG AAN DAVID-regel
 // (daarvoor één zin aan het eind), met de regels van Voorlezen in de app. Deterministisch, geen model.
@@ -143,5 +182,5 @@ function telNaBeurt(jobId, antwoord, ok) {
   if (telLuistert(x.apparaat) && !telStaat.gestopt) { const p = telAudio(x, 1); if (p) p.catch(function () {}); }
   return goed;
 }
-  return { telAntwoordPoll, telAudio, telBezig, telDelen, telNaBeurt, telOpruim, telRij, telRijBewaar, telSpreektekst, telUitgifte, telVolgende, telWek };
+  return { telAntwoordPoll, telAudio, telBezig, telDelen, telGeluidMislukt, telNaBeurt, telNietVoorgelezen, telOpruim, telOudOpzij, telRij, telRijBewaar, telSpreektekst, telUitgifte, telVolgende, telWek };
 };
