@@ -17,11 +17,13 @@
  *   latere gezien_op vervangt; dubbel/ouder = 200 zonder logregel; 8. pagina's opnieuw opbouwen uit de staat (vault-veilig).
  * wv3138: onbekend veld = 400 met de NAAM erin (alleen /^[a-z_]{1,30}$/, anders 'onleesbare naam'); 'herkend' (boolean) toegestaan, false = geen dagen
  *   verwerken, melding + logregel op de weekpagina, eerdere stand blijft.
+ * wv5172: over dezelfde weg komen ook promedico-memo@1 (memo en eerste blok uit de agenda van de assistentes) en promedico-opbouw@1; stap 5–7 daarvan staan in promedico-memo.js, geen vaultpagina.
  * Nooit in een log: lijf, kop, geheim of tekst. Alleen status en een redencategorie.
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const MEMO = require('./promedico-memo.js');
 
 const SCHEMA = 'promedico-agenda@1';
 const LIJF_MAX = 300 * 1024;              // eis 2: lijf hooguit 300 kB
@@ -402,12 +404,13 @@ function weekPaginaNaam(week) {
  *       podGeheimOk(d) -> bool, kluisLees(naam) -> Promise<string> ('' = ontbreekt; werpt bij storing), nu() -> ms }
  * verwerk(d) geeft { status, j, log }; log is alleen een vaste categorie (nooit lijf, kop, geheim of tekst; Fable wv3132 #2).
  */
+const MM = MEMO({ vormFout, sleutels, isObj, datumMs, isoMs, versie: RE_VERSIE, keurTekst, schoonTekst });
 function maakOntvanger(o) {
-  const dir = o.dir, staatPad = path.join(dir, 'staat.json'), uitPad = path.join(dir, 'uit');
+  const dir = o.dir, memoPad = path.join(dir, 'memo.json'), opbouwPad = path.join(dir, 'opbouw.json'), staatPad = path.join(dir, 'staat.json'), uitPad = path.join(dir, 'uit');
   const nuF = o.nu || Date.now;
   const map = o.map || path.join('10_Zakelijk', 'Tolgaarde', KOP);
   let geheim = { waarde: '', gehaald: 0, tot: 0 }, bezig = null;
-  const stand = { laatste_verwerkt: null, laatste_niet_herkend: null, laatste_weigering: null, vandaag: null };
+  const stand = { laatste_verwerkt: null, laatste_niet_herkend: null, laatste_weigering: null, laatste_memo: null, laatste_opbouw: null, vandaag: null };
   let rij = Promise.resolve();
 
   function tel(soort) {
@@ -449,12 +452,13 @@ function maakOntvanger(o) {
     if (!s || s.versie !== 2 || !isObj(s.datums) || !isObj(s.log)) throw new Error('staat');
     return s;
   }
-  function schrijfStaat(s) {
+  function schrijfStaat(s) { schrijfJson(staatPad, s); }
+  function schrijfJson(pad, s) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = staatPad + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+    const tmp = pad + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
     const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     try { fs.writeFileSync(fd, JSON.stringify(s)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tmp, staatPad);
+    fs.renameSync(tmp, pad);
   }
   function schrijfPagina(staat, week) {
     const mapAbs = path.join(o.vault, map);
@@ -492,10 +496,33 @@ function maakOntvanger(o) {
     let s;
     try { s = JSON.parse(tekst); } catch (e) { return weiger(400, 'lijf geen json'); }
     const t = nuF();
+    if (isObj(s) && (s.schema === MEMO.SCHEMA || s.schema === MEMO.OPBOUW)) return verwerkRooster(s, t);
     let vorm;
     try { vorm = toetsVorm(s, t); } catch (e) { if (e.vorm) return weiger(400, e.message, e.klok ? 'klok' : (e.cat || 'vorm')); throw e; }
     // Een verwerking tegelijk (staat lezen, aanpassen, schrijven).
     const stap = function () { return verwerkIn(s, vorm.gezien_ms, vorm.herkend); };
+    const uit = rij.then(stap, stap);
+    rij = uit.catch(function () {});
+    return uit;
+  }
+  // wv5172: memo of opbouw uit de agenda van de assistentes. Zelfde rij als de agenda (één schrijver tegelijk).
+  function verwerkRooster(s, t) {
+    const memo = s.schema === MEMO.SCHEMA;
+    let g;
+    try { g = memo ? MM.toetsMemo(s, t) : MM.toetsOpbouw(s, t); } catch (e) { if (e.vorm) return weiger(400, e.message, e.klok ? 'klok' : (e.cat || 'vorm') + (memo ? ' memo' : ' opbouw')); throw e; }
+    const stap = function () {
+      const pad = memo ? memoPad : opbouwPad;
+      let oud = null;
+      try { oud = JSON.parse(fs.readFileSync(pad, 'utf8')); } catch (e) { if (e.code !== 'ENOENT' && memo) return weiger(503, 'memo onleesbaar'); }
+      if (memo && oud && !MM.goed(oud)) return weiger(503, 'memo onleesbaar');
+      let r;
+      if (memo) { oud = oud || MM.leeg(); r = MM.verwerkMemo(oud, s, g, nuF(), o.poort); } else { oud = { versie: 1, lijst: MM.opbouwErbij(oud && oud.lijst, s, g) }; r = { uitkomst: 'verwerkt', dagen: 0, weggelaten: 0 }; }
+      if (r.uitkomst !== 'verwerkt') { tel(r.uitkomst); return { status: 200, j: { ok: true, uitkomst: r.uitkomst }, log: 'memo ' + r.uitkomst }; }
+      try { schrijfJson(pad, oud); } catch (e) { return weiger(500, 'memo niet geschreven'); }
+      tel(memo ? 'memo' : 'opbouw');
+      stand[memo ? 'laatste_memo' : 'laatste_opbouw'] = { tijd: new Date(nuF()).toISOString(), gezien_op: new Date(g).toISOString(), dagen: r.dagen, weggelaten: r.weggelaten };
+      return { status: 200, j: { ok: true, uitkomst: 'verwerkt', weggelaten: r.weggelaten }, log: (memo ? 'memo verwerkt ' + r.dagen + ' dagen' : 'opbouw bewaard') + (r.weggelaten ? ' weggelaten ' + r.weggelaten : '') };
+    };
     const uit = rij.then(stap, stap);
     rij = uit.catch(function () {});
     return uit;
@@ -521,7 +548,7 @@ function maakOntvanger(o) {
     return { status: 200, j: { ok: true, uitkomst: 'verwerkt', weken: r.weken, weggelaten: r.weggelaten },
       log: 'verwerkt ' + r.weken.join(',') + (r.weggelaten ? ' weggelaten ' + r.weggelaten + ' (' + r.soorten.join(',') + ')' : '') };
   }
-  function health() { return { aan: !fs.existsSync(uitPad), geheim_geladen: !!geheim.waarde, laatste_verwerkt: stand.laatste_verwerkt, laatste_niet_herkend: stand.laatste_niet_herkend, laatste_weigering: stand.laatste_weigering, vandaag: stand.vandaag }; }
+  function health() { return { aan: !fs.existsSync(uitPad), geheim_geladen: !!geheim.waarde, laatste_verwerkt: stand.laatste_verwerkt, laatste_niet_herkend: stand.laatste_niet_herkend, laatste_weigering: stand.laatste_weigering, laatste_memo: stand.laatste_memo, laatste_opbouw: stand.laatste_opbouw, vandaag: stand.vandaag }; }
   // wv3438 (afspraak David 19-11: niet filteren): weekpagina's die de versie van 19-11 (A24) zonder vrije tekst schreef ("[tekst]")
   // één keer opnieuw uit de staat, zodat de tekst weer op de pagina staat. Alleen weken uit de staat; via de rij.
   function herschrijfZonderTekst() {

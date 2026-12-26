@@ -6,6 +6,9 @@ node "$HIER/promedico-agenda.test.js" > /tmp/pa-toets.$$ 2>&1; rc=$?
 tail -1 /tmp/pa-toets.$$; grep '^FOUT' /tmp/pa-toets.$$; rm -f /tmp/pa-toets.$$
 [ $rc -eq 0 ] || { echo "promedico-agenda: toets rood"; exit 1; }
 KR="$(mktemp -d "$ROOT/.pa-kruis.XXXXXX")"; trap 'rm -rf "$KR"' EXIT
+cp "$ROOT/promedico-memo.js" "$KR/"   # wv5172: de module haalt dit bestand naast zich; zonder kopie is elke kruisproef rood om de verkeerde reden
+MODULE="$KR/gelijk.js"; cp "$ROOT/promedico-agenda.js" "$MODULE"; MODULE="$MODULE" node "$HIER/promedico-agenda.test.js" > /dev/null 2>&1 || { echo "kruisproef: ongewijzigde kopie is rood"; exit 1; }
+unset MODULE
 kruis() {   # naam, python-vervanging (oud -> nieuw)
   python3 - "$ROOT/promedico-agenda.js" "$KR/m.js" "$2" "$3" <<'PY'
 import sys

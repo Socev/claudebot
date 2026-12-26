@@ -5,6 +5,8 @@
 // Gemeten 1-10 t/m 24-12-2026: Aurore had 88 % van de namen goed, 98 % zonder twee mensen met langdurig verlof dat er niet in staat. Ziekte en ruilen staan nooit in Aurore. Daarom:
 //   · team.json { weg: [{ wie, van, tot|null, gezet, zin }] } = wie wel op het rooster staat maar er niet is (of van wie dat niet zeker is). Vervalt vanzelf bij een rooster dat ná `gezet` in Aurore kwam.
 //   · de memo (leesMemo) wordt in code ontleed tegen de vaste namenlijst. Er gaat alleen { id, dagdeel } uit, nooit tekst; onbekende woorden worden alleen geteld. Een stuk met een onbekend woord, een vraagteken of twee uitleggen doet niets.
+//     Hij staat op twee plekken (David 26-12-2026): boven de agenda van de assistentes en in het eerste blok vóór het spreekuur, soms verdeeld ("Irene vakantie" boven, "Mariska tot 11 uur, Abel, Anne" in het blok).
+//     Samen zijn ze één bron: zegt één plek iets over iemand, dan telt dat; spreken ze elkaar tegen, dan blijft die persoon zoals Aurore zegt en komt het op de lijst (memo_tegen).
 //   · de memo wint, behalve als Aurore voor die persoon en dag later is bijgewerkt dan deze memotekst er kwam (sinds_ms; onbekend = de laatste blik).
 // Een verkeerde naam is erger dan geen naam: is de bron te oud of de uitkomst niet geloofwaardig, dan zeker: false (de tv laat het blok weg).
 // Zuiver: geen netwerk, geen klok, geen log. Toets: test/wie-werkt.test.js
@@ -12,8 +14,8 @@ const V = require('./verlof.js'), B = require('./verlof-beeld.js');
 
 const UUR = 3600000, AURORE_MAX = 48 * UUR, ARTSEN_MAX = 72 * UUR, MEMO_MAX = 72 * UUR;   // memo: 23 van 24 werkdagen was de blik om 08:00 jonger dan een dag, op maandag tot 63 uur
 const GROEPEN = [['assistent', 'Assistentes'], ['poh', 'POH'], ['pa', 'PA i.o.'], ['huisarts', 'Huisartsen'], ['praktijkmanager', 'Praktijkmanager']];
-const AFWEZIG = new Set('vrij ziek afwezig verlof vakantie cursus nascholing school les stage weg'.split(' ')), AANWEZIG = new Set('werkt werken aanwezig extra invalt wel'.split(' '));
-const NIET = new Set(['niet', 'geen']), ERBIJ = new Set('extra invalt'.split(' ')), VUL = new Set('en met is zijn heeft de er hele dag vandaag uur u'.split(' '));
+const AFWEZIG = new Set('vrij ziek ziekgemeld afwezig verlof verlofdag zwangerschapsverlof ouderschapsverlof vakantie vakantiedag vak cursus nascholing school les stage weg'.split(' ')), AANWEZIG = new Set('werkt werken aanwezig aanw extra invalt wel'.split(' '));
+const NIET = new Set(['niet', 'geen']), ERBIJ = new Set('extra invalt'.split(' ')), VUL = new Set('en met is zijn heeft de er hele dag vandaag alleen uur u'.split(' '));
 const OCHTEND = new Set('ochtend ocht och vm voormiddag ochtends'.split(' ')), MIDDAG = new Set('middag midd nm namiddag middags'.split(' '));
 const GROEPWOORD = new Set('assistente assistentes assistenten assistent ass balie team poh pohs'.split(' '));
 const bekend = (x) => [AFWEZIG, AANWEZIG, VUL, OCHTEND, MIDDAG, GROEPWOORD].some((l) => l.has(x)), MEMO_LANG = 1000;
@@ -21,6 +23,8 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const woorden = (s) => norm(s).split(/[^a-z]+/).filter(Boolean);
 
 // ── de memo ──
+// "vakantie t/m 3-1", "t/m vrijdag": loopt nog; telt alleen bij wie weg is. Met een begindatum erbij kan het een aankondiging zijn: dan blijft het onleesbaar.
+const TM_DAG = /(?<![\d./-]\s*)\btm\s+(?:\d{1,2}\s*[-/]\s*\d{1,2}(?:[-/]\d{2,4})?(?!\d|\s*(?:uur|u)\b)|\d{1,2}\s+(?:jan|feb|mrt|maart|apr|mei|jun|jul|aug|sep|okt|nov|dec)\p{L}*(?:\s+\d{4})?|(?:ma|di|wo|do|vr|maan|dins|woens|donder|vrij|zon)(?:dag)?(?!\p{L}))/giu;
 function scheelt1(a, b) {   // hooguit één letter anders, erbij of weg
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
@@ -29,13 +33,13 @@ function scheelt1(a, b) {   // hooguit één letter anders, erbij of weg
 function tijdUit(t) {   // "tot 13u", "vanaf 12:30", "8.30-12.00" → dagdeel; twee tijden in één stuk = de hele dag; rest = de tekst zonder de tijd
   let deel = '', n = 0, fout = false;
   const zet = (a, b) => { n++; if (b <= a || b > 24) fout = true; deel = n > 1 ? '' : a >= 12 ? 'middag' : b <= 13 ? 'ochtend' : ''; return ' '; }, T = '(\\d{1,2})(?:[:.]\\d{2})?\\s*(?:uur|u)?';
-  const rest = t.replace(new RegExp('\\b' + T + '\\s*(?:-|–|tot|t/m)\\s*' + T + '(?![a-z0-9])', 'g'), (_, a, b) => zet(Number(a), Number(b)))
-    .replace(new RegExp('\\btot\\s*' + T + '(?![a-z0-9])', 'g'), (_, b) => zet(0, Number(b))).replace(new RegExp('\\bvanaf\\s*' + T + '(?![a-z0-9])', 'g'), (_, a) => zet(Number(a), 24));
+  const rest = t.replace(new RegExp('\\b' + T + '\\s*(?:-|–|tot|tm)\\s*' + T + '(?![a-z0-9])', 'g'), (_, a, b) => zet(Number(a), Number(b)))
+    .replace(new RegExp('\\btot\\s*' + T + '(?![a-z0-9])', 'g'), (_, b) => zet(0, Number(b))).replace(/\btm\s*(\d{1,2})(?:[:.]\d{2}(?!\d)|\s*(?:uur|u)(?![a-z0-9]))\s*(?:(?:uur|u)(?![a-z0-9]))?/g, (_, b) => zet(0, Number(b))).replace(new RegExp('\\bvanaf\\s*' + T + '(?![a-z0-9])', 'g'), (_, a) => zet(Number(a), 24));
   return { deel, rest, n, fout };
 }
 // Eén stuk tussen komma's: { wie: [naam], af, aan, extra, deel, tijd, vreemd, ipv }. Alles wat niet zeker te lezen is, is vreemd.
 function stukLees(ruw, namen, noemt) {
-  const t = norm(ruw), { deel: tijd, rest, n, fout } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, vreemd: fout || /\?/.test(t), ipv: false };
+  const t = norm(ruw), { deel: tijd, rest, n, fout } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, tmdag: false, voorop: false, vreemd: fout || /\?/.test(t), ipv: false };
   let niet = false;
   w.forEach((x, j) => {
     let l = namen.filter((y) => y.voor === x);
@@ -43,8 +47,9 @@ function stukLees(ruw, namen, noemt) {
     if (l.length === 1) { g.wie.push(l[0]); return; }
     if (l.length) { l.forEach((y) => noemt.add(y.id)); g.vreemd = true; return; }
     const v = g.wie[g.wie.length - 1];
+    if ((NIET.has(x) || AFWEZIG.has(x)) && !g.wie.length) g.voorop = true;
     if (NIET.has(x)) niet = true; else if (AFWEZIG.has(x)) g.af = true; else if (AANWEZIG.has(x)) { g.aan = true; if (ERBIJ.has(x)) g.extra = true; } else if (OCHTEND.has(x)) g.deel = 'ochtend'; else if (MIDDAG.has(x)) g.deel = 'middag';
-    else if (x === 'ipv') g.ipv = true;
+    else if (x === 'ipv') g.ipv = true; else if (x === 'tmdag') g.tmdag = true;
     else if (!VUL.has(x) && !GROEPWOORD.has(x) && !(v && (v.rest.has(x) || (x.length === 1 && [...v.rest].some((y) => y[0] === x))))) {
       g.vreemd = true;
       if (x.length >= 6) namen.forEach((y) => { if (y.voor.length >= 6 && scheelt1(y.voor, x)) noemt.add(y.id); });   // lijkt op iemand: die blijft zoals Aurore zegt, er komt nooit iemand door bij
@@ -61,13 +66,13 @@ function leesMemo(tekst, mensen) {
   const er = new Map(), extra = new Map(), weg = new Set(), noemt = new Set(), kaal = new Set(), onder = new Set(), dubbel = new Set(), twijfel = new Set();
   let vuil = 0, kop = null, blijft = false;
   const ruw = String(tekst || '').slice(0, MEMO_LANG + 1).normalize('NFC');
-  if (ruw.length > MEMO_LANG || /…\s*$|\.\.\.\s*$/.test(ruw)) vuil++;   // afgekapt: er kan nog iemand staan
+  if (ruw.length > MEMO_LANG || /(?:…|\.\.\.)[ \t]*$/m.test(ruw)) vuil++;   // afgekapt, of een regel die de patiëntcontrole tegenhield: er kan nog iemand staan
   const zet = (n, soort, deel, isExtra) => {
     if (er.has(n) || weg.has(n)) { dubbel.add(n); return; }
     if (soort === 'weg') weg.add(n); else { er.set(n, deel); if (isExtra) extra.set(n, deel); }
   };
   // Regels komen soms aan elkaar geplakt ("AnneIrene") of met een spatie ertussen binnen; elke kop ("Vrij:", "Ass:", "Telefoon:") begint daarom zelf een regel.
-  const tekst2 = ruw.replace(/…/g, ' ').replace(/\bin plaats van\b|\bi\.?p\.?v\b\.?/gi, 'ipv').replace(/(?<=\p{Ll}{2})(?=\p{Lu}\p{Ll})/gu, '\n').replace(/((?:\p{L}+[ \t]+){0,3}\p{L}+)[ \t]*:(?!\d)/gu, (_, k) => {
+  const tekst2 = ruw.replace(/…/g, ' ').replace(/\bin plaats van\b|\bi\.?p\.?v\b\.?/gi, 'ipv').replace(/\bt\s*\/\s*m\b|\btot en met\b/gi, 'tm').replace(/\bv\s?[./]?\s?a\.?(?=\s*\d)/gi, 'vanaf').replace(TM_DAG, 'tmdag').replace(/(?<=\p{Ll}{2})(?=\p{Lu}\p{Ll})/gu, '\n').replace(/((?:\p{L}+[ \t]+){0,3}\p{L}+)[ \t]*:(?!\d)/gu, (_, k) => {
     const w = k.split(/[ \t]+/); let i = w.length - 1; while (i > 0 && bekend(norm(w[i])) && bekend(norm(w[i - 1])) && !AFWEZIG.has(norm(w[i - 1]))) i--;
     return w.slice(0, i).join(' ') + '\n' + w.slice(i).join(' ') + ':';
   });
@@ -79,11 +84,16 @@ function leesMemo(tekst, mensen) {
       kop = !w.length || !w.every(bekend) || (och && mid) || (af && (och || mid || w.some((x) => AANWEZIG.has(x)))) ? { vreemd: true } : af ? { af } : { er: true, deel: och ? 'ochtend' : mid ? 'middag' : '', extra: w.some((x) => ERBIJ.has(x)) };   // "Telefoon: Anne" is een taak, geen rooster
       inhoud = m[2]; blijft = !/\p{L}/u.test(inhoud);   // een kale kop geldt voor de regels eronder
     } else if (!blijft && /\p{L}/u.test(regel)) kop = null;
+    // "Abel Anne Mariska" (minstens drie) of "Abel-Anne": staan er alleen verschillende voornamen, dan is het een lijst; met één ander woord erbij niet
+    const los = norm(inhoud).split(/[^a-z0-9]+/).filter(Boolean);
+    if (/^[\p{L}\s-]+$/u.test(inhoud) && (los.length > 2 || (los.length === 2 && inhoud.includes('-'))) && new Set(los).size === los.length && los.every((x) => namen.some((y) => y.voor === x))) inhoud = los.join(',');
     const stukken = [];
     inhoud.split(/([,/+&]|\.(?=\s|$)|\s[-–]\s|\ben\b)/i).forEach((x, i, alle) => { if (i % 2 || !/[\p{L}\d]/u.test(x)) return; stukken.push(Object.assign(stukLees(x, namen, noemt), { via: /^(?:en|\+|&)$/i.test(String(alle[i - 1] || '')) })); });
     stukken.forEach((g, i) => {
       const v = stukken[i - 1];
       if (!g.wie.length && !g.vreemd && v && v.wie.length && (g.tijd || g.deel) && !g.af && !g.aan) { if (v.af) v.vreemd = true; v.deel = ''; g.tijd = false; g.klaar = true; }   // "Irene 8-12 en 13-17" = de hele dag
+      // "Vrij Anne, Irene, Kim" zonder dubbele punt: Anne is vrij, van de andere twee is het niet te zeggen
+      if (g.af && g.voorop && !g.ipv) for (let j = i + 1; j < stukken.length; j++) { const y = stukken[j]; if (y.wie.length !== 1 || y.vreemd || y.af || y.aan || y.deel || y.tijd) break; y.vreemd = true; }
       if (!g.af || g.vreemd || g.wie.length !== 1) return;
       // "Anne en Kim vrij" = allebei; "Anne, Irene, Kim vrij" kan twee dingen zijn: Kim is vrij, de rest blijft zoals Aurore zegt
       let samen = g.via && !g.deel;
@@ -92,7 +102,7 @@ function leesMemo(tekst, mensen) {
     stukken.forEach((g) => {
       g.wie.forEach((n) => noemt.add(n.id));
       if (g.klaar) return;
-      if (g.vreemd || (kop && kop.vreemd)) { vuil++; g.wie.forEach((n) => twijfel.add(n.id)); return; }
+      if (g.vreemd || (kop && kop.vreemd) || (g.tmdag && !g.af && !(kop && kop.af))) { vuil++; g.wie.forEach((n) => twijfel.add(n.id)); return; }
       if (g.ipv) { if (kop && kop.af) { vuil++; return; } zet(g.wie[0].id, 'er', '', true); zet(g.wie[1].id, 'weg'); return; }   // "Belinda ipv Mariska"
       if (!g.wie.length) { if (g.af) vuil++; return; }   // los groepswoord
       const n = g.wie[0].id, af = g.af || (kop && kop.af && !g.aan), deel = g.deel || (kop && kop.deel) || '';
@@ -108,11 +118,12 @@ function leesMemo(tekst, mensen) {
 
 // ── de basis: Aurore en het artsenrooster ──
 const later = (dag, ms) => !!dag && dag > new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });   // Aurore op een latere dag bijgewerkt dan deze memotekst er kwam
-// d = { vandaag, nu: ms, van, dagen (1–21), config: team.json of null, memo: (dag) → { tekst, gezien_ms, sinds_ms? } of null, fout? } → { dagen: [team], verschillen: [{ dag, wie, naam, soort, op }], weg: [{ wie, naam, dagen, zin }] }
+// d = { vandaag, nu: ms, van, dagen (1–21), config: team.json of null, memo: (dag) → [{ plek: 'memo'|'blok', tekst, gezien_ms, sinds_ms? }], één zo'n object of null, fout? }
+// → { dagen: [team], verschillen: [{ dag, wie, naam, soort: memo_wel|memo_niet|memo_tegen, op }], weg: [{ wie, naam, dagen, zin }], memo: [{ dag, plekken, namen, lijst, vuil, tegen }] = alleen tellingen }
 function teams(db, d) {
   const { beeld: b } = B.beeld(db, { vandaag: d.vandaag, nu: new Date(d.nu).toISOString(), fout: d.fout }), stand = V.metaLees(db, 'stand', null), ar = V.metaLees(db, 'artsenrooster', null) || { dagen: {} }, inst = stand.instel || {}, perCode = new Map(Object.entries(inst.initialen || {}).map(([k, c]) => [c, k])), opId = new Map(stand.personen.concat(stand.eruit || []).map((p) => [p.sleutel, p]));
   const nul = Date.parse(b.van), auroreOk = d.nu - Date.parse(b.aurore_op) <= AURORE_MAX && Date.parse(b.aurore_op) <= d.nu + UUR, artsenOk = !!b.artsenrooster_op && d.nu - Date.parse(b.artsenrooster_op) <= ARTSEN_MAX;
-  const regels = (d.config && Array.isArray(d.config.weg) ? d.config.weg : []).filter((x) => x && opId.has(x.wie) && V.goed(x.van) && (!x.tot || V.goed(x.tot)) && V.goed(x.gezet)), verschillen = [], wegLijst = new Map(), uit = [];
+  const regels = (d.config && Array.isArray(d.config.weg) ? d.config.weg : []).filter((x) => x && opId.has(x.wie) && V.goed(x.van) && (!x.tot || V.goed(x.tot)) && V.goed(x.gezet)), verschillen = [], gelezen = [], wegLijst = new Map(), uit = [];
   for (let k = 0, dag = d.van; k < Math.max(1, Math.min(21, d.dagen || 1)); k++, dag = V.plus(dag, 1)) {
     const i = Math.round((Date.parse(dag) - nul) / 86400000), team = { datum: dag, gezien_op: b.aurore_op, groepen: [], zeker: false };
     uit.push(team);
@@ -136,16 +147,32 @@ function teams(db, d) {
       const deel = x.deel === 'dag' ? '' : x.deel; artsen.set(naam, artsen.has(naam) && artsen.get(naam) !== deel ? '' : deel);
     });
     // de memo erbovenop: alleen voor wie in dienst is en geen arts is (artsen: het artsenrooster)
-    const memo = vast && d.memo ? d.memo(dag) : null;
-    if (memo && memo.tekst && memo.gezien_ms <= d.nu + UUR && d.nu - memo.gezien_ms <= MEMO_MAX) {
-      const kan = b.mensen.filter((m) => m.groep !== 'huisarts' && V.inDienst(opId.get(m.id), dag)), groepVan = new Map(kan.map((m) => [m.id, m.groep]));
-      const arts = new Set([...artsen.keys(), ...b.mensen.filter((m) => m.groep === 'huisarts' && V.inDienst(opId.get(m.id), dag)).map((m) => m.naam)]), l = leesMemo(memo.tekst, kan.concat([...arts].map((naam) => ({ id: 'arts:' + naam, naam })))), team_ = [...l.er.keys()].filter((id) => groepVan.has(id));
-      const lijst = team_.length >= 3 && (team_.filter((id) => l.onder.has(id)).length >= 3 || team_.filter((id) => l.kaal.has(id)).length >= 3), genoemd = new Set(team_.map((id) => groepVan.get(id))), naamVan = new Map(kan.map((m) => [m.id, m.naam])), op = new Date(memo.gezien_ms).toISOString();
-      const sinds = Number.isFinite(memo.sinds_ms) ? Math.min(memo.sinds_ms, memo.gezien_ms) : memo.gezien_ms, mag = (id) => groepVan.has(id) && !later(laatst.get(id), sinds), zeg = (id, soort) => verschillen.push({ dag, wie: id, naam: naamVan.get(id), soort, op });
-      (lijst ? l.er : l.extra).forEach((deel, id) => { if (!mag(id)) return; if (!er.has(id)) zeg(id, 'memo_wel'); er.set(id, deel); });   // losse naam zonder "werkt" of "extra": geen rooster
-      if (!lijst) l.er.forEach((deel, id) => { if (deel && er.has(id) && mag(id)) er.set(id, deel); });
-      l.weg.forEach((id) => { if (er.has(id) && mag(id)) { er.delete(id); zeg(id, 'memo_niet'); } });
-      if (lijst && !l.vuil) [...er.keys()].forEach((id) => { if (!l.noemt.has(id) && genoemd.has(groepVan.get(id)) && mag(id)) { er.delete(id); zeg(id, 'memo_niet'); } });   // alleen als de hele memo te lezen was
+    const bronnen = (vast && d.memo ? [].concat(d.memo(dag) || []) : []).filter((m) => m.tekst && m.gezien_ms <= d.nu + UUR && d.nu - m.gezien_ms <= MEMO_MAX);
+    if (bronnen.length) {
+      const kan = b.mensen.filter((m) => m.groep !== 'huisarts' && V.inDienst(opId.get(m.id), dag)), groepVan = new Map(kan.map((m) => [m.id, m.groep])), naamVan = new Map(kan.map((m) => [m.id, m.naam]));
+      const arts = new Set([...artsen.keys(), ...b.mensen.filter((m) => m.groep === 'huisarts' && V.inDienst(opId.get(m.id), dag)).map((m) => m.naam)]), namen = kan.concat([...arts].map((naam) => ({ id: 'arts:' + naam, naam })));
+      const lees = bronnen.map((m) => {
+        const l = leesMemo(m.tekst, namen), wie = [...l.er.keys()].filter((id) => groepVan.has(id)), tel = (s) => wie.filter((id) => s.has(id)).length;
+        // Een lijst van wie er is = minstens drie namen. In de memo zonder tijd of onder een kop; in het blok mag er één met een tijd bij ("Mariska tot 11 uur, Abel, Anne"). Twee namen kunnen ook een taak zijn: die halen niemand weg en zetten niemand erbij.
+        const lijst = wie.length >= 3 && (tel(l.onder) >= 3 || tel(l.kaal) >= (m.plek === 'blok' ? 2 : 3));
+        return Object.assign(l, { wie, lijst, sinds: Number.isFinite(m.sinds_ms) ? Math.min(m.sinds_ms, m.gezien_ms) : m.gezien_ms, op: new Date(m.gezien_ms).toISOString() });
+      });
+      const op = lees.map((l) => l.op).sort()[0], vuil = lees.reduce((n, l) => n + l.vuil, 0), genoemd = new Set(lees.flatMap((l) => [...l.noemt]).filter((id) => groepVan.has(id)));
+      const mag = (id, l) => !later(laatst.get(id), l.sinds), zeg = (id, soort) => verschillen.push({ dag, wie: id, naam: naamVan.get(id), soort, op });
+      let tegen = 0;
+      genoemd.forEach((id) => {
+        if (lees.some((l) => l.noemt.has(id) && !l.er.has(id) && !l.weg.has(id))) return;   // ergens genoemd in een stuk dat niet te lezen was: niets mee doen
+        const ja = lees.filter((l) => l.er.has(id) && mag(id, l)), nee = lees.some((l) => l.weg.has(id) && mag(id, l)), delen = new Set(ja.map((l) => l.er.get(id)).filter(Boolean)), deel = [...delen][0] || '';
+        if ((ja.length && nee) || delen.size > 1) { tegen++; zeg(id, 'memo_tegen'); return; }
+        if (nee) { if (er.delete(id)) zeg(id, 'memo_niet'); return; }
+        const zeker = ja.some((l) => l.lijst || l.extra.has(id));   // een losse naam zonder "extra" is geen rooster
+        if (!er.has(id) && zeker) zeg(id, 'memo_wel');
+        if (zeker || (deel && er.has(id))) er.set(id, deel);
+      });
+      // Wie op een volledige lijst ontbreekt is er niet: alleen als alles te lezen was, en alleen in een groep waarvan er minstens twee op die lijst staan (Kim is POH maar helpt ook als assistente).
+      const vol = vuil ? [] : lees.filter((l) => l.lijst);
+      [...er.keys()].forEach((id) => { if (!genoemd.has(id) && vol.some((l) => l.wie.filter((x) => groepVan.get(x) === groepVan.get(id)).length > 1 && mag(id, l))) { er.delete(id); zeg(id, 'memo_niet'); } });
+      gelezen.push({ dag, plekken: lees.length, namen: genoemd.size, lijst: lees.some((l) => l.lijst), vuil, tegen });   // alleen tellingen
       team.gezien_op = op > b.aurore_op ? b.aurore_op : op;
     }
     er.forEach((x, id) => { const y = wegLijst.get(id); if (!y) return; y.dagen = y.dagen.filter((q) => q !== dag); if (!y.dagen.length) wegLijst.delete(id); });   // de memo zegt dat ze er wel is
@@ -156,6 +183,6 @@ function teams(db, d) {
     team.groepen = GROEPEN.map(([id, groep]) => ({ groep, mensen: mensen.filter((m) => m.groep === id).map((m) => ({ naam: toon(m.naam), dagdeel: m.dagdeel })).sort((x, y) => x.naam.localeCompare(y.naam, 'nl')) })).filter((g) => g.mensen.length);
     team.zeker = auroreOk && vast && mensen.some((m) => m.groep !== 'huisarts');
   }
-  return { dagen: uit, verschillen, weg: [...wegLijst.values()] };
+  return { dagen: uit, verschillen, weg: [...wegLijst.values()], memo: gelezen };
 }
 module.exports = { teams, leesMemo, GROEPEN, AURORE_MAX, MEMO_MAX };

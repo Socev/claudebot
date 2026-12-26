@@ -212,13 +212,15 @@ async function appVerlof(req, res, a, route, d) {
     return appWeiger(res, 503, 'Verlof lukte nu niet; probeer het zo opnieuw', 'verlof fout');
   }
 }
-// ── wv5170: wie werkt er. Bron van de memo: de dagnotitie die de extensie Promedico-agenda meestuurt (staat.json van promedico-agenda.js, alleen gelezen; tekst gaat hier nooit verder dan leesMemo). ──
-// verlofTeam(van, dagen) is de ingang voor OVIS Scherm: { dagen: [{ datum, gezien_op, groepen, zeker }], verschillen, weg } of null als het niet te lezen is. Toont zelf niets.
-const PROMEDICO_STAAT = path.join(process.env.PROMEDICO_AGENDA_DIR || '/opt/data/promedico-agenda', 'staat.json');
+// ── wv5170: wie werkt er. Bron van de memo: wat de extensie Promedico-agenda uit de agenda van de assistentes meestuurt (memo.json, wv5172: memo + eerste blok); is die dag daar niet gezien, dan de dagnotitie
+//    uit Davids eigen agenda (staat.json). Alleen gelezen; tekst gaat hier nooit verder dan leesMemo. ──
+// verlofTeam(van, dagen) is de ingang voor OVIS Scherm: { dagen: [{ datum, gezien_op, groepen, zeker }], verschillen, weg, memo } of null als het niet te lezen is. Toont zelf niets.
+const PROMEDICO_MAP = process.env.PROMEDICO_AGENDA_DIR || '/opt/data/promedico-agenda';
+let promedicoMemo = null;
+try { promedicoMemo = require('./promedico-memo.js'); } catch (e) { logError('verlof-memo', e); }
 function verlofMemoLezer() {
-  let d = null;
-  try { d = JSON.parse(fs.readFileSync(PROMEDICO_STAAT, 'utf8')).datums; } catch (e) { d = null; }   // geen memo = Aurore telt
-  return (dag) => { const x = d && Object.hasOwn(d, dag) ? d[dag] : null; return x && x.dag && typeof x.dag.dagnotitie === 'string' && Number.isFinite(x.gezien_ms) ? { tekst: x.dag.dagnotitie, gezien_ms: x.gezien_ms, sinds_ms: x.notitie_ms } : null; };
+  const lees = (n) => { try { return JSON.parse(fs.readFileSync(path.join(PROMEDICO_MAP, n), 'utf8')); } catch (e) { return null; } }, d = (lees('staat.json') || {}).datums, m = promedicoMemo ? lees('memo.json') : null;   // geen memo = Aurore telt
+  return (dag) => { const u = m ? promedicoMemo.bronnen(m, dag) : null; if (u) return u; const x = d && Object.hasOwn(d, dag) ? d[dag] : null; return x && x.dag && typeof x.dag.dagnotitie === 'string' && Number.isFinite(x.gezien_ms) ? { tekst: x.dag.dagnotitie, gezien_ms: x.gezien_ms, sinds_ms: x.notitie_ms } : null; };
 }
 function verlofTeam(van, dagen) {
   if (!VL || !WW || !fs.existsSync(path.join(VERLOF_DIR, 'verlof.sqlite'))) return null;
@@ -245,7 +247,7 @@ async function verlofSmal(d, wie) {
     const van = d.dag == null ? vandaag : String(d.dag), dagen = d.dagen == null ? 1 : Number(d.dagen);
     if (!VL.goed(van) || !Number.isInteger(dagen) || dagen < 1 || dagen > 14) return { status: 400, j: { ok: false, fout: 'dag: jjjj-mm-dd, dagen: 1 t/m 14' } };
     const t = verlofTeam(van, dagen);
-    return t ? { status: 200, j: Object.assign({ ok: true, noot: 'Wie er volgens het rooster werkt: Aurore min goedgekeurd verlof, artsen uit het artsenrooster, en de memo uit Promedico als die er is. Ziekte van vandaag staat nergens; zeg dat erbij. zeker false = bron te oud of geen werkdag.' }, t) } : { status: 503, j: { ok: false, fout: 'wie er werkt is nu niet te lezen' } };
+    return t ? { status: 200, j: Object.assign({ ok: true, noot: 'Wie er volgens het rooster werkt: Aurore min goedgekeurd verlof, artsen uit het artsenrooster, en de memo uit Promedico (boven de agenda van de assistentes of in het eerste blok) als die er is. verschillen: memo_wel/memo_niet = de memo telde, memo_tegen = de twee plekken spreken elkaar tegen en Aurore bleef staan; memo = alleen tellingen. Ziekte van vandaag staat nergens; zeg dat erbij. zeker false = bron te oud of geen werkdag.' }, t) } : { status: 503, j: { ok: false, fout: 'wie er werkt is nu niet te lezen' } };
   }
   if (opdracht === 'a4-mail') {
     if (!wie || !wie.mk) return { status: 403, j: { ok: false, fout: 'alleen vanuit de machinekamer' } };
