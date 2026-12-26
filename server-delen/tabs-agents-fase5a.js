@@ -16,9 +16,14 @@ module.exports = function maak(S) {
 const APP_BESTANDEN_DIR = process.env.APP_BESTANDEN_DIR || appStandaard('/opt/data/app-bestanden', 'app-bestanden');
 const APP_BESTANDEN_MS = 30 * 24 * 3600 * 1000;
 const APP_BESTANDEN_JOB_MAX = 25;                          // bestanden per beurt of agent
-const APP_BESTANDEN_JOB_BYTES = 100 * 1024 * 1024;
-const APP_BESTANDEN_TOTAAL_BYTES = 2 * 1024 * 1024 * 1024; // daarboven bewaart de pod niets nieuws (rapporten wel)
-const APP_BESTAND_MAX = 20 * 1024 * 1024;                  // gelijk aan MAX_FILE; base64 door het doorgeefluik
+const APP_BESTANDEN_JOB_BYTES = 250 * 1024 * 1024;         // wv5228: gelijk aan een bericht van David naar de pod (was 100 MB)
+const APP_BESTANDEN_TOTAAL_BYTES = 5 * 1024 * 1024 * 1024; // daarboven bewaart de pod niets nieuws (rapporten wel)
+const APP_BESTAND_MAX = 20 * 1024 * 1024;                  // gelijk aan MAX_FILE; base64 door het doorgeefluik (in één antwoord of verzoek)
+// wv5228 (David 26-12-2026: "waar is die zip? In werkbestanden staat simpelweg dat hij het niet bewaard heeft"): een bestand van 39 MB viel stil
+// weg op de grens van 20 MB. Bewaren mag nu tot 200 MB (zoals wat David zelf stuurt, wv3224); boven APP_BESTAND_MAX haalt de app het op in
+// stukken: GET /app/bestand/<job>/<n>/<i>/<k> (ovis-code-fase.js). Een stuk is een veelvoud van 3 bytes. Zelfde getallen in WORKSPACES.vault.hint.
+const APP_BESTAND_GROOT_MAX = 200 * 1024 * 1024;
+const APP_BESTAND_DEEL = 6 * 1024 * 1024;
 const APP_RAPPORT_MAX = 200 * 1024;
 const APP_BESTAND_PER_UUR = 120;
 const APP_KANAAL_VAN_CHAT = { '40687': 'hoofd', 'telegram-debug': 'machinekamer', 'cijfer-meester': 'cijfer-meester', 'ovis-nza': 'ovis-nza' };   // wv200: alleen de app gebruikt die sessie
@@ -216,6 +221,42 @@ function appInvoerRegel(b) {
     : '\n[Systeem: de bestanden in de invoermap konden niet voor later bewaard worden; die map verdwijnt na deze beurt. Geef dat pad niet door aan een klus. Is het bestand ' +
     'later nog nodig, zeg David dan dat het bewaren niet lukte.]';
 }
+// wv5228: wat van de uitvoer bewaard wordt en wat niet, met de reden in gewone taal. Eén plek: appBewaar verhuist ernaar, appBewaarNoot zegt het
+// in het antwoord. Puur (kand = appBewaarKandidaten, totaal = wat er al bewaard is).
+function appBewaarPlan(kand, totaalNu) {
+  const mee = [], weg = [], vol = kand.length > 0 && totaalNu > APP_BESTANDEN_TOTAAL_BYTES;
+  let som = 0;
+  for (const k of kand) {
+    const reden = vol ? 'de opslag is vol' : k.grootte > APP_BESTAND_GROOT_MAX ? 'groter dan ' + (APP_BESTAND_GROOT_MAX >> 20) + ' MB'
+      : mee.length >= APP_BESTANDEN_JOB_MAX ? 'meer dan ' + APP_BESTANDEN_JOB_MAX + ' bestanden in één keer'
+      : som + k.grootte > APP_BESTANDEN_JOB_BYTES ? 'samen meer dan ' + (APP_BESTANDEN_JOB_BYTES >> 20) + ' MB' : null;
+    if (reden) { weg.push({ naam: k.naam, grootte: k.grootte, reden: reden }); continue; }
+    mee.push(k); som += k.grootte;
+  }
+  return { mee: mee, weg: weg, vol: vol };
+}
+// out/ en zijn ouder moeten echte mappen zijn, geen koppeling (Fable-review wv98 B1)
+function appUitmapEcht(outdir) {
+  try { return fs.lstatSync(outdir).isDirectory() && fs.lstatSync(path.dirname(outdir)).isDirectory(); } catch (e) { return false; }
+}
+// wv5228: vóór het antwoord klaar is (de bewaring zelf volgt in de finally): groot = bestanden die wel bewaard worden maar te groot zijn om in
+// r.files mee te reizen (collectFiles, MAX_FILE), tekst = regels voor onder het antwoord ('' = niets te melden). Gooit nooit.
+function appBewaarNoot(outdir, agent) {
+  try {
+    if (!appUitmapEcht(outdir)) return { groot: [], tekst: '' };
+    if (!appStaat.bestandenGemeten) appBestandenOpruim();
+    const plan = appBewaarPlan(appBewaarKandidaten(outdir), appStaat.bestandenTotaal || 0);
+    const mb = function (b) { return b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' kB'; };
+    const noem = function (x) { return '"' + appVeiligeNaam(x.naam, new Set()) + '" (' + mb(x.grootte) + ')'; };
+    const groot = plan.mee.filter(function (k) { return k.grootte > APP_BESTAND_MAX; }).map(function (k) { return { naam: k.naam, grootte: k.grootte }; });
+    const regels = [];
+    if (agent) groot.forEach(function (g) { regels.push(noem(g) + ' is te groot voor een knop onder dit bericht; het staat in Werkbestanden.'); });
+    plan.weg.slice(0, 5).forEach(function (x) { regels.push('Let op: ' + noem(x) + ' is niet bewaard, ' + x.reden + '.'); });
+    if (plan.weg.length > 5) regels.push('Let op: nog ' + (plan.weg.length - 5) + ' bestanden zijn om dezelfde reden niet bewaard.');
+    if (plan.weg.length && !plan.vol) regels.push('Vraag me het kleiner te maken of op te delen.');
+    return { groot: groot, tekst: regels.join('\n') };
+  } catch (e) { logError('app-bewaar-noot', e); return { groot: [], tekst: '' }; }
+}
 // Aangeroepen in de finally van processJob/processAgent, vóór io/<job> wordt gewist. Synchroon (rename is direct).
 function appBewaar(jobId, outdir, meta) {
   try {
@@ -223,15 +264,14 @@ function appBewaar(jobId, outdir, meta) {
     const rapport = (typeof meta.rapport === 'string' && meta.rapport.trim()) ? meta.rapport : null;
     // out/ en zijn ouder moeten echte mappen zijn, geen koppeling: rename zou anders bestanden van elders VERPLAATSEN
     // (collectFiles kopieerde alleen; Fable-review wv98 B1).
-    let echteMap = false;
-    try { echteMap = fs.lstatSync(outdir).isDirectory() && fs.lstatSync(path.dirname(outdir)).isDirectory(); } catch (e) {}
+    const echteMap = appUitmapEcht(outdir);
     if (!appStaat.bestandenGemeten) appBestandenOpruim();   // totaal pas bekend na de eerste telling (review K5)
-    let kand = echteMap ? appBewaarKandidaten(outdir) : [];
-    let overgeslagen = 0, vol = false;
-    if (kand.length && appStaat.bestandenTotaal > APP_BESTANDEN_TOTAAL_BYTES) { overgeslagen = kand.length; kand = []; vol = true; }
+    const plan = appBewaarPlan(echteMap ? appBewaarKandidaten(outdir) : [], appStaat.bestandenTotaal || 0);   // wv5228
+    const kand = plan.mee, vol = plan.vol;
+    let overgeslagen = plan.weg.length;
     const opgave = echteMap ? appVersieLees(outdir) : { regels: [], fout: null };   // wv4895: ook een klus die alleen iets intrekt wordt bewaard
     const versieRegels = opgave.regels;
-    if (!kand.length && !rapport && !versieRegels.length && !opgave.fout) return null;
+    if (!kand.length && !plan.weg.length && !rapport && !versieRegels.length && !opgave.fout) return null;   // wv5228: ook 'alles te groot' laat een spoor na
     // wv364: een gesneuvelde agent krijgt zijn eigen eindtijd (map, sortering én de 30 dagen tellen vanaf dan, niet vanaf nu)
     const op = (meta.op > 0 && meta.op <= Date.now()) ? new Date(meta.op) : new Date();
     const dir = path.join(APP_BESTANDEN_DIR, op.toISOString().slice(0, 10), jobId);
@@ -239,7 +279,6 @@ function appBewaar(jobId, outdir, meta) {
     const lijst = [], gehad = new Set();
     let totaal = 0;
     for (const k of kand) {
-      if (k.grootte > APP_BESTAND_MAX || lijst.length >= APP_BESTANDEN_JOB_MAX || totaal + k.grootte > APP_BESTANDEN_JOB_BYTES) { overgeslagen++; continue; }
       const n = lijst.length + 1, doel = path.join(dir, 'b', String(n));
       try { fs.renameSync(k.pad, doel); }
       catch (e) { if (e && e.code === 'EXDEV') fs.copyFileSync(k.pad, doel); else { overgeslagen++; logError('app-bewaar', e); continue; } }
@@ -252,6 +291,7 @@ function appBewaar(jobId, outdir, meta) {
     const m = { job_id: jobId, soort: meta.soort === 'agent' ? 'agent' : meta.soort === 'studio' ? 'studio' : 'beurt', kanaal: meta.kanaal || null, app: !!meta.app,
       label: meta.label ? String(meta.label).slice(0, 160) : null, ok: meta.ok === undefined ? null : !!meta.ok, op: op.toISOString(),
       bestanden: lijst, overgeslagen: overgeslagen, vol: vol, rapport: !!rapport };
+    if (plan.weg.length) m.weg = plan.weg.slice(0, 25).map(function (x) { return { naam: appVeiligeNaam(x.naam, new Set()), grootte: x.grootte, reden: x.reden }; });   // wv5228: welke, en waarom
     if (meta.na_herstart) m.na_herstart = true;
     if (versieRegels.length) { try { m.versies = appVersieOplos(versieRegels, jobId, op.getTime(), lijst); } catch (e) { logError('app-versie', e); m.versie_fout = 'niet op te lossen'; } }   // wv4895
     if (opgave.fout) m.versie_fout = opgave.fout;
@@ -469,5 +509,5 @@ async function appWerkvoorraad() {
   return d;
 }
 const APP_AGENTS_RECENT_MS = 48 * 3600 * 1000, APP_AGENTS_RECENT_MIN = 30, APP_AGENTS_RECENT_MAX = 300;   // wv3607
-  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
+  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
 };

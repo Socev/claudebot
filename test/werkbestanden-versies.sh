@@ -28,10 +28,10 @@ const DIR = path.join(W, 'app-bestanden');
 const code = [
   "const APP_BESTANDEN_DIR = " + JSON.stringify(DIR) + ";",
   "const MAX_FILE = 20 * 1024 * 1024;",
-  ...['APP_BESTANDEN_MS', 'APP_BESTANDEN_JOB_MAX', 'APP_BESTANDEN_JOB_BYTES', 'APP_BESTANDEN_TOTAAL_BYTES', 'APP_BESTAND_MAX', 'APP_RAPPORT_MAX',
+  ...['APP_BESTANDEN_MS', 'APP_BESTANDEN_JOB_MAX', 'APP_BESTANDEN_JOB_BYTES', 'APP_BESTANDEN_TOTAAL_BYTES', 'APP_BESTAND_MAX', 'APP_BESTAND_GROOT_MAX', 'APP_BESTAND_DEEL', 'APP_RAPPORT_MAX',
     'APP_BESTAND_PER_UUR', 'APP_JOB_RE', 'APP_DAG_RE', 'APP_DUBBEL_MS', 'APP_DUBBEL_VOOR_MS', 'APP_BEURT_LABEL_MAX', 'appShaCache', 'appShaBezig',
     'APP_VERSIE_BESTAND', 'APP_VERSIE_MAX_BYTES', 'appVersieTekst'].map(cst),
-  ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaar', 'appBestandenIndex', 'appLeesEcht', 'appBewaardVan', 'appBestandPad',
+  ...['appLabelGewoon', 'appVeiligeNaam', 'appBewaarKandidaten', 'appBewaarPlan', 'appUitmapEcht', 'appBewaar', 'appBestandenIndex', 'appLeesEcht', 'appBewaardVan', 'appBestandPad',
     'appZelfdeBijAgent', 'appBestandenZichtbaar', 'appBestandenOpruim', 'appBestanden', 'appBestandBron', 'appBestandShasVul', 'appBestandSha',
     'appVersieLees', 'appVersieDoel', 'appVersieDoor', 'appVersieOplos', 'collectFiles'].map(fn),
   "function appLeesJson(f, standaard) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return standaard; } }",

@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
+  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_VORM_RE, BESLUITEN_DIR, appMoetIets, appMoetLog, appVjAfgeleid, appVjPunten, bandjes, chatSessions, mkBlokVoor, nu
 // ── wv3227/wv3243: OVIS Code fase 1 en 2 (bouwplan vault 01_Ontwikkeling/OVIS Code - bouwplan (16-11-2026).md) ──
 // wv3883: de functies (werkbestanden, plek van 2 tegelijk, GET /app/code/apps, draden, vaultkopie, uurstappen, Nieuw cijfer) staan in
@@ -120,7 +120,7 @@ async function appBestanden(req, res) {
         const sha = appBestandSha(m, b);   // wv4892: inhoudshash (16 hex); ontbreekt als het bestand niet leesbaar is
         return sha ? { n: b.n, naam: appVeiligeNaam(b.naam, new Set()), grootte: b.grootte, sha: sha } : { n: b.n, naam: appVeiligeNaam(b.naam, new Set()), grootte: b.grootte };
       }),
-      overgeslagen: m.overgeslagen || 0, vol: m.vol === true, na_herstart: m.na_herstart === true,
+      overgeslagen: m.overgeslagen || 0, weg: Array.isArray(m.weg) ? m.weg : undefined, vol: m.vol === true, na_herstart: m.na_herstart === true,
       rapport: m.soort === 'agent' && !!m.rapport };   // wv3730 (2C81c): knop "Lees het rapport" bij een agentklus
   });
   appStuur(res, 200, { ok: true, items: lijst, bewaar_dagen: Math.round(APP_BESTANDEN_MS / 86400000), relaties: relaties, verwijzingen: verwijzingen });
@@ -131,10 +131,11 @@ const APP_MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats
   gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', html: 'text/html', ics: 'text/calendar', zip: 'application/zip', mp3: 'audio/mpeg',
   ogg: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', mp4: 'video/mp4' };   // flac: muziek uit Studio (wv736)
 async function appBestand(req, res, rest) {
-  const m0 = /^([a-f0-9]{16})\/(\d{1,3})$/.exec(rest);
+  const m0 = /^([a-f0-9]{16})\/(\d{1,3})(?:\/([1-9]\d?)\/([1-9]\d?))?$/.exec(rest);
   if (!m0) return appWeiger(res, 404, 'onbekend', 'bestand pad');
-  const jobId = m0[1], n = Number(m0[2]);
-  if (!appTeller('bestand', APP_BESTAND_PER_UUR, 3600000)) return appWeiger(res, 429, 'te veel downloads dit uur (max ' + APP_BESTAND_PER_UUR + ')', 'grens bestand');
+  const jobId = m0[1], n = Number(m0[2]), deel = m0[3] ? Number(m0[3]) : 0;   // wv5228: /<i>/<k> = stuk i van k van een groot bestand
+  if (deel && !appTeller('bestand-deel', APP_BESTAND_PER_UUR * 34, 3600000)) return appWeiger(res, 429, 'te veel downloads dit uur', 'grens bestand-deel');
+  if (!deel && !appTeller('bestand', APP_BESTAND_PER_UUR, 3600000)) return appWeiger(res, 429, 'te veel downloads dit uur (max ' + APP_BESTAND_PER_UUR + ')', 'grens bestand');
   const m = appBewaardVan(jobId);
   let b = m && (m.bestanden || []).find(function (x) { return x.n === n; });
   // wv3064: het geluid van een bandje dat nog niet in de centrale staat, bewaart Bandjes zelf langer dan 30 dagen
@@ -143,13 +144,32 @@ async function appBestand(req, res, rest) {
   if (!b) return appWeiger(res, 404, 'dit bestand is er niet (meer); de pod bewaart bestanden 30 dagen', 'bestand ' + jobId + '/' + n + ' weg');
   const bpad = bw ? bw.pad : appBestandPad(m, b);   // wv2663: een verwijzing leest het bestand van de agent
   if (!bpad) return appWeiger(res, 404, 'dit bestand is er niet (meer); de pod bewaart bestanden 30 dagen', 'bestand ' + jobId + '/' + n + ' verwijzing weg');
+  const ext = (/\.([a-z0-9]{1,5})$/i.exec(String(b.naam)) || [])[1];
+  const naam = appVeiligeNaam(b.naam, new Set()), type = APP_MIME[String(ext || '').toLowerCase()] || 'application/octet-stream';
   let inhoud;
-  try { inhoud = await appLeesEcht(bpad); }
+  try {
+    // wv5228: boven APP_BESTAND_MAX geen inhoud in één antwoord, maar {delen, grootte}; de app haalt daarna de stukken op. Nooit het hele bestand in het geheugen.
+    const fh = await fs.promises.open(bpad, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+      const grootte = (await fh.stat()).size, k = Math.ceil(grootte / APP_BESTAND_DEEL);
+      if (deel) {
+        if (Number(m0[4]) !== k || deel > k) return appWeiger(res, 409, 'dit bestand is intussen veranderd; open het opnieuw', 'bestand ' + jobId + '/' + n + ' stuk ' + deel + '/' + m0[4] + ' klopt niet');
+        const van = (deel - 1) * APP_BESTAND_DEEL, buf = Buffer.alloc(Math.min(APP_BESTAND_DEEL, grootte - van));
+        let gelezen = 0;
+        while (gelezen < buf.length) { const r = await fh.read(buf, gelezen, buf.length - gelezen, van + gelezen); if (!r.bytesRead) throw new Error('korter dan verwacht'); gelezen += r.bytesRead; }
+        res._app.reden = 'bestand ' + jobId + '/' + n + ' stuk ' + deel + '/' + k;
+        return appStuur(res, 200, { ok: true, deel: deel, delen: k, grootte: grootte, inhoud: buf.toString('base64') });
+      }
+      if (grootte > APP_BESTAND_MAX) {
+        res._app.reden = 'bestand ' + jobId + '/' + n + ' in ' + k + ' stukken';
+        return appStuur(res, 200, { ok: true, naam: naam, type: type, grootte: grootte, delen: k });
+      }
+      inhoud = await fh.readFile();
+    } finally { await fh.close(); }
+  }
   catch (e) { logError('app-bestand', e); return appWeiger(res, 404, 'dit bestand is er niet (meer)', 'bestand ' + jobId + '/' + n + ' onleesbaar'); }
   res._app.reden = 'bestand ' + jobId + '/' + n;
-  const ext = (/\.([a-z0-9]{1,5})$/i.exec(String(b.naam)) || [])[1];
-  const naam = appVeiligeNaam(b.naam, new Set());
-  appStuur(res, 200, { ok: true, naam: naam, type: APP_MIME[String(ext || '').toLowerCase()] || 'application/octet-stream', grootte: inhoud.length,
+  appStuur(res, 200, { ok: true, naam: naam, type: type, grootte: inhoud.length,
     inhoud: inhoud.toString('base64') });
 }
 

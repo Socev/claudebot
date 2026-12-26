@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, AUTO_AGENT_ENV_MAG, AUTO_AGENT_VERBODEN, agentIsMk, agentsReg, appBewaarAgent, appN8nBasis, appOpenKnip, socevSmalOpts, wkVoorwerkAfloop, zoekUitAfloop
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, AUTO_AGENT_ENV_MAG, AUTO_AGENT_VERBODEN, agentIsMk, agentsReg, appBewaarAgent, appBewaarNoot, appN8nBasis, appOpenKnip, socevSmalOpts, wkVoorwerkAfloop, zoekUitAfloop
 // ── v2: achtergrondagent — niet geserialiseerd, eigen limieten, push aan het eind
 // wv2081: lopende Terra-bundels in het register (eigen plek naast MAX_AGENTS).
 function terraLopend() {
@@ -174,6 +174,9 @@ async function processAgent(jobId, prompt, explicitSession, ws, keuze, maxMs) {
     if (herstartRegel && r) r.output = String(r.output || '').replace(/\s+$/, '') + '\n\n' + herstartRegel;
     if (r && typeof r.output === 'string' && typeof S.appOpenKnip === 'function') r.output = S.appOpenKnip(r.output, S.APP_OPEN_LEEG);   // wv1712: een agentrapport stuurt nooit de weergave
     r.files = collectFiles(outdir);
+    // wv5228: groot bestand = alleen in Werkbestanden, en wat niet bewaard wordt: dat staat in het rapport zelf
+    const noot = entry && !entry.intern_stil && typeof S.appBewaarNoot === 'function' ? S.appBewaarNoot(outdir, true).tekst : '';
+    if (noot && r.ok !== false && typeof r.output === 'string') r.output = (r.output.replace(/\s+$/, '') + '\n\n' + noot).trim();
     r.workspace = ws;
     // Let op de volgorde: spillIfLarge leegt r.output als die naar schijf gaat,
     // dus het webhookrapport krijgt de volledige uitvoer apart mee. Anders zou
