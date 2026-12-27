@@ -185,7 +185,7 @@ function maakKeten(o) {
   setTimeout(function () { if (!dicht) o.stand('luistert'); }, 0);
   function info() { return { sec: Math.round((nu() - t0) / 1000), eerste: ms.eerste, antwoord: ms.antwoord, tel: tel, regels: regels, vragen: vragen.length }; }
   function stop(reden) { if (dicht) return; if (reden !== 'lijn weg') straks.splice(0).forEach(function (x) { if (o.gezegd) o.gezegd(x.v); }); dicht = true; clearInterval(tik); vragen.forEach(function (v) { (v.nog || []).forEach(clearTimeout); }); wisMond(); log('dicht', reden); o.klaar(reden, info()); }
-  function breng(tekst) { if (dicht || !tekst) return; zeg(voorStem(tekst).slice(0, 1400), {}); }   // iets uit een vorig gesprek dat hij nog niet hoorde
+  function breng(tekst, job) { if (dicht || !tekst) return; zeg(voorStem(tekst).slice(0, 1400), { v: { job: job, klaar: true, t: nu(), beurt: { t: nu() }, tekst: tekst } }); }   // iets uit een vorig gesprek dat hij nog niet hoorde
   return { breng: breng, in: function (buf) { if (!dicht) oor.in(buf, nu() < speelTot + 120 ? Math.max(luid, 900) : 0); }, stop: stop, info: info, get dicht() { return dicht; } };
 }
 module.exports = { maakKeten, DUID_SYS, VAST };

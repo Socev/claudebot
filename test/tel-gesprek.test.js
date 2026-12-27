@@ -127,6 +127,10 @@ function maak(o) {
     assert.equal(RB('a1'), null); assert.deepEqual(echo.zei, []); assert.ok(rij[0].bewaard); const d = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await inEens(d, ruis(2600)); assert.deepEqual(echo.zei, ['Je vroeg daarnet nog: Heeft de garage al gebeld? De garage belt morgen.']); assert.equal(rij[0].gespeeld, true); d.write(masker(1, Buffer.from('{"stop":1}'))); await wacht(300);
     delete rij[0].bewaard; delete rij[0].gespeeld; assert.ok(RB('a1'), 'kruisproef: zonder bewaard zou hij wel gaan');
   });
+  await t('hij opent weer terwijl er nog gezocht wordt: het antwoord komt in dat gesprek; valt de lijn weg vóór het klonk, dan blijft het bewaard', async () => {
+    rij.length = 0; echo.zei = []; const x = { id: 'oud1', apparaat: 'a1', soort: 'bezig', bewaard: Date.now(), vraagtekst: 'Belt de garage?', tot: Date.now() + 1e6 }; rij.push(x); const d = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await inEens(d, ruis(1400)); assert.deepEqual(echo.zei, []); x.soort = 'antwoord'; x.spreek = 'Ja.'; await inEens(d, ruis(2400)); assert.deepEqual(echo.zei, ['Je vroeg daarnet nog: Belt de garage? Ja.']); assert.equal(x.gespeeld, true); d.destroy(); await wacht(100);
+    const y = { id: 'oud2', apparaat: 'a1', soort: 'antwoord', bewaard: Date.now(), vraagtekst: 'En nu?', spreek: 'Nee.', tot: Date.now() + 1e6 }; rij.push(y); const e = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await wacht(1300); e.destroy(); await wacht(200); assert.ok(!y.gespeeld && y.bewaard);
+  });
   await t('hoe lang nog? eerlijk antwoord, en één keer waar hij in zoekt', async () => {
     const s = maak({ hoort: ['Heeft de garage al gemaild?', 'Hoe lang denk je nog?'], ms: 9500, antwoord: 'Nog niet.' }); await s.vraag(); await s.speel(ruis(2500)); await s.speel(toon(700)); await s.speel(ruis(6800)); const heel = s.zei.join(' | '); assert.match(heel, /Ik zoek het nog op\. Meestal duurt het een halve minuut/); assert.match(heel, /Nog niet/); assert.ok(!/even kijken|nog mee bezig|momentje/i.test(heel), heel); s.g.stop('klaar');
   });

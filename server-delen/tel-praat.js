@@ -78,9 +78,12 @@ function gesprek(ws, t, req) {
       Object.keys(i.tel).forEach(function (k) { staat.tel[k] = (staat.tel[k] || 0) + i.tel[k]; });
       telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, s: i.sec, reden: 'gesprek ' + reden + ' · ' + i.vragen + ' vragen · eerste ' + i.eerste + ' ms · antwoord ' + i.antwoord + ' ms · ' + Object.keys(i.tel).filter(function (k) { return i.tel[k]; }).map(function (k) { return k + ' ' + i.tel[k]; }).join(' ') });
     } });
-  // Wat bleef liggen toen de lijn wegviel: nu hij zelf weer een gesprek opent mag het, met zijn vraag erbij. Alleen van het laatste half uur, hooguit twee.
-  const nogOpen = telRij().filter(function (x) { return x.apparaat === t.id && x.bewaard && !x.gespeeld && x.soort === 'antwoord' && Date.now() - x.bewaard < 30 * 60000; }).slice(-2);
-  setTimeout(function () { nogOpen.forEach(function (x) { if (g.dicht) return; x.gespeeld = true; g.breng('Je vroeg daarnet nog: ' + String(x.vraagtekst || '').replace(/[.?!\s]*$/, '?') + ' ' + x.spreek); }); if (nogOpen.length) telRijBewaar(); }, 1200);
+  // Wat bleef liggen toen de lijn wegviel (ook wat nog loopt): nu hij zelf weer een gesprek opent mag het, met zijn vraag erbij. Alleen van het laatste half uur,
+  // hooguit twee. Pas geboekt als hij het ook zei (gezegd → los); valt de lijn weer weg, dan blijft het bewaard.
+  const nogOpen = telRij().filter(function (x) { return x.apparaat === t.id && x.bewaard && !x.gespeeld && x.soort !== 'fout' && Date.now() - x.bewaard < 30 * 60000; }).slice(-2), opNog = setInterval(function () {
+    if (g.dicht || !nogOpen.length) return clearInterval(opNog);
+    nogOpen.slice().forEach(function (x) { if (x.soort === 'bezig') return; nogOpen.splice(nogOpen.indexOf(x), 1); if (x.soort === 'antwoord' && !x.gespeeld) g.breng('Je vroeg daarnet nog: ' + String(x.vraagtekst || '').replace(/[.?!\s]*$/, '?') + ' ' + x.spreek, x.id); });
+  }, 1200);
   regelT = setInterval(function () { if (g.dicht) return clearInterval(regelT); const ap = telApparaat(req); if (telUit() || !telPraatAan() || !ap.t || ap.t.id !== t.id) g.stop('uit'); }, 2000);   // ook als de telefoon intussen is ontkoppeld if (regelT.unref) regelT.unref();
   return g;
 }
