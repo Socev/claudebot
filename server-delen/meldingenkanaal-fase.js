@@ -8,7 +8,7 @@ module.exports = function maak(S) {
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_KNOP_KANALEN, CODE_APPS, codeIdVanKanaal, appAgendaKnoppen, appAgendaVorm, appTeLezenStaat, appVjGekoppeld, doorbouwLuikKan, teLezenMod
 // ── wv594: één meldingenkanaal fase 4 (bouwplan "Eén meldingenkanaal" § 4.5; fase 3 punt a, ontwerp wv804 § 0) ──
 // Moet iets: open app-vragen (< 72 u, onbeantwoord, niet naar Telegram, geen Telegram-beurt; soort leeg of socev, dus geen
-// voorjou), wachtende agenda-✅ (uitvoeren open en nog niet verlopen) en dag-berichten van vandaag in het hoofdkanaal (meld dag,
+// voorjou), wachtende agenda-✅ (uitvoeren open; verlopen en nooit gedrukt zie wv5238) en dag-berichten van vandaag in het hoofdkanaal (meld dag,
 // of zonder meld: dringend; de briefing niet, die heeft een eigen kaart bovenaan Voor jou). Ontdubbeld tegen open kaarten: eerst de
 // koppeling (herkomst.vraag = job:hash, appVjGekoppeld; review wv588 M3-rest), dan een wv-nummer in de vraagzin dat in een open
 // kaarttitel staat. wv1004 (David 24-10: na een Ja op de kaart kwam de chatversie van dezelfde vraag juist tevoorschijn): ook dichte
@@ -37,6 +37,30 @@ function appStilWeerTerug(tekst, stilte, t) {
   });
 }
 const APP_AGENDA_PROEF_RE = /SOCEV PROEF|\bDavids proefagenda\b/;   // wv3828
+// wv5238 (David 27-12-2026 09:01: "nergens staat een link naar de kaart ... de kaart zelf kan ik ook niet (makkelijk) terugvinden"): een
+// agenda-✅ geldt 2 uur; daarna verdween de kaart uit Voor jou (gemeten 27-11 t/m 27-12: 11 van de 29 kaarten liepen ongedrukt af). Zo'n
+// kaart blijft nu staan (verlopen: true, geen ✅; de app geeft "Leg opnieuw voor" en "Niet nodig") zolang de pod de knop bewaart (50 u).
+// Alleen het hoofdkanaal, bron agenda, nooit gedrukt (stand open zonder uitkomst) en geen reeks (die heeft zijn eigen kaart in het gesprek).
+// Weg zodra David hem wegzet, er getypt op reageert, er een nieuwere kaart met dezelfde titel is, of de laatste dag op de kaart voorbij is.
+const APP_MOET_MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+function appMoetAgendaTitel(t) { const m = /"([^"\n]{2,200})"/.exec(String(t || '')); return m ? m[1].replace(/\s+/g, ' ').trim().toLowerCase() : null; }
+function appMoetAgendaLaatsteDag(t) {
+  let l = null;
+  String(t || '').replace(/\b(\d{1,2}) (januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december) (\d{4})\b/gi, function (h, d, m, j) {
+    const y = j + '-' + String(APP_MOET_MAANDEN.indexOf(m.toLowerCase()) + 1).padStart(2, '0') + '-' + d.padStart(2, '0');
+    if (!l || y > l) l = y;
+    return h;
+  });
+  return l;
+}
+function appMoetAgendaVerlopen(x, e, items, nu, vandaag) {
+  const K = e.knoppen && e.knoppen.uitvoeren;
+  if (x.bron !== 'agenda' || e.reeks || !K || K.stand !== 'open' || K.pagina || K.uitkomst || !(Number(K.verloopt) <= nu)) return false;
+  const dag = appMoetAgendaLaatsteDag(x.antwoord);
+  if (dag && dag < vandaag) return false;
+  const titel = appMoetAgendaTitel(x.antwoord), t = Date.parse(x.t);
+  return !(titel && items.some(function (y) { return y && y.bron === 'agenda' && y.job_id !== x.job_id && Date.parse(y.t) > t && appMoetAgendaTitel(y.antwoord) === titel; }));
+}
 // wv4450 (David 30-11-2026 19:06, "twee keer een heartbeat ... wat is het?"): Doen = wat David moet doen of beslissen. Deze bronnen staan
 // op soort dag voor het seintje (MELD_SOORT, ongewijzigd), maar zijn een mededeling of staan al op een eigen plek; ze komen niet als
 // "let op" in Doen (wel in het gesprek, met seintje). Een dringend bericht van zo'n bron telt wel (echte storing).
@@ -122,6 +146,10 @@ function appMoetIetsUit(perKanaal, vragen, agendaKnoppen, kaarten, nu, kaartJobs
         const vorm = S.appAgendaVorm(e, nu);
         if (vorm.knoppen.some(function (k) { return k.knop === 'uitvoeren' && k.open && Date.parse(k.verloopt) > nu; })) {
           uit.push(Object.assign({ punt: 'a:' + x.job_id, soort: 'agenda', bericht: appMoetBericht(x.antwoord), afgekapt: appMoetAf(x.antwoord), agenda: vorm }, basis));
+          return;
+        }
+        if (kanaal === 'hoofd' && !weg[x.job_id] && !(getyptOp[kanaal + ':' + x.job_id] > t) && appMoetAgendaVerlopen(x, e, perKanaal[kanaal], nu, vandaag)) {   // wv5238
+          uit.push(Object.assign({ punt: 'a:' + x.job_id, soort: 'agenda', verlopen: true, bericht: appMoetBericht(x.antwoord), afgekapt: appMoetAf(x.antwoord), agenda: vorm }, basis));
           return;
         }
       }

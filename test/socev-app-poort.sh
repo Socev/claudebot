@@ -2419,7 +2419,7 @@ async function bewijs(o) {
       toets('9d wv1004: een dichte kaart verbergt zijn gekoppelde vraag ook (was: verbergt niets)', !sl.some((s) => s.includes(J(8))), JSON.stringify(sl));
       toets('9d wv594: machinekamervraag van een app-beurt (geen soort) telt ook', sl.some((s) => s.includes(J(9))), JSON.stringify(sl));
       toets('9d wv594: dag-bericht van vandaag (meld dag; zonder meld: dringend), niet de briefing, archief of gisteren', sl.includes('d:' + J(10)) && sl.includes('d:' + J(13)) && !sl.some((s) => [11, 12, 14].some((n) => s.includes(J(n)))), JSON.stringify(sl));
-      toets('9d wv594: agenda-✅ alleen als hij nog niet verlopen is', sl.includes('a:' + J(20)) && !sl.some((s) => s.includes(J(21))) && m.find((x) => x.punt === 'a:' + J(20)).agenda.knoppen[0].knop === 'uitvoeren', JSON.stringify(sl));
+      toets('9d wv594/wv5238: agenda-✅ open zonder verlopen; verlopen en nooit gedrukt staat er ook, met verlopen', sl.includes('a:' + J(20)) && !m.find((x) => x.punt === 'a:' + J(20)).verlopen && (m.find((x) => x.punt === 'a:' + J(21)) || {}).verlopen === true && m.find((x) => x.punt === 'a:' + J(20)).agenda.knoppen[0].knop === 'uitvoeren', JSON.stringify(sl));
       toets('9d wv594: volgorde dag → agenda → vraag', m.map((x) => x.soort).join(',').replace(/(\w+)(,\1)+/g, '$1') === 'dag,agenda,vraag', m.map((x) => x.soort).join(','));
       toets('9d wv594: sleutels passen op de gezien-regel van de pod (APP_GEZIEN_PUNT_RE)', sl.every((s) => /^[a-z0-9:_-]{1,80}$/.test(s)), JSON.stringify(sl));
       const mDoe = H.appMoetIetsUit({ hoofd: hoofd, machinekamer: mk }, vragen, ag, kaarten.map((k) => (k.id === 1 ? Object.assign({}, k, { soort: 'doen' }) : k)), nu);
