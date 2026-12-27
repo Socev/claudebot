@@ -41,6 +41,8 @@ const VERSIE = 'openai-hulp-1.3';   // 1.2 (wv2266): zoek() met web_search; 1.3 
 const PRIJS_DATUM = '2026-10-30';
 // wv5215: uitschrijven (audio), prijs per minuut geluid, gelezen 26-12-2026
 const UITSCHRIJF_MODEL = 'gpt-transcribe', UITSCHRIJF_USD_MIN = 0.0045, UITSCHRIJF_MAX_S = 190, UITSCHRIJF_MAX_BYTES = 6 * 1024 * 1024;
+const STEM_MODEL = 'gpt-4o-mini-tts', STEM_USD_MIN = 0.015;
+const VOORRANG_MAAL = 2, PRAAT_PER_UUR = 500;   // voorrang ("Fast"): dubbel tarief, developers.openai.com/api/docs/pricing 27-12-2026
 const PRIJZEN = {
   // wv2078: gelezen 31-10-2026 op developers.openai.com/api/docs/pricing (Standard en Batch, korte én lange context > 272k; schrijven = 12h write)
   'gpt-6.1-terra': { in: 1, cache: 0.05, schrijf: 2.5, uit: 5, b_in: 0.5, b_cache: 0.025, b_schrijf: 1.25, b_uit: 2.5, datum: '2026-10-31',
@@ -170,7 +172,7 @@ function geheimIn(t) { return GEHEIMEN.heeft(t, { streng: true }); }
 // maskeer: true (bijv. een diff met verzonnen toetssleutels) → elk geheim-vormig stuk wordt '[geheim-gemaskeerd]' in plaats van weigeren
 function maskeer(t) { return GEHEIMEN.maskeer(t, { streng: true, vervang: '[geheim-gemaskeerd]' }); }
 // Model uit het antwoord ("gpt-5.4-mini-2026-03-17") → rij in de tabel; eerst exact, dan zonder datumstaart.
-function prijsDatum(model) { if (model === UITSCHRIJF_MODEL) return '2026-12-26'; const k = prijsSleutel(model); return k && PRIJZEN[k].datum ? PRIJZEN[k].datum : PRIJS_DATUM; }
+function prijsDatum(model) { if (model === UITSCHRIJF_MODEL) return '2026-12-26'; if (model === STEM_MODEL) return '2026-12-27'; const k = prijsSleutel(model); return k && PRIJZEN[k].datum ? PRIJZEN[k].datum : PRIJS_DATUM; }
 function prijsSleutel(model) {
   const m = String(model || '');
   if (Object.prototype.hasOwnProperty.call(PRIJZEN, m)) return m;
@@ -517,6 +519,68 @@ function maak(o) {
       return { ok: false, status: st, soort: e.soort || null };
     }
     } finally { tel.gereserveerd = Math.max(0, rond(tel.gereserveerd - sch)); }
+  }
+
+  /*
+   * Eén beurt van een lopend gesprek, met de tekst als stroom (wv5248: de gesprekspartner in de auto). v: { afnemer, model, instructies, berichten: [{ role, content }],
+   *   effort?, max_uit?, sleutel_cache?, voorrang? (snellere rij van OpenAI, dubbel tarief), op(heel tot nu toe), weg() → true = stoppen, ms? }
+   * → { ok: true, tekst, ms: { eerste, heel }, usd } of { ok: false, status, tekst, afgebroken? }. Geheimen worden gemaskeerd; geen patiëntrem (David 21-11-2026: "het prima
+   * naar Anthropic of Gemini of OpenAI kan"). Afgebroken: OpenAI rekent wat er al geschreven was; geboekt als schatting. Prijs van voorrang gelezen 27-12-2026.
+   */
+  async function praat(v) {
+    v = isObj(v) ? v : {}; const i = inst(), afnemer = AFNEMER.test(String(v.afnemer || '')) ? String(v.afnemer) : null, model = String(v.model || ''), maal = v.voorrang ? VOORRANG_MAAL : 1;
+    if (!afnemer) return { ok: false, status: 'afnemer', tekst: '' };
+    if (!i.aan) return Object.assign(weiger(afnemer, model, 'uit'), { tekst: '' });
+    if (!PRIJZEN[model]) return Object.assign(weiger(afnemer, kort(model, 40), 'model'), { tekst: '' });
+    if (!Array.isArray(v.berichten) || !v.berichten.length) return { ok: false, status: 'invoer', tekst: '' };
+    const instr = maskeerAlles(String(v.instructies || '')).tekst, invoer = v.berichten.map(function (b) { return { role: b.role === 'assistant' ? 'assistant' : 'user', content: maskeerAlles(String(b.content || '')).tekst }; });
+    const tekens = invoer.reduce(function (a, b) { return a + b.content.length; }, instr.length), maxUit = Math.min(4000, Math.max(16, Math.floor(Number(v.max_uit) || 900))); if (tekens > i.max_tekens) return Object.assign(weiger(afnemer, model, 'te_groot'), { tekst: '' });
+    const t0 = nu(), sch = rond(schatting(model, tekens, maxUit, false) * maal); tel.praat = (tel.praat || []).filter(function (x) { return t0 - x < 3600000; });   // eigen teller: een lang gesprek mag het uitschrijven niet dichtzetten
+    if (tel.praat.length >= PRAAT_PER_UUR) return Object.assign(weiger(afnemer, model, 'uurgrens'), { tekst: '' });
+    const g = grensWeigering(sch); if (g) return Object.assign(weiger(afnemer, model, g), { tekst: '' });
+    tel.praat.push(t0); tel.gereserveerd += sch;
+    let x = '', eerste = null, u = null, uitModel = model, verstuurd = false, klaar = false, id = null, soort = null; const ac = new AbortController(), tm = setTimeout(function () { ac.abort(); }, Math.min(120000, Number(v.ms) || 30000)), weg = function () { try { return !!(v.weg && v.weg()); } catch (e) { return false; } };
+    const kijk = v.weg ? setInterval(function () { if (weg()) ac.abort(); }, 40) : null;
+    try {
+      const sl = await sleutel(); if (!sl) return Object.assign(weiger(afnemer, model, 'geen_sleutel'), { tekst: '' });
+      const body = { model: model, instructions: instr || undefined, input: invoer, stream: true, store: false, max_output_tokens: maxUit, prompt_cache_key: v.sleutel_cache ? String(v.sleutel_cache).slice(0, 60) : undefined, service_tier: v.voorrang ? 'priority' : undefined };
+      if (['none', 'minimal', 'low', 'medium', 'high'].indexOf(v.effort) >= 0) body.reasoning = { effort: v.effort };
+      verstuurd = true; const r = await fetch(API + '/v1/responses', { method: 'POST', signal: ac.signal, redirect: 'error', headers: { Authorization: 'Bearer ' + sl, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) { const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) { j = null; } const e = new Error('openai ' + r.status); e.status = r.status; e.soort = j && j.error && (j.error.code || j.error.type) ? kort(j.error.code || j.error.type, 60) : null; throw e; }
+      let b = ''; const d = new TextDecoder();
+      for await (const c of r.body) { b += d.decode(c, { stream: true }); let k; while ((k = b.indexOf('\n')) >= 0) { const l = b.slice(0, k).trim(); b = b.slice(k + 1); if (l.indexOf('data:') !== 0) continue; let j = null; try { j = JSON.parse(l.slice(5)); } catch (e) { continue; }
+        if (j.type === 'response.output_text.delta' && typeof j.delta === 'string') { if (eerste === null) eerste = nu() - t0; x += j.delta; if (v.op && !weg()) { try { v.op(x); } catch (e) { fout('openai-praat-op', e); } } }
+        else if (/^response\.(?:completed|incomplete|failed)$/.test(j.type)) { klaar = j.type !== 'response.failed'; const z = j.response || {}; u = z.usage || null; uitModel = z.model || model; id = z.id; soort = z.error && z.error.code || null; }
+        else if (j.type === 'error') soort = kort(j.code || 'fout', 60); } }
+      if (!klaar) throw new Error('stroom brak af');
+      const k = kosten(uitModel, u, false); k.usd = rond(k.usd * maal); rij(Object.assign({ afnemer: afnemer, model: kort(uitModel, 60), status: 'ok', ref: id, ms: nu() - t0 }, k));
+      return { ok: true, tekst: x, model: uitModel, ms: { eerste: eerste, heel: nu() - t0 }, usd: k.usd };
+    } catch (e) {
+      const af = weg(), geschat = verstuurd && (!e.status || e.status >= 500), st = af ? 'afgebroken' : e.status ? 'api_' + e.status : 'fout';
+      rij({ afnemer: afnemer, model: model, status: st, fout: (geschat ? 'geschat; ' : '') + (soort || e.soort || kort(e.name, 40)), ms: nu() - t0, usd: geschat ? sch : 0, prijs_onbekend: geschat });
+      if (e.status === 401 || e.status === 403) tel.sleutel = 'geweigerd';
+      return { ok: false, status: st, afgebroken: af, tekst: x, fout: st, ms: { eerste: eerste, heel: nu() - t0 } };
+    } finally { clearTimeout(tm); if (kijk) clearInterval(kijk); tel.gereserveerd = Math.max(0, rond(tel.gereserveerd - sch)); }
+  }
+
+  /*
+   * Reservestem (wv5248, 27-12-2026): Gemini is de gewone stem van Socev; weigert die (maandplafond, storing), dan zegt deze het, want stilte in de auto is erger dan een andere stem.
+   * v: { afnemer, tekst, op(pcm 24 kHz mono 16 bit), weg?() , ms? } → { ok, sec, usd } of { ok: false, status, begonnen }. Prijs ± $ 0,015 per minuut (gpt-4o-mini-tts; het antwoord heeft geen
+   * usage, dus geschat op de duur). Gemeten 27-12: eerste klank na 0,5 s.
+   */
+  async function stem(v) {
+    v = isObj(v) ? v : {}; const i = inst(), afnemer = AFNEMER.test(String(v.afnemer || '')) ? String(v.afnemer) : null, model = STEM_MODEL, tekst = maskeerAlles(String(v.tekst || '')).tekst; if (!afnemer || !tekst || tekst.length > 4000) return { ok: false, status: 'invoer' };
+    if (!i.aan) return weiger(afnemer, model, 'uit'); const sch = rond(tekst.length / 14 / 60 * STEM_USD_MIN), t0 = nu(); tel.praat = (tel.praat || []).filter(function (x) { return t0 - x < 3600000; });
+    if (tel.praat.length >= PRAAT_PER_UUR) return weiger(afnemer, model, 'uurgrens'); const g = grensWeigering(sch); if (g) return weiger(afnemer, model, g);
+    tel.praat.push(t0); tel.gereserveerd += sch; let n = 0, verstuurd = false;
+    try {
+      const sl = await sleutel(); if (!sl) return weiger(afnemer, model, 'geen_sleutel'); verstuurd = true;
+      const r = await fetch(API + '/v1/audio/speech', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(60000, Number(v.ms) || 30000)), headers: { Authorization: 'Bearer ' + sl, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model, voice: 'marin', input: tekst, response_format: 'pcm', instructions: 'Spreek Nederlands zoals een Nederlander, rustig en warm, alsof je naast iemand in de auto zit.' }) });
+      if (!r.ok) { await r.text().catch(function () {}); const e = new Error('openai ' + r.status); e.status = r.status; throw e; }
+      let rest = Buffer.alloc(0); for await (const c of r.body) { if (v.weg && v.weg()) break; let b = Buffer.concat([rest, Buffer.from(c)]); rest = b.subarray(b.length & ~1); b = b.subarray(0, b.length & ~1); if (b.length) { n += b.length; v.op(b); } }
+      const usd = rond(n / 48000 / 60 * STEM_USD_MIN); rij({ afnemer: afnemer, model: model, status: 'ok', ms: nu() - t0, usd: usd }); return { ok: n > 0, sec: n / 48000, usd: usd };
+    } catch (e) { const geschat = verstuurd && (!e.status || e.status >= 500), st = e.status ? 'api_' + e.status : 'fout'; rij({ afnemer: afnemer, model: model, status: st, fout: kort(e.name, 40), ms: nu() - t0, usd: geschat ? sch : 0, prijs_onbekend: geschat }); return { ok: false, status: st, begonnen: n > 0 }; }
+    finally { tel.gereserveerd = Math.max(0, rond(tel.gereserveerd - sch)); }
   }
 
   /*
@@ -882,7 +946,7 @@ function maak(o) {
   }
   function sluit() { try { db.close(); } catch (e) {} }
   async function warm() { return !!(await sleutel()); }   // wv5215: de sleutel alvast in het geheugen (begin van een rit)
-  return { vraag, zoek, beeld, transcribeer, warm, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
+  return { vraag, praat, stem, zoek, beeld, transcribeer, warm, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
 }
 
 module.exports = { maak, VERSIE, PRIJZEN, PRIJS_DATUM, BEELDPRIJZEN, BEELD_DATUM, BEELD_MODELLEN, ZOEK_USD, ZOEK_MAX, ZOEK_PLAFOND_USD, _intern: { schoneUrl, zoekBronnen, kosten, kostenBeeld, schatting, periodeVan, cyclusVan, tekstVan, geheimIn, maskeer, prijsSleutel } };

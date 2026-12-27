@@ -19,7 +19,7 @@ module.exports = function maak(S) {
 const TSS_UIT = process.env.TEL_SNELSTEM_UIT || '/opt/data/tel-snelstem-uit';
 const ASS_UIT = process.env.APP_SNELSPRAAK_UIT || '/opt/data/app-snelspraak-uit';
 const TSS_DIR = process.env.TEL_STEM_DIR || '/opt/data/tel-stem';   // alleen de vaste openers (0600); nooit iets van David. Uitgezocht op 26-12: per opener de opname die het meest op de gewone stem lijkt (korte zinnetjes wisselen per keer)
-const TSS_STEM = 'nl-nl-assistant-6', TSS_STEM_MODEL = process.env.TEL_STEM_MODEL || 'gemini-3.8-flash-lite-tts';
+const TSS_STEM = 'nl-nl-assistant-6', TSS_STEM_MODEL = process.env.TEL_STEM_MODEL || 'gemini-3.8-flash-lite-tts', TSS_STEM_RESERVE = 'gemini-3.8-flash-tts';
 const TSS_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TSS_GEHOORD = '…';   // wat er op het scherm staat bij het geluidje
 const TUSSEN_LEASE_MS = 20 * 1000;        // zolang een tussenzin speelt; het antwoord wacht hier hooguit zo lang op
@@ -129,8 +129,12 @@ function telOpenerPcm(z) { try { const b = fs.readFileSync(openerPad(z)); return
 async function telStemPcm(tekst, op, weg) {
   const al = tekst.length < 80 ? telOpenerPcm(tekst) : null; if (al) return op(al);
   if (!stemMag()) throw new Error('dagplafond');
-  const t0 = Date.now(), r = await fetch(TSS_GEMINI + TSS_STEM_MODEL + ':streamGenerateContent?alt=sse', { method: 'POST', signal: AbortSignal.timeout(Math.min(60000, 8000 + 60 * tekst.length)), headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY_AUTO, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: tekst }] }], generationConfig: { responseModalities: ['AUDIO'], seed: 7, speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TSS_STEM } } } } }) });
+  // wv5248: 429 of 5xx (gemeten 27-12: de grens per minuut) = meteen dezelfde stem bij het grotere model, dat een eigen grens heeft; anders zegt hij niets
+  const t0 = Date.now(), vraag = function (model) { return fetch(TSS_GEMINI + model + ':streamGenerateContent?alt=sse', { method: 'POST', signal: AbortSignal.timeout(Math.min(60000, 8000 + 60 * tekst.length)), headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY_AUTO, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: tekst }] }], generationConfig: { responseModalities: ['AUDIO'], seed: 7, speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TSS_STEM } } } } }) }); };
+  if (Date.now() < geminiDicht) return reserveStem(tekst, op, weg);
+  let r = null; try { r = await vraag(TSS_STEM_MODEL); if (!r.ok) { const soort = await geminiNee(r); if (soort === 'even') { r = await vraag(TSS_STEM_RESERVE); if (!r.ok) await geminiNee(r); } } } catch (e) { logError('tel-stem-net', e); r = null; }
+  if (!r || !r.ok) return reserveStem(tekst, op, weg);
   if (!r.ok || !r.body) throw Object.assign(new Error('Gemini-stroom ' + r.status), { status: r.status });
   const dec = new TextDecoder(); let b = '', eerste = false;
   const regel = function (l) { if (l.indexOf('data:') !== 0) return; const c = ((JSON.parse(l.slice(5)).candidates || [])[0] || {}).content; ((c && c.parts) || []).forEach(function (p) { if (!p.inlineData || !/^audio\/(?:l16|pcm)/i.test(p.inlineData.mimeType || '')) return; if (!eerste) { eerste = true; tssTel.stem.stroom++; tssDuw(tssTel.stem.ms, Date.now() - t0); } op(Buffer.from(p.inlineData.data, 'base64')); }); };
@@ -140,6 +144,12 @@ async function telStemPcm(tekst, op, weg) {
 function telStemTerugval() { tssTel.stem.terugval++; }
 function stemMag() { return appTeller('tel-delen', S.TEL_DELEN_PER_DAG, 86400000); }
 
+// ── de reservestem (wv5248). 27-12-2026 12:00: het maandplafond van het Gemini-project was op en in de auto bleef het stil. Eerst dezelfde stem bij het grotere model (bij een grens per minuut), dan de stem van OpenAI. ──
+let geminiDicht = 0;
+async function geminiNee(r) { const t = await r.text().catch(function () { return ''; }); tssTel.stem.reserve = (tssTel.stem.reserve || 0) + 1; if (/spending cap|billing/i.test(t)) { geminiDicht = Date.now() + 15 * 60000; tssTel.stem.plafond = new Date().toISOString(); logError('tel-stem', new Error('Gemini: het maandplafond is op')); return 'plafond'; } return r.status === 429 || r.status >= 500 ? 'even' : 'nee'; }
+async function reserveStem(tekst, op, weg) { const h = S.openaiHulp; if (!h || typeof h.stem !== 'function') throw new Error('geen reservestem'); const r = await h.stem({ afnemer: 'reservestem', tekst: tekst, op: op, weg: weg, ms: 8000 + 60 * tekst.length }); if (!r.ok && !(weg && weg())) throw new Error('reservestem ' + r.status); }
+// Voor wie een heel stuk als WAV wil (Voorlezen, de knop in de auto): null = ook de reserve lukt niet.
+async function telReserveWav(tekst) { try { const st = []; await reserveStem(tekst, function (b) { st.push(b); }, function () { return false; }); return TSM.wav(TSM.trim(Buffer.concat(st), 24000, 40, 260), 24000); } catch (e) { logError('reservestem', e); return null; } }
 // ── vaste zinnetjes van het gesprek (tel-keten.js VAST): één keer goed ingesproken, op schijf ──
 function openerPad(z) { return path.join(TSS_DIR, appSha(TSS_STEM_MODEL + TSS_STEM + '|' + z).slice(0, 24) + '.wav'); }
 let warmT = 0;
@@ -277,5 +287,5 @@ function telSnelstemInfo() {
     uitschrijven: { snel: tssTel.stt.snel, terugval: tssTel.stt.terugval, ms: m(tssTel.stt.ms) }, app: { aan: !fs.existsSync(ASS_UIT), snel: tssTel.app.snel, terugval: tssTel.app.terugval, ms: m(tssTel.app.ms) }, stem: { stroom: tssTel.stem.stroom, terugval: tssTel.stem.terugval, ms: m(tssTel.stem.ms) }, alvast: tssTel.voorstem, namen: naamCache.personeel.length };
 }
   const telAutoKort = TSM ? TSM.AUTO_KORT : '';
-  return { appUitschrijf, appUitschrijfWarm, telAutoKort, telOpenerPcm, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemPcm, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
+  return { telReserveWav, appUitschrijf, appUitschrijfWarm, telAutoKort, telOpenerPcm, telSnelstemAan, telSnelstemAntwoord, telSnelstemInfo, telSnelstemWarm, telStemDelen, telStemPcm, telStemStroom, telStemTerugval, telTussenDeel, telTussenNieuweVraag, telTussenNu, telTussenPoll, telTussenStart, telTussenWeg, telUitschrijf, telVoorgesproken, telVoorstem };
 };

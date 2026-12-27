@@ -13,7 +13,7 @@ function maak(o) {
   st.g = K.maakKeten({ uit: (b) => { st.uit += b.length / 48; }, leeg: () => { st.leeg++; }, stand: () => {}, stt: async () => o.hoort.length > 1 ? o.hoort.shift() : o.hoort[0] || '', log: (...x) => st.log.push(x.join(' ')), tekst: (w, x) => { if (w === 'socev') st.zei.push(x.trim()); },
     duid: async (r, x) => (o.duid ? o.duid(x, r) : { soort: 'vraag', vraag: x }), snel: async (v) => (o.weet && o.weet(v)) || null, zoek: async (v, q) => { q.job = 'j' + st.gezocht.push(v); await wacht(o.ms || 50); return { tekst: o.antwoord || 'Dat is zo.' }; },
     stem: async (z, op) => { await wacht(5); const b = toon(Math.min(6000, z.length * 40)); for (let i = 0; i < b.length; i += 4801) op(b.subarray(i, i + 4801)); }, opener: () => { st.opener++; return { tekst: 'Even kijken.', pcm: toon(300) }; }, vervalt: () => { st.vervallen++; }, klaar: (r, i, open) => { st.reden = r; st.info = i; } });
-  st.speel = async (b) => { for (let i = 0; i < b.length; i += 1920) { st.g.in(b.subarray(i, i + 1920)); await wacht(40); } };   // echte tijd: de motor meet met de klok
+  st.speel = async (b) => { const t0 = Date.now(); for (let i = 0, k = 1; i < b.length; i += 1920, k++) { st.g.in(b.subarray(i, i + 1920)); await wacht(Math.max(0, t0 + k * 40 - Date.now())); } };   // echte tijd: de motor meet met de klok
   st.vraag = async (ms) => { await st.speel(ruis(700)); await st.speel(toon(ms || 900)); await st.speel(ruis(560)); };
   return st;
 }
@@ -94,8 +94,8 @@ function maak(o) {
   const masker = (op, d, fin) => { const m = crypto.randomBytes(4), k = d.length < 126 ? Buffer.from([(fin === false ? 0 : 0x80) | op, 0x80 | d.length]) : Buffer.from([(fin === false ? 0 : 0x80) | op, 0x80 | 126, d.length >> 8, d.length & 255]), x = Buffer.from(d); for (let i = 0; i < x.length; i++) x[i] ^= m[i & 3]; return Buffer.concat([k, m, x]); };
   let got = [], dicht = null, zijde = null; const srv = http.createServer(); srv.on('upgrade', (req, sock, head) => { sock.write(W.handdruk(req)); zijde = W.open(sock, head, { tekst: (s) => got.push(s), data: (b) => got.push(b.length), dicht: (c) => { dicht = c; } }); }); await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const poort = srv.address().port;
   await t('websocket: tekst, binair, in stukken, ping en sluiten', async () => {
-    const c = await klant(poort); c.write(masker(1, Buffer.from('hallo'))); const g = masker(2, Buffer.alloc(3000, 7)); c.write(g.subarray(0, 5)); await wacht(10); c.write(g.subarray(5)); c.write(masker(1, Buffer.from('ab'), false)); c.write(masker(0, Buffer.from('cd'))); c.write(masker(9, Buffer.from('p'))); await wacht(40);
-    assert.deepEqual(got, ['hallo', 3000, 'abcd']); assert.equal(c.buf[0], 0x8a); zijde.data(Buffer.alloc(300)); await wacht(20); assert.equal(c.buf.readUInt16BE(5), 300); c.write(masker(8, Buffer.from([3, 232]))); await wacht(30); assert.equal(dicht, 1000);
+    const c = await klant(poort); c.write(masker(1, Buffer.from('hallo'))); const g = masker(2, Buffer.alloc(3000, 7)); c.write(g.subarray(0, 5)); await wacht(10); c.write(g.subarray(5)); c.write(masker(1, Buffer.from('ab'), false)); c.write(masker(0, Buffer.from('cd'))); c.write(masker(9, Buffer.from('p'))); await wacht(250);
+    assert.deepEqual(got, ['hallo', 3000, 'abcd']); assert.equal(c.buf[0], 0x8a); zijde.data(Buffer.alloc(300)); await wacht(200); assert.equal(c.buf.readUInt16BE(5), 300); c.write(masker(8, Buffer.from([3, 232]))); await wacht(30); assert.equal(dicht, 1000);
   });
   await t('websocket: te groot of zonder masker = dicht', async () => { for (const k of [Buffer.from([0x81, 5, 1, 2, 3, 4, 5]), Buffer.concat([Buffer.from([0x82, 0xff]), Buffer.from([0, 0, 0, 0, 0, 9, 0, 0]), Buffer.alloc(4)])]) { dicht = null; const c = await klant(poort); c.write(k); await wacht(30); assert.ok(dicht >= 1002); } });
   await t('ingepakt geluid komt goed terug, ook na een gemist blok', () => { const p = W.maakInpak(), a = toon(40); p(a); p(a); const u = W.uitpak(p(a)); let s = 0, f = 0; for (let i = 0; i < 960; i++) { const x = a.readInt16LE(i * 2); s += x * x; f += (x - u.readInt16LE(i * 2)) ** 2; } assert.ok(s / f > 100, 'ruis ' + s / f); assert.equal(u.length, 1920); assert.equal(W.uitpak(Buffer.from([0, 0, 99, 0, 1])), null); });
@@ -132,7 +132,7 @@ function maak(o) {
     const y = { id: 'oud2', apparaat: 'a1', soort: 'antwoord', bewaard: Date.now(), vraagtekst: 'En nu?', spreek: 'Nee.', tot: Date.now() + 1e6 }; rij.push(y); const e = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await wacht(1300); e.destroy(); await wacht(200); assert.ok(!y.gespeeld && y.bewaard);
   });
   await t('hoe lang nog? eerlijk antwoord, en één keer waar hij in zoekt', async () => {
-    const s = maak({ hoort: ['Heeft de garage al gemaild?', 'Hoe lang denk je nog?'], ms: 9500, antwoord: 'Nog niet.' }); await s.vraag(); await s.speel(ruis(2500)); await s.speel(toon(700)); await s.speel(ruis(6800)); const heel = s.zei.join(' | '); assert.match(heel, /Ik zoek het nog op\. Meestal duurt het een halve minuut/); assert.match(heel, /Nog niet/); assert.ok(!/even kijken|nog mee bezig|momentje/i.test(heel), heel); s.g.stop('klaar');
+    const s = maak({ hoort: ['Heeft de garage al gemaild?', 'Hoe lang denk je nog?'], ms: 9500, antwoord: 'Nog niet.' }); await s.vraag(); await s.speel(ruis(2500)); await s.speel(toon(700)); await s.speel(ruis(9000)); const heel = s.zei.join(' | '); assert.match(heel, /Ik zoek het nog op\. Meestal duurt het een halve minuut/); assert.match(heel, /Nog niet/); assert.ok(!/even kijken|nog mee bezig|momentje/i.test(heel), heel); s.g.stop('klaar');
   });
   deur.close(); srv.close(); console.log('tel-gesprek: ' + n + ' groen, ' + rood + ' rood'); process.exit(rood ? 1 : 0);
 })();

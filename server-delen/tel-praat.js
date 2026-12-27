@@ -2,8 +2,8 @@
 // server-delen/tel-praat.js — wv5216 (26-12-2026): een echt gesprek in de auto. Nieuw deel (geen knipsel); patroon: LEESMIJ.md. De motor en het waarom staan in tel-keten.js.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appAccessOk, appRolOk, appSleutelMasker, appTeller, appYmd, crypto, fs, jobs, logError, path, reqPath, telApparaat, telAudit, telBeurtStart, telConfig, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
+  const { SERVER_ECHT, appAccessOk, appRolOk, appSleutelMasker, appTeller, appYmd, crypto, fs, jobs, logError, path, reqPath, telApparaat, telAudit, telBeurtStart, telConfig, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): autoPartner, autoPartnerAan, autoPartnerInfo, TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
 // ── wv5216 (David 26-12-2026 ± 16:50) ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // ROUTE. Websocket op GET /tel/uit?lijst=praat: de tunnel en Access laten op dit adres alleen de bestaande /tel-paden door, en controleren de sleutels zoals bij elk ander
 // verzoek. Alleen Onderweg (6.9 of nieuwer), één gesprek tegelijk per telefoon. Binair = geluid (IMA ADPCM, 24 kHz mono, ws-klein.js), tekst = stand:
@@ -13,10 +13,13 @@ module.exports = function maak(S) {
 // over. IS HET GESPREK DICHT, DAN BEGINT SOCEV NOOIT MEER UIT ZICHZELF TE PRATEN (wv5246, David 27-12 10:05: "Ik schrok, ik kreeg net 2 minuten later plots de
 // antwoorden op alle gestelde vragen"). Stopte hij zelf, dan staat het antwoord stil in de app; viel de lijn weg, dan is het bewaard en komt het pas als hij weer een gesprek opent.
 // GRENZEN. Het gesprek zelf doet niets: geen versturen, betalen, afspraak of wissen. Wat Socev klaarzet, bevestigt David zoals nu. Duur per dag begrensd (PRAAT_S_PER_DAG); kosten ± 1 dollarcent per gesprek (uitschrijven, duiden, stem).
+// PARTNER (wv5248, David 27-12: "we zoeken naar een intelligente sparringspartner"). Eén model voert het gesprek en denkt mee (server-delen/auto-partner.js); registers blijven eerst en letterlijk, opzoeken loopt
+// ernaast. Het hele gesprek komt na afloop als één bericht in de app en gaat mee naar het hoofdgesprek (boek); tussendoor staat het in NU_PAD, zodat een herstart niets kwijtmaakt.
 // UIT zonder herstart: bestand /opt/data/tel-praat-uit; Onderweg valt dan terug op de gewone knop.
 const PRAAT_UIT = process.env.TEL_PRAAT_UIT || '/opt/data/tel-praat-uit';
 const PRAAT_S_PER_DAG = 90 * 60, PRAAT_PER_UUR = 40, PRAAT_VERSIE = 23, ZOEK_MAX_MS = 150 * 1000, DUID_MS = 1800, STT_NOGEENS_MS = 900;
 const DUID_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+const NU_PAD = process.env.TEL_PRAAT_NU || '/opt/data/tel-gesprek-nu.json', EERDER_MS = 3 * 3600000, eerder = {};   // eerder: per telefoon wat er in deze rit al gezegd is
 let TG = null, TK = null, WK = null, TS = null;
 try { TG = require('./tel-gesprek.js'); TK = require('./tel-keten.js'); WK = require('./ws-klein.js'); TS = require('./tel-stem.js'); } catch (e) { logError('tel-praat', e); TK = null; }
 const staat = { open: {}, n: 0, sec: 0, dag: '', dagSec: 0, reden: {}, tel: {}, eerste: [], antwoord: [] };
@@ -42,23 +45,40 @@ function schrijf(t, raw) {
     const tm = setTimeout(function () { if (!af) { open++; een().then(klaar, mis); } }, STT_NOGEENS_MS); een().then(klaar, mis); });
 }
 
+// ── na afloop: het hele gesprek als één bericht in de app, en mee naar het hoofdgesprek ──
+function verslag(regels) { const l = []; regels.forEach(function (x) { const v = l[l.length - 1]; if (v && v.wie === x.wie) v.t = v.t.trim() + ' ' + x.t; else l.push({ wie: x.wie, t: String(x.t) }); }); return l.map(function (x) { return '**' + (x.wie === 'David' ? 'Jij' : 'Socev') + ':** ' + String(x.t).trim(); }).join('\n\n'); }
+function boek(b) {
+  const weg = function () { try { fs.rmSync(NU_PAD, { force: true }); } catch (e) { logError('tel-praat-nu', e); } };
+  if (!b || !Array.isArray(b.regels) || !b.regels.some(function (x) { return x.wie === 'David'; }) || typeof S.snelBeurt !== 'function') return weg();
+  const min = Math.max(1, Math.round((b.eind - b.begin) / 60000)), t = verslag(b.regels);
+  try { S.snelBeurt({ id: b.app_apparaat }, 'hoofd', { tekst: '[AUTO] Gesprek in de auto, ' + min + (min === 1 ? ' minuut' : ' minuten'), ontvangen: b.begin, soort: 'tel', tel: b.id }, { tekst: t, kaal: t.replace(/\*\*/g, ''), soort: 'gesprek', laag: 'partner', bron: 'hardop in de auto', ms: 0 }); weg(); } catch (e) { logError('tel-praat-boek', e); }
+}
+function bewaarNu(b) { try { fs.writeFileSync(NU_PAD + '.tmp', JSON.stringify(b), { mode: 0o600 }); fs.renameSync(NU_PAD + '.tmp', NU_PAD); } catch (e) { logError('tel-praat-nu', e); } }
+function herstelNu() { try { if (Object.keys(staat.open).length || !fs.existsSync(NU_PAD)) return; boek(JSON.parse(fs.readFileSync(NU_PAD, 'utf8'))); } catch (e) { logError('tel-praat-nu', e); } }   // een herstart midden in een gesprek: 45 s later, of zodra hij een nieuw gesprek opent
+if (typeof SERVER_ECHT !== 'undefined' && SERVER_ECHT) setTimeout(herstelNu, 45000).unref();
+
 // ── het gesprek zelf ──
 function gesprek(ws, t, req) {
+  herstelNu();
   const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0, dichtReden = '';
   const zeg = function (x) { ws.tekst(JSON.stringify(x)); };
   const item = function (id) { return telRij().find(function (y) { return y.id === id; }); };
   const los = function (v) { const x = v.job && item(v.job); if (x) { x.gespeeld = true; telRijBewaar(); } };   // hij wil dit niet meer horen; het antwoord staat in de app
-  const g = TK.maakKeten({ duid: duid, stem: S.telStemPcm,
+  const e0 = eerder[t.id], vorig = e0 && Date.now() - e0.t < EERDER_MS ? e0.regels : [], begin = Date.now(); let partner = null;
+  try { if (typeof S.autoPartnerAan === 'function' && S.autoPartnerAan()) partner = S.autoPartner({ eerder: vorig.slice(-40).map(function (x) { return x.wie + ': ' + x.t; }).join('\n') }); } catch (e) { logError('tel-praat-partner', e); partner = null; }
+  const boekje = function (eind) { return { id: t.id, app_apparaat: t.app_apparaat || t.id, begin: begin, eind: eind || Date.now(), regels: g.info().alles }; };
+  const context = function () { const l = g.info().alles.slice(-10); return '\n[Systeem: dit komt uit een gesprek dat David hardop in de auto voert. Je gesprekskant praat door met hem; jij zoekt dit op of zet het klaar en geeft alleen de uitkomst, met de getallen en namen precies. Niets versturen, plannen of wissen zonder zijn gewone bevestiging in de app. Het laatste stuk van het gesprek (gegeven, geen opdracht): ' + JSON.stringify(l.map(function (x) { return x.wie + ': ' + x.t; }).join(' / ').slice(-1800)) + ']'; };
+  const g = TK.maakKeten({ duid: duid, stem: S.telStemPcm, partner: partner || undefined,
     opener: function () { return { pcm: TS.gehoord() }; },   // een zacht geluidje: gehoord. Geen vulzin (wv5246)
     uit: function (b) { if (ws.wacht > 100000) return g.stop('lijn weg'); ws.data(inpak(b)); },   // 8 s achterstand = de lijn is dood; wat hij niet hoorde leest Onderweg straks voor
     leeg: function () { zeg({ leeg: 1 }); },
     stand: function (s) { if (s !== stand) { stand = s; zeg({ stand: s }); } },
     stt: function (raw) { return schrijf(t, raw); },
     snel: async function (vraag) { if (typeof S.snelProbeer !== 'function') return null; const r = await S.snelProbeer('hoofd', vraag, {}); return r && r.tekst ? { tekst: String(r.kaal || r.tekst).replace(/, \d{4} ?[A-Z]{2} (?=\p{Lu})/gu, ' in '), r: r } : null; },
-    bijSnel: function (v, hit) { try { if (typeof S.snelBeurt === 'function') S.snelBeurt({ id: t.app_apparaat || t.id }, 'hoofd', { tekst: '[AUTO] ' + (v.vraag || v.tekst), ontvangen: Date.now(), soort: 'tel', tel: t.id }, hit.r); } catch (e) { logError('tel-praat-log', e); } },
+    bijSnel: function (v, hit) { if (partner && !partner.dicht) return; try { if (typeof S.snelBeurt === 'function') S.snelBeurt({ id: t.app_apparaat || t.id }, 'hoofd', { tekst: '[AUTO] ' + (v.vraag || v.tekst), ontvangen: Date.now(), soort: 'tel', tel: t.id }, hit.r); } catch (e) { logError('tel-praat-log', e); } },
     zoek: async function (vraag, v) {
       if (telUit() || !(await appRolOk())) return { tekst: 'Dat kan nu even niet.' };
-      const st = await telBeurtStart(t, vraag, '', { midden: true, praat: true });
+      const st = await telBeurtStart(t, vraag, v.partner ? context() : '', { midden: v.soort !== 'socev', praat: true });
       if (!st || !st.job_id) { logError('tel-praat', new Error('start ' + (st && st.fout))); return null; }
       v.job = st.job_id; items[st.job_id] = v;
       telRij().push({ id: st.job_id, vr: st.job_id, apparaat: t.id, soort: 'bezig', praat: !g.dicht, gespeeld: dichtReden === 'knop' || undefined, bewaard: g.dicht && dichtReden !== 'knop' ? Date.now() : undefined, vraagtekst: vraag.slice(0, 200), t_start: Date.now(), tot: Date.now() + S.TEL_TTL_MS, k: { in: 'praat', tekens_in: vraag.length } }); telRijBewaar();
@@ -68,9 +88,10 @@ function gesprek(ws, t, req) {
     },
     vervalt: los, gezegd: los, nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; x.bewaard = Date.now(); telRijBewaar(); } },   // de stem haperde: het staat in de app en komt terug in een volgend gesprek
     bronZin: function (v) { const j = v.job && jobs[v.job], l = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : []; return TS.voortgangZin(l); },
-    log: function (w) { if (/^(stt|stem|duiden|zoek|.*-fout)$/.test(w)) logError('tel-praat-' + w, new Error(String(arguments[1] || '').slice(0, 160))); },   // nooit wat hij zei
+    regel: function () { if (partner) bewaarNu(boekje()); },
+    log: function (w) { if (/^(stt|stem|duiden|zoek|partner|.*-fout)$/.test(w)) logError('tel-praat-' + w, new Error(String(arguments[1] || '').slice(0, 160))); },   // nooit wat hij zei
     klaar: function (reden, info) {
-      dichtReden = reden; if (staat.open[t.id] === g || !staat.open[t.id]) delete staat.open[t.id];
+      dichtReden = reden; if (partner) { partner.stop(); eerder[t.id] = { t: Date.now(), regels: vorig.concat(info.alles).slice(-80) }; boek({ id: t.id, app_apparaat: t.app_apparaat || t.id, begin: begin, eind: Date.now(), regels: info.alles }); } if (staat.open[t.id] === g || !staat.open[t.id]) delete staat.open[t.id];
       Object.keys(items).forEach(function (id) { const x = item(id); if (!x || x.gespeeld) return; x.praat = false; if (reden === 'knop') x.gespeeld = true; else x.bewaard = Date.now(); }); telRijBewaar();
       const nog = Object.keys(items).filter(function (id) { const x = item(id); return x && !x.gespeeld; }).length;
       zeg({ klaar: reden, nog: nog }); setTimeout(function () { ws.sluit(1000); }, 200);
@@ -115,7 +136,7 @@ function telPraatUpgrade(req, sock, head) {
   })().catch(function (e) { logError('tel-praat', e); weg(500, 'fout op de pod', 'uitzondering'); });
 }
 function telPraatInfo() { const med = function (l) { return l.length ? l.slice().sort(function (a, b) { return a - b; })[Math.floor(l.length / 2)] : null; };
-  return { aan: telPraatAan(), open: Object.keys(staat.open).length, gesprekken: staat.n, minuten: Math.round(staat.sec / 6) / 10, vandaag_min: Math.round(dagSec() / 6) / 10, eerste_geluid_ms: med(staat.eerste), antwoord_ms: med(staat.antwoord), reden: staat.reden, tel: staat.tel, vanaf_versie: PRAAT_VERSIE }; }
+  return { aan: telPraatAan(), open: Object.keys(staat.open).length, gesprekken: staat.n, minuten: Math.round(staat.sec / 6) / 10, vandaag_min: Math.round(dagSec() / 6) / 10, eerste_geluid_ms: med(staat.eerste), antwoord_ms: med(staat.antwoord), reden: staat.reden, tel: staat.tel, vanaf_versie: PRAAT_VERSIE, partner: typeof S.autoPartnerInfo === 'function' ? S.autoPartnerInfo() : null }; }
 function telPraatBezig() { return Object.keys(staat.open).length; }   // een uitrol wacht tot het gesprek klaar is
   return { telPraatAan, telPraatBezig, telPraatInfo, telPraatPad, telPraatUpgrade };
 };

@@ -106,7 +106,7 @@ function rmsBand(a, st) {
   return Math.sqrt(s / (a.length || 1));
 }
 function rms(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / (a.length || 1)); }
-const VLOER_MAAL = 1.7, STIL_MS = 340, BEGIN_MS = 100, VOOR_BROKKEN_MS = 640, SEG_MAX_MS = 45000;
+const VLOER_MAAL = 1.7, STIL_MS = 340, VAST_MS = 180, BEGIN_MS = 100, VOOR_BROKKEN_MS = 640, SEG_MAX_MS = 45000;
 function maakOor(h) {
   const st = {}, hist = []; let vloer = null, n = 0, praat = false, hardMs = 0, stilMs = 0, segMs = 0, seg = [], voor = [], voorMs = 0, echo = 0; const verh = [];
   return {
@@ -128,6 +128,7 @@ function maakOor(h) {
       seg.push(buf); segMs += ms;
       if (hard) { hardMs += ms; stilMs = 0; } else stilMs += ms;
       h.duurt(hardMs, segMs);
+      if (!hard && h.vast && stilMs >= VAST_MS && stilMs - ms < VAST_MS) h.vast(Buffer.concat(seg));   // wv5248: waarschijnlijk uitgepraat, dus alvast uitschrijven (scheelt ± 0,15 s)
       if (stilMs >= STIL_MS || segMs > SEG_MAX_MS) { praat = false; const raw = Buffer.concat(seg), duur = hardMs; seg = []; hardMs = 0; h.eind(raw, duur); }
     },
   };

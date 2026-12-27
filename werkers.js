@@ -347,6 +347,7 @@ const OVERIG = [
 const KLOK_INTERN = {
   'server-delen/tel-praat.js:clearInterval': 'kijkt tijdens één open gesprek in de auto of de noodstop aan gaat, en stopt met dat gesprek (wv5216); plant niets',
   'tel-keten.js:pomp': 'het hart van één gesprek in de auto: geluid doorgeven en sluiten als het stil is; stopt met dat gesprek (wv5216)',
+  'openai-hulp.js:weg': 'kijkt tijdens één antwoord of het nog gewild is en breekt het anders af; stopt met dat verzoek (wv5248)',
   'ws-klein.js:eind': 'teken van leven op één open lijn met de telefoon; stopt met die lijn (wv5216)',
   'server-delen/tel-snelstem.js:stop': 'volgt één lopende autobeurt en stopt met die beurt (eerste zin alvast inspreken, wv5215); plant niets',
   'server-delen/snel-antwoord.js:snelAan': 'mensenlijst en diensten voor het snelle antwoord warm houden in het geheugen (elke 20 min, alleen lezen; wv5214)',

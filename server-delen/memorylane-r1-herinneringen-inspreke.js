@@ -230,7 +230,7 @@ async function appGeminiStem(tekst, meet, o) {
       kop.writeUInt16LE(16, 34); kop.write('data', 36, 'ascii'); kop.writeUInt32LE(raw.length, 40);
       return Buffer.concat([kop, raw]);
     } catch (e) {
-      if (!(poging < 2 && (!e.status || e.status >= 500) && budget - (Date.now() - t0) > 15000)) throw e;
+      if (!(poging < 2 && (!e.status || e.status >= 500) && budget - (Date.now() - t0) > 15000)) { const w = (!e.status || e.status === 429 || e.status >= 500) && typeof S.telReserveWav === 'function' ? await S.telReserveWav(tekst) : null; if (w) return w; throw e; }   // wv5248: Gemini weigert (maandplafond, storing), dan de reservestem
     }
   }
 }

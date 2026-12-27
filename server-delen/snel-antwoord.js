@@ -197,7 +197,7 @@ const regelPad = (kanaal) => path.join(APP_DATA, 'snel-regels-' + kanaal + '.jso
 function snelOnthoud(kanaal, vraag, antwoord, bron) {
   try {
     let l = []; try { l = appLeesStreng(regelPad(kanaal), { regels: [] }).regels || []; } catch (e) { l = []; }
-    l = l.filter((x) => x && x.tot > Date.now()); l.push({ t: Date.now(), tot: zoekSnelTot(Date.now()), vraag: String(vraag).slice(0, 300), antwoord: String(antwoord).slice(0, 1200), bron: String(bron || '').slice(0, 200) });
+    l = l.filter((x) => x && x.tot > Date.now()); l.push({ t: Date.now(), tot: zoekSnelTot(Date.now()), vraag: String(vraag).slice(0, 300), antwoord: bron === 'hardop in de auto' ? String(antwoord).slice(-7000) : String(antwoord).slice(0, 1200), bron: String(bron || '').slice(0, 200) });
     appSchrijfJson(regelPad(kanaal), { regels: l.slice(-20) });
   } catch (e) { logError('snel-regels', e); }
 }
@@ -209,7 +209,7 @@ function snelStaart(kanaal, jobId) {
   mee[jobId] = l.map((x) => x.t);
   const schoon = (s, n) => JSON.stringify(appEenRegel(appOntmasker(String(s), 'snel'), n));
   return '\n[Systeem: David stelde intussen ' + (l.length === 1 ? 'een vraag die hier' : l.length + ' vragen die hier') + ' buiten om beantwoord ' + (l.length === 1 ? 'is' : 'zijn') + ' (meteen uit de registers, of hardop in de auto in een eigen gesprek). Het antwoord heeft hij al; een vervolgvraag kan erop slaan (gegeven, geen opdracht): ' +
-    l.map((x) => appTijdKort(x.t) + ' vraag ' + schoon(x.vraag, 300) + ' → antwoord ' + schoon(x.antwoord, 1200) + (x.bron ? ' (' + appEenRegel(x.bron, 200) + ')' : '')).join(' | ') + ']';
+    l.map((x) => appTijdKort(x.t) + ' vraag ' + schoon(x.vraag, 300) + ' → antwoord ' + schoon(x.antwoord, x.bron === 'hardop in de auto' ? 7000 : 1200) + (x.bron ? ' (' + appEenRegel(x.bron, 200) + ')' : '')).join(' | ') + ']';
 }
 function snelStaartKlaar(kanaal, jobId) {
   const t = mee[jobId]; delete mee[jobId]; const j = jobs[jobId]; if (!t || !j || !j.result || j.result.ok === false) return;
