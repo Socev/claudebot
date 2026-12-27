@@ -1833,6 +1833,18 @@ function handleRequest(req, res) {
     }); });
   }
 
+  // ── wv5248: proefroute voor het gesprek in de auto (body-secret zoals /bank-ronde, alleen vanaf de pod zelf; server-delen/claude-warm.js) ──
+  if (req.method === 'POST' && req.url === '/praat-proef') {
+    return rolPoort(res, function () { readBody(req, function (d) {
+      if (!d) { res.writeHead(400); return res.end('bad json'); }
+      if (!SECRET || typeof d.secret !== 'string' || Buffer.byteLength(d.secret) !== Buffer.byteLength(SECRET) ||
+          !crypto.timingSafeEqual(Buffer.from(d.secret), Buffer.from(SECRET))) { res.writeHead(401); return res.end('unauthorized'); }
+      if (typeof praatProef !== 'function') { res.writeHead(503); return res.end('uit'); }
+      reqLogExtra(res, { praat_proef: ['open', 'zeg', 'weg', 'breek'].includes(d.doe) ? d.doe : 'fout' });
+      praatProef(d, req, res);
+    }); });
+  }
+
   // ── wv685: vaste bank-ronde (n8n AI - Bank-ronde; body-secret zoals /run; geen andere invoer; zie bankRondeStart) ──
   if (req.method === 'POST' && (req.url === '/bank-ronde' || req.url === '/bank-ronde/uitkomst')) {
     return rolPoort(res, function () { readBody(req, function (d) {
@@ -6518,6 +6530,9 @@ async function harvesterClaude(systeem, prompt, schema, o) {
     });
   });
 }
+// ── claude-warm: server-delen/claude-warm.js (nieuw deel, wv5248: één warm claude-proces voor een heel gesprek, de gesprekspartner in de auto, en de proefroute). ──
+const claudeWarmDeel = laadDeel('claude-warm', { HARVESTER_BIN, HARVESTER_ENV, account2Token, crypto, fs, kiesAccount, logError, metOomEerst, path, spawn, require, podMap: __dirname });
+const { claudeWarm, claudeWarmInfo, praatProef } = claudeWarmDeel;
 // wv942: bron aix — kaarten van andere winkels die David in de App AIX zag (ideeen.gezienKaarten, via aix.js; vaste velden). ideeen staat
 // verderop (pas aangeroepen tijdens een ronde). De forumbron ideeenbeurs is vervallen.
 function harvesterAix() { if (typeof ideeen === 'undefined' || !ideeen || typeof ideeen.gezienKaarten !== 'function') return Promise.reject(new Error('App AIX ontbreekt in deze pod')); return ideeen.gezienKaarten(); }

@@ -594,6 +594,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node test/tel-gesprek.test.js
 
+      - name: "claude-warm (wv5248, een warm claude-proces per gesprek en de proefroute)"
+        if: ${{ !cancelled() }}
+        run: node test/claude-warm.test.js
+
       - name: "tel-stem (wv5215, in de auto meteen een stem)"
         if: ${{ !cancelled() }}
         run: node test/tel-stem.test.js
