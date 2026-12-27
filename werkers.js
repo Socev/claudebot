@@ -303,6 +303,9 @@ const OVERIG = [
   {"n8n": "5lBV2wlD8Y1wllqo", "naam": "Gmail-haal (teller)", "soort": "luik"},
   {"n8n": "QsoEDYT0T6yra1iK", "naam": "Injectielabel (pod)", "soort": "luik"},
   {"n8n": "Z0OxkHC6vk3WCCHA", "naam": "Kluisluik (webhook)", "soort": "luik", "bewust_uit": true},   // wv4122: uit sinds 26-11-2026, geen aanroeper (David Ja op besluitenpagina nr 73); dubbel met Secret-invoerluik
+  {"n8n": "920QrJHctHygA4I3", "naam": "Gmail-MCP (proef)", "soort": "luik"},   // wv5240 (DM12): door andere stromen aangeroepen, leest Gmail via de toegang van Google (wv5171); schakelaar mk-scripts/gmail-mcp.py
+  {"n8n": "nswuHzGv7uV50iQo", "naam": "Socev-lint in Gmail (privé)", "soort": "luik"},   // wv5240 (DM12): webhook van de pod, label Socev en eigen concepten (wv5087, aan sinds 25-12-2026)
+  {"n8n": "dAsuhO7DTzGWDcnC", "naam": "Socev-lint in Gmail (Doktersmaten)", "soort": "luik"},   // wv5240 (DM12): idem voor Doktersmaten
   {"n8n": "ruUxLjRmYxgM8jzp", "naam": "Mailconcept naar Gmail", "soort": "luik"},
   {"n8n": "TZlV4BnfGZTe3ZlZ", "naam": "Doktersmaten naar Exact", "soort": "luik"},   // wv4942: webhook van de pod (Doktersmaten-ronde); inactief tot Davids Ja op de registerrij doktersmaten-ronde
   {"n8n": "4k8ImfVcA6FC96EF", "naam": "Mailconcept doktersmaten", "soort": "luik"},   // wv4617: webhook van de pod (wv4108/wv4314, aan sinds 1-12-2026)
