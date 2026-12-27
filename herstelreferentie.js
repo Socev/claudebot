@@ -24,12 +24,14 @@ const { execFile } = require('child_process');
 
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_UIT = 4 * 1024 * 1024;
+const MAX_BUNDEL = 256 * 1024 * 1024;   // wv5244: de bundel mag 128 MiB worden (MAX_BYTES in bin/podstaat-offsite.sh); tot dan stond hier 64 MiB
 
-function uitvoer(bin, args, opties) {
+function uitvoer(bin, args, opties, invoer) {
   return new Promise(function (klaar) {
-    execFile(bin, args, Object.assign({ maxBuffer: MAX_UIT, encoding: 'buffer' }, opties || {}), function (fout, stdout) {
+    const kind = execFile(bin, args, Object.assign({ maxBuffer: MAX_UIT, encoding: 'buffer' }, opties || {}), function (fout, stdout) {
       klaar({ code: fout ? (typeof fout.code === 'number' ? fout.code : 1) : 0, stdout: stdout || Buffer.alloc(0) });
     });
+    if (invoer) { kind.stdin.on('error', function () {}); kind.stdin.end(invoer); }   // EPIPE = het programma stopte: dan telt de exitcode
   });
 }
 
@@ -76,15 +78,13 @@ function maak(o) {
     const stage = fs.mkdtempSync(path.join(o.tmpRoot || '/dev/shm', 'sb2-herstelref.'));
     try {
       fs.chmodSync(stage, 0o700);
-      const bundel = path.join(stage, 'b.tgz');
-      const cat = await uitvoer(o.rclone || 'rclone', ['cat', (o.remote || 'vaultcrypt') + ':' + ref.naam], { timeout: 180000, maxBuffer: 64 * 1024 * 1024 });
+      const cat = await uitvoer(o.rclone || 'rclone', ['cat', (o.remote || 'vaultcrypt') + ':' + ref.naam], { timeout: 180000, maxBuffer: MAX_BUNDEL });
       if (cat.code !== 0 || !cat.stdout.length) return { ok: false, reden: 'bundel niet terug te lezen (rclone ' + cat.code + ')' };
-      fs.writeFileSync(bundel, cat.stdout, { mode: 0o600 });
       const sha = crypto.createHash('sha256').update(cat.stdout).digest('hex');
       if (sha !== ref.sha256) return { ok: false, reden: 'bundel op Drive wijkt af van de referentie (sha ' + sha.slice(0, 12) + ')' };
       const lid = 'podstaat/' + fd.bestand;
-      const tar = await uitvoer('tar', ['-xzf', bundel, '-C', stage, lid], { timeout: 60000 });
-      fs.unlinkSync(bundel);   // tmpfs is 64 MB: de bundel eerst weg, dan pas uitpakken (review wv1962 ZOU 7)
+      // tmpfs is 64 MB: de bundel zelf komt er nooit op, alleen de facturendump (review wv1962 ZOU 7; wv5244)
+      const tar = await uitvoer('tar', ['-xzf', '-', '-C', stage, lid], { timeout: 60000 }, cat.stdout);
       const gz = path.join(stage, lid);
       if (tar.code !== 0 || !fs.existsSync(gz)) return { ok: false, reden: 'facturendump niet in de bundel' };
       const db = path.join(stage, 'facturen.sqlite');

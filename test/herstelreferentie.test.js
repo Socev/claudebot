@@ -25,6 +25,7 @@ function opzet(o) {
   if (o.zonderFacturen) fs.rmSync(path.join(d, 'bouw/podstaat/facturen'), { recursive: true });
   else fs.mkdirSync(path.join(d, 'bouw/podstaat/facturen'), { recursive: true });
   fs.writeFileSync(path.join(d, 'bouw/podstaat/x.txt'), 'x');
+  if (o.grootMB) fs.writeFileSync(path.join(d, 'bouw/podstaat/groot.bin'), crypto.randomBytes(o.grootMB * 1024 * 1024));
   const naam = 'podstaat-olares-' + DAG + '.tgz';
   execFileSync('tar', ['-czf', path.join(d, 'remote', naam), '-C', path.join(d, 'bouw'), 'podstaat']);
   const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(d, 'remote', naam))).digest('hex');
@@ -66,6 +67,19 @@ test('geslaagde ronde: bundel terug van "Drive", sha gelijk, facturendump eruit,
   fs.unlinkSync(path.join(d, 'fin-args.json'));
   assert.deepEqual(await h.ronde({ datum: DAG, ams: { uur: 2, min: 20 } }), { ok: true, al_gedaan: true });
   assert.ok(!fs.existsSync(path.join(d, 'fin-args.json')));
+});
+
+// wv5244: de bundel mag groter worden dan 64 MiB (oude maxBuffer) en komt zelf nooit op de tmpfs (64 MB), alleen de facturendump
+test('bundel van 70 MB: gelezen, en geen archief op de tmpfs', async () => {
+  const { d, h } = opzet({ grootMB: 70 });
+  const gezien = new Set();
+  const shm = path.join(d, 'shm');
+  const kijk = setInterval(() => { try { for (const f of fs.readdirSync(shm, { recursive: true })) gezien.add(path.basename(String(f))); } catch (e) { /* map net weg */ } }, 1);
+  const r = await h.ronde({ datum: DAG, ams: { uur: 2, min: 10 } });
+  clearInterval(kijk);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(![...gezien].some((f) => f.endsWith('.tgz')), [...gezien].join(' '));
+  assert.deepEqual(fs.readdirSync(shm), []);
 });
 
 test('geen podstaat-referentie: wachten vóór 05:00, daarna fout', async () => {
