@@ -22,6 +22,13 @@ test('nooit "niet gevonden" als er wel iets ligt: dan onzeker', function () {
   assert.strictEqual(st(D({ nummers: [] }), [tx('2026-12-10', -31245, 'Groothandel Medisch', 'maand')]), 'onzeker', 'zonder nummer nooit betaald');
   assert.strictEqual(st(D(), [tx('2026-12-10', -31245, 'Groothandel', '7403303'), tx('2026-12-11', -31245, 'Groothandel', '7403303')]), 'onzeker');
 });
+test('Codex MOET: te weinig betaald is niet betaald, en een langer nummer is een ander nummer', function () {
+  assert.strictEqual(z(D(), [tx('2026-12-19', -1000, 'Groothandel', '7403303')]), 'Op 19-12 ging E1000 weg met dit nummer; dat is niet het factuurbedrag');
+  assert.strictEqual(z(D({ bedragen: [] }), [tx('2026-12-19', -1000, 'Groothandel', '7403303')]), 'Betaling gezien op 19-12: E1000, aan Groothandel');
+  assert.strictEqual(st(D({ bedragen: [] }), [tx('2026-12-19', -1000, 'Groothandel', '7403303')], [{ nummer: '7403303', incl: 31245, leverancier_naam: 'Groothandel Medisch', betaalspoor: 'te_betalen' }]), 'onzeker', 'het bedrag uit Facturen telt');
+  assert.strictEqual(st(D(), [tx('2026-12-10', -10000, 'Groothandel', '7403303'), tx('2026-12-19', -21245, 'Groothandel', '7403303')]), 'betaald', 'in twee delen');
+  for (const n of ['74033030', '17403303', 'x74033031retour']) assert.notStrictEqual(st(D(), [tx('2026-12-19', -31245, 'Groothandel', n)]), 'betaald', n);
+});
 test('niet gevonden zegt waar en tot wanneer er gezocht is', function () {
   assert.strictEqual(z(D(), []), 'Geen betaling gevonden (bank t/m 27-12)'); assert.strictEqual(z(D(), [], [], true), 'Zakelijk geen betaling gevonden (bank t/m 27-12)');
   assert.strictEqual(st(D({ nummers: [], bedragen: [] }), []), null, 'niets om op te zoeken'); assert.strictEqual(st(D({ nummers: [], namen: [] }), []), null);
@@ -31,6 +38,6 @@ test('teruggeboekt, klaargezet, incasso, en meer facturen in één herinnering',
   const f = function (s, o) { return [Object.assign({ nummer: '740-3303', incl: 31245, leverancier_naam: 'Groothandel Medisch', betaalspoor: s, betaald_gezien_op: null, ingevoerd_op: '2026-12-20T10:00:00Z' }, o)]; };
   assert.strictEqual(z(D(), [], f('ingevoerd')), 'Betaling klaargezet op 20-12, nog niet op de bank gezien'); assert.strictEqual(st(D(), [], f('incasso_verwacht')), 'incasso'); assert.strictEqual(st(D(), [], f('te_betalen')), 'niet');
   assert.strictEqual(z(D(), [], f('betaald_gezien', { betaald_gezien_op: '2026-12-19' })), 'Betaald op 19-12: E31245, aan Groothandel Medisch');
-  const twee = D({ nummers: [{ n: '7403303', t: '7403303' }, { n: '7403399', t: '7403399' }] }), a = tx('2026-12-19', -31245, 'Groothandel', '7403303');
+  const twee = D({ nummers: [{ n: '7403303', t: '7403303' }, { n: '7403399', t: '7403399' }] }), a = tx('2026-12-19', -31245, 'Groothandel', '7403303'); twee.bedragen = [31245, 500];
   assert.strictEqual(z(twee, [a]), '1 van 2 facturen betaald; 7403399 niet gevonden'); assert.strictEqual(z(twee, [a, tx('2026-12-20', -500, 'Groothandel', '7403399')]), 'Alle 2 facturen zijn betaald, de laatste op 20-12');
 });

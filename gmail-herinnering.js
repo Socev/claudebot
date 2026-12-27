@@ -27,7 +27,7 @@ function nummersIn(tekst, bewijs) {
 /*
  * d = { nummers: [{ n (genormaliseerd), t (zoals het er staat) }], bedragen: [centen], namen: [woorden van de afzender en uit de mail; bij een nummer telt zo'n woord als naam], tijd: ISO van de herinnering }, tx = bankregels (ook bij: een terugboeking),
  * facturen = [{ nummer, incl, leverancier_naam, betaalspoor, betaald_gezien_op, ingevoerd_op }], woorden(tekst) → [woorden]. → null (niets om op te zoeken) of
- * { stand: 'betaald'|'deels'|'onderweg'|'incasso'|'teruggeboekt'|'onzeker'|'niet', per: [{ t, stand, datum, centen, aan }] }
+ * { stand: 'betaald'|'gezien' (wel een betaling, het factuurbedrag is niet bekend)|'deels'|'onderweg'|'incasso'|'teruggeboekt'|'onzeker'|'niet', per: [{ t, stand, datum, centen, aan }] }
  */
 function zoek(d, tx, facturen, woorden) {
   const t0 = Date.parse(d.tijd); if (!Number.isFinite(t0)) return null;
@@ -42,10 +42,13 @@ function zoek(d, tx, facturen, woorden) {
   };
   const zonderNummer = function () { return regels.filter(function (r) { return r.x.bedrag_centen < 0 && dag(r.x.boekdatum) >= t0 - 120 * DAG && d.bedragen.includes(-r.x.bedrag_centen) && naam(r.x.tegenpartij_naam || ''); }).sort(function (p, q) { return p.x.boekdatum < q.x.boekdatum ? 1 : -1; }); };   // nieuwste vooraan
   const per = d.nummers.map(function (q) {
-    const met = regels.filter(function (r) { return r.x.bedrag_centen < 0 && (r.stuk.has(q.n) || (q.n.length >= 7 && r.plat.includes(q.n))); }), k = met.filter(function (r) { return (d.bedragen.includes(-r.x.bedrag_centen) || naam(r.x.tegenpartij_naam || '')); });
-    const goed = k.filter(function (r) { return !terug(r.x); }), heel = goed.filter(function (r) { return d.bedragen.includes(-r.x.bedrag_centen); });
-    const b = heel.length === 1 ? heel[0].x : goed.length === 1 ? goed[0].x : null;
-    if (b) return { t: q.t, stand: 'betaald', datum: b.boekdatum, centen: -b.bedrag_centen, aan: b.tegenpartij_naam || null };
+    const met = regels.filter(function (r) { return r.x.bedrag_centen < 0 && (r.stuk.has(q.n) || (q.n.length >= 7 && new RegExp('(?<!\\d)' + q.n + '(?!\\d)').test(r.plat))); }), k = met.filter(function (r) { return (d.bedragen.includes(-r.x.bedrag_centen) || naam(r.x.tegenpartij_naam || '')); });
+    const goed = k.filter(function (r) { return !terug(r.x); });
+    // Het bedrag moet kloppen, uit de mail, het stuk of Facturen: € 10 op een factuur van € 100 is niet betaald (Codex MOET). Is het bedrag nergens bekend, dan is er alleen een betaling "gezien".
+    const y0 = (facturen || []).filter(function (y) { return kern.normNummer(y.nummer) === q.n && naam(y.leverancier_naam) && y.incl > 0; }), moet = d.bedragen.concat(y0.length === 1 ? [y0[0].incl] : []);
+    const heel = goed.filter(function (r) { return moet.includes(-r.x.bedrag_centen); }), som = goed.reduce(function (a, r) { return a - r.x.bedrag_centen; }, 0), b = heel.length === 1 ? heel[0].x : goed.length === 1 ? goed[0].x : null;
+    if (!heel.length && goed.length > 1 && moet.includes(som)) { const l = goed[goed.length - 1].x; return { t: q.t, stand: 'betaald', datum: goed.map(function (r) { return r.x.boekdatum; }).sort().pop(), centen: som, aan: l.tegenpartij_naam || null }; }   // in delen betaald
+    if (b) return Object.assign({ t: q.t, stand: heel.length ? 'betaald' : moet.length ? 'onzeker' : 'gezien', datum: b.boekdatum, centen: -b.bedrag_centen, aan: b.tegenpartij_naam || null }, !heel.length && moet.length ? { ander: true } : {});
     if (goed.length > 1) return { t: q.t, stand: 'onzeker', meer: goed.length, datum: goed.map(function (r) { return r.x.boekdatum; }).sort().pop() };
     if (k.length) return { t: q.t, stand: 'teruggeboekt', datum: terug(k[k.length - 1].x), centen: -k[k.length - 1].x.bedrag_centen };
     const f = (facturen || []).filter(function (y) { return kern.normNummer(y.nummer) === q.n && (d.bedragen.includes(y.incl) || naam(y.leverancier_naam)); });
@@ -57,8 +60,8 @@ function zoek(d, tx, facturen, woorden) {
     return s === 'betaald' && !y.betaald_gezien_op ? { t: q.t, stand: 'onzeker' } : { t: q.t, stand: s || 'niet', datum: s === 'betaald' ? String(y.betaald_gezien_op).slice(0, 10) : s === 'onderweg' && y.ingevoerd_op ? String(y.ingevoerd_op).slice(0, 10) : null, centen: c, aan: y.leverancier_naam || null };
   });
   if (per.length) {
-    const n = per.filter(function (p) { return p.stand === 'betaald'; }).length;
-    return { stand: n === per.length ? 'betaald' : n ? 'deels' : per.every(function (p) { return p.stand === per[0].stand; }) ? per[0].stand : 'niet', per };
+    const n = per.filter(function (p) { return p.stand === 'betaald'; }).length, g = per.filter(function (p) { return p.stand === 'gezien'; }).length;
+    return { stand: n === per.length ? 'betaald' : n + g === per.length ? 'gezien' : n ? 'deels' : per.every(function (p) { return p.stand === per[0].stand; }) ? per[0].stand : 'niet', per };
   }
   if (!d.bedragen.length || !d.namen.length) return null;   // geen nummer en geen bedrag met een naam: er valt niets te zoeken, dus ook niets te zeggen
   const b = (zonderNummer()[0] || {}).x;
@@ -70,11 +73,12 @@ function zin(u, o) {
   const p = u.per[0] || {}, dag = function (x) { return o.dagKort(x + 'T12:00:00Z'); }, bed = p.centen ? ': ' + o.euro(p.centen) : '', aan = p.aan ? ', aan ' + String(p.aan).slice(0, 60) : '', een = u.per.length < 2;
   const bank = o.bank ? ' (bank t/m ' + o.dagKort(o.bank) + ')' : '';
   if (u.stand === 'betaald') return een ? 'Betaald op ' + dag(p.datum) + bed + aan : 'Alle ' + u.per.length + ' facturen zijn betaald, de laatste op ' + dag(u.per.map(function (x) { return x.datum; }).sort().pop());
+  if (u.stand === 'gezien') return een ? 'Betaling gezien op ' + dag(p.datum) + bed + aan : 'Voor alle ' + u.per.length + ' facturen is een betaling gezien';
   if (u.stand === 'deels') { const nog = u.per.filter(function (x) { return x.stand !== 'betaald'; }); return (u.per.length - nog.length) + ' van ' + u.per.length + ' facturen betaald; ' + nog.slice(0, 2).map(function (x) { return x.t; }).join(' en ') + (nog.length > 2 ? ' en meer' : '') + ' niet gevonden'; }
   if (u.stand === 'onderweg') return 'Betaling klaargezet' + (p.datum ? ' op ' + dag(p.datum) : '') + ', nog niet op de bank gezien';
   if (u.stand === 'incasso') return 'Wordt vanzelf afgeschreven, nog niet op de bank gezien';
   if (u.stand === 'teruggeboekt') return 'Betaald, maar op ' + dag(p.datum) + ' teruggeboekt' + bed;
-  if (u.stand === 'onzeker') return p.meer ? p.meer + ' afschrijvingen met dit nummer, de laatste op ' + dag(p.datum) + '; kijk in Facturen' : p.datum ? 'Op ' + dag(p.datum) + ' ging ' + o.euro(p.centen) + ' weg' + aan + '; onzeker of dat deze is' : 'Onzeker of deze betaald is; kijk in Facturen';
+  if (u.stand === 'onzeker') return p.ander ? 'Op ' + dag(p.datum) + ' ging ' + o.euro(p.centen) + ' weg met dit nummer; dat is niet het factuurbedrag' : p.meer ? p.meer + ' afschrijvingen met dit nummer, de laatste op ' + dag(p.datum) + '; kijk in Facturen' : p.datum ? 'Op ' + dag(p.datum) + ' ging ' + o.euro(p.centen) + ' weg' + aan + '; onzeker of dat deze is' : 'Onzeker of deze betaald is; kijk in Facturen';
   return (een ? (o.prive ? 'Zakelijk geen betaling gevonden' : 'Geen betaling gevonden') : 'Geen van de ' + u.per.length + ' facturen' + (o.prive ? ' zakelijk' : '') + ' betaald gevonden') + bank;   // privé: Facturen kent alleen de zakelijke rekeningen, en dat staat er
 }
 module.exports = { isHerinnering, nummersIn, zoek, zin };
