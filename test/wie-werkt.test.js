@@ -118,6 +118,18 @@ test('memo zonder vast format (wv5172): hoofdletters, streepjes, zonder komma, v
     ['Mia, Ella ochtend, Sterre, Jolien middag', ['ella ochtend,jolien middag', '', 2]], ['Mia ochtend, Ella, Sterre', ['mia ochtend,ella,sterre', '', 0]], ['Ella, Sterre, Mia tot 11 uur', ['ella,sterre,mia ochtend', '', 0]],
   ]) assert.deepEqual(l(t), uit, t);
 });
+// wv5193: de vormen uit de eerste vier echte weken (7-12 t/m 8-1), met verzonnen namen; wat erop lijkt en iets anders kan zijn, blijft onleesbaar
+test('memo in de vormen die echt binnenkwamen (wv5193)', () => {
+  const n = P().map((x) => ({ id: x.sleutel, naam: x.naam })), l = (t) => { const r = W.leesMemo(t, n); return [[...r.er].map((x) => x.join(' ').trim()).join(','), [...r.weg].join(','), r.vuil]; };
+  for (const [t, uit] of [
+    ['Mia komt 10:00 uur', ['mia', '', 0]], ['Mia komt om 10 uur', ['mia', '', 0]], ['Mia komt 13.30', ['mia middag', '', 0]], ['Mia komt 10', ['', '', 1]], ['Mia begint 10.01', ['', '', 1]], ['Mia start 4 januari', ['', '', 1]], ['Mia komt later', ['', '', 1]], ['Mia komt niet', ['', '', 1]], ['Mia komt 13:30 uur niet', ['', '', 1]],
+    ['Monteur komt 10:00 uur', ['', '', 1]], ['Moeder Mia komt 10:00 uur', ['', '', 1]], ['Mia komt 14:00 uur voor gesprek', ['', '', 1]],
+    ['Mia vrij vanaf 10.30, Ella en Gijsje', ['mia ochtend,ella,gijsje', '', 0]], ['Mia vrij vanaf 11', ['', '', 1]], ['Mia vrij vanaf 11.12', ['', '', 1]], ['Mia vakantie vanaf 10.30', ['', '', 1]], ['Mia vrij vanaf 8.30', ['', '', 1]],
+    ['Mia vanaf 8.30 - 12.00', ['mia ochtend', '', 0]], ['Mia van 13.00 - 17.00 uur', ['mia middag', '', 0]], ['Mia van 10.01 - 12.01', ['', '', 1]], ['Mia 10.01-12.01', ['', '', 1]], ['Mia 8.00-12.10', ['mia ochtend', '', 0]], ['Mia vrij van 8-10', ['', '', 1]], ['Mia vrij van 10.12 - 12.12', ['', '', 1]], ['Mia vakantie van 28.12 - 3.01', ['', '', 1]],
+    ['Mia, Ella en Gijsje(ochtend)', ['mia,ella,gijsje ochtend', '', 0]], ['Mia, Ella en Gijsje (ochtend)', ['gijsje ochtend', '', 2]], ['Mia, Ella(vrij)', ['', 'ella', 1]],
+    ['Mia, Ella Sterre', ['mia,ella,sterre', '', 0]], ['Mia Ella, Sterre Jolien', ['', '', 2]], ['Mia, Ella Mia', ['', '', 1]], ['Mia, Ella Sterre vrij', ['mia', '', 1]], ['Mia, Ella belt Sterre', ['mia', '', 1]],
+  ]) assert.deepEqual(l(t), uit, t);
+});
 test('twee plekken (wv5172): boven de agenda en in het eerste blok zijn samen een bron; bij tegenspraak blijft Aurore', () => {
   const p = (plek, tekst, o) => Object.assign({ plek, tekst, gezien_ms: NU - 3600000 }, o), kijk = (m, b, w) => { const r = doe(w || wereld(), { memo: () => [m && p('memo', m), b && p('blok', b)].filter(Boolean) }); return [kort(r.dagen[0]).Assistentes, r.verschillen.map((x) => x.wie + ' ' + x.soort).join(','), r.memo[0]]; };
   // Davids voorbeeld, met verzonnen namen: Aurore heeft Mia, Ella en Sterre

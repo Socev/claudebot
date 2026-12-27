@@ -36,13 +36,17 @@ function scheelt1(a, b) {   // hooguit één letter anders, erbij of weg
 function tijdUit(t) {   // "tot 13u", "vanaf 12:30", "8.30-12.00" → dagdeel; twee tijden in één stuk = de hele dag; rest = de tekst zonder de tijd
   let deel = '', n = 0, fout = false;
   const zet = (a, b) => { n++; if (b <= a || b > 24 || (a > 0 && a < 7) || b < 7) fout = true; deel = n > 1 ? '' : a >= 12 ? 'middag' : b <= 13 ? 'ochtend' : ''; return ' '; }, T = '(\\d{1,2})(?:[:.]\\d{2})?\\s*(?:uur|u)?';
-  const rest = t.replace(new RegExp('\\b' + T + '\\s*(?:-|–|tot|tm)\\s*' + T + '(?![a-z0-9])', 'g'), (_, a, b) => zet(Number(a), Number(b)))
+  // wv5193, uit de vormen die echt binnenkwamen: "Mia komt 10:00 uur" = vanaf 10 uur; "vanaf 8.30 - 12.00" = het tijdvak. Alleen met minuten of "uur" erbij, anders kan het een datum zijn.
+  const t2 = t.replace(/\b(?:komt|begint|start)\s+(?:om\s+)?(?=\d{1,2}(?:[:.](?:00|15|30|45)(?!\d)|\s*(?:uur|u)(?![a-z0-9])))/g, 'vanaf ').replace(/\bvan(?:af)?\s+(?=\d{1,2}[:.]\d{2}\s*(?:uur|u)?\s*(?:-|–|tot|tm)\s*\d)/g, ' ');
+  const rest = t2.replace(new RegExp('\\b' + T + '\\s*(?:-|–|tot|tm)\\s*' + T + '(?![a-z0-9])', 'g'), (_, a, b) => zet(Number(a), Number(b)))
     .replace(new RegExp('\\btot\\s*' + T + '(?![a-z0-9])', 'g'), (_, b) => zet(0, Number(b))).replace(/\btm\s*(\d{1,2})(?:[:.]\d{2}(?!\d)|\s*(?:uur|u)(?![a-z0-9]))\s*(?:(?:uur|u)(?![a-z0-9]))?/g, (_, b) => zet(0, Number(b))).replace(new RegExp('\\bvanaf\\s*' + T + '(?![a-z0-9])', 'g'), (_, a) => zet(Number(a), 24));
-  return { deel, rest, n, fout };
+  if (/\b\d{1,2}\.(?:0[1-9]|1[0-2])\s*(?:uur|u)?\s*(?:-|–|tot|tm)\s*\d{1,2}\.(?:0[1-9]|1[0-2])(?!\d)/.test(t)) fout = true;   // "van 10.01 - 12.01" kan een periode zijn
+  const weg = n === 1 && !fout && /\bvanaf\s*1[01](?:[:.](?:00|15|30|45)(?!\d)|\s*(?:uur|u)(?![a-z0-9]))/.test(t2);   // "weg vanaf 10.30": 's ochtends is ze er wel
+  return { deel, rest, n, fout, weg, komt: /\b(?:komt|begint|start)\b/.test(t) };
 }
 // Eén stuk tussen komma's: { wie: [naam], af, aan, extra, deel, tijd, vreemd, ipv }. Alles wat niet zeker te lezen is, is vreemd.
 function stukLees(ruw, namen, noemt) {
-  const t = norm(ruw), { deel: tijd, rest, n, fout } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean).map((x) => (x.length > 6 && scheelt1(x, 'vakantie') ? 'vakantie' : x)), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, tmdag: false, voorop: false, vreemd: fout || /\?/.test(t), ipv: false };
+  const t = norm(ruw), { deel: tijd, rest, n, fout, weg, komt } = tijdUit(t), w = rest.split(/[^a-z0-9]+/).filter(Boolean).map((x) => (x.length > 6 && scheelt1(x, 'vakantie') ? 'vakantie' : x)), g = { wie: [], af: false, aan: false, extra: false, deel: tijd, tijd: n > 0, tmdag: false, voorop: false, vreemd: fout || /\?/.test(t), ipv: false, vast: /\p{L}\((?:\p{L}|['’])+\)\s*$/u.test(ruw) };   // vast: "Mia, Ella(ochtend)" zonder spatie = alleen Ella
   let niet = false;
   w.forEach((x, j) => {
     let l = namen.filter((y) => y.voor === x);
@@ -59,7 +63,8 @@ function stukLees(ruw, namen, noemt) {
     }
   });
   if (niet) { if (g.af) g.vreemd = true; g.af = true; g.aan = g.extra = false; }   // "niet vrij" is niet te lezen, "werkt niet" wel
-  if (g.af && (g.aan || (g.tijd && !g.deel))) g.vreemd = true;
+  if (g.af && weg && !g.deel) g.deel = 'middag';
+  if (g.af && (g.aan || komt || (g.tijd && !g.deel))) g.vreemd = true;
   if (g.af && (/\b\d{1,2}\.(?:0[1-9]|1[0-2])\b/.test(t) || (n && w.some((x) => LANG_WEG.has(x))))) g.vreemd = true;   // "vakantie tot 10.01": een datum, geen tijd
   if (g.wie.length > (g.ipv ? 2 : 1) || (g.ipv && (g.wie.length !== 2 || g.af || g.deel || g.tijd || !/^\s*[a-z]+(?:\s+[a-z]+)*\s+ipv\s+[a-z]+/.test(t)))) g.vreemd = true;
   return g;
@@ -76,7 +81,7 @@ function leesMemo(tekst, mensen) {
     if (soort === 'weg') weg.add(n); else { er.set(n, deel); if (isExtra) extra.set(n, deel); }
   };
   // Regels komen soms aan elkaar geplakt ("AnneIrene") of met een spatie ertussen binnen; elke kop ("Vrij:", "Ass:", "Telefoon:") begint daarom zelf een regel.
-  const tekst2 = ruw.replace(/…|(?<=^|\s)[:;]-?[()]+(?=\s|$)/gm, ' ').replace(/\bin plaats van\b|\bi\.?p\.?v\b\.?/gi, 'ipv').replace(/\bt\s*\/\s*m\b|\btot en met\b/gi, 'tm').replace(/\bv\s?[./]?\s?a\.?(?=\s*\d)/gi, 'vanaf').replace(TM_DAG, 'tmdag').replace(/(?<=\p{Ll}{2})(?=\p{Lu}\p{Ll})/gu, '\n').replace(/((?:\p{L}+[ \t]+){0,3}\p{L}+)[ \t]*:(?!\d)/gu, (_, k) => {
+  const tekst2 = ruw.replace(/…|(?<=^|\s)[:;]-?[()]+(?=\s|$)/gm, ' ').replace(/\bin plaats van\b|\bi\.?p\.?v\b\.?/gi, 'ipv').replace(/\bt\s*\/\s*m\b|\btot en met\b/gi, 'tm').replace(/\bv\s?[./]?\s?a\.?(?=\s*\d)/gi, 'vanaf').replace(/(\d[:.]\d{2}(?:\s*(?:uur|u))?)\s+[-–]\s+(?=\d{1,2}[:.]\d{2})/gi, '$1-').replace(TM_DAG, 'tmdag').replace(/(?<=\p{Ll}{2})(?=\p{Lu}\p{Ll})/gu, '\n').replace(/((?:\p{L}+[ \t]+){0,3}\p{L}+)[ \t]*:(?!\d)/gu, (_, k) => {
     const w = k.split(/[ \t]+/); let i = w.length - 1; while (i > 0 && bekend(norm(w[i])) && bekend(norm(w[i - 1])) && !AFWEZIG.has(norm(w[i - 1]))) i--;
     if ((i > 0 && AFWEZIG.has(norm(w[i]))) || namen.some((y) => y.voor === norm(w[i]))) return _;   // "Mia vrij: tandarts", "Mia, Ella: vrij": hoort bij die namen en is geen kop voor de regels eronder
     return w.slice(0, i).join(' ') + '\n' + w.slice(i).join(' ') + ':';
@@ -90,9 +95,9 @@ function leesMemo(tekst, mensen) {
       namen.forEach((y) => { if (w.includes(y.voor)) { noemt.add(y.id); twijfel.add(y.id); vuil++; } });   // "Mia: ziek", "Mia, Ella: vrij": over haar staat hier iets wat niet zeker te lezen is
       inhoud = m[2]; blijft = !/\p{L}/u.test(inhoud);   // een kale kop geldt voor de regels eronder
     } else if (!blijft && /\p{L}/u.test(regel)) kop = null;
-    // "Abel Anne Mariska" (minstens drie) of "Abel-Anne": staan er alleen verschillende voornamen, dan is het een lijst; met één ander woord erbij niet
+    // "Abel Anne Mariska", "Abel, Anne Mariska" (minstens drie; met komma's hooguit één vergeten) of "Abel-Anne": staan er alleen verschillende voornamen, dan is het een lijst; met één ander woord erbij niet
     const los = norm(inhoud).split(/[^a-z0-9]+/).filter(Boolean);
-    if (/^[\p{L}\s-]+$/u.test(inhoud) && (los.length > 2 || (los.length === 2 && inhoud.includes('-'))) && new Set(los).size === los.length && los.every((x) => namen.some((y) => y.voor === x))) inhoud = los.join(',');
+    if ((/^[\p{L}\s-]+$/u.test(inhoud) || (/^[\p{L}\s,]+$/u.test(inhoud) && (inhoud.match(/\p{L}\s+\p{L}/gu) || []).length === 1)) && (los.length > 2 || (los.length === 2 && inhoud.includes('-'))) && new Set(los).size === los.length && los.every((x) => namen.some((y) => y.voor === x))) inhoud = los.join(',');
     const stukken = [];
     inhoud.split(/([,/+&]|\.(?=\s|$)|\s[-–]\s|\ben\b)/i).forEach((x, i, alle) => { if (i % 2 || !/[\p{L}\d]/u.test(x)) return; stukken.push(Object.assign(stukLees(x, namen, noemt), { via: /^(?:en|\+|&)$/i.test(String(alle[i - 1] || '')) })); });
     stukken.forEach((g, i) => {
@@ -100,7 +105,7 @@ function leesMemo(tekst, mensen) {
       if (!g.wie.length && !g.vreemd && v && v.wie.length && (g.tijd || g.deel) && !g.af && !g.aan) { if (v.af) v.vreemd = true; v.deel = ''; g.tijd = false; g.klaar = true; }   // "Irene 8-12 en 13-17" = de hele dag
       if (g.af && !g.wie.length && v && v.wie.length && !v.af) v.vreemd = true;   // "Jolien - vrij": hoort bij de naam ervoor
       // "Mia, Ella ochtend": geldt dat ook voor Mia?
-      if (g.deel && !g.tijd && !g.af && g.wie.length) for (let j = i - 1; j >= 0; j--) { const y = stukken[j]; if (y.wie.length !== 1 || y.vreemd || y.af || y.aan || y.deel || y.tijd) break; y.vreemd = true; }
+      if (g.deel && !g.tijd && !g.af && !g.vast && g.wie.length) for (let j = i - 1; j >= 0; j--) { const y = stukken[j]; if (y.wie.length !== 1 || y.vreemd || y.af || y.aan || y.deel || y.tijd) break; y.vreemd = true; }
       // "Vrij Anne, Irene, Kim" zonder dubbele punt: Anne is vrij, van de andere twee is het niet te zeggen. "Morgen Anne, Irene, Kim": van alle drie niet
       if (g.voorop && !g.ipv && (g.af || (g.vreemd && g.wie.length))) for (let j = i + 1; j < stukken.length; j++) { const y = stukken[j]; if (y.wie.length !== 1 || y.vreemd || y.af || y.aan || y.deel || y.tijd) break; y.vreemd = true; }
       if (!g.af || g.vreemd || g.wie.length !== 1) return;
