@@ -305,6 +305,28 @@ function maakPagina(staat, week) {
   return r.join('\n');
 }
 
+// ── wv5237: hoeveel spreekuurtijd is nog vrij (voor de wachttijd over maanden; de staat bewaart alleen de laatste blik) ──
+// Spreekuur = sjabloonregels 'consult'. Vrij = spreekuur waar geen enkel blok op ligt: ook "op de dag", vergadering of vrij genomen is geen plek.
+const PLEK_MIN = 15;                      // gewoon consult (281 van 359 gemeten blokken, 27-12-2026)
+/** dag = { sjabloon, blokken }; vanafMin = minuut van de blik als het om vandaag gaat (0 = hele dag, 1440 = voorbij). Alleen getallen. */
+function vrijeTijd(dag, vanafMin) {
+  const m = new Uint8Array(1440);         // 0 geen spreekuur, 1 vrij, 2 patiënt, 3 dicht (blok zonder patiënt)
+  for (const s of dag.sjabloon) if (s.soort === 'consult') m.fill(1, tijdMin(s.van), tijdMin(s.tot));
+  for (const p of [false, true]) for (const b of dag.blokken) if (b.patient === p) for (let i = tijdMin(b.van); i < tijdMin(b.tot); i++) if (m[i]) m[i] = p ? 2 : 3;
+  const r = { totaal: 0, vrij: 0, dicht: 0, plek: 0 };
+  let los = 0;
+  for (let i = 0; i <= 1440; i++) {
+    if (i < 1440 && m[i]) { r.totaal++; if (m[i] === 1) r.vrij++; if (m[i] === 3) r.dicht++; }
+    if (i < 1440 && m[i] === 1 && i >= vanafMin) los++; else { r.plek += Math.floor(los / PLEK_MIN); los = 0; }
+  }
+  return r;
+}
+/** Eén regel json per datum: { gezien, datum, totaal, vrij, dicht, plek }. Geen teksten, soorten of patiënten. */
+function vrijRegel(datum, dag, gezienMs) {
+  const nu = tijdNL(gezienMs), vandaag = nu.slice(6, 10) + '-' + nu.slice(3, 5) + '-' + nu.slice(0, 2);
+  return JSON.stringify(Object.assign({ gezien: new Date(gezienMs).toISOString(), datum: datum }, vrijeTijd(dag, datum < vandaag ? 1440 : datum === vandaag ? tijdMin(nu.slice(11)) : 0))) + '\n';
+}
+
 function legeStaat() { return { versie: 2, datums: {}, log: {} }; }
 
 /**
@@ -353,7 +375,7 @@ function verwerkStand(staat, s, gezienMs, ontvangenMs, poort, eigenLijst) {
     l.push(regel);
     if (l.length > LOG_MAX) l.splice(0, l.length - LOG_MAX);
   }
-  return { uitkomst: 'verwerkt', weken: [...weken].sort(), weggelaten, erbij, weg, soorten: [...soorten].sort() };
+  return { uitkomst: 'verwerkt', weken: [...weken].sort(), weggelaten, erbij, weg, soorten: [...soorten].sort(), datums: nieuw.map(function (x) { return x[0]; }) };
 }
 /**
  * wv3138: herkend=false = de extensie begreep het Promedico-scherm niet. Geen dagen of blokken verwerken (er zijn er geen); een eerdere
@@ -406,11 +428,11 @@ function weekPaginaNaam(week) {
  */
 const MM = MEMO({ vormFout, sleutels, isObj, datumMs, isoMs, versie: RE_VERSIE, keurTekst, schoonTekst });
 function maakOntvanger(o) {
-  const dir = o.dir, memoPad = path.join(dir, 'memo.json'), opbouwPad = path.join(dir, 'opbouw.json'), staatPad = path.join(dir, 'staat.json'), uitPad = path.join(dir, 'uit');
+  const dir = o.dir, memoPad = path.join(dir, 'memo.json'), opbouwPad = path.join(dir, 'opbouw.json'), staatPad = path.join(dir, 'staat.json'), uitPad = path.join(dir, 'uit'), vrijPad = path.join(dir, 'vrij.jsonl');
   const nuF = o.nu || Date.now;
   const map = o.map || path.join('10_Zakelijk', 'Tolgaarde', KOP);
   let geheim = { waarde: '', gehaald: 0, tot: 0 }, bezig = null;
-  const stand = { laatste_verwerkt: null, laatste_niet_herkend: null, laatste_weigering: null, laatste_memo: null, laatste_opbouw: null, vandaag: null };
+  const stand = { laatste_verwerkt: null, laatste_niet_herkend: null, laatste_weigering: null, laatste_memo: null, laatste_opbouw: null, vrij: null, vandaag: null };
   let rij = Promise.resolve();
 
   function tel(soort) {
@@ -464,6 +486,15 @@ function maakOntvanger(o) {
     const mapAbs = path.join(o.vault, map);
     try { fs.mkdirSync(mapAbs, { mode: 0o775 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     o.vv.schrijf(path.join(mapAbs, weekPaginaNaam(week)), maakPagina(staat, week));   // vault-veilig: geen symlink in het pad
+  }
+
+  // wv5237: eigen bestand, alleen aanvullen. Mislukt het, dan gaat de agenda gewoon door (zichtbaar in health en in de logregel).
+  function bewaarVrij(staat, datums, gezienMs) {
+    const nu = new Date(nuF()).toISOString();
+    try {
+      fs.appendFileSync(vrijPad, datums.map(function (d) { return vrijRegel(d, staat.datums[d].dag, gezienMs); }).join(''), { mode: 0o600 });
+      stand.vrij = { tijd: nu, ok: true }; return true;
+    } catch (e) { stand.vrij = { tijd: nu, ok: false, fout: e && e.code ? String(e.code) : 'fout' }; return false; }
   }
 
   // d = { secret, geheim, type, lijf_b64 } (uit de JSON van n8n); geeft { status, j, log }.
@@ -543,12 +574,13 @@ function maakOntvanger(o) {
       stand.laatste_niet_herkend = { tijd: new Date(t).toISOString(), gezien_op: new Date(gezienMs).toISOString(), weken: r.weken };
       return { status: 200, j: { ok: true, uitkomst: 'niet_herkend', weken: r.weken }, log: 'niet herkend ' + r.weken.join(',') };
     }
+    const vrijOk = bewaarVrij(staat, r.datums.filter(function (d) { return eigen(staat.datums, d); }), gezienMs);
     tel('verwerkt');
     stand.laatste_verwerkt = { tijd: new Date(t).toISOString(), gezien_op: new Date(gezienMs).toISOString(), weken: r.weken, weggelaten: r.weggelaten };
     return { status: 200, j: { ok: true, uitkomst: 'verwerkt', weken: r.weken, weggelaten: r.weggelaten },
-      log: 'verwerkt ' + r.weken.join(',') + (r.weggelaten ? ' weggelaten ' + r.weggelaten + ' (' + r.soorten.join(',') + ')' : '') };
+      log: 'verwerkt ' + r.weken.join(',') + (r.weggelaten ? ' weggelaten ' + r.weggelaten + ' (' + r.soorten.join(',') + ')' : '') + (vrijOk ? '' : ' vrije tijd niet bewaard') };
   }
-  function health() { return { aan: !fs.existsSync(uitPad), geheim_geladen: !!geheim.waarde, laatste_verwerkt: stand.laatste_verwerkt, laatste_niet_herkend: stand.laatste_niet_herkend, laatste_weigering: stand.laatste_weigering, laatste_memo: stand.laatste_memo, laatste_opbouw: stand.laatste_opbouw, vandaag: stand.vandaag }; }
+  function health() { return { aan: !fs.existsSync(uitPad), geheim_geladen: !!geheim.waarde, laatste_verwerkt: stand.laatste_verwerkt, laatste_niet_herkend: stand.laatste_niet_herkend, laatste_weigering: stand.laatste_weigering, laatste_memo: stand.laatste_memo, laatste_opbouw: stand.laatste_opbouw, vrij: stand.vrij, vandaag: stand.vandaag }; }
   // wv3438 (afspraak David 19-11: niet filteren): weekpagina's die de versie van 19-11 (A24) zonder vrije tekst schreef ("[tekst]")
   // één keer opnieuw uit de staat, zodat de tekst weer op de pagina staat. Alleen weken uit de staat; via de rij.
   function herschrijfZonderTekst() {
@@ -570,4 +602,4 @@ function maakOntvanger(o) {
   return { verwerk, health, herschrijfZonderTekst };
 }
 
-module.exports = { maakOntvanger, weekPaginaNaam, toetsVorm, keurTekst, schoonTekst, mdVeilig, maakPagina, verwerkStand, verwerkNietHerkend, legeStaat, isoWeek, blokRegels, verschil, OMHULSEL_MAX, LIJF_MAX, KLUISNAAM, SCHEMA };
+module.exports = { maakOntvanger, weekPaginaNaam, toetsVorm, keurTekst, schoonTekst, mdVeilig, maakPagina, verwerkStand, verwerkNietHerkend, legeStaat, isoWeek, blokRegels, verschil, vrijeTijd, vrijRegel, OMHULSEL_MAX, LIJF_MAX, KLUISNAAM, SCHEMA };

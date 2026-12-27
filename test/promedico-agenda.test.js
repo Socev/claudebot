@@ -290,6 +290,35 @@ const logRegels = function (c, w) { const p = pagina(c, w); return p.slice(p.ind
     assert(pagina(c).includes('10:00–10:30 visite'));
   });
   await t('isoWeek over de jaargrens', function () { assert.strictEqual(M.isoWeek('2026-12-31'), '2026-W53'); assert.strictEqual(M.isoWeek('2027-01-04'), '2027-W01'); assert.strictEqual(M.isoWeek('2026-11-16'), '2026-W47'); });
+  const B = function (van, tot, patient, soort) { return { van: van, tot: tot, soort: soort || 'consult', kleur: '#3366FF', patient: !!patient }; };
+  const SPR = [{ van: '08:00', tot: '10:00', soort: 'consult', kleur: '#3366FF' }, { van: '10:00', tot: '11:00', soort: 'belletje', kleur: '#FFFF00' }];
+  await t('wv5237: vrije tijd: op de dag en vergadering zijn geen plek, overlap telt een keer, buiten het spreekuur telt niet', function () {
+    const dag = { sjabloon: SPR, blokken: [B('08:00', '08:15', true), B('08:05', '08:20', true), B('08:30', '09:00', false, 'roze'), B('08:45', '09:10', true), B('09:10', '09:30', false, 'vergadering_overig'), B('10:00', '10:15', true, 'belletje')] };
+    assert.deepStrictEqual(M.vrijeTijd(dag, 0), { totaal: 120, vrij: 40, dicht: 35, plek: 2 });   // vrij 08:20-08:30 (te kort) en 09:30-10:00
+    assert.deepStrictEqual(M.vrijeTijd({ sjabloon: SPR, blokken: [] }, 9 * 60 + 20), { totaal: 120, vrij: 120, dicht: 0, plek: 2 });
+    assert.deepStrictEqual(M.vrijeTijd({ sjabloon: [], blokken: [B('08:00', '09:00', true)] }, 0), { totaal: 0, vrij: 0, dicht: 0, plek: 0 });
+    assert.strictEqual(M.vrijeTijd({ sjabloon: [{ van: '23:00', tot: '24:00', soort: 'consult' }], blokken: [] }, 0).plek, 4);
+  });
+  await t('wv5237: regel per datum; vandaag telt plek vanaf de blik, een voorbije dag heeft geen plek', function () {
+    const dag = { sjabloon: SPR, blokken: [] }, g = Date.parse('2026-12-01T09:30:00+01:00');
+    const plek = function (d) { return JSON.parse(M.vrijRegel(d, dag, g)).plek; };
+    assert.deepStrictEqual([plek('2026-11-30'), plek('2026-12-01'), plek('2026-12-02')], [0, 2, 8]);
+  });
+  await t('wv5237: elke nieuwe blik komt erbij in vrij.jsonl, alleen getallen; dubbel en ouder niet', async function () {
+    const c = maak(), pad = path.join(c.tmp, 'staat', 'vrij.jsonl');
+    const s = stand(); s.dagen[0].sjabloon = SPR; s.dagen[0].blokken.push(B('08:00', '08:30', true));
+    await c.ont.verwerk(omhul(s)); await c.ont.verwerk(omhul(s)); await c.ont.verwerk(omhul(stand({ gezien_op: '2026-11-15T10:00:00+01:00' })));
+    const lees = function () { return fs.readFileSync(pad, 'utf8').trim().split('\n').map(function (x) { return JSON.parse(x); }); };
+    assert.deepStrictEqual(lees(), [{ gezien: '2026-11-15T12:44:30.000Z', datum: '2026-11-16', totaal: 120, vrij: 90, dicht: 0, plek: 6 }, { gezien: '2026-11-15T12:44:30.000Z', datum: '2026-11-17', totaal: 0, vrij: 0, dicht: 0, plek: 0 }]);
+    assert.strictEqual(fs.statSync(pad).mode & 0o777, 0o600); assert.strictEqual(c.ont.health().vrij.ok, true);
+    await c.ont.verwerk(omhul(stand({ gezien_op: '2026-11-15T13:49:00+01:00' }))); assert.strictEqual(lees().length, 4);
+  });
+  await t('wv5237: bewaren mislukt: de agenda gaat gewoon door en het is te zien', async function () {
+    const c = maak(); fs.mkdirSync(path.join(c.tmp, 'staat', 'vrij.jsonl'), { recursive: true });
+    const r = await c.ont.verwerk(omhul(stand()));
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.j.uitkomst, 'verwerkt'); assert(staatBestaat(c)); assert(pagina(c));
+    assert(/vrije tijd niet bewaard$/.test(r.log)); assert.strictEqual(c.ont.health().vrij.ok, false);
+  });
   await t('health zonder geheim', function () { const h = maak().ont.health(); assert(!JSON.stringify(h).includes(PROEF)); });
   console.log('promedico-agenda: ' + goed + ' goed, ' + fouten + ' fout');
   process.exit(fouten ? 1 : 0);

@@ -34,4 +34,7 @@ kruis herkend-negeren "const r = herkend ? verwerkStand(staat, s, gezienMs, t, o
 kruis veldnaam "const naam = RE_VELDNAAM.test(k) ? k : 'onleesbare naam';" "const naam = '';"
 kruis naam-niet-anoniem "const naam = RE_VELDNAAM.test(k) ? k : 'onleesbare naam';" "const naam = k;"
 kruis snoei-mislukt "for (const w of Object.keys(staat.mislukt)) levend.add(w);" ""
-echo "promedico-agenda: toets + 11 kruisproeven goed"
+kruis vrij-dicht "if (m[i]) m[i] = p ? 2 : 3;" "if (m[i] && p) m[i] = 2;"
+kruis vrij-vandaag "m[i] === 1 && i >= vanafMin" "m[i] === 1"
+kruis vrij-fout-stopt "stand.vrij = { tijd: nu, ok: false, fout: e && e.code ? String(e.code) : 'fout' }; return false;" "throw e;"
+echo "promedico-agenda: toets + 14 kruisproeven goed"
