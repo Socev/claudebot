@@ -365,6 +365,7 @@ const KLOK_INTERN = {
   'personeelsscherm.js:t': 'browsercode van de tv-pagina (draait op het scherm, niet op de pod)',
   'schijfdruk.js:nvTik': 'schijfdrukmeter (eigen proces), meten',
   'schijfdruk.js:tik': 'schijfdrukmeter (eigen proces), meten',
+  'schijfdruk.js:vrijTik': 'schijfdrukmeter (eigen proces), vrije ruimte per uur meten (wv5243)',
   'shopper-vergelijk.js:opruimen': 'oude vergelijkingen uit het geheugen opruimen',
   'socev-loper.js:opruimen': 'afgeronde taken van de loper opruimen',
   'studio.js:k.kill': 'Stop-knop tijdens een ffmpeg-taak bewaken',
