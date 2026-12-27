@@ -24,6 +24,7 @@ const DM = 'gmail:groenhouten', PRIVE = 'gmail:david';
 const REGELS = [
   { id: 'label-prive', groep: 'opruimen', wat: 'Elke nieuwe mail krijgt een label, zoals INTAKE, FACTUUR, NIEUWSBRIEF of TODO', postvak: 'Privé', rij: 'mailman-prive-labels', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'besluit'"); }, aan: function (t) { return t.live(PRIVE); } },
   { id: 'label-dm', groep: 'opruimen', wat: 'Elke nieuwe mail krijgt een label', postvak: 'Doktersmaten', rij: 'doktersmaten-labels', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.aanbod(DM, "soort = 'besluit'"); }, aan: function (t) { return t.live(DM); } },
+  { id: 'afspraken', groep: 'opruimen', wat: 'Vaste afspraken die jij in Gmail aanzette: elke mail van dat adres naar Brain, naar Facturen of met een label (stoppen: onderaan Socev deed in Gmail)', postvak: 'Beide', rij: 'mailman-prive-labels', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.afspraken(); }, aan: function (t) { return t.afsprakenAan(); } },   // wv5190
   { id: 'brain-prive', groep: 'opruimen', wat: 'Mail die naar je Second Brain ging, krijgt het label _AI_/Verwerkt', postvak: 'Privé', rij: 'factuurstap-labels', uit: 'vraag', eenheid: 'gesprek', tel: function (t) { return t.verwerkt('david'); } },
   { id: 'brain-dm', groep: 'opruimen', wat: 'Mail die naar je Second Brain ging, krijgt een verwerkt-label', postvak: 'Doktersmaten', rij: null, sinds: '2026-10-26', akkoord: 'afspraak met jou op 26 oktober over het label _AI_; het verwerkt-label zelf bestond al', uit: 'vraag', eenheid: 'gesprek', tel: function (t) { return t.verwerkt('groenhouten'); } },
   { id: 'todo-weg', groep: 'opruimen', wat: 'TODO of ACTIE_DS gaat eraf als jij de mail opruimde', postvak: 'Privé', rij: 'mailman-prive-weghalen', uit: 'mailman', eenheid: 'mail', tel: function (t) { return t.aanbod(PRIVE, "soort = 'afgedaan'"); }, aan: function (t) { return t.live(PRIVE); } },
@@ -124,6 +125,8 @@ function maak(io) {
     const een = function (r) { return Array.isArray(r) && r[0] ? Number(r[0].n) : NaN; };
     const t = {
       aanbod: async function (pv, waar) { return een(await io.mailman('SELECT count(DISTINCT gmail_id) n FROM aanbod WHERE postvak = ? AND uitkomst = \'ok\' AND tijd >= ? AND ' + waar, [pv, sinds])); },
+      afspraken: async function () { return een(await io.mailman("SELECT count(*) n FROM besluit WHERE inhaal = 0 AND aangemaakt >= ? AND regel_id IN (SELECT id FROM regel WHERE bron = 'gmail')", [sinds])); },
+      afsprakenAan: async function () { return een(await io.mailman("SELECT count(*) n FROM regel WHERE bron = 'gmail' AND actief = 1 AND weg = 0", [])) > 0; },
       live: async function (pv) { const r = await io.mailman('SELECT stand FROM postvak WHERE id = ?', [pv]); return !!(r[0] && r[0].stand === 'live'); },
       stroom: async function (id, veld) { const r = await io.mailman('SELECT gelezen, archief FROM stroom WHERE id = ?', [id]); return !!(r[0] && r[0][veld]); },
       fac: async function (sql) { return een(await io.facturen(sql, [sinds])); },
