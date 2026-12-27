@@ -10,7 +10,7 @@ module.exports = function maak(S) {
 // PROEFROUTE. POST /praat-proef (body-secret zoals /bank-ronde, alleen vanaf de pod zelf): dezelfde functie voor de proefbank, want een kale shell heeft geen
 // inlog en een sleutel lenen uit een ander proces mag niet. Doet niets anders dan praten met het model.
 const WARM_STIL_MS = 25 * 60000, WARM_BEURT_MS = 45000, PROEF_MAX = 14, MODEL_RE = /^claude-(?:opus|sonnet|haiku|fable)-[0-9a-z.-]{1,30}$/;
-const warm = { open: 0, gestart: 0, beurten: 0, fout: 0 };
+const claudeWarmTel = { open: 0, gestart: 0, beurten: 0, fout: 0 };
 
 /* o: { model, effort, wissel() } → { zeg(tekst, opTekst(heel tot nu toe)) → Promise<{ ok, tekst, ms: { eerste, heel }, verbruik }>, breekAf(), stop(), dicht } */
 async function claudeWarm(systeem, o) {
@@ -22,10 +22,10 @@ async function claudeWarm(systeem, o) {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--restricted', '--strict-mcp-config', '--tools', '', '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
     '--no-session-persistence', '--model', o.model, '--effort', ['low', 'medium', 'high'].includes(o.effort) ? o.effort : 'low', '--system-prompt', systeem];
   let k; try { k = metOomEerst(function () { return spawn(HARVESTER_BIN, args, { cwd: map, env: env, stdio: ['pipe', 'pipe', 'pipe'] }); }); } catch (e) { fs.rmSync(map, { recursive: true, force: true }); throw new Error('claude start niet'); }
-  warm.open++; warm.gestart++;
+  claudeWarmTel.open++; claudeWarmTel.gestart++;
   let dicht = false, rest = '', err = '', nu = null, stilT = null; const rij = [];
   const h = { get dicht() { return dicht; }, account: account };
-  const af = function (r) { const b = nu; if (!b) return; nu = null; clearTimeout(b.tm); warm.beurten++; if (!r.ok) warm.fout++; b.ok(r); volgende(); };
+  const af = function (r) { const b = nu; if (!b) return; nu = null; clearTimeout(b.tm); claudeWarmTel.beurten++; if (!r.ok) claudeWarmTel.fout++; b.ok(r); volgende(); };
   const rust = function () { clearTimeout(stilT); stilT = setTimeout(function () { h.stop(); }, WARM_STIL_MS); if (stilT.unref) stilT.unref(); };
   function volgende() { if (nu || dicht || !rij.length) return; nu = rij.shift(); rust(); nu.t = Date.now(); nu.x = '';
     nu.tm = setTimeout(function () { logError('claude-warm', new Error('beurt duurde te lang')); h.stop(); }, nu.max);
@@ -39,7 +39,7 @@ async function claudeWarm(systeem, o) {
   k.stdout.setEncoding('utf8'); k.stderr.setEncoding('utf8');
   k.stdout.on('data', function (c) { const l = (rest + c).split('\n'); rest = l.pop().slice(-2e6); l.forEach(regel); });
   k.stderr.on('data', function (c) { if (err.length < 4000) err += c; }); k.stdin.on('error', function () {}); k.on('error', function () {});
-  k.on('close', function (code) { clearTimeout(stilT); if (!dicht) { dicht = true; if (nu || code) logError('claude-warm', new Error('stopte met ' + code + (err ? ' (' + err.length + ' tekens foutuitvoer)' : ''))); } warm.open--; fs.rm(map, { recursive: true, force: true }, function () {}); const r = { ok: false, tekst: '', fout: 'het proces is weg', ms: { eerste: null, heel: null } }; const b = nu; nu = null; if (b) { clearTimeout(b.tm); r.tekst = b.x; b.ok(r); } rij.splice(0).forEach(function (x) { x.ok(Object.assign({}, r, { tekst: '' })); }); });
+  k.on('close', function (code) { clearTimeout(stilT); if (!dicht) { dicht = true; if (nu || code) logError('claude-warm', new Error('stopte met ' + code + (err ? ' (' + err.length + ' tekens foutuitvoer)' : ''))); } claudeWarmTel.open--; fs.rm(map, { recursive: true, force: true }, function () {}); const r = { ok: false, tekst: '', fout: 'het proces is weg', ms: { eerste: null, heel: null } }; const b = nu; nu = null; if (b) { clearTimeout(b.tm); r.tekst = b.x; b.ok(r); } rij.splice(0).forEach(function (x) { x.ok(Object.assign({}, r, { tekst: '' })); }); });
   h.zeg = function (tekst, op, max) { if (dicht) return Promise.resolve({ ok: false, tekst: '', fout: 'het proces is weg', ms: {} }); return new Promise(function (ok) { rij.push({ tekst: String(tekst), op: op, ok: ok, max: Math.min(max || WARM_BEURT_MS, 180000) }); volgende(); }); };
   // Hij praat erdoorheen: dit antwoord hoeft niet af. Het gesprek zelf blijft staan (het programma kent deze onderbreking).
   h.breekAf = function () { if (!nu || nu.weg || dicht) return false; nu.weg = true; k.stdin.write(JSON.stringify({ type: 'control_request', request_id: crypto.randomBytes(6).toString('hex'), request: { subtype: 'interrupt' } }) + '\n'); return true; };
@@ -66,6 +66,6 @@ function praatProef(d, req, res) {
   let n = 0; res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
   h.zeg(d.tekst, function (x) { res.write(JSON.stringify({ d: x.slice(n) }) + '\n'); n = x.length; }).then(function (r) { res.end(JSON.stringify({ klaar: r }) + '\n'); if (h.dicht) proef.delete(d.id); });
 }
-function claudeWarmInfo() { return { open: warm.open, gestart: warm.gestart, beurten: warm.beurten, fout: warm.fout, proef: proef.size }; }
+function claudeWarmInfo() { return { open: claudeWarmTel.open, gestart: claudeWarmTel.gestart, beurten: claudeWarmTel.beurten, fout: claudeWarmTel.fout, proef: proef.size }; }
   return { claudeWarm, claudeWarmInfo, praatProef };
 };
