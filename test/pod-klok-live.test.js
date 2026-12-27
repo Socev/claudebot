@@ -31,7 +31,7 @@ function opstelling(routes, rpc) {
     berichtIntern: async function (d) { st.berichten.push(JSON.parse(JSON.stringify(d))); return { status: st.berichtStatus, j: st.berichtStatus === 200 ? { ok: true, id: 'abcdefabcdefabcd' } : null }; },
     ovisBoxRij: function (t) { st.box.push(t); return st.boxOk; },
     schrijfLog: function (r) { st.log.push(r); }, nu: function () { return 'NU'; }, velden: function (o) { return JSON.stringify(o); }, logError: function () {},
-    podKlok: { uitkomst: function (k, t, u) { st.uitkomst.push([k, u]); }, startBewijs: function (k, t) { st.bewijs.push(k); }, modus: function () { return {}; }, health: function () { return {}; } },
+    denkstand: { voor: function (soort) { return soort === 'controle' ? 'medium' : 'high'; } }, podKlok: { uitkomst: function (k, t, u) { st.uitkomst.push([k, u]); }, startBewijs: function (k, t) { st.bewijs.push(k); }, modus: function () { return {}; }, health: function () { return {}; } },
   };
   vm.createContext(ctx);
   vm.runInContext(BLOK + '\nthis.START = podKlokStart; this.N8N = PODKLOK_N8N; this.ACTIEF = podKlokN8nActief;', ctx);
@@ -63,6 +63,7 @@ test('tikker: health/agents → result per afgeronde wv-job → tik met letterli
   const ag = st.calls.find(function (c) { return c.pad === '/agent'; }).body;
   assert.deepStrictEqual([ag.prompt, ag.label, ag.chat_id, ag.max_minuten, ag.effort, 'model' in ag], ['P', 'machinekamer:wv77 x', '40687', 60, 'medium', false]);
   assert.deepStrictEqual(st.rpc.find(function (r) { return r[0] === 'mk_werkvoorraad_gestart'; })[1], { p_id: 77, p_job_id: 'cccccccccccccccc' });
+  assert.deepStrictEqual(st.rpc.find(function (r) { return r[0] === 'mk_werkvoorraad_denkstand'; })[1], { p_id: 77 });   // wv5265
   assert.strictEqual(st.box.length, 1); assert.match(st.box[0], /^\n## \[week\] 2026-12-07 — rij\n- status: open\n$/);
   assert.ok(st.rpc.some(function (r) { return r[0] === 'mk_werkvoorraad_box_gemeld'; }));
   assert.strictEqual(st.uitkomst[0][1].ok, true);
@@ -76,7 +77,7 @@ test('tikker: wegwerp → rol wegwerp en p_agents null; geen geldig /agents → 
   await o.ctx.START('werkvoorraad-tikker', TICK);
   const tik = o.st.rpc[0][1];
   assert.strictEqual(tik.p_health.rol, 'wegwerp'); assert.strictEqual(tik.p_agents, null);
-  assert.deepStrictEqual(o.st.rpc[1], ['mk_werkvoorraad_startfout', { p_id: 5, p_fout: JSON.stringify({ ok: false, fout: 'passief' }) }]);
+  assert.deepStrictEqual(o.st.rpc.filter(function (r) { return r[0] !== 'mk_werkvoorraad_denkstand'; })[1], ['mk_werkvoorraad_startfout', { p_id: 5, p_fout: JSON.stringify({ ok: false, fout: 'passief' }) }]);
   assert.strictEqual(o.st.uitkomst[0][1].ok, false, 'Codex r2 MOET 2: startfout = mislukte tik'); assert.match(o.st.uitkomst[0][1].fout, /startfout rij 5/);
   const p = opstelling({ 'GET /health': { gooi: 'weg' }, 'GET /agents': { status: 500, j: {} } }, { mk_werkvoorraad_tik: { start: false } });
   await p.ctx.START('werkvoorraad-tikker', TICK);
@@ -90,7 +91,7 @@ test('wv5179 tikker: max-agents = alle plekken bezet, geen fout: rij via startfo
   for (let i = 0; i < 4; i++) await o.ctx.START('werkvoorraad-tikker', TICK);
   assert.strictEqual(o.st.box.length, 0);
   o.st.uitkomst.forEach(function (u) { assert.strictEqual(u[1].ok, true); assert.match(u[1].wat, /alle plekken bezet/); });
-  assert.deepStrictEqual(o.st.rpc[1], ['mk_werkvoorraad_startfout', { p_id: 6, p_fout: JSON.stringify(vol).slice(0, 200) }]);
+  assert.deepStrictEqual(o.st.rpc.filter(function (r) { return r[0] !== 'mk_werkvoorraad_denkstand'; })[1], ['mk_werkvoorraad_startfout', { p_id: 6, p_fout: JSON.stringify(vol).slice(0, 200) }]);
   const q = opstelling({ ...basis, 'POST /agent': { status: 429, j: vol } }, { ...rpc, mk_werkvoorraad_startfout: { gooi: 'http 503' } });
   await q.ctx.START('werkvoorraad-tikker', TICK); assert.strictEqual(q.st.uitkomst[0][1].ok, false, 'rij niet terug op open = wel een fout');
   const p = opstelling({ ...basis, 'POST /agent': { status: 500, j: { ok: false, error: 'spawn', uitleg: 'max-agents' } } }, rpc);

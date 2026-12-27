@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog } = S;
+  const { denkstand, APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): nu, rol
 // ── per klok: precies de n8n-keten (gelezen 5-12-2026 in de live workflows) ──
 async function podKlokQuotum(tick) {
@@ -97,6 +97,11 @@ async function podKlokRonde(o, tick) {
 }
 // AI - Werkvoorraad-tikker (CH35hNIhH4aKJA4H). Echt-alarm (wegwerpmap) gaat niet mee: deze klok draait alleen op de echte pod; tikt
 // een wegwerp-pod niet, dan verloopt hartslag 'werkvoorraad' (gestempeld door mk_werkvoorraad_tik) en meldt de Stiltewachter het.
+// wv5265: denkstand van de rij: zelf opgegeven (werkvoorraad.py zet --denkstand) of afgeleid uit het soort klus. Een leesfout houdt de start nooit tegen.
+async function podKlokDenkstand(tik) {
+  try { const r = await appSbRpc('mk_werkvoorraad_denkstand', { p_id: tik.id }, 10000); if (r && r.denkstand) return String(r.denkstand); } catch (e) { logError('denkstand-rij', e); }
+  return tik.soort === 'bundel' || tik.soort === 'nacontrole' ? denkstand.voor('controle') : undefined;   // verder leidt POST /agent het zelf af
+}
 async function podKlokTikker() {
   const lees = async function (pad) {   // continueRegularOutput: een fout of niet-2xx = leeg antwoord
     try { const r = await podKlokRoute('GET', pad, null, 15000); return podKlok2xx(r) && r.j && typeof r.j === 'object' ? r.j : {}; } catch (e) { return {}; }
@@ -130,7 +135,7 @@ async function podKlokTikker() {
   if (tik.start === true) {
     let s = null, sj = null;
     try { s = await podKlokRoute('POST', '/agent', { prompt: tik.prompt, label: tik.label, chat_id: '40687', max_minuten: tik.max_minuten, model: tik.model || undefined,
-      effort: (tik.soort === 'bundel' || tik.soort === 'nacontrole') ? 'medium' : undefined }, 60000); sj = s.j; }
+      effort: await podKlokDenkstand(tik) }, 60000); sj = s.j; }
     catch (e) { sj = { error: String(e && e.message || e).slice(0, 120) }; }
     if (sj && sj.job_id) {
       try { await appSbRpc('mk_werkvoorraad_gestart', { p_id: tik.id, p_job_id: sj.job_id }, 20000); wat.push('gestart ' + tik.label); }

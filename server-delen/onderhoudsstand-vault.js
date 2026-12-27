@@ -48,7 +48,7 @@ function jobEindLog(jobId, j, ws) {
     exit_code: (r.exit_code === undefined || r.exit_code === null) ? 'n.v.t.' : r.exit_code,
     uitvoer_bytes: (r.output_bytes !== undefined) ? r.output_bytes : Buffer.byteLength(out, 'utf8'),
     model: j.agent ? j.model : undefined, advisor: j.agent ? j.advisor : undefined,   // wv479: alleen agents (leeg = niet in de regel)
-    effort: j.agent ? j.effort : undefined   // wv2111
+    effort: j.effort, effort_soort: j.effort_soort   // wv2111; wv5265: ook bij gesprekken en rondes
   });
 }
   return { ONDERHOUD_LOCK, datums, jobEindLog, onderhoud, ophalen };

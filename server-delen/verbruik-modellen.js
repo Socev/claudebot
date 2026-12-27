@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, APP_KANALEN, RUNTIMES, RUNTIMES_LIJST, account2Bezwaar, accountStand, appAgentsReg, appSbRpc, appStaat, appStuur, appTelegram, appTeller, appVersOk, appWeiger, appWerkvoorraad, breinInfo, fs, leesRuntime, logError, loperVoorRun, maxAgents, path, rolPrimair, runtimeZet } = S;
+  const { denkstand, APP_DATA, APP_KANALEN, RUNTIMES, RUNTIMES_LIJST, account2Bezwaar, accountStand, appAgentsReg, appSbRpc, appStaat, appStuur, appTelegram, appTeller, appVersOk, appWeiger, appWerkvoorraad, breinInfo, fs, leesRuntime, logError, loperVoorRun, maxAgents, path, rolPrimair, runtimeZet } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): tokenteller
 // ── Verbruik & modellen (wv138; David 8-10: "Usagetracker van Claude, modellenpicker en modelproviderpicker (dus waar ik kan
 // zien waar we momenteel op zitten, en voorkeuren voor modellen geven)"). Bouwplan § 4.14.
@@ -219,6 +219,7 @@ async function appVerbruik(req, res) {
     vrij_tot: vrij, limieten: limieten, nu: tank && tank.nu ? tank.nu : new Date().toISOString(), fouten: fouten,
   };
   Object.assign(d, appVerbruikVooruit(d, tank, weken, st));   // wv4168
+  d.denkstand = denkstand.info();   // wv5265: welke denkstand bij welk soort werk
   if (!fouten.length) appStaat.verbruikCache = { op: Date.now(), d: d };
   appStuur(res, 200, d);
 }

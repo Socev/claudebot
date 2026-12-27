@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
+  const { denkstand, CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appBewaarNoot, appInvoerBewaar, appInvoerRegel, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
 // ── Werklessen op context (19-9-2026, akkoord David: "Ja dat mag") ──────────
 // WAAROM DIT HIER STAAT. CLAUDE.md liet elke sessie `00_Systeem/Werklessen.md`
@@ -258,6 +258,11 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     const runOpts = { progress: j.progress, lastFile: path.join(base, 'codex-last.md') };
     if (j.max_ms > 0) runOpts.maxMs = j.max_ms;   // wv3157: Dubbelcheck OVIS NZa hooguit 20 min
     if (lezen) runOpts.gereedschap = 'lezen';
+    // wv5265: de denkstand van dit soort beurt; een doorlopend gesprek houdt zijn stand zolang de cache warm is
+    if (keuze.runtime === 'claude') {
+      j.effort_soort = /fable/i.test(keuze.model || '') ? 'fable' : lezen || bot ? 'automatisch' : managerCwd ? 'manager' : j.sessie_eigen ? 'nachtronde' : S.runIsMk(chatId, ws, j) ? 'machinekamer' : chatId === 'ovis-nza' ? 'juridisch' : j.app ? 'gesprek' : 'automatisch';
+      j.effort = runOpts.effort = denkstand.voorSessie(sessionId, j.effort_soort);
+    }
     if (bot) { runOpts.gereedschap = 'cijfers'; runOpts.luik = bot.luik; }
     // wv275: een [AUTO]-beurt van de telefoon draagt zijn id in de omgeving; POST /agent leest hem daar terug (telMerkAgent).
     if (j.app && j.app.soort === 'tel') runOpts.env = { SOCEV_TEL_BEURT: jobId };
@@ -321,7 +326,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     r.workspace = ws;
     if (keuze.model && !r.fallback_van) r.model = keuze.model;
     if (j.noodknop && !r.ok) { r.error = 'gestopt-noodknop'; r.output = S.mkNoodTekst(j); }   // wv3083: zeggen wie stopte (anders "inactiviteit")
-    if (sKey && r.session_id && !((sessieResetOp[sesKey] || 0) > sessieGelezen)) { S.chatSessions[sKey] = r.session_id; saveSessions(); }   // wv895: een reset tijdens de beurt wint
+    if (sKey && r.session_id && !((sessieResetOp[sesKey] || 0) > sessieGelezen)) { S.chatSessions[sKey] = r.session_id; saveSessions(); if (runOpts.effort) denkstand.onthoud(r.session_id, runOpts.effort); }   // wv895: een reset tijdens de beurt wint
     j.status = 'done'; j.done_at = Date.now(); j.result = spillIfLarge(jobId, r);
     jobEindLog(jobId, j, ws);
   } catch (e) {

@@ -945,6 +945,8 @@ function newestMtimeIn(dir, maxFiles) {
 // medium op elk kanaal, omdat de CLI voor 5.5 medium als standaard neemt en deze code niets meegaf -
 // gemeten in de transcripten: 1.268 beurten op Opus 5 met effort high, alle beurten op 5.5 met medium.
 // Nu staat het er uitdrukkelijk. CLAUDE_EFFORT in de omgeving overschrijft het zonder uitrol.
+// wv5265 (David 27-12-2026): per soort werk een eigen denkstand (denkstand.js, lijst /opt/data/denkstand.json). CLAUDE_EFFORT is
+// sindsdien alleen nog de stand van gesprekken van vóór die lijst, van Gemini, en de terugval als dat deel niet laadt.
 // Laatste keer dat de CLI een model weigerde (bv. een oud image met een te oude CLI). Staat in /health.
 let laatsteModelfout = null;
 // Welke CLI-versies zitten er in dit image? De bouwstap schrijft ze naar /app/cli-versies.txt.
@@ -968,13 +970,23 @@ function ontleedEffort(v) {
   if (!k) return '';
   return EFFORT_NIVEAUS.indexOf(k) >= 0 ? k : null;
 }
-function effortVoor(opts) { return (opts && opts.effort && EFFORT_NIVEAUS.indexOf(opts.effort) >= 0) ? opts.effort : CLAUDE_EFFORT; }
+// denkstand staat iets lager; effortVoor wordt pas bij een beurt aangeroepen. De noodrem in de lijst wint van een eigen waarde.
+function effortVoor(opts) { return denkstand.voor('', opts && opts.effort); }
 
 // Is de transcriptmeting in dit proces al eens bewezen (ons eigen, exact gepinde transcript groeide)?
 // Bijgehouden per projectmap (review 4-10): een bewijs in de vault zegt niets over een andere cwd.
 // Zonder bewijs doodt de vroege levenscontrole niets: fail-open als een nieuwe CLI het pad verlegt.
 const transcriptMeterBewezen = {};
 
+// ── denkstand (wv5265): welke denkstand bij welk soort werk (denkstand.js); zonder die module draait alles op CLAUDE_EFFORT, zoals vroeger ──
+const DENKSTAND_PAD = serverPad('denkstand', process.env.DENKSTAND_FILE, '/opt/data/denkstand.json', serverProefDeel('denkstand.json'));
+const DENKSTAND_SESSIES_PAD = serverPad('denkstand-sessies', process.env.DENKSTAND_SESSIES, '/opt/data/denkstand-sessies.json', serverProefDeel('denkstand-sessies.json'));
+const denkstand = (function () {
+  const p = path.join(__dirname, 'denkstand.js');
+  try { if (fs.existsSync(p)) return require(p).maakDenkstand({ fout: logError, oud: CLAUDE_EFFORT, bestand: DENKSTAND_PAD, sessies: DENKSTAND_SESSIES_PAD }); } catch (e) { logError('denkstand', e); }
+  return { voor: function (soort, eigen) { return ontleedEffort(eigen) || CLAUDE_EFFORT; }, voorSessie: function () { return CLAUDE_EFFORT; }, onthoud: function () {},
+    soortVanKlus: function () { return 'klus'; }, info: function () { return null; } };
+})();
 // ── gereedschap-lezen: verhuisd naar server-delen/gereedschap-lezen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const gereedschapLezenDeel = laadDeel('gereedschap-lezen', { effortVoor, get beurtStroom() { return beurtStroom; }, require, podMap: __dirname });
 const { GEREEDSCHAP_LEZEN_MAX_UIT, basisOmgeving, claudeBasisArgs, claudeVerbruik, leesGereedschap } = gereedschapLezenDeel;
@@ -1316,7 +1328,7 @@ const sessieProefDeel = laadDeel('sessie-proef', { DEFAULT_WS, HOME, nu, path, s
 const { SESSIE_PROEF_PAD, sessieProefMod, sessieProefOverdracht } = sessieProefDeel;
 
 // ── werklessen-context: verhuisd naar server-delen/werklessen-context.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const werklessenContextDeel = laadDeel('werklessen-context', { CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get BEURTPAS_BESTAND() { return BEURTPAS_BESTAND; }, get MANAGERS_MOD() { return MANAGERS_MOD; }, get MANAGER_POD_RONDE() { return MANAGER_POD_RONDE; }, get MK_ENV_WEG() { return MK_ENV_WEG; }, get SESSIE_ROUTES() { return SESSIE_ROUTES; }, get appBeurtLabel() { return appBeurtLabel; }, get appBewaar() { return appBewaar; }, get appBewaarNoot() { return appBewaarNoot; }, get appInvoerBewaar() { return appInvoerBewaar; }, get appInvoerRegel() { return appInvoerRegel; }, get appLopendSpawn() { return appLopendSpawn; }, get appOpenNaRun() { return appOpenNaRun; }, get appUniekeNaam() { return appUniekeNaam; }, get beurtpasVoor() { return beurtpasVoor; }, get chatSessions() { return chatSessions; }, get cijfermeesterBot() { return cijfermeesterBot; }, get doorgeefDirectNaRun() { return doorgeefDirectNaRun; }, get mkNoodTekst() { return mkNoodTekst; }, get podRondeDraai() { return podRondeDraai; }, get runIsMk() { return runIsMk; }, get socevSmalOpts() { return socevSmalOpts; }, get weekinhaal() { return weekinhaal; }, require, podMap: __dirname });
+const werklessenContextDeel = laadDeel('werklessen-context', { denkstand, CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get BEURTPAS_BESTAND() { return BEURTPAS_BESTAND; }, get MANAGERS_MOD() { return MANAGERS_MOD; }, get MANAGER_POD_RONDE() { return MANAGER_POD_RONDE; }, get MK_ENV_WEG() { return MK_ENV_WEG; }, get SESSIE_ROUTES() { return SESSIE_ROUTES; }, get appBeurtLabel() { return appBeurtLabel; }, get appBewaar() { return appBewaar; }, get appBewaarNoot() { return appBewaarNoot; }, get appInvoerBewaar() { return appInvoerBewaar; }, get appInvoerRegel() { return appInvoerRegel; }, get appLopendSpawn() { return appLopendSpawn; }, get appOpenNaRun() { return appOpenNaRun; }, get appUniekeNaam() { return appUniekeNaam; }, get beurtpasVoor() { return beurtpasVoor; }, get chatSessions() { return chatSessions; }, get cijfermeesterBot() { return cijfermeesterBot; }, get doorgeefDirectNaRun() { return doorgeefDirectNaRun; }, get mkNoodTekst() { return mkNoodTekst; }, get podRondeDraai() { return podRondeDraai; }, get runIsMk() { return runIsMk; }, get socevSmalOpts() { return socevSmalOpts; }, get weekinhaal() { return weekinhaal; }, require, podMap: __dirname });
 const { LESSEN_CF_ACCOUNT, LESSEN_DOMEIN, LESSEN_EMBED_MODEL, lessenBlok, lessenSb, lessenVector, processJob } = werklessenContextDeel;
 
 // ── v2-push-agentrapport-n8n: verhuisd naar server-delen/v2-push-agentrapport-n8n.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -1344,7 +1356,7 @@ function wachtOpStartbeurt() {
 }
 
 // ── achtergrondagent: verhuisd naar server-delen/achtergrondagent.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const achtergrondagentDeel = laadDeel('achtergrondagent', { AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt, get APP_OPEN_LEEG() { return APP_OPEN_LEEG; }, get AUTO_AGENT_ENV_MAG() { return AUTO_AGENT_ENV_MAG; }, get AUTO_AGENT_VERBODEN() { return AUTO_AGENT_VERBODEN; }, get agentIsMk() { return agentIsMk; }, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appBewaarNoot() { return appBewaarNoot; }, get appN8nBasis() { return appN8nBasis; }, get appOpenKnip() { return appOpenKnip; }, get socevSmalOpts() { return socevSmalOpts; }, get wkVoorwerkAfloop() { return wkVoorwerkAfloop; }, get zoekUitAfloop() { return zoekUitAfloop; }, require, podMap: __dirname });
+const achtergrondagentDeel = laadDeel('achtergrondagent', { denkstand, AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt, get APP_OPEN_LEEG() { return APP_OPEN_LEEG; }, get AUTO_AGENT_ENV_MAG() { return AUTO_AGENT_ENV_MAG; }, get AUTO_AGENT_VERBODEN() { return AUTO_AGENT_VERBODEN; }, get agentIsMk() { return agentIsMk; }, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appBewaarNoot() { return appBewaarNoot; }, get appN8nBasis() { return appN8nBasis; }, get appOpenKnip() { return appOpenKnip; }, get socevSmalOpts() { return socevSmalOpts; }, get wkVoorwerkAfloop() { return wkVoorwerkAfloop; }, get zoekUitAfloop() { return zoekUitAfloop; }, require, podMap: __dirname });
 const { mkN8nLeesRoute, processAgent, terraLopend } = achtergrondagentDeel;
 
 // ── wees-agents-herstart-server: verhuisd naar server-delen/wees-agents-herstart-server.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -1648,7 +1660,7 @@ function handleRequest(req, res) {
       tunnel: tunnelInfo(),
       app: appInfo(),
       secrets_geladen: secretsGeladen(),
-      cli_versies: CLI_VERSIES, effort: CLAUDE_EFFORT,
+      cli_versies: CLI_VERSIES, effort: denkstand.voor(''), denkstand: denkstand.info(),   // wv5265
       kluis_overgeslagen: process.env.KLUIS_OVERGESLAGEN === '1',
       brein: breinInfo(),
       // wacht een uitrol op stilte? Dan start de werkvoorraad-tikker niets (wv91, 7-10-2026)
@@ -2158,9 +2170,15 @@ function handleRequest(req, res) {
         Object.keys(ADVISEURS).join(', ') + ', of leeg voor geen adviseur.', lengte: String(d.advisor).length }, '/agent');
       if (advEigen && (beperkt || keuze.runtime !== 'claude')) return weigerRuntime(res, { error: 'adviseur-alleen-claude',
         melding: 'een adviseur kan alleen bij runtime claude (en niet bij beperkt).', lengte: 0 }, '/agent');
-      const effort = terraRij ? '' : ontleedEffort(d.effort);   // wv2111
+      let effort = terraRij ? '' : ontleedEffort(d.effort);   // wv2111
       if (effort === null) return weigerRuntime(res, { error: 'onbekend-effort', melding: 'onbekend effort; geldig zijn ' +
-        EFFORT_NIVEAUS.join(', ') + ', of leeg voor de podstandaard (' + CLAUDE_EFFORT + ').', lengte: String(d.effort).length }, '/agent');
+        EFFORT_NIVEAUS.join(', ') + ', of leeg voor de stand die bij het soort klus hoort.', lengte: String(d.effort).length }, '/agent');
+      // wv5265: zonder eigen waarde de stand die bij het soort klus hoort; een voortgezet gesprek houdt zijn stand zolang de cache warm is
+      let effortSoort;
+      if (!terraRij && keuze.runtime === 'claude') {
+        if (effort) { effortSoort = 'eigen'; effort = denkstand.voor('', effort); }
+        else { effortSoort = denkstand.soortVanKlus({ label: label, prompt: prompt, model: keuze.model }); effort = denkstand.voorSessie(d.session_id ? String(d.session_id) : '', effortSoort); }
+      }
       const maxMin = Math.min(Math.max(parseInt(d.max_minuten || BG_MAX_DEFAULT_MIN, 10) || BG_MAX_DEFAULT_MIN, 5), BG_MAX_CAP_MIN);
       const jobId = crypto.randomBytes(8).toString('hex');
       keuze = Object.assign({}, keuze, { advisor: advEigen });
@@ -2169,7 +2187,7 @@ function handleRequest(req, res) {
       const proef = (!eigenKeuze && !beperkt && !smal) ? advisorProefClaim(jobId, label, prompt) : null;
       if (proef) keuze = { runtime: 'claude', model: proef.model, advisor: proef.advisor, fallback: '' };
       jobs[jobId] = { status: 'pending', created: Date.now(), agent: true, workspace: ws, chat_id: (d.chat_id != null) ? String(d.chat_id) : '', beperkt: beperkt, smal: smal || undefined,
-        model: keuze.model || undefined, advisor: keuze.advisor || undefined, terra: terraRij ? terraRij.id : undefined, effort: effort || undefined };
+        model: keuze.model || undefined, advisor: keuze.advisor || undefined, terra: terraRij ? terraRij.id : undefined, effort: effort || undefined, effort_soort: effortSoort };
       res._log = { job_id: jobId, chat_id: (d.chat_id != null) ? String(d.chat_id) : '', workspace: ws, agent: 1 };
       agentsReg[jobId] = {
         job_id: jobId, label: label, status: 'pending',
@@ -2179,7 +2197,7 @@ function handleRequest(req, res) {
         omgeving: agentIsMk(label, smal, beperkt) ? 'mk' : (beperkt ? 'auto' : 'smal'),   // wv424
         model: keuze.model || undefined, advisor: keuze.advisor || undefined, advisor_proef: proef ? true : undefined,   // wv479
         terra: terraRij ? terraRij.id : undefined,   // wv2081
-        effort: effort || undefined,   // wv2111: leeg = podstandaard
+        effort: effort || undefined, effort_soort: effortSoort,   // wv2111, wv5265
         intern_stil: internStil || undefined, intern_ref: internRef || undefined   // wv3821: Zoek het uit (stil, nooit naar n8n)
       };
       // wv4778: gestart in een beurt van David (beurt = SOCEV_BEURT, of een rapportbeurt/agent die zelf van David afstamt)? Dan mogen
@@ -2217,7 +2235,7 @@ function handleRequest(req, res) {
         omgeving: a.omgeving,   // wv424: mk | smal | auto (geen inhoud, alleen de klasse)
         gebruiker: a.gebruiker || (a.status === 'pending' ? undefined : 'claude'),   // wv715: socev = via de loper (uid 1002)
         model: a.model, advisor: a.advisor, advisor_proef: a.advisor_proef,   // wv479
-        effort: a.effort,   // wv2111: alleen als de agent een eigen effort kreeg; leeg = podstandaard (/health effort)
+        effort: a.effort, effort_soort: a.effort_soort,   // wv5265: de denkstand en waar hij vandaan komt (soort klus, of 'eigen'); leeg bij Codex en Gemini
         account: a.account,   // wv781: 1 of 2 (tweede abonnement)
         herstart: a.herstart,
         error: a.error,   // foutcode (wv51); de tikker gebruikt hem als /result kwijt is
@@ -5132,7 +5150,7 @@ const noodstopDeel = laadDeel('noodstop', { APP_CONCEPTEN, APP_HEROPEND, APP_REG
 const { appAan, appNoodstop } = noodstopDeel;
 
 // ── verbruik-modellen: verhuisd naar server-delen/verbruik-modellen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const verbruikModellenDeel = laadDeel('verbruik-modellen', { APP_DATA, APP_KANALEN, RUNTIMES, RUNTIMES_LIJST, account2Bezwaar, accountStand, appAgentsReg, appSbRpc, appStaat, appStuur, appTelegram, appTeller, appVersOk, appWeiger, appWerkvoorraad, breinInfo, fs, leesRuntime, logError, loperVoorRun, maxAgents, path, rolPrimair, runtimeZet, get tokenteller() { return tokenteller; }, require, podMap: __dirname });
+const verbruikModellenDeel = laadDeel('verbruik-modellen', { denkstand, APP_DATA, APP_KANALEN, RUNTIMES, RUNTIMES_LIJST, account2Bezwaar, accountStand, appAgentsReg, appSbRpc, appStaat, appStuur, appTelegram, appTeller, appVersOk, appWeiger, appWerkvoorraad, breinInfo, fs, leesRuntime, logError, loperVoorRun, maxAgents, path, rolPrimair, runtimeZet, get tokenteller() { return tokenteller; }, require, podMap: __dirname });
 const { appModellen, appModellenZet, appVerbruik } = verbruikModellenDeel;
 
 // ── sleutelluik: verhuisd naar server-delen/sleutelluik.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -7052,7 +7070,7 @@ const { podKlok, podKlokInfo, weekinhaal, weekinhaalInfo } = inhaalGemisteWeekro
 const liveStartPodKlokDeel = laadDeel('live-start-pod-klok', { KLOKKEN_DIR, PORT, SECRET, berichtIntern, fs, logError, ovisBoxRij, path, podKlok, schrijfLog, velden, get PODKLOK_DOE() { return PODKLOK_DOE; }, get nu() { return nu; }, require, podMap: __dirname });
 const { PODKLOK_BEZIG, PODKLOK_N8N, podKlok2xx, podKlokBericht, podKlokMeetN8n, podKlokN8nActief, podKlokRoute, podKlokSlaap, podKlokStart } = liveStartPodKlokDeel;
 // ── klok-precies-n8n-keten: verhuisd naar server-delen/klok-precies-n8n-keten.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const klokPreciesN8nKetenDeel = laadDeel('klok-precies-n8n-keten', { APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog, get nu() { return nu; }, get rol() { return rol; }, require, podMap: __dirname });
+const klokPreciesN8nKetenDeel = laadDeel('klok-precies-n8n-keten', { denkstand, APP_MELD_AF, APP_MELD_TABEL, APP_STILTE_TABEL, KLOKKEN_DIR, SERVER_ECHT, appN8nZend, appFoutUitleg, appFoutmelderLees, appKlok, appLeesStreng, appMeldMetSeintjes, appMeldRef, appMeldingen, appN8n, appN8nBasis, appN8nRijen, appSbRpc, appSchrijfJson, appSha, appStaat, appStilLees, fs, harvesterClaude, logError, ovisBoxRij, path, podKlok, podKlok2xx, podKlokBericht, podKlokRoute, podKlokSlaap, rolPrimair, sbBeheerQuery, schrijfLog, get nu() { return nu; }, get rol() { return rol; }, require, podMap: __dirname });
 const { PODKLOK_DOE, hartslagAlarmInfo, hbMomentStand, heartbeatMoment, meldOpnieuw, meldOpnieuwInfo, storingOpvang, storingsdienst, storingsdienstInfo, storingsdienstVoorKaart } = klokPreciesN8nKetenDeel;
 // ── maandklok-herstelproef: verhuisd naar server-delen/maandklok-herstelproef.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const maandklokHerstelproefDeel = laadDeel('maandklok-herstelproef', { KLOKKEN_DIR, SB2_SRC, SERVER_ECHT, crypto, fs, logError, nachtketenInfo, onderhoud, ovis, ovisAms, ovisBoxRij, ovisLoopt, ovisStaatLees, ovisStaatZet, path, rolPrimair, schrijfLog, uitrolWacht, velden, get nu() { return nu; }, get ovisKaartenAan() { return ovisKaartenAan; }, require, podMap: __dirname });

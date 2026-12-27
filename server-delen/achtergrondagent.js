@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt } = S;
+  const { denkstand, AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, AUTO_AGENT_ENV_MAG, AUTO_AGENT_VERBODEN, agentIsMk, agentsReg, appBewaarAgent, appBewaarNoot, appN8nBasis, appOpenKnip, socevSmalOpts, wkVoorwerkAfloop, zoekUitAfloop
 // ── v2: achtergrondagent — niet geserialiseerd, eigen limieten, push aan het eind
 // wv2081: lopende Terra-bundels in het register (eigen plek naast MAX_AGENTS).
@@ -189,6 +189,7 @@ async function processAgent(jobId, prompt, explicitSession, ws, keuze, maxMs) {
     const volledigeUitvoer = (typeof r.output === 'string') ? r.output : '';
     const stil = zoekUit || wkVoorwerk || agentStil(entry.label, r, r.files) || !!(entry && entry.intern_stil === 'gmail-stop');   // wv3248: geslaagde machinekamer:-agent met exact NIETS en geen bestanden
     appRapport = stil ? null : (volledigeUitvoer || (r.error ? 'Mislukt: ' + String(r.error) : ''));
+    if (runOpts.effort && r && r.session_id) denkstand.onthoud(r.session_id, runOpts.effort);   // wv5265: een vervolg houdt deze stand
     j.status = 'done'; j.done_at = Date.now(); j.result = spillIfLarge(jobId, r);
     jobEindLog(jobId, j, ws);
     entry.status = 'done'; entry.ok = !!r.ok; entry.error = agentFoutcode(r.error); entry.ended = Date.now(); saveAgents();

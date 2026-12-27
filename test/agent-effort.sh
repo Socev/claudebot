@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Toetst (wv2111, 31-10-2026): POST /agent met een eigen effort. (1) effort 'medium' gaat als --effort medium naar de CLI, ook in
-# een hervatting van de eindcontrole, en staat in het antwoord, /agents en de joblog; (2) zonder effort = podstandaard (CLAUDE_EFFORT,
-# hier high) en geen effort-veld; hoofdletters/spaties worden genormaliseerd; (3) een onbekende waarde geeft 400 onbekend-effort en
+# een hervatting van de eindcontrole, en staat in het antwoord, /agents en de joblog; (2) zonder effort = de stand uit de lijst bij het
+# soort klus (wv5265, denkstand.js), en de noodrem zet alles op high, ook een eigen waarde; hoofdletters/spaties worden genormaliseerd; (3) een onbekende waarde geeft 400 onbekend-effort en
 # start geen CLI. Laadt de ECHTE server.js met een nep-claude die zijn argumenten vastlegt.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -32,13 +32,15 @@ hook.listen(0, '127.0.0.1', async () => {
   ['home', 'vault', 'repo', 'io', 'jobout'].forEach(m => fs.mkdirSync(path.join(d, m), { recursive: true }));
   fs.writeFileSync(path.join(d, 'server.js'), require(require('path').resolve('test/server-bron.js')).plat().split('const AGENT_START_SPREIDING_MS = 20 * 1000;').join('const AGENT_START_SPREIDING_MS = 100;')
     .split('const EIND_BEZINK_MS = 5 * 1000;').join('const EIND_BEZINK_MS = 100;'));
+  fs.copyFileSync('denkstand.js', path.join(d, 'denkstand.js'));   // wv5265
+  const DSB = path.join(d, 'denkstand.json'); fs.writeFileSync(DSB, JSON.stringify({ standaard: 'medium', soorten: { geld: 'high' } }));
   const PROEF = path.join(d, 'advisor-proef.json');
   const poort = vrijePoort();
   Object.assign(process.env, {
     HOME: path.join(d, 'home'), VAULT_DIR: path.join(d, 'vault'), REPO_DIR: path.join(d, 'repo'), IO_DIR: path.join(d, 'io'), APP_BESTANDEN_DIR: path.join(d, 'app-bestanden'), APP_LOG_DIR: path.join(d, 'app-log'), APP_DATA_DIR: path.join(d, 'app-data'), APP_UIT_BESTAND: path.join(d, 'app-uit'), TEL_UIT_BESTAND: path.join(d, 'tel-uit'),
     JOBOUT_DIR: path.join(d, 'jobout'), API_LOG: path.join(d, 'api.log'), SYNC_LOG: path.join(d, 'sync.log'),
     RUNTIME_FILE: path.join(d, 'runtime.json'), CODEX_HOME: path.join(d, 'codex'), SLEUTELPORTAAL_SLEUTEL: path.join(d, 'geen.key'),
-    UITROL_MARKER: path.join(d, 'uitrol-wacht'), ROL_BESTAND: path.join(d, 'rol'), ADVISOR_PROEF_FILE: PROEF, CLAUDE_EFFORT: 'high',
+    UITROL_MARKER: path.join(d, 'uitrol-wacht'), ROL_BESTAND: path.join(d, 'rol'), ADVISOR_PROEF_FILE: PROEF, CLAUDE_EFFORT: 'high', DENKSTAND_FILE: DSB, DENKSTAND_SESSIES: path.join(d, 'denkstand-sessies.json'),
     SUPABASE_URL: 'http://127.0.0.1:' + hook.address().port, SUPABASE_SERVICE_ROLE: 'proef', SOCEV_KANT: 'olares',
     OFFSITE_INTERVAL_MIN: '0', AUTO_UIT_POD: '1', LESSEN_INJECTIE: '0', API_SECRET: 'proef', MAX_AGENTS: '20',
     PORT: String(poort), AGENT_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/', AGENT_WEBHOOK_SECRET: 'proef',
@@ -69,10 +71,13 @@ hook.listen(0, '127.0.0.1', async () => {
     // (2) zonder effort: podstandaard
     const a2 = await agent({ label: 'machinekamer:los zonder', prompt: 'SLEUTEL:zonder' });
     r = await wachtOp('zonder');
-    toets('zonder effort: --effort high (CLAUDE_EFFORT), geen effort-veld', a2.ok === true && a2.effort === undefined && r.length === 1 && r[0].effort === 'high', JSON.stringify(r));
+    toets('zonder effort: de standaard uit de lijst (medium), met het soort erbij', a2.ok === true && a2.effort === 'medium' && r.length === 1 && r[0].effort === 'medium', JSON.stringify(r));
+    const a5 = await agent({ label: 'machinekamer:wv9 facturen dubbel', prompt: 'SLEUTEL:geld' });
+    r = await wachtOp('geld');
+    toets('soort uit het label: geld staat in de lijst op high', a5.effort === 'high' && r.length === 1 && r[0].effort === 'high', JSON.stringify([a5, r]));
     const a4 = await agent({ label: 'machinekamer:los leeg', prompt: 'SLEUTEL:leeg', effort: '' });
     r = await wachtOp('leeg');
-    toets('lege effort = podstandaard', a4.ok === true && r.length === 1 && r[0].effort === 'high', JSON.stringify(r));
+    toets('lege effort = de lijst', a4.ok === true && r.length === 1 && r[0].effort === 'medium', JSON.stringify(r));
 
     // (3) weigeringen
     const f1 = await agent({ label: 'machinekamer:los fout', prompt: 'SLEUTEL:fout1', effort: 'hoog' });
@@ -86,7 +91,20 @@ hook.listen(0, '127.0.0.1', async () => {
     await slaap(800);
     const lijst = ((await vraag('GET', '/agents')).agents) || [];
     const l1 = lijst.find(x => x.job_id === a1.job_id), l2 = lijst.find(x => x.job_id === a2.job_id);
-    toets('/agents toont effort (alleen bij eigen effort)', l1 && l1.effort === 'medium' && l2 && l2.effort === undefined, JSON.stringify([l1, l2]));
+    toets('/agents toont effort en waar hij vandaan komt', l1 && l1.effort === 'medium' && l1.effort_soort === 'eigen' && l2 && l2.effort === 'medium' && l2.effort_soort === 'klus', JSON.stringify([l1, l2]));
+    // vervolg op een gesprek: houdt de stand waarmee het liep, ook als de lijst intussen anders zegt
+    const sid = argsVan('zonder')[0].sid;
+    fs.writeFileSync(DSB, JSON.stringify({ standaard: 'low' })); await slaap(5200);
+    const a6 = await agent({ label: 'machinekamer:los vervolg', prompt: 'SLEUTEL:vervolg', session_id: sid });
+    r = await wachtOp('vervolg');
+    toets('doorlopend gesprek houdt medium, ook als de lijst low zegt', a6.effort === 'medium' && r[0].effort === 'medium', JSON.stringify([a6, r]));
+    // noodrem
+    fs.writeFileSync(DSB, JSON.stringify({ noodrem: 'high', standaard: 'low' })); await slaap(5200);
+    await agent({ label: 'machinekamer:los rem', prompt: 'SLEUTEL:rem', effort: 'low' });
+    r = await wachtOp('rem');
+    toets('noodrem: alles high, ook een eigen low', r.length === 1 && r[0].effort === 'high', JSON.stringify(r));
+    const hh = await vraag("GET", "/health");
+    toets('/health toont de lijst', hh.effort === "high" && hh.denkstand && hh.denkstand.noodrem === "high" && hh.denkstand.soorten.length > 5, JSON.stringify(hh.denkstand));
     const log = fs.readFileSync(path.join(d, 'api.log'), 'utf8');
     toets('joblog: regel met effort=medium voor de agent', new RegExp('job job_id=' + a1.job_id + '[^\\n]*effort=medium').test(log));
   } catch (e) { console.log('ROOD  uitzondering: ' + (e && e.stack || e)); fout++; }
