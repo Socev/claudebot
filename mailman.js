@@ -541,6 +541,8 @@ function besluitRegels(m, instel) {
   if (eco && !mark) return { stap: 'altijd', stroom: 'info', reden: 'ecobank' };
   if (!eco && alt.factuur_alias !== false && alias && m.aan.some(function (a) { return gmailKern(a, false) === alias; })) return { stap: 'altijd', stroom: 'factuur', reden: 'factuur_alias' };
   if (mark) return { stap: 'altijd', stroom: 'intake', reden: 'markering' };
+  const va = vasteAfspraak(instel.regels, m);   // wv5190: "elke mail van dit adres" geldt ook in een gesprek dat al in Brain zit
+  if (va) return { stap: va.stap, stroom: regelStroom(va), regel_id: va.id, regel_versie: va.versie, reden: 'regel' };
   if (alt.draad !== false && instel.draadBekend) return { stap: 'altijd', stroom: 'intake', reden: 'draad' };
   const r = eersteRegel(instel.regels, m);
   if (r) return { stap: r.stap, stroom: regelStroom(r), regel_id: r.id, regel_versie: r.versie, reden: 'regel' };
@@ -549,6 +551,7 @@ function besluitRegels(m, instel) {
 // De eerste actieve regel die past: Filter Weg vóór Filter In, binnen een stap Davids eigen regels in hun volgorde en (wv2006, review
 // MOET 1) regels uit de verzonden mail (bron 'verzonden') altijd daarna, wat de volgorde ook zegt. Ook voor de pijplijn (wv2029).
 function eersteRegel(regels, m) {
+  const va = vasteAfspraak(regels, m); if (va) return va;
   const laat = function (r) { return r.bron === 'verzonden' ? 1 : 0; };
   const rs = (regels || []).filter(function (r) { return r.actief; }).sort(function (a, b) { return laat(a) - laat(b) || a.volgorde - b.volgorde || a.id - b.id; });
   for (const stap of ['weg', 'in']) {
@@ -556,6 +559,20 @@ function eersteRegel(regels, m) {
   }
   return null;
 }
+/*
+ * wv5190 (het Socev-lint in Gmail, stap 8; David 24-12-2026 11:09): "voortaan altijd bij deze afzender". Een vaste afspraak is een gewone regel in de tabel regel (dus ook te zien en uit te zetten in MailMan ›
+ * Regels), met bron 'gmail' en als enige voorwaarde het exacte afzenderadres, voor één postvak. Hij gaat vóór de andere regels: David zette hem zelf aan en las daarbij "elke mail van <adres>". Alleen de vier
+ * gevolgen hieronder bestaan; versturen, Exact, een concept, archiveren en verwijderen staan er niet bij. Wijzigt hij de regel in de App (een voorwaarde erbij), dan is het weer een gewone regel.
+ */
+const AFSPRAAK = { brain: { stap: 'in', stroom: 'intake', labels: [], naam: 'naar Brain' }, facturen: { stap: 'in', stroom: 'factuur', labels: [], naam: 'naar Facturen' },
+  nieuwsbrief: { stap: 'weg', stroom: null, labels: ['NIEUWSBRIEF'], naam: 'label Nieuwsbrief' }, overig: { stap: 'weg', stroom: null, labels: [], naam: 'label Overig' } };
+const AFSPRAAK_ADRES_RE = /^[a-z0-9!#$%&*+/=?^_{|}~.'-]{1,100}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const PRAKTIJK_DOMEINEN = ['hapleusden.nl', 'hpgroenhouten.nl', 'huisartsengroenhouten.nl', 'huisartsentolgaarde.nl', 'tolgaarde.nl', 'socev.dev'];   // tolgaarde.nl: de scanner van de praktijk
+const EIGEN_ERBIJ = ['d.schaap@gmail.com', 'dokterschaap@gmail.com', 'david@ghawa.org'];
+function adresRegel(r) { const v = r && r.voorwaarden || {}, k = Object.keys(v); return k.length === 1 && k[0] === 'van_adres' && v.van_adres && v.van_adres.op === 'is' ? String(v.van_adres.w).toLowerCase() : null; }
+function isAfspraak(r) { return !!r && r.bron === 'gmail' && !!r.actief && r.postvak !== '*' && !!adresRegel(r); }
+function vasteAfspraak(regels, m) { const a = String(m.van_adres || '').toLowerCase(); return a && (regels || []).find(function (r) { return isAfspraak(r) && adresRegel(r) === a; }) || null; }
+function afspraakNaar(r) { return Object.keys(AFSPRAAK).find(function (k) { const x = AFSPRAAK[k]; return x.stap === r.stap && (x.stap === 'weg' || x.stroom === r.stroom) && x.labels.join() === (r.labels || []).join(); }) || null; }
 // Waar een regel heen stuurt: Filter Weg (in de App sinds wv2029 "Overig") = info, Filter In = de stroom van de regel
 function regelStroom(r) { return r.stap === 'weg' ? 'info' : (STROMEN.includes(r.stroom) ? r.stroom : 'intake'); }
 
@@ -726,9 +743,9 @@ function todoNooit(m, instel) {
 function labelPlan2(stroom, ruw, m, instel, regelLabels) {
   if (!stroom || !L2_HOOFD[stroom] || (instel.gedeeld && !instel.gelijk)) return { hoofd: null, labels: [] };   // wv2548
   const hoofd = L2_HOOFD[stroom];
-  const uit = new Set([hoofd]);
-  if (m.afmeld && hoofd !== 'INTAKE' && hoofd !== 'FACTUUR' && !ecobankMelding(m)) uit.add('NIEUWSBRIEF');   // wv2208
-  if (sociaal(m)) uit.add('SOCIAAL');
+  const uit = new Set([hoofd]), kaal = (regelLabels || []).includes('OVERIG');   // wv5190: een vaste afspraak "label Overig" geeft Overig, ook bij een afmeldlink
+  if (!kaal && m.afmeld && hoofd !== 'INTAKE' && hoofd !== 'FACTUUR' && !ecobankMelding(m)) uit.add('NIEUWSBRIEF');   // wv2208
+  if (!kaal && sociaal(m)) uit.add('SOCIAAL');
   for (const l of regelLabels || []) if (L2_REGEL.includes(l)) uit.add(l);
   if (Array.from(uit).some(function (l) { return l !== 'OVERIG' && L2_CATEGORIE.includes(l); })) uit.delete('OVERIG');
   const nooit = todoNooit(m, instel);
@@ -834,7 +851,7 @@ function zouWeg(x) {
   return x.reden;
 }
 
-const K = { adresVan, naamVan, domeinVan, adressenVan, veiligeRegex, toetsVoorwaarden, regelPast, normaliseer, besluitRegels, eersteRegel, regelStroom, jevVragen,
+const K = { adresVan, naamVan, domeinVan, adressenVan, veiligeRegex, toetsVoorwaarden, regelPast, normaliseer, besluitRegels, eersteRegel, AFSPRAAK, isAfspraak, afspraakNaar, regelStroom, jevVragen,
   jevState, leesJev, besluitJev, poortGeldt, POORT_FACTUUR_GRENS, botsing, labelPlan, zorgmail, venster, isPdfOfXml, LABELS, STROMEN, VERWERKT_LABEL, ERAF,
   labelset2Lees, conceptLabelId, opdrachtLabelIds, OPDRACHT_LABELS, CONCEPT_LABEL, CONCEPT_POGINGEN, toetsRegelLabels, labelPlan2, alleenBetalen, ecobankMelding, DRAAD_LABELS, ERF_LABELS, DRAAD_SOORTEN, VLAG_LIJSTEN, L2_VAST, L2_OPTIONEEL, L2_REGEL, L2_ERAF, STAP_LABEL, STAP_ERAF, STAP_POGINGEN,
   authPass, verkoopKandidaat, verkoopAnkers, verkoopVelden, verkoopCenten, verkoopOordeel, VERKOOP_DOMEINEN, VERKOOP_POSTVAK, VERKOOP_LABEL,
@@ -1342,7 +1359,13 @@ function maak(o) {
           const pr = poortToets(p, m, stroom, reden, false, j.ruw);
           if (pr) { poort = pr.poort; if (pr.stroom) { stroom = pr.stroom; reden = pr.reden; } }
         }
-        else { score = besluitJev(vr, j.ruw, m, { in: p.drempel_in, uit: p.drempel_uit }).score; }
+        else {
+          const u = besluitJev(vr, j.ruw, m, { in: p.drempel_in, uit: p.drempel_uit }); score = u.score;
+          // wv5190: in Doktersmaten gaat een factuur naar Exact (gmail-ronde.js leest stroom factuur). Een vaste afspraak haalt hem daar nooit weg.
+          if (p.gedeeld && u.stroom === 'factuur' && stroom !== 'factuur' && b.regel_id && afspraakRij(b.regel_id)) {
+            stroom = u.stroom; reden = u.reden; db.prepare("UPDATE besluit SET stap = 'jev', regel_id = NULL, regel_versie = NULL WHERE id = ?").run(b.id);
+          }
+        }
         const plan = labelPlan(stroom, j.ruw, m, instel);
         db.prepare(`UPDATE besluit SET stroom = ?, score = ?, reden = ?, jev = ?, jev_tokens = ?, botsing = ?, labels_plan = ?, status = 'klaar', besloten = ?, poort = ? WHERE id = ?`)
           .run(stroom, score, reden, JSON.stringify(Object.assign({ m: j.model }, j.ruw)), j.tokens, botsing(b.stap, j.ruw), JSON.stringify(plan), iso(), poort, b.id);
@@ -1832,9 +1855,11 @@ function maak(o) {
   // Davids keuze in de Werkstroom (of een regel op de pijplijn) gaat vóór Twijfel
   // wv3077: ook de keuze uit de Mail-App (juist_door 'mail-app', alleen intake of factuur) bepaalt de stroom
   function stroomEffectief(b) { return (b.stroom === 'twijfel' && ['intake', 'factuur', 'info'].includes(b.juist)) || (b.juist_door === 'mail-app' && ['intake', 'factuur'].includes(b.juist)) ? b.juist : b.stroom; }
+  // wv5190: de vaste afspraak die dit besluit nam, ook als David hem intussen stopte of verving (Codex MOET): wat besloten is houdt zijn eigen gevolg
+  function afspraakRij(id) { const r = db.prepare("SELECT * FROM regel WHERE id = ? AND bron = 'gmail'").get(id); if (!r) return null; const x = Object.assign({}, r, { voorwaarden: JSON.parse(r.voorwaarden), labels: r.labels ? JSON.parse(r.labels) : [] }); return adresRegel(x) ? x : null; }
   function plan2Rij(b, instel) {
-    const r = b.regel_id ? (instel.regels || []).find(function (x) { return x.id === b.regel_id; }) : null;
-    return labelPlan2(stroomEffectief(b), ruwVan(b), mailUitRij(b), instel, r ? r.labels : []);
+    const af = b.regel_id ? afspraakRij(b.regel_id) : null, r = af || (b.regel_id ? (instel.regels || []).find(function (x) { return x.id === b.regel_id; }) : null);
+    return labelPlan2(stroomEffectief(b), ruwVan(b), mailUitRij(b), instel, !r ? [] : af && afspraakNaar(af) === 'overig' ? ['OVERIG'] : r.labels);
   }
   function gemarkeerdRij(b) {
     let lab = []; try { lab = JSON.parse(b.labels || '[]'); } catch (e) { lab = []; }
@@ -3771,6 +3796,62 @@ function maak(o) {
     });
     return { status: 200, j: { ok: true, terug: true } };
   }
+  /*
+   * wv5190: "voortaan altijd bij deze afzender" (zie AFSPRAAK). Het adres komt uit de kop van het nieuwste binnengekomen bericht zoals MailMan het las; na 14 dagen wist MailMan namen en adressen, dan zegt
+   * kop_nodig van welk bericht het lees-luik de kop haalt (d.adres is alleen daarvoor, en van de pod zelf: gmail-doe.js). Niets hier verandert iets aan mail die er al is.
+   * afspraakKijk → { adres, naar, al: loopt al, regel: al, maar als regel in MailMan, vervangt: naar of null, n14, facturen14 }; afspraakZet en afspraakStop; afspraken(postvak) → [{ id, adres, naar, sinds, n }].
+   */
+  const heeftEigen = Object.prototype.hasOwnProperty, dagen14 = function () { return new Date(nu() - NAMEN_MS).toISOString(); };
+  function afspraakMag(p, adres, naar) {
+    if (!p || p.stand !== 'live' || !l2(p)) return 'MailMan zet in deze Gmail nog geen labels';
+    if (!heeftEigen.call(AFSPRAAK, naar)) return 'dat kan geen vaste afspraak worden';
+    if (p.gedeeld && naar === 'facturen') return 'vanuit dit postvak gaat er niets naar Facturen';
+    if (adres == null) return null;
+    if (!AFSPRAAK_ADRES_RE.test(adres)) return 'Socev kan het adres van de afzender niet lezen';
+    const eigen = instelVan(p).eigen.concat(EIGEN_ERBIJ).map(function (a) { return gmailKern(a, true); }), dom = domeinVan(adres);
+    if (eigen.includes(gmailKern(adres, true)) || PRAKTIJK_DOMEINEN.some(function (d) { return dom === d || dom.endsWith('.' + d); })) return 'dat kan niet: ' + adres + ' is van jezelf of van de praktijk, dan zou eigen mail meegaan';
+    if (adres === ECOBANK_AFZENDER) return 'mail van Ecobank verwerkt Socev al apart';
+    return null;
+  }
+  function afspraakKijk(d) {
+    d = isObj(d) ? d : {};
+    const p = naarPostvak(d), naar = String(d.naar || ''), mis0 = afspraakMag(p, null, naar); if (mis0) return { status: 409, j: { ok: false, fout: mis0 } };
+    let adres = d.adres == null ? null : adresVan(d.adres);
+    if (adres == null) {
+      const draad = String(d.draad || ''), b = ID_RE.test(draad) ? naarRijen(p.id, draad)[0] : null;
+      if (!b || naarOnbekend(p.id, d.bericht, b)) return { status: 409, j: { ok: false, fout: b || nu() - idTijd(d.bericht) < NAAR_WENS_MS ? 'MailMan ziet deze mail binnen een kwartier; probeer het dan nog eens' : 'MailMan kent de afzender van deze mail niet; open een nieuwere mail van dit adres' } };
+      if (!b.afzender) return { status: 200, j: { ok: true, kop_nodig: b.gmail_id } };
+      adres = String(b.afzender).toLowerCase();
+    }
+    const mis = afspraakMag(p, adres, naar); if (mis) return { status: 409, j: { ok: false, fout: mis } };
+    const rs = regels(p.id), eigenR = rs.find(function (r) { return isAfspraak(r) && adresRegel(r) === adres; }), e0 = eersteRegel(rs, { van_adres: adres, van_domein: domeinVan(adres) }), eerst = eigenR || (e0 && adresRegel(e0) === adres ? e0 : null);   // een oudere regel op dit adres telt ook als "loopt al"
+    const t = db.prepare("SELECT count(*) n, COALESCE(sum(stroom = 'factuur'), 0) f FROM besluit WHERE postvak = ? AND lower(afzender) = ? AND inhaal = 0 AND stap != 'buiten' AND aangemaakt >= ?").get(p.id, adres, dagen14());
+    return { status: 200, j: { ok: true, adres, naar, al: !!eerst && afspraakNaar(eerst) === naar, regel: !eigenR && !!eerst && afspraakNaar(eerst) === naar, vervangt: eigenR && afspraakNaar(eigenR) !== naar ? afspraakNaar(eigenR) : null, n14: Number(t.n), facturen14: Number(t.f) } };
+  }
+  function afspraakZet(d, door) {
+    d = isObj(d) ? d : {}; if (!d.adres) return { status: 400, j: { ok: false, fout: 'geen adres' } };
+    const k = afspraakKijk(d); if (k.status !== 200 || !k.j.ok) return k; if (k.j.al) return { status: 200, j: { ok: true, al: true, adres: k.j.adres, naar: k.j.naar } };
+    const p = naarPostvak(d), a = AFSPRAAK[k.j.naar], vw = { van_adres: { op: 'is', w: k.j.adres } }, naam = ('Voortaan ' + a.naam + ': ' + k.j.adres).slice(0, 80);
+    return tx(function () {
+      for (const r of regels(p.id)) if (r.bron === 'gmail' && r.postvak === p.id && adresRegel(r) === k.j.adres) { db.prepare('UPDATE regel SET weg = 1, actief = 0, bijgewerkt = ? WHERE id = ?').run(iso(), r.id); wijzig('regel_weg', r.id, r, null, door || 'gmail'); }
+      const vo = (db.prepare("SELECT max(volgorde) m FROM regel WHERE stap = ? AND bron != 'verzonden'").get(a.stap).m || 0) + 1;
+      const id = Number(db.prepare("INSERT INTO regel (postvak, stap, volgorde, naam, voorwaarden, stroom, actief, bron, aangemaakt, bijgewerkt, versie, labels) VALUES (?, ?, ?, ?, ?, ?, 1, 'gmail', ?, ?, 1, ?)")
+        .run(p.id, a.stap, vo, naam, JSON.stringify(vw), a.stroom, iso(), iso(), a.labels.length ? JSON.stringify(a.labels) : null).lastInsertRowid);
+      wijzig('regel', id, null, { postvak: p.id, stap: a.stap, naam, voorwaarden: vw, stroom: a.stroom, labels: a.labels, bron: 'gmail' }, door || 'gmail');
+      return { status: 200, j: { ok: true, id, adres: k.j.adres, naar: k.j.naar } };
+    });
+  }
+  function afspraken(pv) {
+    const p = naarPostvak({ postvak: pv }); if (!p) return [];
+    return regels(p.id).filter(isAfspraak).map(function (r) { return { id: r.id, adres: adresRegel(r), naar: afspraakNaar(r), sinds: r.aangemaakt, n: Number(db.prepare('SELECT count(*) n FROM besluit WHERE postvak = ? AND regel_id = ? AND inhaal = 0').get(p.id, r.id).n) }; })
+      .filter(function (x) { return x.naar; }).sort(function (a, b) { return String(b.sinds).localeCompare(String(a.sinds)); });
+  }
+  function afspraakStop(d, door) {
+    const p = naarPostvak(isObj(d) ? d : {}), r = p && db.prepare("SELECT id, weg, actief FROM regel WHERE id = ? AND postvak = ? AND bron = 'gmail'").get(Number(d.id) || 0, p.id);
+    if (!r) return { status: 404, j: { ok: false, fout: 'die afspraak is er niet' } };
+    if (r.weg || !r.actief) return { status: 200, j: { ok: true, al: true } };
+    return regelRoute({ actie: 'weg', id: r.id }, door || 'gmail');
+  }
   // Voor de knoppen in Gmail: { brain, facturen: 'in' | 'onderweg' | null, terug: { brain, facturen } (kan hij nog terug), factuur (Jev of de stroom denkt dat het er een is), kent }
   function mailNaarStand(d) {
     d = isObj(d) ? d : {};
@@ -4027,7 +4108,7 @@ function maak(o) {
     }
     return uit;
   }
-  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, inboxNu, voorwerkBron, kringBron, mailNaar, mailNaarTerug, mailNaarStand, mailLaag, conceptOpen, postvakBerichten, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
+  return { intakeKeuze, intakeVragen, intakeVraagAntwoord, n8n, app, sleutelOk, info, zorgen, opruim, telling, ecobankBekend, inboxUit: function (pv) { return inboxUit(postvakken().find(function (p) { return p.id === pv; })); }, werkstroomTel, werkstroomLijst, mailBron, zakenLijst, inboxNu, voorwerkBron, kringBron, mailNaar, mailNaarTerug, mailNaarStand, afspraakKijk, afspraakZet, afspraakStop, afspraken, mailLaag, conceptOpen, postvakBerichten, mailRegel, mailLabelIds, mailTik, mailSluitBron, mailVerzondenAan, verkoopToets, verkoopBezig: function () { return verkoopBezig; }, _db: db };
 }
 
 function isPad(p) { return p === '/mailman' || String(p).indexOf('/mailman/') === 0; }

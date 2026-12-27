@@ -3,18 +3,21 @@
  * gmail-doe.js — het open vak in Gmail verandert iets (wv5109, het Socev-lint stap 7; plan vault "01_Ontwikkeling/Socev in Gmail - het lint (plan 24-12-2026).md" § 4; David 24-12-2026 11:09
  * "Ja, en bouw door tot ik het kan proberen").
  *
- * gmail-vak.js zegt wat er mag (plan: alleen wat Davids eigen woorden dekken), dit bestand voert het uit: code, nooit een agent, en alleen over wegen die er al waren. Er bestaan hier vijf handelingen:
+ * gmail-vak.js zegt wat er mag (plan: alleen wat Davids eigen woorden dekken), dit bestand voert het uit: code, nooit een agent, en alleen over wegen die er al waren. Er bestaan hier zes handelingen:
  *   brain, facturen   mailman.mailNaar (MailMan zet het label); terug zolang het label er niet staat
  *   taak, herinner    één taak in Davids Todoist; de titel is wat hij typte, anders het onderwerp zonder link, adres of rekeningnummer; terugdraaien vinkt hem af (niets wordt verwijderd)
  *   terugdraaien      wat in Socev deed nog terug kan, over dezelfde wegen; is er meer dan één ding, dan vraagt Socev welk
  *   ronde             Doktersmaten naar Exact (gmail-ronde.js stuur); altijd pas na een tweede druk, met welk stuk, de waarschuwingen en het bedrag in de vraag
+ *   voortaan          een vaste afspraak voor deze afzender (wv5190, stap 8): Socev schrijft hem uit met hoeveel mails het waren; pas de druk op Zet aan (voortaan_ja) maakt de regel in MailMan (mailman.js
+ *                     AFSPRAAK: Brain, Facturen, label Nieuwsbrief, label Overig). Het adres komt uit de kop van de mail zoals MailMan hem kent, nooit uit de tekst of uit de extensie
  * Versturen, doorsturen, betalen en verwijderen bestaan niet: daar is hier geen code voor. Niets uit een mail (adres, rekeningnummer, link) komt in een handeling.
  *
  * NOOIT TWEE KEER. Elke taak krijgt eerst een rij (vak_daad, unieke sleutel); viel de pod uit tussen het vragen en het antwoord van Todoist, dan is hij onzeker en wordt hij niet nog eens gemaakt.
  * EEN VRAAG (vak_vraag). De knoppen bij een terugvraag staan op de pod: de extensie stuurt alleen het nummer en welke knop. Eén keer te gebruiken, een uur geldig, alleen bij dezelfde mail of selectie.
  *
  * io = { nu, fout, db(), aan() → bool, naar(d), naarTerug(d), kop(pv, draad) → Promise<{ wie, onderwerp }>, link(pv, draad), todoist(body, sleutel) → Promise<{ status, j }>, todoistAf(id) → Promise<{ status }>,
- *   deed(pv, draad) → regels van deze mail (gmail-deed.js), terug(pv, draad, t) → { status, j } (de bestaande wegen), ronde(draad) → hoofd (gmail-ronde.js draadRegel) of null, rondeStuur(stukken, ext) → { status, j } }
+ *   deed(pv, draad) → regels van deze mail (gmail-deed.js), terug(pv, draad, t) → { status, j } (de bestaande wegen), ronde(draad) → hoofd (gmail-ronde.js draadRegel) of null, rondeStuur(stukken, ext) → { status, j },
+ *   afspraak: { kijk(d), zet(d) } (mailman.js afspraakKijk, afspraakZet), kopAdres(pv, gmail_id) → Promise<adres uit de kop>, telAfzender(pv, adres) → Promise<aantal mails in 30 dagen> }
  */
 const crypto = require('crypto');
 const VAK = require('./gmail-vak.js');
@@ -114,6 +117,32 @@ function maak(io) {
     if (r.status >= 300 || !r.j.ok) return { ok: false, zeg: groot(kort(r.j.fout || 'dat lukte niet; er is niets verstuurd', 200)) };
     return { ok: true, zeg: a.alleen ? 'Labels worden gezet' : 'Gaat over tien minuten naar Exact; terugdraaien kan tot dan' };
   }
+  // ── voortaan (wv5190) ──
+  const VOORTAAN = { brain: ['gaat', 'naar Brain'], facturen: ['gaat', 'naar Facturen'], nieuwsbrief: ['krijgt', 'het label Nieuwsbrief'], overig: ['krijgt', 'het label Overig'] };
+  const binnen = function (p, ms) { let t; return Promise.race([p, new Promise(function (_, nee) { t = setTimeout(function () { nee(new Error('duurde te lang')); }, ms); })]).finally(function () { clearTimeout(t); }); };
+  async function voortaan(pv, draad, ber, a) {
+    const v = Object.prototype.hasOwnProperty.call(VOORTAAN, a.naar) ? VOORTAAN[a.naar] : null; if (!v || !io.afspraak) return { ok: false, zeg: 'Dat kan geen vaste afspraak worden' };
+    const basis = { postvak: pv, draad: draad, bericht: ber || null, naar: a.naar }, mis = function (r) { return { ok: false, zeg: groot(kort(r.j && r.j.fout || 'dat lukte niet; er is niets veranderd', 200)) }; };
+    let r = io.afspraak.kijk(basis);
+    if (r.status === 200 && r.j.ok && r.j.kop_nodig) { let k = null; try { k = await binnen(io.kopAdres(pv, r.j.kop_nodig), 15000); } catch (e) { io.fout('gmail-doe', e); } if (!k) return { ok: false, zeg: 'Socev kon de afzender niet lezen; probeer het zo nog eens' }; r = io.afspraak.kijk(Object.assign(basis, { adres: String(k) })); }
+    if (r.status !== 200 || !r.j.ok) return mis(r);
+    const j = r.j; if (j.al) return { ok: true, al: true, zeg: 'Die loopt al: elke mail van ' + j.adres + ' ' + v[0] + ' ' + v[1] + (j.regel ? ' (een regel in MailMan)' : ''), knop: j.regel ? null : 'deed' };
+    let n = null; try { n = await binnen(io.telAfzender(pv, j.adres), 9000); } catch (e) { io.fout('gmail-doe', e); }
+    const dertig = Number.isInteger(n), tal = dertig ? n : j.n14, uit = ['De laatste ' + (dertig ? 30 : 14) + ' dagen ' + (tal === 0 ? 'kwam er geen.' : tal === 1 ? 'was dat er 1.' : 'waren dat er ' + tal + '.')];
+    if (j.vervangt) uit.push('Dit komt in plaats van ' + VOORTAAN[j.vervangt][1] + '.');
+    if (pv === 'prive' && a.naar !== 'facturen' && j.facturen14) uit.push('Let op: ' + j.facturen14 + ' daarvan ' + (j.facturen14 === 1 ? 'ging' : 'gingen') + ' naar Facturen; dat stopt dan.');
+    if (pv === 'doktersmaten') uit.push('Een factuur blijft hier voor Exact.');
+    if (a.naar === 'facturen') uit.push('Zoals nu gaat de mail uit je inbox zodra Facturen de factuur heeft.'); else uit.push('De mail blijft in je inbox.');
+    uit.push('Het geldt vanaf de volgende mail; stoppen kan bij Socev deed.');
+    if (a.deel) uit.push('Een voorwaarde erbij kan niet; het geldt voor elke mail.');
+    const zin = 'Voortaan ' + v[0] + ' elke mail van ' + j.adres + ' ' + v[1] + '.';
+    return { vraag: { zeg: zin + ' ' + uit.join(' '), afspraak: { naar: a.naar, zin: zin, uitleg: uit }, keuzes: [{ tekst: 'Zet aan', acts: [{ k: 'voortaan_ja', naar: a.naar, adres: j.adres }] }, { tekst: 'Nee', acts: [] }] } };
+  }
+  function voortaanJa(pv, a, ext) {   // de toets zelf (adres, postvak, gevolg) staat in mailman.js en geldt hier nog eens
+    const r = io.afspraak.zet({ postvak: pv, adres: a.adres, naar: a.naar }, ext ? 'gmail ' + ext : 'gmail');
+    if (r.status !== 200 || !r.j.ok) return { ok: false, zeg: groot(kort(r.j && r.j.fout || 'dat lukte niet; er is niets veranderd', 200)) };
+    return { ok: true, al: !!r.j.al, zeg: r.j.al ? 'Die afspraak liep al' : 'De afspraak staat aan', knop: 'deed' };
+  }
   /*
    * Eén handeling bij één mail. → { ok, zeg, al, knop } of { vraag } (dan is er nog niets gebeurd). Een onbekende handeling doet niets.
    */
@@ -125,6 +154,8 @@ function maak(io) {
     if (a.k === 'terugdraaien') return terug(pv, draad, a);
     if (a.k === 'ronde') return ronde(pv, draad, a);
     if (a.k === 'ronde_ja' && x.keuze === true) return rondeJa(a, x.ext);   // alleen van een bewaarde vraag waar David op drukte
+    if (a.k === 'voortaan') return voortaan(pv, draad, ber, a);
+    if (a.k === 'voortaan_ja' && x.keuze === true && io.afspraak) return voortaanJa(pv, a, x.ext);   // alleen van een bewaarde vraag: zijn druk op Zet aan
     return { ok: false, zeg: 'Dat kan Socev hier niet' };
   }
   // Meer handelingen bij één mail, op volgorde; hooguit één vraag → { zeg, knop, vraag, goed }
@@ -137,7 +168,7 @@ function maak(io) {
   function vraagZet(pv, waar, v, zin, stukken) {
     db().prepare("UPDATE vak_vraag SET gebruikt = 'vervangen' WHERE postvak = ? AND thread_id = ? AND gebruikt IS NULL").run(pv, waar);
     const nr = Number(db().prepare('INSERT INTO vak_vraag (postvak, thread_id, zin, zeg, keuzes, stukken, tijd) VALUES (?, ?, ?, ?, ?, ?, ?)').run(pv, waar, zin || null, v.zeg, JSON.stringify(v.keuzes.slice(0, 3)), stukken ? JSON.stringify(stukken) : null, iso()).lastInsertRowid);
-    return { nr: nr, zeg: v.zeg, keuzes: v.keuzes.slice(0, 3).map(function (k) { return { tekst: k.tekst, nee: !k.acts.length }; }) };
+    return { nr: nr, zeg: v.zeg, afspraak: v.afspraak || null, keuzes: v.keuzes.slice(0, 3).map(function (k) { return { tekst: k.tekst, nee: !k.acts.length }; }) };
   }
   function vraagStukken(pv, waar, nr) { const r = db().prepare('SELECT stukken FROM vak_vraag WHERE nr = ? AND postvak = ? AND thread_id = ?').get(Number(nr) || 0, pv, waar); return r ? JSON.parse(r.stukken || '[]') : null; }   // bij welke mails hoort deze vraag
   // Zijn druk op een van de knoppen → { keuze: { tekst, acts, deel }, zin, stukken } of { fout }

@@ -229,7 +229,7 @@ const gmailAbonnement = (function () {
 const gmailExt = (function () {
   try {
     if (!gmailOpdracht) return null;
-    const vd = typeof gmailVakDelen === 'function' ? gmailVakDelen({ ext: function () { return gmailExt; }, ronde: gmailRonde, deed: gmailDeed, post: gmailPost, conceptWeg: gmailSpoor && gmailSpoor.conceptWeg || null, lijst: gmailLijst }) : {};   // wv5109 (server-delen/gmail-rij.js)
+    const vd = typeof gmailVakDelen === 'function' ? gmailVakDelen({ ext: function () { return gmailExt; }, ronde: gmailRonde, deed: gmailDeed, post: gmailPost, conceptWeg: gmailSpoor && gmailSpoor.conceptWeg || null, lijst: gmailLijst, zoek: gmailZoekAlles, mail: function (pv, id) { return luikVoorrang(Object.assign({ actie: 'mail_lezen', id: id }, pv === 'doktersmaten' ? { account: 'doktersmaten' } : {}), { timeoutMs: 15000 }); } }) : {};   // wv5109 (server-delen/gmail-rij.js)
     return require(path.join(__dirname, 'gmail-extensie.js')).maak({ dir: GMAIL_EXT_DIR, prive: process.env.GMAIL_EXT_PRIVE || 'd.schaap@gmail.com', ronde: gmailRonde,
       io: {
         sleutel: appSleutelLees,
@@ -253,6 +253,7 @@ const gmailExt = (function () {
         wacht: gmailLintwacht,
         daad: vd.daad || null,
         wachtrij: vd.rij || null,
+        afspraken: vd.afspraken || null,
         stop: function (pv, draad, nr) { return gmailOpdracht.stop(pv, draad, nr); },
         leestNiet: function (pv, draad) { const k = gmailKopVan ? gmailKopVan(pv, draad) : null; return !!(k && k.van && require(path.join(__dirname, 'gmail-wacht.js')).leestNiet(k.van)); },
         vak: gmailVak,

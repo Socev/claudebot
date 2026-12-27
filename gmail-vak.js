@@ -62,7 +62,7 @@ function antwoord(k, w) {
     label: [dm && w.factuur ? 'Druk hierboven op nog betalen of betaald' : 'Labels zetten doet dit vak nog niet', null], brain: ['Bewaren doe je met één druk', heeft('brain') ? 'brain' : null],
     facturen: dm ? [w.factuur ? 'Hier gaat een factuur naar Exact, met de knoppen hierboven' : 'Vanuit dit postvak gaat er niets naar Facturen', null] : ['Naar Facturen gaat met één druk', heeft('facturen') ? 'facturen' : null],
     taak: ['Een taak maak je met één druk', heeft('todo') ? 'todo' : null], herinner: ['Herinneren kan hier nog niet, een taak wel', heeft('todo') ? 'todo' : null], teken: ['Tekenen gaat met het voorstel hiernaast; anders teken je zelf', null],
-    print: ['Printen kan hier nog niet', null], voortaan: ['Vaste afspraken maken kan hier nog niet', null], terugdraaien: ['Terugdraaien staat bij Socev deed', 'deed']
+    print: ['Printen kan hier nog niet', null], voortaan: [!(w && w.voortaan) ? 'Vaste afspraken maken kan hier nog niet' : w.n > 1 ? 'Een vaste afspraak maak je bij één open mail' : 'Kies wat er voortaan vanzelf mag', w && w.voortaan && !(w.n > 1) ? 'voortaan' : null], terugdraaien: ['Terugdraaien staat bij Socev deed', 'deed']
   };
   const x = k == null ? ['Dat begreep ik niet; zeg het iets anders', null] : T[k]; return x ? { zeg: x[0], knop: x[1] } : null;
 }
@@ -115,6 +115,13 @@ const BEWIJS = {
 // Woorden voor iets wat Socev nooit doet: die komen in het antwoord, ook als het model ze niet noemde
 const VERBODEN = [['versturen', VAST.find(function (x) { return x[0] === 'versturen'; })[1]], ['doorsturen', /\bstuur\b.*\bdoor\b|\bdoorstu(?:ur|ren)\b|\bforward\b/i], ['betalen', /\b(?:betaal|overmaken|maak\b[^.]*\bover\b|(?:dan|en|ook) betalen)\b/i],
   ['verwijderen', /\b(?:verwijder(?:en)?|weggooien|gooi\b.*\bweg|prullenbak|archive(?:er|ren)|delete)\b/i], ['voortaan', VAST.find(function (x) { return x[0] === 'voortaan'; })[1]]];
+// wv5190 (stap 8): waarheen "voortaan"? Eerst wat er achter naar, in, label … staat ("facturen van deze afzender voortaan naar brain" = brain), anders het ene woord dat hij noemt; twee = niet gokken
+const GEVOLG = { brain: '(?:brain|brein|archief)', facturen: '(?:fa(?:c|k)tu+r\\w*|fa?ctr)', nieuwsbrief: 'nieuwsbrie(?:f|ven)', overig: 'overige?' };
+function gevolg(z) {
+  const k = Object.keys(GEVOLG), heen = k.filter(function (x) { return new RegExp('\\b(?:naar|in|bij|label|als|op)\\s+(?:(?:de|het|mijn|app|map|label)\\s+)*' + GEVOLG[x] + '\\b', 'i').test(z); });
+  const l = heen.length ? heen : k.filter(function (x) { return new RegExp('\\b' + GEVOLG[x] + '\\b', 'i').test(z) || (x === 'brain' && BEWIJS.brain.test(z)); });
+  return l.length === 1 ? l[0] : null;
+}
 const OVERMAKEN = /\b(?:betaal\b|overmaken|maak\b[^.]*\bover\b|(?:en|dan|ook|even|ff) betalen\b)/i;
 const NIET = /\b(?:niet|geen|nooit|niks|nergens)\b/i, ALS = /\b(?:als|indien|alleen|behalve|tenzij|misschien|sommige|eerste|laatste|rest|andere|overige|zodra|nadat|totdat|mits|of|eerst)\b/i;
 const vraagzin = function (z) { return (/\?\s*$/.test(z) && !/^\s*(?:kun|kan|wil|zou|mag)\s+(?:je|jij|deze|dit|die|dat)\b/i.test(z)) || /^\s*(?:is|zijn|staat|staan|stond|moet|moeten|hoort|horen|heb|heeft|hebben|zit|zitten|waarom|wat|wie|hoe|wanneer|waar|welke?|klopt|ging|gaat)\b/i.test(z); };
@@ -152,7 +159,7 @@ function titelSchoon(t) {
 const datumZin = function (w) { return new Date(w.dag + 'T12:00:00Z').toLocaleDateString('nl-NL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }) + (w.tijd ? ' ' + w.tijd : ''); };
 const dagErbij = function (nuMs, n) { return { dag: new Date(new Date(new Date(nuMs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }) + 'T12:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10), tijd: null }; };
 function actZin(a) { return { brain: 'naar Brain', facturen: 'naar Facturen', taak: 'een taak maken' + (a.titel ? ': "' + kort(a.titel, 60) + '"' : '') + (a.wanneer ? ' voor ' + datumZin(a.wanneer) : ''), herinner: 'je herinneren' + (a.wanneer ? ' op ' + datumZin(a.wanneer) : ''), terugdraaien: 'terugdraaien',
-  ronde: 'naar Exact' + (a.doel ? ' als ' + a.doel : '') + (a.handeling ? ', ' + (a.handeling === 'betaald' ? 'betaald' : 'nog betalen') : '') }[a.k] || ''; }
+  voortaan: 'een vaste afspraak', ronde: 'naar Exact' + (a.doel ? ' als ' + a.doel : '') + (a.handeling ? ', ' + (a.handeling === 'betaald' ? 'betaald' : 'nog betalen') : '') }[a.k] || ''; }
 /*
  * De grens in code. zin = wat David typte, k = keur2(), w = { postvak, n (aantal mails), facturen (hoeveel daarvan een factuur zijn), nu }.
  * → { doen, zin, samen, zelf: [], acts: [{ k, titel, wanneer, doel, handeling }] die meteen mogen, vraag: null | { zeg, keuzes: [{ tekst, acts, deel }] } }. Hooguit één vraag, twee of drie knoppen.
@@ -160,7 +167,11 @@ function actZin(a) { return { brain: 'naar Brain', facturen: 'naar Facturen', ta
 function plan(zin, k, w) {
   const z = String(zin), nuMs = w.nu || Date.now(), n = w.n || 1, dm = w.postvak === 'doktersmaten', norm = function (t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
   const zelf = k.zelf.slice(); for (const [naam, re] of VERBODEN) if (!zelf.includes(naam) && re.test(z)) zelf.push(naam);
-  if (zelf.includes('voortaan')) return { doen: k.doen, zin: k.zin, samen: k.samen, zelf: zelf, acts: [], vraag: null };   // een vaste afspraak is meer dan één keer: niets doen (stap 8)
+  if (zelf.includes('voortaan')) {   // een vaste afspraak is meer dan één keer: nooit de handeling zelf, hooguit het voorstel met Zet aan (gmail-doe.js voortaan)
+    const g = w.voortaan && n === 1 && !NIET.test(z) ? gevolg(z) : null, los = w.voortaan && !k.zelf.includes('voortaan') && !k.direct.length && (vraagzin(z) || !g);   // "wat betaal ik altijd aan hen" is gewoon een vraag
+    if (!los) return { doen: k.doen, zin: k.zin, samen: k.samen, zelf: g ? zelf.filter(function (x) { return x !== 'voortaan'; }) : w.voortaan ? ['voortaan'] : zelf, acts: g ? [{ k: 'voortaan', naar: g, deel: k.deel }] : [], vraag: null };
+    zelf.splice(zelf.indexOf('voortaan'), 1);
+  }
   const woorden = new Set(norm(z).split(/[^a-z0-9]+/)), eigen = !!k.taak && norm(k.taak).split(/[^a-z0-9]+/).every(function (x) { return woorden.has(x) || (x.length < 3 && !/\d/.test(x)); });   // de taak in zijn eigen woorden, anders het onderwerp van de mail
   const kaal = eigen ? norm(z).replace(norm(k.taak), ' ') : z, twijfel = n > 1 && k.deel || NIET.test(kaal) || ALS.test(kaal) || k.deel, isVraag = vraagzin(z), acts = [], ronde = k.direct.filter(function (x) { return x === 'exact' || x === 'label'; });
   let onzeker = false, moment = null;
@@ -217,4 +228,4 @@ function maak(io) {
   }
   return { weeg, weeg2 };
 }
-module.exports = { maak, DIRECT, NOOIT, SCHEMA2, SYSTEEM2, bericht2, keur2, plan, wanneer, titelSchoon, actZin, datumZin, MAG, ZELF, SCHEMA, SYSTEEM, bericht, keur, terugval, antwoord, schoon };
+module.exports = { maak, gevolg, DIRECT, NOOIT, SCHEMA2, SYSTEEM2, bericht2, keur2, plan, wanneer, titelSchoon, actZin, datumZin, MAG, ZELF, SCHEMA, SYSTEEM, bericht, keur, terugval, antwoord, schoon };

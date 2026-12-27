@@ -4362,3 +4362,56 @@ test('wv4597 Haal terug: terug in de inbox (Gmail of Mail-App) zet de afzender o
   fs.writeFileSync(f, JSON.stringify(cfg), { mode: 0o600 });
   assert.equal(mm.inboxUit('gmail:groenhouten').vanzelf, undefined);
 });
+
+// ── wv5190 (het Socev-lint, stap 8): voortaan altijd bij deze afzender ──
+test('wv5190 vaste afspraak: vier gevolgen, alleen het exacte adres in dit postvak, gaat vóór andere regels en een bekend gesprek; stoppen werkt meteen', () => {
+  const { mm, dir, gm, fouten } = b8Kamer();
+  const van = function (a, o) { return mail(Object.assign({ van: 'Club <' + a + '>' }, o)); }, jev = { jev: function () { return jevAntwoord(JEV_INFO); } };
+  const e = van('Info@Club.invalid'); draai(mm, 'gmail:david', [e], jev);
+  assert.match(mm.afspraakZet({ postvak: 'prive', adres: 'info@club.invalid', naar: 'brain' }).j.fout, /nog geen labels/, 'niet zolang MailMan hier niet live staat');
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir);
+  mm.app('POST /app/mailman/regel', { actie: 'nieuw', postvak: '*', stap: 'weg', naam: 'domein weg', voorwaarden: { van_domein: { op: 'is', w: 'club.invalid' } } });
+  const k = mm.afspraakKijk({ postvak: 'prive', draad: e.threadId, naar: 'brain' });
+  assert.deepEqual([k.status, k.j], [200, { ok: true, adres: 'info@club.invalid', naar: 'brain', al: false, regel: false, vervangt: null, n14: 1, facturen14: 0 }]);
+  const wijz = mm._db.prepare("SELECT count(*) n FROM wijziging WHERE wat = 'regel'").get().n; assert.equal(mm.afspraken('prive').length, 0, 'kijken verandert niets');
+  const z = mm.afspraakZet({ postvak: 'prive', adres: k.j.adres, naar: 'brain' }, 'gmail'); assert.equal(z.j.ok, true);
+  assert.equal(mm._db.prepare("SELECT count(*) n FROM wijziging WHERE wat = 'regel'").get().n, wijz + 1);
+  assert.equal(mm.afspraakZet({ postvak: 'prive', adres: k.j.adres, naar: 'brain' }).j.al, true, 'nog eens: die loopt al');
+  const a = van('info@club.invalid'), b = van('info@sub.club.invalid'), c = van('xinfo@club.invalid'); draai(mm, 'gmail:david', [a, b, c], jev);
+  assert.deepEqual([a, b, c].map(function (m) { return rij(mm, m.id).stroom; }), ['intake', 'info', 'info']); assert.equal(rij(mm, e.id).stroom, 'info', 'wat er al was blijft zoals het was');
+  assert.deepEqual(mm.afspraken('prive').map(function (x) { return [x.adres, x.naar, x.n]; }), [['info@club.invalid', 'brain', 1]]); assert.deepEqual(mm.afspraken('doktersmaten'), []);
+  // iets anders voor hetzelfde adres vervangt; Overig ook bij een afmeldlink en in een gesprek dat al in Brain zit
+  assert.equal(mm.afspraakKijk({ postvak: 'prive', draad: a.threadId, naar: 'overig' }).j.vervangt, 'brain'); mm.afspraakZet({ postvak: 'prive', adres: 'info@club.invalid', naar: 'overig' });
+  const d = van('info@club.invalid', { threadId: a.threadId, afmeld: true }); draai(mm, 'gmail:david', [d], jev); [a, d].forEach(function (m) { gm.voeg(m); }); l2Ronde(mm, gm, [d.id]);
+  assert.ok(gm.heeft(d.id, 'OVERIG') && !gm.heeft(d.id, 'NIEUWSBRIEF') && !gm.heeft(d.id, 'INTAKE')); assert.equal(gm.ber.get(d.id).plek, 'inbox');
+  const i = van('info@club.invalid', { afmeld: true }); draai(mm, 'gmail:david', [i], jev); gm.voeg(i);   // vervangen tussen besluit en label: wat besloten is houdt zijn eigen gevolg (Codex MOET)
+  mm.afspraakZet({ postvak: 'prive', adres: 'info@club.invalid', naar: 'nieuwsbrief' }); l2Ronde(mm, gm, [i.id]); assert.ok(gm.heeft(i.id, 'OVERIG') && !gm.heeft(i.id, 'NIEUWSBRIEF')); const f = van('info@club.invalid'); draai(mm, 'gmail:david', [f], jev); gm.voeg(f); l2Ronde(mm, gm, [f.id]);
+  assert.ok(gm.heeft(f.id, 'NIEUWSBRIEF') && !gm.heeft(f.id, 'OVERIG')); assert.equal(gm.ber.get(f.id).plek, 'inbox', 'archiveren hoort er nooit bij');
+  mm.afspraakZet({ postvak: 'prive', adres: 'info@club.invalid', naar: 'facturen' }); const l = mm.afspraken('prive'); assert.deepEqual(l.map(function (x) { return x.naar; }), ['facturen'], 'per adres hooguit één');
+  assert.equal(mm.afspraakStop({ postvak: 'doktersmaten', id: l[0].id }).status, 404); assert.equal(mm.afspraakStop({ postvak: 'prive', id: 1 }).status, 404, 'een gewone regel stop je in de App');
+  assert.equal(mm.afspraakStop({ postvak: 'prive', id: l[0].id }).j.ok, true); assert.equal(mm.afspraakStop({ postvak: 'prive', id: l[0].id }).j.al, true);
+  const g = van('info@club.invalid'); draai(mm, 'gmail:david', [g], jev); assert.deepEqual([rij(mm, g.id).stroom, rij(mm, g.id).stap], ['info', 'weg'], 'de oude domeinregel geldt weer');
+  assert.deepEqual(fouten, []);
+});
+test('wv5190 vaste afspraak: niet op eigen adressen of de praktijk, niet iets anders dan de vier; het adres komt uit de kop; na 14 dagen eerst de kop lezen', () => {
+  const { mm, dir, fouten } = b8Kamer(); const m = mail({ van: '"baas@hapleusden.nl" <info@echt.invalid>', tekst: 'Antwoord aan ander@nep.invalid' }); draai(mm, 'gmail:david', [m], { jev: function () { return jevAntwoord(JEV_INFO); } });
+  toestaan(dir, ['gmail:david']); zetLive(mm); l2Toestaan(dir);
+  const kijk = function (o) { return mm.afspraakKijk(Object.assign({ postvak: 'prive', draad: m.threadId, naar: 'brain' }, o)); };
+  assert.equal(kijk().j.adres, 'info@echt.invalid');
+  for (const a of ['ik@eigen.invalid', 'ik+iets@eigen.invalid', 'd.schaap+x@gmail.com', 'dschaap@gmail.com', 'scanner@tolgaarde.nl', 'x@post.hapleusden.nl', 'a@huisartsentolgaarde.nl', 'noreply@ecobank.com']) { assert.equal(kijk({ adres: a }).status, 409, a); assert.equal(mm.afspraakZet({ postvak: 'prive', adres: a, naar: 'brain' }).status, 409, a); }
+  for (const n of ['exact', 'verwijderen', 'archief', 'constructor', '', null]) assert.equal(kijk({ naar: n }).status, 409, String(n));
+  assert.equal(mm.afspraakZet({ postvak: 'prive', naar: 'brain' }).status, 400); assert.equal(kijk({ draad: 'abcdefabcdef1234' }).status, 409);
+  mm._db.prepare('UPDATE besluit SET afzender = NULL, namen_weg = ? WHERE gmail_id = ?').run('x', m.id); assert.deepEqual(kijk().j, { ok: true, kop_nodig: m.id });
+  assert.equal(mm._db.prepare("SELECT count(*) n FROM regel WHERE bron = 'gmail'").get().n, 0); assert.deepEqual(fouten, []);
+});
+test('wv5190 vaste afspraak in Doktersmaten: niet naar Facturen, en een factuur blijft een factuur (Exact)', () => {
+  const { mm, dir, fouten } = b8Kamer(); ghAlles(dir, true); mm.app('POST /app/mailman/stand', { postvak: GH, stand: 'live' }, ctxVers(true));
+  assert.equal(mm.afspraakZet({ postvak: 'doktersmaten', adres: 'info@lab.invalid', naar: 'facturen' }).status, 409); assert.equal(mm.afspraakZet({ postvak: 'doktersmaten', adres: 'info@lab.invalid', naar: 'overig' }).j.ok, true);
+  const pdf = [{ naam: 'nota.pdf', mime: 'application/pdf' }], f = mail({ van: 'Lab <info@lab.invalid>', bijlagen: pdf, onderwerp: 'Factuur' }), g = mail({ van: 'Lab <info@lab.invalid>', onderwerp: 'Nieuws' });
+  draai(mm, GH, [f, g], { jev: function (a) { return jevAntwoord(a.gmail_id === f.id ? { factuur: 0.98, actie: 0.98, waarde: 2.9 } : { mens: 0.9, waarde: 3 }); } });
+  assert.deepEqual([rij(mm, f.id).stroom, rij(mm, f.id).regel_id, rij(mm, f.id).reden, rij(mm, g.id).stroom, rij(mm, g.id).reden], ['factuur', null, 'hard_factuur', 'info', 'regel']);
+  assert.deepEqual(mm.afspraken('doktersmaten').map(function (x) { return x.n; }), [1]);
+  // gestopt tussen het besluit en het antwoord van Jev: de factuur blijft een factuur (Codex MOET)
+  const h = mail({ van: 'Lab <info@lab.invalid>', bijlagen: pdf, onderwerp: 'Factuur 2' }); draai(mm, GH, [h], { jev: function () { mm.afspraakStop({ postvak: 'doktersmaten', id: mm.afspraken('doktersmaten')[0].id }); return jevAntwoord({ factuur: 0.98, actie: 0.98, waarde: 2.9 }); } });
+  assert.deepEqual([rij(mm, h.id).stroom, mm.afspraken('doktersmaten').length], ['factuur', 0]); assert.deepEqual(fouten, []);
+});

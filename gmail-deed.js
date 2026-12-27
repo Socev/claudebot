@@ -26,6 +26,7 @@ const VANDAAG_MAX = 400, MAIL_MAX = 200, LEDEN_MAX = 400, EXACT_TERUG_MS = 10 * 
 const HOOFD = { INTAKE: 'brain', FACTUUR: 'facturen' }, NAAR_WAT = { brain: 'Naar Brain', facturen: 'Naar Facturen' }, JUIST = { intake: 'brain', factuur: 'facturen' };
 const PLEK = { TG: 'Tolgaarde', GH: 'Groenhouten', HAGRO: 'HAGRO', POT: 'POT', HOLD: 'Holding', PHBV: 'Praktijkhouders', SEL: 'SEL', DBH: 'DBH', GHAWA: 'GHAWA', PRIVE: 'Privé' };
 const UIT = {
+  vast: 'De afspraak stop je onderaan Socev deed. Het label haal je in Gmail zelf weg; Socev zet het niet terug.',
   label: 'Een label haal je in Gmail zelf weg; Socev zet het niet terug.',
   inbox: 'Hij staat in Alle berichten; in Gmail zet je hem terug in je inbox.',
   concept: 'Weghalen doe je nog zelf: open het concept in Gmail en gooi het weg.',
@@ -82,7 +83,8 @@ function maak(io) {
 
   // ── MailMan ──
   function uitMailman(pv, w) {
-    const d = db('mailman'), p = PV[pv], uit = [], kop = 'b.afzender, b.van_naam, b.onderwerp, b.id bid, b.juist, b.juist_door, b.juist_tijd, b.keuze_tijd, b.gelezen_tijd';
+    const d = db('mailman'), p = PV[pv], uit = [], kop = 'b.afzender, b.van_naam, b.onderwerp, b.id bid, b.juist, b.juist_door, b.juist_tijd, b.keuze_tijd, b.gelezen_tijd, b.regel_id';
+    const vaste = new Set(d.prepare("SELECT id FROM regel WHERE bron = 'gmail'").all().map(function (r) { return r.id; })), VAST = { INTAKE: 1, FACTUUR: 1, NIEUWSBRIEF: 1, OVERIG: 1 };   // wv5190: een vaste afspraak die werkte, elke keer een eigen regel
     const bij = function (f, waar, extra) { return d.prepare(`SELECT ${extra ? extra + ', ' : ''}${kop}, b.thread_id bdraad FROM ${f} LEFT JOIN besluit b ON b.postvak = x.postvak AND b.gmail_id = x.gmail_id WHERE x.postvak = ? AND ${waar[0]}`).all(p, waar[1]); };
     const basis = function (r, o) { return Object.assign({ draad: r.thread_id || r.bdraad, gid: r.gmail_id, wie: naam(r), titel: kort(r.onderwerp, 160), vanzelf: true }, o); };
     const terugKan = {}, naarTerug = function (draad, k) {   // dezelfde regel als de knop in het lint: tot het label onderweg is
@@ -94,9 +96,11 @@ function maak(io) {
       if (!r.gezet || !['mailman', 'keuze'].includes(r.bron) || r.label === 'AI/MailMan') continue;   // AI/MailMan is de wachtrij van Naar Brain; een label van David zelf is niet van Socev
       const k = HOOFD[r.label], zelf = r.bron === 'keuze' || (r.juist_door === 'mail-app' && !!k && JUIST[r.juist] === k);
       if (r.label === 'INTAKE' && r.keus === 'draad') continue;   // het label staat op het hele gesprek; alleen dit bericht ging niet apart mee
+      const va = !zelf && r.bron === 'mailman' && vaste.has(r.regel_id) && !!VAST[r.label];
+      if (va && !k) { uit.push(basis(r, { t: r.gezet, wat: 'Label ' + r.label + ', vaste afspraak', uitleg: UIT.vast })); continue; }
       if (!k || (k === 'facturen' && pv !== 'prive')) { uit.push(basis(r, { t: r.gezet, wat: 'Label ' + r.label, vanzelf: !zelf, groep: 'label ' + r.label, uitleg: UIT.label })); continue; }
       if (!r.weg) staat.add(r.gmail_id + k);
-      const e = basis(r, { t: zelf && r.juist_tijd ? r.juist_tijd : r.gezet, wat: NAAR_WAT[k], vanzelf: !zelf });
+      const e = basis(r, { t: zelf && r.juist_tijd ? r.juist_tijd : r.gezet, wat: NAAR_WAT[k] + (va ? ', vaste afspraak' : ''), vanzelf: !zelf });
       if (k === 'facturen') { Object.assign(e, inFacturen(pv, r.gmail_id)); if (r.gelezen_tijd) e.uitleg = ['Op gelezen gezet.', e.uitleg].filter(Boolean).join(' '); }
       else {
         const rt = d.prepare("SELECT status FROM route WHERE postvak = ? AND gmail_id = ? AND doel = 'intake'").get(p, r.gmail_id) || {}, s = inBrain(pv, r.gmail_id);

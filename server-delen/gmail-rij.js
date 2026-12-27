@@ -22,7 +22,10 @@ function gmailKopVan(pv, draad) {
   const z = mailman.voorwerkBron({ draad: draad })[0]; return z ? { wie: z.naam || z.afzender || '', onderwerp: z.onderwerp || '', van: z.afzender || '' } : null;
 }
 let gmailRijNu = null;
-function gmailVakDelen(h) {   // h = { ext() → gmail-extensie.js, ronde, deed, post, conceptWeg, lijst }
+// wv5190: vaste afspraken staan als regel in MailMan; het aantal mails van dit adres komt uit Gmail zelf (30 dagen, ook wat hij weggooide), want MailMan wist adressen na 14 dagen
+const gmailAdres = function (v) { return require(path.join(__dirname, 'mailman.js')).K.adresVan(v); };
+const gmailAfspraken = mailman && typeof mailman.afspraakKijk === 'function' ? { lijst: mailman.afspraken, stop: mailman.afspraakStop } : null;
+function gmailVakDelen(h) {   // h = { ext() → gmail-extensie.js, ronde, deed, post, conceptWeg, lijst, zoek, mail }
   if (!gmailOpdracht || typeof gmailOpdracht.stop !== 'function' || !fs.existsSync(path.join(__dirname, 'gmail-doe.js')) || !fs.existsSync(path.join(__dirname, 'gmail-rij.js'))) return {};
   const leeg = { status: 404, j: { ok: false, fout: 'dit zit niet in deze versie van de pod' } };
   const naar = function (d) { return mailman && typeof mailman.mailNaar === 'function' ? mailman.mailNaar(d) : leeg; }, naarTerug = function (d) { return mailman && typeof mailman.mailNaarTerug === 'function' ? mailman.mailNaarTerug(d) : leeg; };
@@ -41,6 +44,9 @@ function gmailVakDelen(h) {   // h = { ext() → gmail-extensie.js, ronde, deed,
       return leeg;
     },
     ronde: function (draad) { const r = h.ronde ? h.ronde.draadRegel(draad) : null; return r && r.hoofd || null; },
+    afspraak: gmailAfspraken ? { kijk: mailman.afspraakKijk, zet: mailman.afspraakZet } : null,
+    kopAdres: async function (pv, id) { const m = await h.mail(pv, id); return m && String(m.id || '') === id ? gmailAdres(m.van) : null; },
+    telAfzender: async function (pv, adres) { return (await h.zoek(pv, 'in:anywhere -in:spam -in:drafts newer_than:30d from:' + adres, 50, true)).filter(function (m) { return gmailAdres(m.van) === adres; }).length; },
     rondeStuur: function (l, ext) { return h.ronde ? h.ronde.stuur(l, ext) : leeg; } });
   const rij = require(path.join(__dirname, 'gmail-rij.js')).maak({ db: gmailOpdracht._db, fout: logError,
     doe: function (pv, draad, ber, o) { return h.ext().rijDoe(pv, draad, ber, o); },
@@ -48,7 +54,7 @@ function gmailVakDelen(h) {   // h = { ext() → gmail-extensie.js, ronde, deed,
     opdracht: gmailOpdracht.rijStand, ruimte: gmailOpdracht.ruimte, kop: gmailKopVan,
     naarTerug: function (pv, draad, k) { const u = naarTerug({ draad: draad, naar: k, postvak: pv }); return u.status === 200 && !!u.j.ok; },
     na: function (pv) { if (h.lijst) h.lijst.vergeet(pv); } });
-  gmailRijNu = { daad, rij };
+  gmailRijNu = { daad, rij, afspraken: gmailAfspraken };
   return gmailRijNu;
 }
 let gmailRijOp = 0;
