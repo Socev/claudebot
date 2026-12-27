@@ -13,7 +13,7 @@ const f = knip('metOomEerst'); ok(!!f, 'server.js heeft metOomEerst');
 for (const [naam, re] of [['claude', /metOomEerst\(function \(\) \{ return spawn\('claude', args/], ['codex', /metOomEerst\(function \(\) \{ return spawn\('codex', args/],
   ['agy', /metOomEerst\(function \(\) \{ return spawn\(AGY_BIN, args/], ['bank-AI', /metOomEerst\(function \(\) \{ return spawn\(BANK_AI_BIN, args/]])
   ok(re.test(src), naam + '-agent start via metOomEerst');
-ok((src.match(/metOomEerst\(function \(\) \{ return spawn\(HARVESTER_BIN, args/g) || []).length === 2, 'harvester (2x) start via metOomEerst');
+ok((src.match(/metOomEerst\(function \(\) \{ return spawn\(HARVESTER_BIN, args/g) || []).length === 3, 'harvester (3x, ook claude-warm.js) start via metOomEerst');
 ok(!/[^\w]spawn\('claude'|[^\w]spawn\('codex'/.test(src.replace(/return spawn\('(claude|codex)'/g, '')), 'geen claude/codex-spawn buiten metOomEerst');
 const l = fs.readFileSync('socev-loper.js', 'utf8');
 const li = l.indexOf("fs.writeFileSync('/proc/self/oom_score_adj', '1000')"), ls = l.indexOf("kind = spawn(bin, args"), lt = l.indexOf("fs.writeFileSync('/proc/self/oom_score_adj', oomOud)");
