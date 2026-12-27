@@ -42,6 +42,12 @@ kopie.find((a) => a.id === 'pot').voorvoegsels.push('texere-server');
 toets('A kruisproef: overlappend voorvoegsel (texere / texere-server) geeft een fout', C.toets(kopie).some((f) => /prefix-vrij/.test(f)), C.toets(kopie));
 const kopie2 = JSON.parse(JSON.stringify(C.APPS)); kopie2.push(Object.assign({}, kopie2[0], { id: 'socev-app' }));
 toets('A kruisproef: dubbel id en dubbel Pages-project geven een fout', C.toets(kopie2).some((f) => /dubbel/.test(f)) && C.toets(kopie2).some((f) => /Pages-project/.test(f)));
+// wv5256: Apps › Sites komt uit het register (siteOpen); een site van groep "site" met een adres staat er vanzelf in
+{ const open = (id) => C.siteOpen(C.APPS.find((x) => x.id === id));
+  toets('A wv5256 siteOpen: eerste adres, eigen adres (Texere-beheer, inlogpad), niet_in_apps en gewone Apps niet', open('proefdorp') === 'https://proefdorp.dokterschaap.nl/' && open('texere') === 'https://texere-admin.socev.dev/' &&
+    open('titrationstation') === 'https://titration.socev.dev/signin' && open('werkkamer') === null && open('pot') === null && open('avg') === null && C.siteOpen({ id: 'x1', groep: 'site', adressen: ['a.nl'] }) === 'https://a.nl/');
+  const met = (v) => C.toets(C.APPS.map((x) => x.id === 'proefdorp' ? Object.assign({}, x, v) : x));
+  toets('A wv5256 kruisproef: open buiten de rij of met een vreemde vorm, en niet_in_apps zonder reden geven een fout', met({ open: 'elders.nl' }).length === 1 && met({ open: 'https://proefdorp.dokterschaap.nl' }).length === 1 && met({ niet_in_apps: 'nee' }).length === 1); }
 toets('A label → app op voorvoegsel + "-" of einde', C.appVanLabel('machinekamer:texere-x') === 'texere' && C.appVanLabel('machinekamer:texere') === 'texere' &&
   C.appVanLabel('machinekamer:texerex') === null && C.appVanLabel('socev:texere-x') === null && C.appVanLabel('machinekamer:onzin') === null);
 // wv4423 (idee 40, meetpunt 4): OVIS Docs, fin-datahub en Socev zelf in het register; Socev zelf met een uitsluitlijst

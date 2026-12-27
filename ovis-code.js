@@ -469,7 +469,7 @@ function maak(o) {
       const ur = uitrolVan(a, s), x = gw[a.id];
       let kern = null;
       try { kern = standKern(a.id); } catch (e) { kern = null; }
-      return { id: a.id, naam: a.naam, groep: C.weergaveGroep(a.groep), wat: a.wat, waar: waarVoorApp(a.waar), adressen: a.adressen || [], inlog: a.inlog === true,
+      return { id: a.id, naam: a.naam, groep: C.weergaveGroep(a.groep), wat: a.wat, waar: waarVoorApp(a.waar), adressen: a.adressen || [], inlog: a.inlog === true, site: C.siteOpen(a),   // wv5256: Apps › Sites
         repos: (a.repos || []).map(repoVan), scherm: a.scherm || null, uitrol: ur, klussen: kl, chip: chip, gesprek: g,
         uitrol_schil: !ur && a.scherm && a.id !== 'socev-app' ? uitrolSchil : null,
         gewijzigd: x && x.op ? { op: x.op, wv: x.wv, zin: x.uitkomst || x.titel || null, uitkomst: !!x.uitkomst } : null,
