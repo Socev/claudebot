@@ -6530,7 +6530,7 @@ async function harvesterClaude(systeem, prompt, schema, o) {
     });
   });
 }
-// ── claude-warm: server-delen/claude-warm.js (nieuw deel, wv5248: één warm claude-proces voor een heel gesprek, de gesprekspartner in de auto, en de proefroute). ──
+// ── claude-warm: verhuisd naar server-delen/claude-warm.js (nieuw deel, wv5248: één warm claude-proces voor een heel gesprek, de gesprekspartner in de auto, en de proefroute). ──
 const claudeWarmDeel = laadDeel('claude-warm', { HARVESTER_BIN, HARVESTER_ENV, account2Token, crypto, fs, kiesAccount, logError, metOomEerst, path, spawn, require, podMap: __dirname });
 const { claudeWarm, claudeWarmInfo, praatProef } = claudeWarmDeel;
 // wv942: bron aix — kaarten van andere winkels die David in de App AIX zag (ideeen.gezienKaarten, via aix.js; vaste velden). ideeen staat
