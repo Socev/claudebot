@@ -30,7 +30,7 @@
 7 managers-poort.js # +1 = tekst van Davids lijn zelf ("niets gefilterd, gemaskeerd of geschrapt", wv4695 keuze 3); geen filter
 6 mk-tekst.js # +3 = tekst van Davids lijnen/grondwet regel 3 ("filter, masker … schrap je niets", wv4695 keuze 3); geen filter
 1 nza-dubbelcheck.js
-11 openai-hulp.js
+14 openai-hulp.js # +3 naar derden (OpenAI): alleen sleutels gemaskeerd in het autogesprek en bij de reservestem, geen patiëntrem (wv5248)
 4 osint.py
 1 ovis-code.js
 5 ovis-pot/kern/pot-kern.mjs
