@@ -21,6 +21,8 @@
 #                toch één rij (met begin, einde, resets, piek) en één bericht; herstart midden in een incident (kill -9) houdt het incident
 #                (haper.json); 's nachts voorbij = rij meteen, bericht pas na 07:00 met "tussen ... en ..."; trage opdrachten houden het
 #                incident open; wat een dag na het einde nog openstaat vervalt en staat in /health.
+#   M ruimte     (wv5243) nagemaakte stand: 20 % niets, 14 % één box-rij, 12 % geen tweede, 10,5 % wel; 7 % één bericht aan David met dagen
+#                en gevolg, 's nachts niet; herstart herhaalt niets; weer 18 % = opnieuw scherp; één regel per dag; tempo en dagen kloppen.
 #   G kosten     echte /proc: CPU-tijd en geheugen van de meter per sample, en wat dat per minuut betekent.
 # Kruisproef: SCHIJFDRUK_KRUIS=1 laat de toets een bewust foute kopie draaien (delta zonder aftrekken): A moet dan rood zijn.
 set -u
@@ -312,6 +314,31 @@ sleep 1; nepsys live 100 0 100 200 0 400 0 1000; sleep 5
 [ "$(vraag /samenvatting | json 'j["nvme"]["incident"] is None and j["nvme"]["vervallen"]["wat"] == "bericht"')" = "True" ] && [ ! -s "$W/bericht.log" ] && [ "$(grep -c "#schijf-hapert" "$W/box.md")" = "1" ] \
   && groen "L5: bericht vervalt na de grens, staat als vervallen in de samenvatting; rij wel" || rood "L5: $(vraag /samenvatting | json 'j["nvme"]')"
 kill "$ML" 2>/dev/null
+
+# ── M vrije ruimte (wv5243) ───────────────────────────────────────────────────────────────────────────────────────
+opzet m; nep "$P" 0.00 1000 2000 300; nepsys live 0 0 0 0 0 0 0 0
+vrij(){ echo "{\"bsize\":1000000,\"blocks\":2000000,\"bavail\":$1}" > "$W/.v"; mv "$W/.v" "$W/vrij.json"; }   # hele schijf 2000 GB
+mstart(){ start "$1" SCHIJFDRUK_VRIJ_NEP="$W/vrij.json" SCHIJFDRUK_VRIJ_MS=200 SCHIJFDRUK_VRIJ_DAG="$2" SCHIJFDRUK_UUR="$3"; }
+rijen(){ grep -c "#schijf-vol" "$W/box.md"; }; berichten(){ grep -c . "$W/bericht.log" 2>/dev/null; }
+printf '{"dag":"2026-12-13","vrij_gb":500,"totaal_gb":2000,"pct":25}\n{"dag":"2026-12-20","vrij_gb":450,"totaal_gb":2000,"pct":22.5}\n' > "$S/vrij.jsonl"
+vrij 400000; MM=$(mstart shaM 2026-12-27 12); wachtOp '[ "$(vraag /samenvatting | json "j[\"vrij\"][\"pct\"]")" = "20.0" ] || [ "$(vraag /samenvatting | json "j[\"vrij\"][\"pct\"]")" = "20" ]' 10; sleep 0.8
+[ "$(rijen)" = "0" ] && [ -z "$(berichten)" ] && groen "M: 20 % vrij geeft geen rij en geen bericht" || rood "M: melding bij 20 %"
+# onafhankelijk: (500-400)/14 = 7,1 GB per dag; grens 100 GB → 300/7,14 = 42 dagen
+[ "$(vraag /samenvatting | json 'j["vrij"]["gb_per_dag"] == 7.1 and j["vrij"]["dagen_tot_stop"] == 42')" = "True" ] && groen "M: tempo 7,1 GB per dag, 42 dagen tot de grens" || rood "M: tempo: $(vraag /samenvatting | json 'j["vrij"]')"
+[ "$(grep -c '"dag":"2026-12-27"' "$S/vrij.jsonl")" = "1" ] && [ "$(wc -l < "$S/vrij.jsonl")" = "3" ] && groen "M: één regel per dag, eerdere dagen blijven" || rood "M: vrij.jsonl: $(cat "$S/vrij.jsonl")"
+vrij 280000; wachtOp '[ "$(rijen)" -ge 1 ]' 8; sleep 1
+[ "$(rijen)" = "1" ] && grep -q "loopt vol: 280 GB vrij (14 %)" "$W/box.md" && [ -z "$(berichten)" ] && groen "M: 14 % = precies één box-rij, geen bericht" || rood "M: 14 %: $(rijen) rijen, bericht: $(cat "$W/bericht.log" 2>/dev/null)"
+vrij 240000; sleep 1; [ "$(rijen)" = "1" ] && groen "M: 12 % geeft geen tweede rij" || rood "M: $(rijen) rijen bij 12 %"
+vrij 210000; wachtOp '[ "$(rijen)" -ge 2 ]' 8; sleep 0.6; [ "$(rijen)" = "2" ] && groen "M: 10,5 % (3 punten lager) geeft er wel een" || rood "M: $(rijen) rijen bij 10,5 %"
+kill "$MM" 2>/dev/null; wachtOp '! kill -0 "$MM" 2>/dev/null' 5
+vrij 140000; MM=$(mstart shaM2 2026-12-28 2); sleep 3; [ -z "$(berichten)" ] && groen "M: 7 % om 02:00: geen bericht" || rood "M: bericht 's nachts"
+kill "$MM" 2>/dev/null; wachtOp '! kill -0 "$MM" 2>/dev/null' 5
+N=$(rijen); MM=$(mstart shaM3 2026-12-28 12); wachtOp '[ -s "$W/bericht.log" ]' 8; sleep 1
+[ "$(berichten)" = "1" ] && grep -q "nog 140 GB vrij (7 %).*over ongeveer [0-9]* dagen apps stil.*ruim de schijf op" "$W/bericht.log" && groen "M: 7 % overdag: één bericht met gevolg en wat hij kan doen" || rood "M: bericht.log: $(cat "$W/bericht.log" 2>/dev/null)"
+kill "$MM" 2>/dev/null; wachtOp '! kill -0 "$MM" 2>/dev/null' 5
+MM=$(mstart shaM4 2026-12-28 12); sleep 3; [ "$(berichten)" = "1" ] && [ "$(rijen)" = "$N" ] && groen "M: na een herstart geen herhaling (vrij-staat.json)" || rood "M: herstart: $(berichten) berichten, $(rijen) rijen (was $N)"
+vrij 360000; sleep 0.8; vrij 280000; wachtOp '[ "$(rijen)" -gt "$N" ]' 8 && groen "M: na 18 % weer scherp: 14 % geeft een nieuwe rij" || rood "M: niet opnieuw scherp"
+kill "$MM" 2>/dev/null
 
 # ── G kosten (echte /proc, 100 ms-tik) ────────────────────────────────────────────────────────────────────────────
 opzet g

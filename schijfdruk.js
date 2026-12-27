@@ -31,6 +31,12 @@
  *             voorbij, maar het blijft bestaan ("voorbij, nog te melden") tot de box-rij geschreven en het bericht verstuurd is, of tot
  *             een dag na het einde (dan staat het als vervallen in /health). Het lopende incident staat in haper.json, zodat een
  *             herstart het niet wist. De box-rij en het bericht noemen dan begin, einde, aantal resets en de piek.
+ *   ruimte    (wv5243, 27-12-2026) elk uur statfs van /opt/data (dezelfde schijf als alle Olares-apps), één regel per dag in vrij.jsonl
+ *             (400 dagen) en op /health.schijfdruk.vrij met het tempo en de dagen tot de grens. Onder 5 % vrij zet Kubernetes op deze Olares
+ *             apps stil (kubelet --eviction-hard=nodefs.available<5%, --image-gc-high-threshold=96; logbundel 18-11): percentage = vrij voor
+ *             gebruikers / hele schijf, zoals de kubelet rekent. Onder 15 %: één box-rij #schijf-vol, een volgende pas 3 procentpunt lager;
+ *             onder 8 %: één bericht aan David (dan moet hij kiezen wat weg kan), een volgend pas 2 punten lager. Weer 2 punten boven de grens
+ *             = opnieuw scherp. Stand in vrij-staat.json. Geen dagelijkse melding.
  * Uitzetten: touch /opt/data/schijfdruk-uit (gelezen bij de start van het proces) of SCHIJFDRUK=0 in de omgeving van server.js.
  * Toets: test/schijfdruk.sh (nep-/proc, eigen paden; raakt de pod niet).
  */
@@ -88,7 +94,14 @@ const C = {
   // wv3292: een voorbij incident blijft bestaan tot box-rij en bericht gedaan zijn; na zo lang na het einde vervalt wat nog openstaat
   haperVervalMs: getal('SCHIJFDRUK_HAPER_VERVAL_MS', 24 * 3600000),
   haperBewaarMs: getal('SCHIJFDRUK_HAPER_BEWAAR_MS', 30000),   // het lopende incident hooguit zo vaak naar haper.json (overleeft een herstart)
-  boxKindMs: getal('SCHIJFDRUK_BOX_MS', 30000)                 // grens voor het kind-proces dat de box-rij schrijft
+  boxKindMs: getal('SCHIJFDRUK_BOX_MS', 30000),                // grens voor het kind-proces dat de box-rij schrijft
+  // wv5243: vrije ruimte
+  vrijTik: getal('SCHIJFDRUK_VRIJ_MS', 3600000),
+  vrijBoxPct: getal('SCHIJFDRUK_VRIJ_BOX_PCT', 15),
+  vrijDavidPct: getal('SCHIJFDRUK_VRIJ_DAVID_PCT', 8),
+  vrijStopPct: 5,             // kubelet nodefs.available<5%
+  vrijTrendDagen: 14,
+  vrijBewaarDagen: 400
 };
 const SYS = process.env.SCHIJFDRUK_SYS || '/sys';
 const HAPER_BESTAND = path.join(DIR, 'haper.json');
@@ -393,10 +406,10 @@ function incidentBijwerken(p, w) {
   if (incident) haperVerwerk().catch(() => {});
   if (haperVuil && !haperBewaarBezig && nu - haperBewaarLaatst >= C.haperBewaarMs && fsOpen < MAXOPEN) haperBewaar().catch(() => {});
 }
-function stuurBericht(tekst) {   // wv3424: via meld.js (bericht.py, zelfde aanroep als de bewaker)
+function stuurBericht(tekst, sleutel) {   // wv3424: via meld.js (bericht.py, zelfde aanroep als de bewaker)
   if (!fs.existsSync(BERICHT)) return Promise.resolve(false);
   const m = meldInst();
-  return m ? m.bericht(tekst, 'schijf-hapert') : Promise.resolve(false);
+  return m ? m.bericht(tekst, sleutel || 'schijf-hapert') : Promise.resolve(false);
 }
 function haperRij(i, nu) {
   const d = i.details || {};
@@ -561,7 +574,7 @@ function samenvatting() {
     piek_24u: { full_avg60: p60 ? { waarde: p60.io[3], tijd: p60.t } : null, full_avg10: p10 ? { waarde: p10.io[2], tijd: p10.t } : null },
     schrijven: { uitstaand: uitstaand.length + (inVlucht ? inVlucht.n : 0), hangt_s: inVlucht ? Math.round((mono() - inVlucht.sinds) / 1000) : 0,
       laatste_ok_iso: laatsteSchrijfOk ? new Date(laatsteSchrijfOk).toISOString() : null, fout: schrijfFout },
-    nvme: nvSamenvatting(), geschiedenis_fout: geschiedenisFout, ring_map: DIR
+    nvme: nvSamenvatting(), vrij: vrijNu ? Object.assign({}, vrijNu, { grens_box_pct: C.vrijBoxPct, grens_david_pct: C.vrijDavidPct, grens_stop_pct: C.vrijStopPct, gemeld: vrijStaat, fout: vrijFout }) : { fout: vrijFout }, geschiedenis_fout: geschiedenisFout, ring_map: DIR
   };
 }
 let geschiedenisFout = null;
@@ -639,6 +652,77 @@ async function alarmControle(r) {
   }
 }
 
+// ── wv5243: vrije ruimte ────────────────────────────────────────────────────────────────────────────────────────────
+const VRIJ_PAD = process.env.SCHIJFDRUK_VRIJ_PAD || '/opt/data';
+const VRIJ_NEP = process.env.SCHIJFDRUK_VRIJ_NEP || '';   // toets: JSON-bestand {bsize, blocks, bavail} in plaats van statfs
+const VRIJ_BESTAND = path.join(DIR, 'vrij.jsonl'), VRIJ_STAAT = path.join(DIR, 'vrij-staat.json');
+let vrijDagen = null;        // [{dag, vrij_gb, totaal_gb, pct}] oud → nieuw; null = nog niet gelezen
+let vrijStaat = { box: null, david: null };   // percentage waarbij de laatste box-rij / het laatste bericht ging; null = scherp
+let vrijNu = null, vrijFout = null, vrijBezig = false;
+
+async function vrijMeet() {
+  let s;
+  if (VRIJ_NEP) { try { s = JSON.parse(await lees(VRIJ_NEP)); } catch (e) { s = null; } }
+  else s = await metGrens(fsp.statfs(VRIJ_PAD), C.fs, null);
+  if (!s || !(s.blocks > 0) || !(s.bsize > 0) || !Number.isFinite(s.bavail)) return null;
+  return { vrij_gb: rond(s.bavail * s.bsize / 1e9, 10), totaal_gb: rond(s.blocks * s.bsize / 1e9, 10), pct: rond(s.bavail / s.blocks * 100, 10) };
+}
+// Tempo over hooguit 14 dagen (oudste regel in dat venster tot nu). Minder dan 3 dagen ertussen: geen tempo.
+function vrijTempo(nu) {
+  const dagMs = 86400000, t = Date.parse(nu.dag);
+  const v = (vrijDagen || []).filter((r) => t - Date.parse(r.dag) <= C.vrijTrendDagen * dagMs && r.dag < nu.dag);
+  if (!v.length || t - Date.parse(v[0].dag) < 3 * dagMs) return { gb_per_dag: null, dagen_tot_stop: null };
+  const n = (t - Date.parse(v[0].dag)) / dagMs, per = (v[0].vrij_gb - nu.vrij_gb) / n;
+  const over = nu.vrij_gb - nu.totaal_gb * C.vrijStopPct / 100;
+  return { gb_per_dag: rond(per, 10), over_dagen: n, dagen_tot_stop: per > 0.1 ? Math.max(0, Math.round(over / per)) : null };
+}
+function vrijRij(v) {
+  const velden = [
+    ['status', 'open — de schijf waar alles van Olares op staat loopt vol; kijk wat er groeit en ruim op vóór ' + C.vrijStopPct + ' % vrij'],
+    ['van', 'schijfdruk.js (wv5243, release ' + SHA + ')'],
+    ['gemeten', v.vrij_gb + ' GB vrij van ' + v.totaal_gb + ' GB = ' + v.pct + ' %' + (v.gb_per_dag === null ? '; tempo nog niet te bepalen' : '; tempo ' + v.gb_per_dag + ' GB per dag over ' + v.over_dagen + ' dagen') +
+      (v.dagen_tot_stop === null ? '' : ', in dit tempo over ' + v.dagen_tot_stop + ' dagen bij de grens')],
+    ['gevolg als er niets gebeurt', 'onder ' + C.vrijStopPct + ' % vrij gooit Kubernetes ongebruikte images weg en zet daarna apps stil (kubelet nodefs.available<5%)'],
+    ['voorstel', 'verloop in ' + VRIJ_BESTAND + '; groeiers in de pod: laatste dataronde (/opt/data/.datamanager/ronde-*/inventaris.json); werkwijze in 00_Systeem/Schijf van Olares.md § Vrije ruimte. David krijgt pas bericht onder ' + C.vrijDavidPct + ' %']];
+  return '\n## [direct] ' + amsterdam().slice(0, 16) + ' — Schijf van Olares loopt vol: ' + v.vrij_gb + ' GB vrij (' + v.pct + ' %) #schijf-vol\n' +
+    velden.map((x) => '- ' + x[0] + ': ' + String(x[1]).replace(/[\r\n]+/g, ' ').slice(0, 1500)).join('\n') + '\n';
+}
+function vrijBerichtTekst(v) {
+  return 'De schijf van Olares is bijna vol: nog ' + Math.round(v.vrij_gb) + ' GB vrij (' + Math.round(v.pct) + ' %).' +
+    (v.dagen_tot_stop === null ? '' : ' In dit tempo zet Olares over ongeveer ' + v.dagen_tot_stop + ' dagen apps stil, ook deze.') +
+    (v.dagen_tot_stop === null ? ' Onder de ' + C.vrijStopPct + ' % zet Olares apps stil, ook deze.' : '') +
+    ' Antwoord hier "ruim de schijf op", dan leg ik je voor wat weg kan.';
+}
+async function vrijTik() {
+  if (vrijBezig || fsOpen > MAXOPEN) return;
+  vrijBezig = true;
+  try {
+    if (vrijDagen === null) {
+      const t = await lees(VRIJ_BESTAND), st = await lees(VRIJ_STAAT);
+      vrijDagen = [];
+      for (const l of String(t || '').split('\n')) { try { const o = JSON.parse(l); if (/^\d{4}-\d{2}-\d{2}$/.test(o.dag) && Number.isFinite(o.vrij_gb)) vrijDagen.push(o); } catch (e) {} }
+      try { const o = JSON.parse(st); vrijStaat = { box: Number.isFinite(o.box) ? o.box : null, david: Number.isFinite(o.david) ? o.david : null }; } catch (e) {}
+    }
+    const m = await vrijMeet();
+    if (!m) { vrijFout = 'vrije ruimte niet te meten'; return; }
+    vrijFout = null;
+    const dag = process.env.SCHIJFDRUK_VRIJ_DAG || amsterdam().slice(0, 10);
+    const v = Object.assign({ dag: dag }, m);
+    Object.assign(v, vrijTempo(v));
+    vrijNu = Object.assign({ gemeten_iso: new Date().toISOString() }, v);
+    if (!vrijDagen.length || vrijDagen[vrijDagen.length - 1].dag !== dag) {
+      const lijst = vrijDagen.concat([Object.assign({ dag: dag }, m)]).slice(-C.vrijBewaarDagen);
+      if (await schrijfAtomair(VRIJ_BESTAND, lijst.map((r) => JSON.stringify(r)).join('\n') + '\n')) vrijDagen = lijst;
+    }
+    const voor = JSON.stringify(vrijStaat);
+    if (vrijStaat.box !== null && m.pct >= C.vrijBoxPct + 2) vrijStaat.box = null;
+    if (vrijStaat.david !== null && m.pct >= C.vrijDavidPct + 2) vrijStaat.david = null;
+    if (m.pct < C.vrijBoxPct && (vrijStaat.box === null || m.pct <= vrijStaat.box - 3) && await boxRijVeilig(vrijRij(v), 'vrij-' + dag + '-' + Math.floor(m.pct))) vrijStaat.box = m.pct;
+    if (m.pct < C.vrijDavidPct && (vrijStaat.david === null || m.pct <= vrijStaat.david - 2) && !stilleUren() && await stuurBericht(vrijBerichtTekst(v), 'schijf-vol-' + dag)) vrijStaat.david = m.pct;
+    if (JSON.stringify(vrijStaat) !== voor) await schrijfAtomair(VRIJ_STAAT, JSON.stringify(vrijStaat) + '\n');
+  } catch (e) { vrijFout = String(e && e.message || e).slice(0, 80); } finally { vrijBezig = false; }
+}
+
 // ── de lus ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function tik() {
   if (sampleBezig) return;   // de vorige meting is nog niet terug (elke lezing heeft een eigen time-out)
@@ -682,4 +766,6 @@ process.on('unhandledRejection', function () {});
   setInterval(function () { nvTik(); }, C.nvTik);
   await tik();
   setInterval(function () { tik(); }, C.tik);
+  await vrijTik();
+  setInterval(function () { vrijTik(); }, C.vrijTik);
 })();
