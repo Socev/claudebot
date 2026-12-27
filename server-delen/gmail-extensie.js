@@ -264,6 +264,7 @@ const gmailExt = (function () {
         voorstel: mailVoorwerk && mailVoorwerk.voorstel || null,
         rij: function (pv, draad, nr) { return gmailOpdracht.voorstelRij(pv, draad, nr); },
         beeld: function (nr) { return gmailTeken ? gmailTeken.beeld(nr) : null; },
+        voorbeeld: function (pv, mail, naam, sha) { return gmailTeken && gmailTeken.voorbeeld ? gmailTeken.voorbeeld(pv, mail, naam, sha) : null; },
         post: gmailPost,
         fout: logError
       } });

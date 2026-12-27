@@ -214,6 +214,18 @@ test('tekent in de kolom van David, met plaats en datum, en verandert verder nie
   // en nog eens tekenen kan niet: er staat al een handtekening
   assert.strictEqual((await T.zoek(r.bytes)).ok, false);
 });
+test('wv5184: de bladzijde vooraf, met de kaders precies waar er daarna iets op komt; alleen van hetzelfde stuk', { skip: !heeft }, async function (t) {
+  const h = await png(); if (!h) return t.skip('geen Pillow');
+  const b = await stuk(BLOK), z = await T.zoek(b, true), r = await T.teken(b, { handtekening: h, plaats: 'Leusden', datum: '22-12-2026' }), k = T.kaders(z);
+  assert.strictEqual(z.beeld.subarray(1, 4).toString(), 'PNG'); assert.deepStrictEqual(k.map(function (x) { return x.wat; }), ['handtekening', 'plaats', 'datum']);
+  const v = r.vak, q = { x: k[0].x * 595, y: k[0].y * 842, b: k[0].b * 595, h: k[0].h * 842 }; assert.ok(v.x >= q.x - 1 && v.y >= q.y - 1 && v.x + v.b <= q.x + q.b + 1 && v.y + v.h <= q.y + q.h + 1, 'de handtekening valt in het kader');
+  const dir = tmp(); let keer = 0; const m = T.maak({ dir, handtekening: 'x', haal: async function (pv, mail, naam) { keer++; return naam ? b : { bijlagen: [{ naam: 'o.pdf' }] }; } });
+  const p = await m.plek('prive', 'aa', 'o.pdf'); assert.ok(p.ok); keer = 0;
+  const w = await m.voorbeeld('prive', 'aa', 'o.pdf', p.sha); assert.strictEqual(keer, 0, 'lag al klaar'); assert.deepStrictEqual([w.pagina, w.paginas, w.kaders.length], [1, 1, 3]);
+  assert.strictEqual(await m.voorbeeld('prive', 'aa', 'o.pdf', 'a'.repeat(64)), null, 'een ander stuk dan waar het voorstel op steunt'); assert.strictEqual(await m.voorbeeld('prive', 'aa', 'o.pdf', '../x'), null);
+  fs.rmSync(path.join(dir, 'kijk-' + p.sha), { recursive: true }); assert.ok((await m.voorbeeld('prive', 'aa', 'o.pdf', p.sha)).png.length > 1000, 'alsnog gemaakt');
+  fs.utimesSync(path.join(dir, 'kijk-' + p.sha), 1, 1); assert.strictEqual(m.opruim(), 1);
+});
 test('tekent niet bij twijfel: andere partij, al getekend, tabel, twee plekken, lopende tekst, gedraaid, scan, geen pdf', { skip: !heeft }, async function () {
   const reden = async function (b, o) { const z = await T.zoek(await stuk(b, o)); return z.ok ? 'OK' : z.reden; };
   assert.strictEqual(await reden(BLOK), 'OK');

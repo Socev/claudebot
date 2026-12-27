@@ -227,12 +227,23 @@ async function bekijk(f, map) {
   const l = plekken(pags, function (p, v) { return leegIn(ras[p], v, DPI); }, function (p, v) { return vreemdeInkt(ras[p], pags[p].w, v, DPI); });
   if (!l.length) return nee('geen plek');
   if (l.length > 1) return nee('meer plekken');
-  return { ok: true, plek: l[0], paginas: n };
+  return { ok: true, plek: l[0], paginas: n, maat: maat[l[0].pagina] };
 }
-// Alleen kijken of er één zekere plek is (bij het maken van het voorstel)
-async function zoek(bytes) {
+// Alleen kijken of er één zekere plek is (bij het maken van het voorstel). wv5184: met beeld ook de bladzijde zelf en waar er iets op komt (kaders), zodat David de plek ziet vóór hij tekent.
+async function zoek(bytes, beeld) {
   if (!Buffer.isBuffer(bytes) || bytes.length > MAX_BYTES || bytes.subarray(0, 1024).indexOf('%PDF-') < 0) return nee('geen pdf');
-  return inMap(bytes, bekijk);
+  return inMap(bytes, async function (f, map) {
+    const k = await bekijk(f, map);
+    if (!k.ok || !beeld) return k;
+    const n = String(k.plek.pagina + 1), pr = await kind('pdftoppm', ['-q', '-png', '-r', String(BEELD_DPI), '-f', n, '-l', n, '-singlefile', f, path.join(map, 'kijk')], { ms: 60000 });
+    if (pr.code === 0) k.beeld = fs.readFileSync(path.join(map, 'kijk.png'));
+    return k;
+  });
+}
+// Waar komt er iets op de bladzijde, als deel van de breedte en hoogte: het tekenvak (het ruimste, de handtekening past erin) en de lege velden voor plaats en datum
+function kaders(k) {
+  const m = k.maat, d = function (x, y, b, h, wat) { return { wat, x: x / m[0], y: y / m[1], b: b / m[0], h: h / m[1] }; }, v = k.plek.vak;
+  return [d(v.x, v.y, v.b, v.h, 'handtekening')].concat(k.plek.velden.filter(function (x) { return x.max >= { beide: 74, datum: 40, plaats: 32 }[x.soort]; }).map(function (x) { return d(x.x - 2, x.y - 11, Math.min(x.max, x.soort === 'beide' ? 120 : 64) + 4, 15, x.soort === 'beide' ? 'plaats en datum' : x.soort); }));
 }
 /*
  * Tekenen. o = { handtekening: png-bytes met doorzichtige achtergrond, plaats, datum ('22-12-2026') } → { ok, bytes, beeld (png), pagina (1..), hoe, gezet: [...] } of { ok: false, reden }
@@ -304,12 +315,34 @@ function maak(o) {
   }
   const REDEN = { versleuteld: 'het bestand is versleuteld', 'digitaal ondertekend': 'er staat al een digitale handtekening in; nog iets toevoegen maakt die ongeldig', 'geen plek': 'ik zie geen plek waarvan zeker is dat jij daar tekent', 'meer plekken': 'er zijn meer plekken waar jij zou kunnen tekenen',
     'geen tekst': 'het is een scan zonder leesbare tekst', formulier: 'het is een invulformulier dat ik niet veilig kan bewerken', 'te lang': 'het stuk is te lang', gedraaid: 'de bladzijde is gedraaid', verschoven: 'de bladzijde heeft afwijkende maten', 'geen pdf': 'het is geen pdf' };
-  // Alleen kijken, bij het maken van het voorstel. → { ok, sha } of { ok: false, reden }
+  // Alleen kijken, bij het maken van het voorstel. → { ok, sha } of { ok: false, reden }. De bladzijde met de plek wordt meteen bewaard (map kijk-<sha>), dan staat hij er als David het vakje opent.
   async function plek(postvak, mail, naam) {
     const h = await haal(postvak, mail, naam);
     if (h.fout) return { ok: false, reden: h.fout };
-    const z = await zoek(h.bytes);
-    return z.ok ? { ok: true, sha: sha(h.bytes) } : { ok: false, reden: z.reden };
+    const z = await zoek(h.bytes, true), s = sha(h.bytes);
+    if (!z.ok) return { ok: false, reden: z.reden };
+    try { bewaarKijk(s, z); } catch (e) { if (o.fout) o.fout('pdf-teken', e); }   // zonder beeld kan hij nog steeds tekenen
+    return { ok: true, sha: s };
+  }
+  const kijkMap = function (s) { return path.join(o.dir, 'kijk-' + s); };
+  function bewaarKijk(s, z) {
+    if (!z.beeld) return null;
+    const map = kijkMap(s), j = { pagina: z.plek.pagina + 1, paginas: z.paginas, kaders: kaders(z) };
+    fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 }); fs.mkdirSync(map, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(map, 'beeld.png'), z.beeld, { mode: 0o600 }); fs.writeFileSync(path.join(map, 'plek.json'), JSON.stringify(j), { mode: 0o600 });   // plek.json als laatste: staat die er, dan is het beeld heel
+    return Object.assign({ png: z.beeld }, j);
+  }
+  /*
+   * wv5184: de bladzijde vóór het tekenen. sha = het stuk waarop het voorstel steunt; tekenen() weigert elk ander stuk, dus wat hij ziet is wat er getekend wordt. Alleen kijken.
+   * → { png, pagina, paginas, kaders } of null
+   */
+  const kijkLoopt = new Map();
+  async function voorbeeld(postvak, mail, naam, s) {
+    if (!/^[0-9a-f]{64}$/.test(String(s || ''))) return null;
+    try { const j = JSON.parse(fs.readFileSync(path.join(kijkMap(s), 'plek.json'), 'utf8')); return Object.assign({ png: fs.readFileSync(path.join(kijkMap(s), 'beeld.png')) }, j); } catch (e) { if (e.code !== 'ENOENT' && o.fout) o.fout('pdf-teken', e); }
+    if (kijkLoopt.has(s)) return kijkLoopt.get(s);
+    const p = (async function () { const h = await haal(postvak, mail, naam); if (h.fout || sha(h.bytes) !== s) return null; const z = await zoek(h.bytes, true); return z.ok ? bewaarKijk(s, z) : null; })().finally(function () { kijkLoopt.delete(s); });
+    kijkLoopt.set(s, p); return p;
   }
   // Op Davids druk. x = { rij, postvak, mail, naam, sha, aanvulling } → { ok, stuk: { pad, naam, pagina, gezet, sha, sha_b64, bytes } } of { ok: false, reden }
   async function tekenen(x) {
@@ -330,9 +363,9 @@ function maak(o) {
   // Kopieën op de pod ouder dan 14 dagen weg (de getekende versie staat in Gmail en in de Bronnen)
   function opruim() {
     let n = 0;
-    try { for (const m of fs.readdirSync(o.dir)) { const p = path.join(o.dir, m); if (/^\d+$/.test(m) && nu() - fs.statSync(p).mtimeMs > BEWAAR_MS) { fs.rmSync(p, { recursive: true, force: true }); n++; } } } catch (e) { if (e.code !== 'ENOENT' && o.fout) o.fout('pdf-teken', e); }
+    try { for (const m of fs.readdirSync(o.dir)) { const p = path.join(o.dir, m); if (/^(?:\d+|kijk-[0-9a-f]{64})$/.test(m) && nu() - fs.statSync(p).mtimeMs > BEWAAR_MS) { fs.rmSync(p, { recursive: true, force: true }); n++; } } } catch (e) { if (e.code !== 'ENOENT' && o.fout) o.fout('pdf-teken', e); }
     return n;
   }
-  return { plek, tekenen, beeld, opruim };
+  return { plek, voorbeeld, tekenen, beeld, opruim };
 }
-module.exports = { maak, zoek, teken, handtekeningVan, woordenVan, plekken, plaatsUit, naamGetekend, MAX_BYTES };
+module.exports = { maak, zoek, kaders, teken, handtekeningVan, woordenVan, plekken, plaatsUit, naamGetekend, MAX_BYTES };

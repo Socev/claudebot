@@ -424,7 +424,7 @@ function maak(o) {
     const ab = abo(draad, pv, ber, st); let cw = null;
     if (io.conceptWeg) try { const s = io.conceptWeg.stand(pv, draad); cw = s && s.kan && (c || (bh && bh.stand === 'concept')) && !(io.lijst && io.lijst.conceptNog && io.lijst.conceptNog(pv, draad, s.gemaakt) === false) ? Object.assign({ kan: s.kan }, s.onzeker ? { onzeker: s.onzeker } : {}) : s && s.her ? { her: s.her, op: s.weg } : null; } catch (e) { fout('concept-weg', e); }
     return { ok: true, bekend: true, postvak: pv, volg_ms: st.some(function (y) { return y.soort === 'vraag' && y.fase && y.fase !== 'verder'; }) ? VOLG_MS : st.some(function (y) { return y.fase === 'verder'; }) ? VERDER_MS : null, knoppen: POSTVAK_KNOPPEN[pv], draad, opzeggen: ab === true ? { zin: 'Uitzoeken hoe ik dit opzeg', vraag: ABO_VRAAG } : null, socev: socevRegel(l), concept: c, concept_weg: cw, opdrachten: st, voorstel: v.bezig ? { bezig: true } : v.voorstellen[0] || null, voorstellen: v.voorstellen, tip: v.tip, antwoord: v.antwoord, boekhouder: bh && !bh.leest ? bh : null, post: ps,
-      naar: n, deed: deedTel(pv, draad), betaald: f && f.betaald || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig) || ab === null || !!(bh && bh.leest), exact: x };
+      naar: n, deed: deedTel(pv, draad), betaald: f && f.betaald || null, herinnering: f && f.herinnering || null, geen_document: !!(f && f.geen_document), feiten_bezig: !!(f && f.bezig) || ab === null || !!(bh && bh.leest), exact: x };
   }
   /*
    * wv4963/wv5078: de voorstellen bij deze mail → { voorstellen: [hooguit 2], tip: { knop, zin, waarom } | null, bezig }. Niet bij een factuur in Doktersmaten (daar blijft de afwerking voorop),
@@ -463,7 +463,12 @@ function maak(o) {
       return kaal;
     } catch (e) { fout('gmail-ext', e); return kaal; }
   }
-  function beeld(d, draad, id, pv) {   // de getekende bladzijde, alleen van een rij uit dit gesprek
+  async function beeld(d, draad, id, pv) {   // de getekende bladzijde, alleen van een rij uit dit gesprek; met voorstel (wv5184) de bladzijde vóór het tekenen, met de plek van de handtekening
+    if (d.voorstel) {
+      const v = io.voorstel && io.voorstel.vind(pv, draad, String(d.voorstel), ID_RE.test(String(d.bericht || '')) ? String(d.bericht) : null);
+      let k = null; if (v && v.soort === 'teken' && v.bijlage_sha && io.voorbeeld) try { k = await io.voorbeeld(pv, v.bijlage_mail, v.bijlage, v.bijlage_sha); } catch (e) { fout('pdf-teken', e); }
+      return k ? { status: 200, j: { ok: true, voorstel: v.id, pagina: k.pagina, paginas: k.paginas, kaders: k.kaders, png: k.png.toString('base64') }, apparaat: id, reden: 'gmail-ext voorbeeld' } : weiger(404, 'de bladzijde is nu niet te tonen', 'gmail-ext voorbeeld weg');
+    }
     const r = io.rij ? io.rij(pv, draad, d.nr) : null, b = r && r.stuk ? io.beeld(r.nr) : null;
     if (!b) return weiger(404, 'het beeld is er niet (meer)', 'gmail-ext beeld weg');
     return { status: 200, j: { ok: true, nr: r.nr, naam: r.stuk.naam, pagina: r.stuk.pagina, png: b.toString('base64') }, apparaat: id, reden: 'gmail-ext beeld' };

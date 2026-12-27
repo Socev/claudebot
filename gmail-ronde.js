@@ -33,6 +33,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const kern = require('./facturen-kern.js');
+const HER = fs.existsSync(path.join(__dirname, 'gmail-herinnering.js')) ? require('./gmail-herinnering.js') : null;
 
 const POSTVAK = 'gmail:groenhouten', ACCOUNT = 'doktersmaten', REGISTER_RIJ = 'doktersmaten-ronde';
 const DOEL = { inkoop: '61j3j624@inkoop.exactonline.nl', verkoop: '61j3j624@verkoop.exactonline.nl' };
@@ -273,6 +274,7 @@ function maak(o) {
     if (!dk.includes('stukken')) d.exec('ALTER TABLE door ADD COLUMN stukken TEXT');
     if (!dk.includes('gelezen_tijd')) d.exec('ALTER TABLE door ADD COLUMN gelezen_tijd TEXT');
     if (!dk.includes('lees_pogingen')) d.exec('ALTER TABLE door ADD COLUMN lees_pogingen INTEGER NOT NULL DEFAULT 0');
+    if (!d.prepare('PRAGMA table_info(mailfeit)').all().some(function (k) { return k.name === 'herinnering'; })) d.exec('ALTER TABLE mailfeit ADD COLUMN herinnering TEXT');   // wv5184: JSON { nummers } bij een betalingsherinnering, '' = geen, NULL = van vóór deze versie (wordt opnieuw gelezen)
     db = d;
     return db;
   }
@@ -867,7 +869,7 @@ function maak(o) {
   let feitBezig = 0;
   const feitLoopt = new Set();
   function feiten(postvak, draad, stil) {   // stil = voor de lijst: geen extra mail lezen, alleen wat er al is
-    const uit = { betaald: null, geen_document: false, bezig: false, basis: null };
+    const uit = { betaald: null, geen_document: false, bezig: false, basis: null, herinnering: null };
     const mm = postvak === ACCOUNT ? POSTVAK : 'gmail:david';
     let log = [];
     try { log = (io.draadLog(mm, draad) || []).filter(function (b) { return !b.concept; }); } catch (e) { fout('gmail-ronde', e); return uit; }
@@ -875,7 +877,9 @@ function maak(o) {
     if (!laatste) return uit;
     const d = open(), nummers = new Set(), bedragen = new Set(), namen = new Set();
     const mf = d.prepare('SELECT * FROM mailfeit WHERE postvak = ? AND gmail_id = ?').get(postvak, laatste.gmail_id);
-    if (mf) {
+    let her = null;
+    if (mf && (stil || !HER || mf.herinnering != null)) {
+      if (HER && mf.herinnering && !stil) her = JSON.parse(mf.herinnering);
       uit.geen_document = !!mf.geen_document;
       for (const x of lijst(mf.bedragen)) bedragen.add(x);
       for (const x of lijst(mf.namen)) namen.add(x);
@@ -918,17 +922,35 @@ function maak(o) {
           const b = betaaldUit({ nummers: Array.from(nummers), bedragen: Array.from(bedragen), namen: Array.from(namen), los: Array.from(los), tijd: eerst.ontvangen }, tx);
           if (b) uit.betaald = { tekst: 'Betaald op ' + dagKort(b.datum + 'T12:00:00Z') + ': ' + euro(b.centen) + (b.aan ? ', aan ' + b.aan : ''), datum: b.datum, bedrag: euro(b.centen) };
         }
+        if (her) uit.herinnering = herStand(f, postvak, laatste, her, basis === laatste ? stukVan(laatste.gmail_id) : [], basis === laatste ? Array.from(bedragen) : [], basis === laatste ? Array.from(nummers) : [], namen);
       }
     } catch (e) { fout('gmail-ronde', e); }
     return uit;
+  }
+  // wv5184: een leverancier herinnert; is die factuur betaald (gmail-herinnering.js)? Ook van vóór deze mail, maar dan alleen op factuurnummer. → { stand, tekst } | null
+  function herStand(f, postvak, mail, her, stukken, bedragen, nummers0, namen0) {
+    const nr = new Map(), zet = function (n, t) { if (n && !nr.has(n)) nr.set(n, { n, t: String(t).slice(0, 30) }); }, bed = new Set(bedragen.concat(her.bedragen || [])), namen = new Set([...namen0, ...(her.woorden || []), ...woorden(mail.naam)]);
+    for (const n of nummerInOnderwerp(mail.onderwerp)) zet(n, n);
+    for (const x of her.nummers || []) zet(x.n, x.t);
+    for (const n of nummers0) if (!nr.size) zet(n, n);
+    for (const x of stukken) { zet(x.nummer && bewijsNummer(x.nummer), x.nummer); if (Number.isSafeInteger(x.incl) && x.incl > 0) bed.add(x.incl); }
+    if (!isEigen(mail.afzender)) for (const w of woorden(domein(mail.afzender).split('.').slice(-2, -1).join(' '))) namen.add(w);
+    const dag = function (ms) { return new Date(ms).toISOString().slice(0, 10); }, t0 = Date.parse(mail.ontvangen);
+    const tx = f.prepare('SELECT boekdatum, bedrag_centen, tegenpartij_naam, tegenpartij_iban, omschrijving, kenmerk FROM bank_transactie WHERE verwijderd_op IS NULL AND boekdatum >= ?').all(dag(t0 - 400 * DAG));
+    const fs_ = f.prepare("SELECT nummer, incl, leverancier_naam, betaalspoor, betaald_gezien_op, ingevoerd_op FROM factuur WHERE nummer IS NOT NULL AND status NOT IN ('geen_factuur','dubbel')").all();
+    const b = f.prepare("SELECT min(laatste_invoer_op) op FROM rekening WHERE controle = 1 AND bank_formaat = 'bankluis'").get();
+    const u = HER.zoek({ nummers: Array.from(nr.values()), bedragen: Array.from(bed), namen: Array.from(namen), tijd: mail.ontvangen }, tx, fs_, woorden);
+    return u ? { stand: u.stand, tekst: HER.zin(u, { dagKort, euro, bank: b && b.op || null, prive: postvak !== ACCOUNT }) } : null;
   }
   async function leesFeit(postvak, b) {
     const m = await io.mail(b.gmail_id, postvak === ACCOUNT ? ACCOUNT : null);
     if (!m || typeof m !== 'object' || m.fout || String(m.id || '') !== b.gmail_id) throw new Error('mail niet te lezen');
     const t = String(m.tekst || '');
     const geen = !b.bijlagen.length && verwijstNaarBijlage(b.onderwerp, t);
-    open().prepare('INSERT OR REPLACE INTO mailfeit (postvak, gmail_id, geen_document, bedragen, namen, tijd) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(postvak, b.gmail_id, geen ? 1 : 0, JSON.stringify(bedragenInTekst(eigenDeel(t))), JSON.stringify(woorden(kaalOnderwerp(b.onderwerp) + ' ' + eigenDeel(t)).slice(0, 60)), iso());
+    // Een herinnering wordt vaak doorgestuurd: dan staan nummer, bedrag en naam onder de kop van de doorsturing. Daarom de hele tekst, met de nummers uit het eigen deel voorop.
+    let her = ''; if (HER && HER.isHerinnering(b.onderwerp, t)) { const n = HER.nummersIn(eigenDeel(t), bewijsNummer); her = JSON.stringify({ nummers: n.length ? n : HER.nummersIn(t, bewijsNummer), bedragen: bedragenInTekst(t), woorden: woorden(t).slice(0, 200) }); }
+    open().prepare('INSERT OR REPLACE INTO mailfeit (postvak, gmail_id, herinnering, geen_document, bedragen, namen, tijd) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(postvak, b.gmail_id, her, geen ? 1 : 0, JSON.stringify(bedragenInTekst(eigenDeel(t))), JSON.stringify(woorden(kaalOnderwerp(b.onderwerp) + ' ' + eigenDeel(t)).slice(0, 60)), iso());
   }
 
   // ── tik: overnemen, een paar stukken lezen, wat klaarstaat versturen (alleen als het aan staat) ──

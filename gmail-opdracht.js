@@ -630,7 +630,7 @@ function maak(o) {
       voorstel = JSON.stringify(Object.assign({}, x.voorstel, { tekenen: tekenen }));
       vraag = String(x.vraag == null ? '' : x.vraag).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, ' ').trim() || null;
       if (vraag && vraag.length > VRAAG_MAX) return { status: 400, j: { ok: false, fout: 'de aanvulling is te lang (hooguit ' + VRAAG_MAX + ' tekens)' } };
-      if (tekenen && vraag && OVER_TEKENEN_RE.test(vraag) && x.zeker !== true) return { status: 409, j: { ok: false, tekenvraag: true, fout: 'Je aanvulling gaat over tekenen. Moet jouw handtekening eronder, druk dan nog eens op Doe dit; zo niet, haal eerst het vinkje weg.' } };
+      if (tekenen && vraag && OVER_TEKENEN_RE.test(vraag) && x.zeker !== true) return { status: 409, j: { ok: false, tekenvraag: true, fout: 'Je aanvulling gaat over tekenen. Moet jouw handtekening eronder, druk dan nog eens op de knop; zo niet, sluit dit en gebruik Zoek en maak concept.' } };
       sleutel = require('crypto').createHash('sha256').update(postvak + '\n' + draad + '\n' + x.voorstel.id + '\n' + (tekenen ? 'teken\n' : '') + (vraag || '')).digest('hex').slice(0, 16);
     }
     if (soort === 'vraag') {
