@@ -53,7 +53,7 @@ function appGeefDoorBeurt(a, rij, datum, positie, gd) {
       .then(function (gelogd) { return wacht + (gelogd ? '' : APP_CHATLOG_NIET); });
   };
   const chatId = APP_KANALEN[kanaal];
-  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
+  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && !j.eigen_rij && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
   const st = appStartBeurt(a, kanaal, kop + '\n' + ctx, { soort: 'knop', bijStart: bijStart, tekst: '↪ Geef door aan ' + gd.aan + ' (' + APP_GD_VIA[gd.via] + '): ' + regel });
   if (!st.job_id) return { fout: st.fout === 'noodstop' ? 'Socev staat stil (noodstop)' : 'Socev kon de beurt niet starten' };
   return { job_id: st.job_id, in_rij: inRij };

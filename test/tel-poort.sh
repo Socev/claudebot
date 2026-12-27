@@ -2155,14 +2155,13 @@ srv.listen(0, '127.0.0.1', async () => {
       await tik(); await maakKlaar(v.j.id, 'Niets.'); H.telStaat.rij.length = 0;
       fs.unlinkSync(SNELUIT);
       await uit9(); await wacht(400);   // de lus meldt zich: openers inspreken
-      toets('9 openers liggen klaar op schijf, 0600', fs.readdirSync(path.join(W, 'stem')).filter((f) => /\.wav$/.test(f)).length >= 10 && (fs.statSync(path.join(W, 'stem')).mode & 0o777) === 0o700);
       // a. het gewone verloop
       st.zin = 'Ik pak je agenda van morgen erbij.'; st.stroom = [];
       v = await praat('Wat staat er morgen in mijn agenda?'); r9 = await uit9(); const a = r9.j;
-      toets('9a tussenzin meteen: eigen item, twee delen, geen microfoon open, geen knopvraag', a.id && a.id !== v.j.id && a.soort === 'antwoord' && a.delen === 2 && a.wedervraag === 'nee' && a.knopvraag === 'nee' && a.bezig === 'ja' && /\.$/.test(a.tekst), a);
+      toets('9a tussenzin meteen: eigen item, één deel, geen microfoon open, geen knopvraag', a.id && a.id !== v.j.id && a.soort === 'antwoord' && a.delen === 1 && a.wedervraag === 'nee' && a.knopvraag === 'nee' && a.bezig === 'ja' && a.tekst === '…', a);
       toets('9a uitgeschreven door de snelle uitschrijver, met een heel aantal ms', st.hulp.length === 1 && Number.isInteger(st.hulp[0].ms) && /^Socev/.test(st.hulp[0].namen) && v.j.verstaan === st.sttTekst, st.hulp[0] && st.hulp[0].ms);
       let d1 = await deel9(a.id, 1), d2 = await deel9(a.id, 2);
-      toets('9a deel 1 en 2 zijn geluid', d1.status === 200 && d2.status === 200 && d1.b.length > 9000 && d2.b.length > 9000 && st.stroom.some((x) => x.t === st.zin && x.licht), [d1.b.length, d2.b.length]);
+      toets('9a een zacht geluidje, niets ingesproken', d1.status === 200 && d1.b.length === 44 + 9600 && st.stroom.length === 0, [d1.b.length, st.stroom.length]);
       { const z9 = { id: 'e'.repeat(16), apparaat: it(a.id).apparaat, soort: 'antwoord', spreek: 'Een ander antwoord.', t_klaar: Date.now(), tot: Date.now() + 60000 }; H.telStaat.rij.push(z9);
         toets('9a zolang hij speelt niets anders', H.__haal('telVolgende')('91'.repeat(8)) === null && it(a.id).lease_tot > Date.now()); H.telStaat.rij.splice(H.telStaat.rij.indexOf(z9), 1); }
       await gesp(a.id); r9 = await uit9(); toets('9a daarna wachten, de tussenzin komt niet terug', !r9.j.id && r9.j.bezig === 'ja', r9.j);
@@ -2176,8 +2175,8 @@ srv.listen(0, '127.0.0.1', async () => {
       v = await praat('Hoe laat is het overleg?'); await tik(); await maakKlaar(v.j.id, 'Om negen uur.'); r9 = await uit9();
       toets('9b antwoord eerst klaar: de tussenzin vervalt', r9.j.id === v.j.id, r9.j); await gesp(v.j.id); r9 = await uit9(); toets('9b en komt daarna niet alsnog', !r9.j.id, r9.j);
       // c. het antwoord komt terwijl hij de opener hoort: de rest is stilte, dan meteen het antwoord
-      v = await praat('Wie werkt er maandag?'); const c = (await uit9()).j; await deel9(c.id, 1); await maakKlaar(v.j.id, 'Anna werkt maandag.');
-      d2 = await deel9(c.id, 2); toets('9c rest van de tussenzin is een tel stilte, geen fout', d2.status === 200 && d2.b.length === STIL, d2.b.length);
+      v = await praat('Wie werkt er maandag?'); const c = (await uit9()).j; await maakKlaar(v.j.id, 'Anna werkt maandag.');
+      d2 = await deel9(c.id, 1); toets('9c rest van de tussenzin is een tel stilte, geen fout', d2.status === 200 && d2.b.length === STIL, d2.b.length);
       await gesp(c.id); r9 = await uit9(); toets('9c dan het antwoord', r9.j.id === v.j.id, r9.j); await gesp(v.j.id);
       // d. een nieuwe vraag: de tussenzin van de vorige komt niet meer (wv5206)
       const v1 = await praat('Eerste vraag over de agenda?'), v2 = await praat('Tweede vraag over de agenda?'); r9 = await uit9(); const dT = it(r9.j.id);
@@ -2187,12 +2186,9 @@ srv.listen(0, '127.0.0.1', async () => {
       // e. Onderweg zet hem in zijn eigen wachtrij (dagbericht op pauze) en vraagt weer: het antwoord wacht er niet op; later aantikken = stilte
       v = await praat('Wat kost dat?'); const e = (await uit9()).j; await uit9(); await maakKlaar(v.j.id, 'Tien euro.'); r9 = await uit9();
       toets('9e niet afgespeeld: het antwoord gaat meteen', it(e.id).tussen && r9.j.id === v.j.id, r9.j); d1 = await deel9(e.id, 1); toets('9e later aantikken: stilte, nooit een 404', d1.status === 200 && d1.b.length === STIL, d1.status); await gesp(v.j.id);
-      // f. een zin met een belofte haalt het niet
-      st.zin = 'Ik zet het meteen in je agenda.'; v = await praat('Zet woensdag het overleg erin.'); const f = (await uit9()).j; await deel9(f.id, 1); d2 = await deel9(f.id, 2);
-      toets('9f belofte: alleen de opener', d2.status === 200 && d2.b.length === STIL && /^(Oké|Helder|Begrepen|Ja, is goed)/.test(f.tekst), f.tekst); await gesp(f.id); await maakKlaar(v.j.id, 'Er staat een voorstel klaar.'); await uit9(); await gesp(v.j.id);
       // g. duurt het lang: één keer waar hij is
       st.zin = 'Ik zoek in je mail.'; v = await praat('Wat schreef Anna?'); const g = (await uit9()).j; await gesp(g.id); jobs[v.j.id].progress = { stappenStaat: { stappen: [{ tekst: 'zoekt in je mail' }], laatst: { soort: 'tool', t: Date.now() } } };
-      await wacht(900); r9 = await uit9(); toets('9g na 20 s één zin over hoever hij is', it(r9.j.id) && it(r9.j.id).tussen === 'lang' && /^Ik zoek nog even in je mail\.$/.test(r9.j.tekst) && r9.j.delen === 1, r9.j);
+      await wacht(900); r9 = await uit9(); toets('9g na 20 s één zin over hoever hij is', it(r9.j.id) && it(r9.j.id).tussen === 'lang' && /^Ik zoek nu in je mail\.$/.test(r9.j.tekst) && r9.j.delen === 1, r9.j);
       d1 = await deel9(r9.j.id, 1); toets('9g met geluid', d1.b.length > 9000, d1.b.length); await gesp(r9.j.id); await wacht(900); r9 = await uit9(); toets('9g en daarna niet nog eens', !r9.j.id, r9.j);
       // h. de eerste zin alvast inspreken terwijl hij nog schrijft
       st.stroom = []; jobs[v.j.id].progress.deel = 'Anna schreef dat het overleg doorgaat. Ze vraagt'; await wacht(400); const al = st.stroom.filter((x) => /^Anna schreef/.test(x.t)).length;
@@ -2223,11 +2219,14 @@ srv.listen(0, '127.0.0.1', async () => {
         const jb = H.telStaat.rij.find((x) => x.soort === 'bezig'); await maakKlaar(jb.id, 'Prima plan.'); r9 = await uit9(); toets('9m en het antwoord komt gewoon', r9.j.tekst === 'Prima plan.' && !H.telStaat.rij.some((x) => x.tussen && !x.opzij && !x.gespeeld), r9.j); await gesp(r9.j.id); }
       // k. geruis en een nagepraat namenlijstje
       v = await praat('Ondertiteling door de Amara.org gemeenschap'); toets('9k spookzin: niet verstaan', v.status === 422, v.j);
+      // n. wv5246 (David 27-12: drie vragen uit de auto wachtten vier minuten achter een beurt over iets anders): de auto heeft een eigen rij en sessie
+      { let los; enqueue('40687', () => new Promise((r) => { los = r; })); const G1 = gestart.length; v = await praat('Hoe laat is het feest?'); await wacht(200); toets('9n hoofdgesprek bezet: de autovraag start meteen', gestart.length === G1 + 1 && gestart[G1].jobId === v.j.id && jobs[v.j.id].sessie_eigen === 'auto' && jobs[v.j.id].eigen_rij === true, gestart.length - G1);
+        los(); r9 = await uit9(); await gesp(r9.j.id); await maakKlaar(v.j.id, 'Om acht uur.'); r9 = await uit9(); toets('9n en het antwoord komt', r9.j.id === v.j.id, r9.j); await gesp(v.j.id); }
       // l. herstart: een open tussenzin hoort nergens meer bij
       v = await praat('Nog een vraag?'); const L = JSON.parse(fs.readFileSync(path.join(DATA, 'tel-uit.json'), 'utf8')); toets('9l staat op schijf', L.items.some((x) => x.tussen)); H.telStaat.rij = null; H.telOpruim();
       r9 = await uit9(); toets('9l na een herstart komt hij niet meer', !H.telStaat.rij.some((x) => x.tussen && !x.opzij) && (!r9.j.id || !it(r9.j.id).tussen), r9.j);
       toets('9 audit en kosten zonder inhoud', !/Anna|werkoverleg|tien euro/.test(audit()) && !/Anna|werkoverleg|tien euro/.test(fs.readFileSync(path.join(DATA, 'tel-kosten.jsonl'), 'utf8')));
-      const inf9 = H.telInfo().snelstem; toets('9 /health: tellingen, geen inhoud', inf9 && inf9.aan === true && inf9.tussenzin >= 5 && inf9.eerste_geluid_ms.n > 0 && !/Anna|agenda/.test(JSON.stringify(inf9)), inf9);
+      const inf9 = H.telInfo().snelstem; toets('9 /health: tellingen, geen inhoud', inf9 && inf9.aan === true && inf9.gehoord >= 5 && inf9.eerste_geluid_ms.n > 0 && !/Anna|agenda/.test(JSON.stringify(inf9)), inf9);
       fs.writeFileSync(SNELUIT, ''); H.telStaat.rij.length = 0;
     }
   } catch (e) { toets('uitzondering in de toets', false, e && e.stack); }

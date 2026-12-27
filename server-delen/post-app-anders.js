@@ -164,7 +164,7 @@ async function appAnders(req, res, reg, a, s, d) {
   }
   const promptTekst = kop + '\n' + ctx;
   const chatId = APP_KANALEN[kanaal];
-  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
+  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && !j.eigen_rij && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
   const drukT = Date.now();
   // chat_log pas bij de start (zoals appKnop, wv405): Davids laatste rij is dan deze toelichting, met knop-anders
   const bijStart = function () {

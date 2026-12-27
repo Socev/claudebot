@@ -89,10 +89,11 @@ function dagUit(t, vandaag) {
 
 // ── de vraagsoorten ──
 // als = waaraan je hem herkent (op de hele vraag, zonder dag); woorden = wat er verder in mag staan; naam: hoort er een naam bij?
-const ADRES = S('adres address woonadres huisadres postadres woont wonen waar'), TEL = S('telefoonnummer telefoonnr telefoon tel telnr nrs mobiel mobiele mobieltje gsm nummer nr 06 06nummer belnummer bereiken bereik ik'),
+const ADRES = S('adres adressen address woonadres huisadres postadres woont wonen waar zit zitten ligt staat'), TEL = S('telefoonnummer telefoonnr telefoon tel telnr nrs mobiel mobiele mobieltje gsm nummer nr 06 06nummer belnummer bereiken bereik ik'),
   MAIL = S('mail email e mailadres emailadres mailadressen adres');
 const G_WOORD = { assistent: S('assistente assistentes assistenten doktersassistentes doktersassistente balie'), huisarts: S('huisarts huisartsen arts artsen dokter dokters'), poh: S('poh pohs ondersteuners praktijkondersteuners praktijkondersteuner') };
 const PRAKTIJK = { tolgaarde: 'Tolgaarde', tg: 'Tolgaarde', groenhouten: 'Groenhouten', gh: 'Groenhouten' };
+const PRAKTIJKWOORD = S('praktijk praktijken huisartsenpraktijk huisartsenpraktijken');
 const VRAGEN = [
   { soort: 'document', als: /\b(?:paspoort|paspoortnummer|id-?kaart|idkaart|id-?nummer|id nummer|id kaart|identiteitskaart|identiteitsbewijs|rijbewijs|rijbewijsnummer)\b/, woorden: S('paspoort paspoortnummer paspoortnummers idkaart id kaart idnummer identiteitskaart identiteitsbewijs rijbewijs rijbewijsnummer nummer nummers verloopt vervalt geldig tot wanneer hoe lang en'), naam: true },
   { soort: 'nummervan', als: /^(?:van )?wie(?:ns)?\b.*(?:\+?\d[\d \-]{7,}\d)/, woorden: S('wie wiens nummer telefoonnummer telefoon mobiel belt belde hoort') },
@@ -110,7 +111,7 @@ const VRAGEN = [
   { soort: 'factuur', als: /\bfactuur\b/, woorden: S('factuur betaald betaling binnen gekomen binnengekomen ontvangen doorgestuurd status laatste'), naam: 'leverancier' },
   { soort: 'saldo', als: /\bsaldo\b|\bhoeveel (?:geld )?staat er op\b|\bwat staat er op\b/, woorden: S('saldo hoeveel staat geld rekening spaarrekening bankrekening bunq abn'), naam: 'rekening' },
   { soort: 'mail', als: /\b(?:mail|email|e-?mail|mailadres|e-?mailadres|emailadres)\b/, woorden: MAIL, naam: true },
-  { soort: 'adres', als: /\b(?:adres|address|woonadres|huisadres|woont|wonen)\b/, woorden: ADRES, naam: true },
+  { soort: 'adres', als: /\b(?:adres|adressen|address|woonadres|huisadres|woont|wonen)\b|^waar (?:zit|ligt|staat)\b.*\bpraktijk/, woorden: ADRES, naam: true },
   { soort: 'tel', als: /\b(?:telefoonnummer|telefoon|tel|telnr|mobiel|mobiele|mobieltje|gsm|nummer|06|06-?nummer|bereiken|bereik)\b/, woorden: TEL, naam: true },
   { soort: 'wieis', als: /^wie is\b/, woorden: S('wie'), naam: true },
   { soort: 'wanneer', als: /^(?:wanneer|hoe laat|welke dag|op welke dag)\b/, woorden: S('wanneer hoe laat welke dag volgende eerstvolgende eerste gepland staat begint afspraak agenda komt'), titel: true }
@@ -192,8 +193,15 @@ function maak(b) {
     return goed(soort, r.join('\n'), bronMens(met, z.op, veld), { waarden: met.flatMap((p) => p[veld].slice(0, 3).map((x) => ({ label: p.naam, waarde: x.w }))), mensen: met.length });
   }
 
+  function praktijkAdres(c) {
+    const welke = new Set(c.over.map((x) => PRAKTIJK[x]).filter(Boolean)), l = b.praktijken().filter((p) => !welke.size || welke.has(p.naam));
+    if (!l.length) return nee('praktijk', 'adres');
+    return goed('adres', l.map((p) => p.naam + ' zit ' + p.op + ' ' + p.adres).join('.\n') + '.', 'Bron: praktijkgegevens', { waarden: l.map((p) => ({ label: p.naam, waarde: p.adres })) });
+  }
+
   const SOORT = {
-    adres: (c) => (c.over.length && c.over.every((x) => PRAKTIJK[x] || TUSSEN.has(x)) ? nee('praktijk', 'adres') : gegeven(c, 'adres', 'adres', 'woonadres')),
+    // wv5246 (David in de auto: "Wat is het adres van de praktijk?" → "geen woonadres"): het adres van de praktijken staat vast
+    adres: (c) => (!c.dag && c.over.length && c.over.every((x) => PRAKTIJK[x] || TUSSEN.has(x) || PRAKTIJKWOORD.has(x)) && !/\bwoon/.test(c.t) && b.praktijken ? praktijkAdres(c) : gegeven(c, 'adres', 'adres', 'woonadres')),
     mail: (c) => (/\b(?:sturen|stuur|gestuurd|gemaild|van mij)\b/.test(c.t) || c.over.some((x) => PRAKTIJK[x]) ? nee('mail anders', 'mail') : gegeven(c, 'mail', 'mail', 'mailadres')),
     tel: (c) => (c.over.length && c.over.every((x) => PRAKTIJK[x] || x === 'praktijk') ? feit(c.ruw, { w: c.w, t: c.t }) : gegeven(c, 'tel', 'tel', 'telefoonnummer')),
     nummervan: async (c) => {

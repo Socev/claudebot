@@ -51,8 +51,8 @@ function maak(o) {
   await t('register weet het: het antwoord meteen, letterlijk, zonder "even kijken" en zonder beurt', async () => {
     const s = maak({ hoort: ['Wat is het adres van Truus?'], weet: () => ({ tekst: 'Kerkweg 3.' }) }); await s.vraag(); await s.speel(ruis(600)); assert.deepEqual(s.zei, ['Kerkweg drie.']); assert.equal(s.opener + s.gezocht.length, 0); assert.ok(s.g.info().eerste < 700, 'traag: ' + s.g.info().eerste); s.g.stop('klaar'); assert.equal(s.info.tel.register, 1);
   });
-  await t('niemand weet het nog: opener, één beurt, daarna het antwoord; niets ertussen', async () => {
-    const s = maak({ hoort: ['Heeft de boekhouder al gemaild?'], ms: 700, antwoord: 'Ja, vanmorgen.' }); await s.vraag(); await s.speel(ruis(2600)); assert.deepEqual(s.zei, ['Even kijken.', 'Ja, vanmorgen.']); assert.deepEqual(s.gezocht, ['Heeft de boekhouder al gemaild?']); s.g.stop('klaar');
+  await t('niemand weet het nog: een zacht geluidje, geen vulzin, één beurt, daarna het antwoord; niets ertussen', async () => {
+    const s = maak({ hoort: ['Heeft de boekhouder al gemaild?'], ms: 700, antwoord: 'Ja, vanmorgen.' }); await s.vraag(); await s.speel(ruis(2600)); assert.deepEqual(s.zei, ['Ja, vanmorgen.']); assert.equal(s.opener, 1); assert.deepEqual(s.gezocht, ['Heeft de boekhouder al gemaild?']); s.g.stop('klaar');
   });
   await t('hij praat door Socev heen: binnen een seconde stil; de nieuwe vraag telt', async () => {
     const s = maak({ hoort: ['Wat is het adres van Truus?', 'Nee, van Joost bedoel ik.'], weet: (v) => ({ tekst: /Joost/.test(v) ? 'Dorpsstraat 9.' : 'Kerkweg 3 in een plaats met een hele lange naam ergens in het land, en nog wat uitleg over hoe hij er komt.' }) }); await s.vraag(); await s.speel(ruis(900)); await s.speel(toon(800)); assert.ok(s.leeg >= 1, 'niet gestopt'); await s.speel(ruis(1500)); assert.match(s.zei[s.zei.length - 1], /Dorpsstraat negen/); s.g.stop('klaar');
@@ -115,8 +115,20 @@ function maak(o) {
     await stuur(ruis(700)); await stuur(toon(900)); assert.equal(deel.telPraatBezig(), 1); await stuur(ruis(2600)); assert.equal(rij.start, 'Heeft de garage al gebeld?'); assert.equal(rij[0].praat, true); assert.equal(rij[0].gespeeld, true); assert.deepEqual(echo.zei, ['De garage belt morgen.']); assert.ok(c.geluid > 500, 'geluid ' + c.geluid); assert.ok(c.berichten.some((x) => x.stand === 'zoekt'));
     c.write(masker(1, Buffer.from('{"stop":1}'))); await wacht(400); assert.ok(c.berichten.some((x) => x.klaar === 'knop')); assert.equal(deel.telPraatBezig(), 0); assert.ok(audit.some((x) => /gesprek knop · 1 vragen/.test(x)), audit.join('|')); assert.ok(!audit.some((x) => /^FOUT/.test(x)), audit.join('|')); assert.ok(!audit.some((x) => /garage/.test(x)), 'inhoud in het log');
   });
-  await t('valt de lijn weg terwijl er nog gezocht wordt, dan gaat het antwoord de gewone weg', async () => {
-    rij.length = 0; echo.wek = false; echo.traag = 900; const c = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'), p = W.maakInpak(); const b = Buffer.concat([ruis(700), toon(900), ruis(1500)]); for (let i = 0; i < b.length; i += 1920) { c.write(masker(2, p(b.subarray(i, i + 1920)))); await wacht(40); } assert.equal(rij.length, 1); c.destroy(); await wacht(700); if (process.env.V) console.log(rij, audit.slice(-3), echo); assert.equal(rij[0].praat, false); assert.ok(!rij[0].gespeeld); assert.equal(echo.wek, true);
+  // wv5246 (David 27-12 10:05: "Ik schrok, ik kreeg net 2 minuten later plots de antwoorden")
+  const RB = (() => { const src = require('fs').readFileSync(__dirname + '/../server-delen/rij-beurt-item-schijf.js', 'utf8'), a = src.indexOf('function telVolgende('), b = src.indexOf('\n}', a) + 2; return new Function('telRij', 'S', src.slice(a, b) + '; return telVolgende;')(() => rij, { TEL_ZELF_HERHAAL_MS: 1 }); })();
+  const inEens = async (c, b) => { const p = W.maakInpak(); for (let i = 0; i < b.length; i += 1920) { c.write(masker(2, p(b.subarray(i, i + 1920)))); await wacht(40); } };
+  await t('stop met de knop terwijl er nog gezocht wordt: het late antwoord wordt nooit voorgelezen', async () => {
+    rij.length = 0; echo.wek = false; echo.zei = []; echo.traag = 1300; const c = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await inEens(c, Buffer.concat([ruis(700), toon(900), ruis(1500)])); assert.equal(rij.length, 1); c.write(masker(1, Buffer.from('{"stop":1}'))); await wacht(1400);
+    assert.equal(rij[0].soort, 'antwoord'); assert.equal(RB('a1'), null); assert.deepEqual(echo.zei, []); assert.equal(echo.wek, false);
+  });
+  await t('de lijn valt weg: niets vanzelf; opent hij weer een gesprek, dan met zijn vraag erbij', async () => {
+    rij.length = 0; echo.zei = []; echo.traag = 1300; const c = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await inEens(c, Buffer.concat([ruis(700), toon(900), ruis(1500)])); assert.equal(rij.length, 1); c.destroy(); await wacht(1400); assert.equal(rij[0].soort, 'antwoord'); rij[0].tot = Date.now() + 1e6; rij[0].apparaat = 'a1';
+    assert.equal(RB('a1'), null); assert.deepEqual(echo.zei, []); assert.ok(rij[0].bewaard); const d = await bel('x-nep: 1\r\nAuthorization: Bearer goed\r\n'); await inEens(d, ruis(2600)); assert.deepEqual(echo.zei, ['Je vroeg daarnet nog: Heeft de garage al gebeld? De garage belt morgen.']); assert.equal(rij[0].gespeeld, true); d.write(masker(1, Buffer.from('{"stop":1}'))); await wacht(300);
+    delete rij[0].bewaard; delete rij[0].gespeeld; assert.ok(RB('a1'), 'kruisproef: zonder bewaard zou hij wel gaan');
+  });
+  await t('hoe lang nog? eerlijk antwoord, en één keer waar hij in zoekt', async () => {
+    const s = maak({ hoort: ['Heeft de garage al gemaild?', 'Hoe lang denk je nog?'], ms: 9500, antwoord: 'Nog niet.' }); await s.vraag(); await s.speel(ruis(2500)); await s.speel(toon(700)); await s.speel(ruis(6800)); const heel = s.zei.join(' | '); assert.match(heel, /Ik zoek het nog op\. Meestal duurt het een halve minuut/); assert.match(heel, /Nog niet/); assert.ok(!/even kijken|nog mee bezig|momentje/i.test(heel), heel); s.g.stop('klaar');
   });
   deur.close(); srv.close(); console.log('tel-gesprek: ' + n + ' groen, ' + rood + ' rood'); process.exit(rood ? 1 : 0);
 })();

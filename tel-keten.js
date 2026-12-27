@@ -4,8 +4,8 @@
  * 01_Ontwikkeling/Snel antwoord en gesprek in de auto (bouwplan 26-12-2026).md. Puur: geen fs, geen eigen netwerk; server-delen/tel-praat.js koppelt.
  *
  * HOE. De pod luistert de hele tijd mee (het OOR: hoort begin en eind van Davids zinnen boven het autogeluid en boven zijn eigen echo uit), schrijft uit, zoekt meteen in de vaste
- * registers en zegt het antwoord letterlijk zoals de bron het geeft, met de gewone Socev-stem als stroom. Weet geen register het, dan "Even kijken." en een gewone Socev-beurt; David
- * mag intussen doorpraten. Praat hij door Socev heen, dan zwijgt die; bromde hij alleen, dan gaat Socev verder waar hij was.
+ * registers en zegt het antwoord letterlijk zoals de bron het geeft, met de gewone Socev-stem als stroom. Weet geen register het, dan een zacht geluidje (gehoord) en een gewone Socev-beurt; David
+ * mag intussen doorpraten. Geen vulzinnen (wv5246, David 27-12: "Ik ben er nog mee bezig … voelt als simulatie van slimheid"): Socev zegt alleen iets als het iets zegt. Praat hij door Socev heen, dan zwijgt die; bromde hij alleen, dan gaat Socev verder waar hij was.
  * WAAROM GEEN SPRAAK-NAAR-SPRAAKMODEL. Vergeleken op 26-12 met twintig nagespeelde gesprekken (mk-scripts/snelheid-2612/gesprek): GPT-Live-1.2, GPT-Realtime-2.1, Gemini 4 Live en 3.8 Live.
  * De beste (GPT-Live) begon na 1,9 s, gaf het antwoord uit een register na 3,0 s (deze keten: 1,0 s), rekende tijden verkeerd om (17.40 werd "tien voor zes") en zei soms al iets
  * vóór er gezocht was. Blind luisteren: deze keten 24-16 tegen GPT-Live, 25-15 tegen de knop. En hij kost geen $ 0,05 per minuut.
@@ -20,9 +20,9 @@ const DUID_SYS = 'Je krijgt het einde van een gesprek in de auto tussen David en
   'gesprek = het antwoord staat al letterlijk in wat Socev in dit gesprek zei (hij wil het nog eens, langzamer of maar één stukje ervan horen), of hij vraagt of je er nog bent: geef in "zeg" het antwoord, dus nooit zijn vraag, en alleen het stukje waar hij om vraagt ("hoe laat was de tandarts?" → "De tandarts is om half twee."), in één korte zin, met de woorden, namen en getallen precies zoals Socev ze zei. Vraagt hij om uitleg, korter, simpeler of meer, of staat het er niet letterlijk, dan is het een vraag. ' +
   'ander = hij praat tegen iemand anders in de auto of het is de radio (schat, jongens, doe het raam eens dicht). niets = hij bromt of bedankt, of zei nog geen hele zin. vervangt = true alleen als hij zijn vorige vraag verbetert of aanvult (nee niet dit maar dat; in dezelfde maand bedoel ik). De spraakherkenning hoort een naam of woord soms net verkeerd: past een woord niet maar een gelijk klinkend woord uit het gesprek of de woordenlijst wel, neem dat. Is er echt geen zin van te maken, dan niets.';
 const AANSPREEK = /^\W*(?:schat(?:je)?|lieverd|liefje|lief|jongens|meiden|meisje|pap|papa|mam|mama|(?!Socev)\p{Lu}\p{Ll}{2,}(?=,))\b/u, NOGEENS = /\b(?:nog (?:eens|een keer|een maal|’?s)|herhaal|langzamer?|wat zei|zei je|zeg dat|ook (?:al)?weer|hoe laat was|welke? .* (?:zei|noemde))\b/i;
-const DANK = ['Graag gedaan.', 'Tuurlijk.', 'Geen dank.'], NOG = ['Ja, ik ben er nog. Ik zoek nog even.', 'Ja hoor. Ik ben er nog mee bezig.'], HIER = 'Ja, zeg het maar.', NIET = ['Dat verstond ik niet goed. Zeg je het nog een keer?', 'Sorry, wat zei je?'], BEZIG = 'Ik ben er nog mee bezig.', LANGER = 'Het duurt wat langer. Ik kom er zo op terug.', MISLUKT = 'Dat lukt me nu niet. Ik zoek het uit en zet het in de app.';
-const VAST = DANK.concat(NOG, HIER, NIET, BEZIG, LANGER, MISLUKT);   // één keer goed ingesproken, op de pod bewaard (korte zinnetjes klinken anders per keer anders)
-const HANG_MS = 1500, VOORUIT_MS = 700, NOG_ZELFDE_MS = 1500, DICHT_MS = 380, DICHT_HARD_MS = 230, DEMP_MS = 160, NOG1_MS = 8000, NOG2_MS = 40000, RUST_MS = 22000, RUST_DAG_MS = 5000, MAX_MS = 20 * 60000, WACHT_MAX_MS = 150000, BROK = RATE * 2 * 40 / 1000;
+const DANK = ['Graag gedaan.', 'Tuurlijk.', 'Geen dank.'], HIER = 'Ja, zeg het maar.', NIET = ['Dat verstond ik niet goed. Zeg je het nog een keer?', 'Sorry, wat zei je?'], MISLUKT = 'Dat is niet gelukt. Vraag het me straks nog eens.';
+const VAST = DANK.concat(HIER, NIET);   // één keer goed ingesproken, op de pod bewaard (korte zinnetjes klinken anders per keer anders)
+const HANG_MS = 1500, VOORUIT_MS = 700, NOG_ZELFDE_MS = 1500, DICHT_MS = 380, DICHT_HARD_MS = 230, DEMP_MS = 160, NOG_MS = 7000, RUST_MS = 60000, RUST_DAG_MS = 5000, MAX_MS = 20 * 60000, WACHT_MAX_MS = 150000, BROK = RATE * 2 * 40 / 1000;
 /*
  * o: { uit(buf), leeg(), stand(x), stt(raw), duid(regels, tekst) → { soort, vraag, over, zeg, vervangt }, snel(vraag) → { tekst } | null, bijSnel(v, hit), zoek(vraag, v) → { tekst, later?: Promise },
  *   stem(tekst, op(buf), weg() → bool) → Promise, bronZin(v), opener(tekst) → { tekst, pcm } | null, log(…), klaar(reden, info), gezegd(v), nietGezegd(v), vervalt(v) }  →  { in(buf), stop(reden), info(), dicht }
@@ -30,7 +30,7 @@ const HANG_MS = 1500, VOORUIT_MS = 700, NOG_ZELFDE_MS = 1500, DICHT_MS = 380, DI
 function maakKeten(o) {
   const nu = Date.now, t0 = nu(), log = o.log || function () {}, regels = [], vragen = [];
   let dicht = false, speelTot = 0, luid = 0, laatsteDavid = nu(), laatsteStem = nu(), klaarSoort = null, sttOpen = 0, beurt = null, begonT = 0, overStem = false, dankNr = 0, afsluiten = false;
-  const tel = { opener: 0, register: 0, zoek: 0, uit_gesprek: 0, onderbroken: 0, hervat: 0, niet_verstaan: 0, stem_fout: 0 }, ms = { eerste: null, antwoord: null };
+  const tel = { gehoord: 0, register: 0, zoek: 0, uit_gesprek: 0, onderbroken: 0, hervat: 0, niet_verstaan: 0, stem_fout: 0 }, ms = { eerste: null, antwoord: null };
   const regel = function (wie, t) { regels.push({ wie: wie, t: t }); if (regels.length > 40) regels.shift(); return regels[regels.length - 1]; };
 
   // ── de mond: zinnen in volgorde, hooguit VOORUIT_MS vooruit naar de telefoon, zodat onderbreken meteen werkt en een gat in het net niet hoorbaar is ──
@@ -61,7 +61,7 @@ function maakKeten(o) {
         else if (nuZin.meta.v && !nuZin.meta.v.mis && !nuZin.meta.pcm && !rij.some(function (z) { return z.meta.v === nuZin.meta.v; })) { const v = nuZin.meta.v; v.gezegd = true; straks.push({ v: v, t: speelTot }); } speelTot = Math.max(speelTot, t) + (nuZin.meta.pcm ? 60 : 180); nuZin = null; continue; }
       if (!nuZin.t) { nuZin.t = Math.max(t, speelTot); const v = nuZin.meta.v; if (beurt && beurt.t && !ms.eerste) ms.eerste = Math.round(nuZin.t - beurt.t + 340); if (v && !nuZin.meta.pcm && !ms.antwoord && v.klaar) ms.antwoord = Math.round(nuZin.t - v.beurt.t + 340); nieuwZin = nuZin.tekst; o.stand('antwoordt'); }
       let s = 0; for (let i = 0; i < b.length - 1; i += 16) { const x = b.readInt16LE(i); s += x * x; } luid = Math.sqrt(s / (b.length / 16));
-      const d = demp ? zacht(b) : b; speelTot = Math.max(speelTot, t) + b.length / 48; laatsteStem = speelTot; nuZin.n += b.length; o.uit(d); if (nieuwZin) { if (o.tekst) o.tekst('socev', nieuwZin + ' '); nieuwZin = null; }
+      const d = demp ? zacht(b) : b; speelTot = Math.max(speelTot, t) + b.length / 48; laatsteStem = speelTot; nuZin.n += b.length; o.uit(d); if (nieuwZin !== null) { if (o.tekst && nieuwZin) o.tekst('socev', nieuwZin + ' '); nieuwZin = null; }
     }
   }
   function zacht(b) { const u = Buffer.from(b); for (let i = 0; i + 1 < u.length; i += 2) u.writeInt16LE(Math.round(u.readInt16LE(i) * 0.22), i); return u; }
@@ -107,7 +107,7 @@ function maakKeten(o) {
     if (s === 'leeg' || s === 'niets') { b.af = s === 'niets'; hervat(); return; }
     if (s === 'dank') { b.af = true; wisMond(); afsluiten = true; if (nu() - laatsteStem > 300) zeg(DANK[dankNr++ % DANK.length], {}); return; }
     if (s === 'stop') { b.af = true; vragen.forEach(function (v) { if (!v.klaar) laatVallen(v); }); wisMond(); stil(); afsluiten = true; return; }
-    if (s === 'contact') { b.af = true; hervat(); if (!rij.length) zeg(vragen.some(function (v) { return !v.klaar && !v.oud; }) ? NOG[dankNr++ % 2] : HIER, {}); return; }
+    if (s === 'contact') { b.af = true; hervat(); if (!rij.length) { const v = vragen.filter(function (x) { return !x.klaar && !x.oud; }).pop(); zeg(v ? stand(v) : HIER, {}); } return; }
     // een halve zin ("wat is het nummer van"): even laten uitpraten; komt er niets meer, dan toch duiden
     if (HANGT.test(tekst)) { await new Promise(function (r) { setTimeout(r, HANG_MS); }); if (volg !== b.volg || b.nog || b.v || dicht) return; }
     const v = b.v = { t: nu(), beurt: b, tekst: tekst, vraag: null, klaar: false, oud: false }; v.p = duid(v, s).catch(function (e) { log('duid-fout', e.message); if (!v.klaar && !v.oud) zoek(v); });
@@ -152,7 +152,7 @@ function maakKeten(o) {
   }
   function speelOpener(b) {
     if (b.opener || !o.opener || dicht || oor.praat || praat() || nuZin || rij.length) return; b.opener = true;
-    const z = o.opener(b.tekst); if (z && z.pcm && z.pcm.length) { tel.opener++; log('opener'); zeg(z.tekst, { pcm: z.pcm }); pomp(); }
+    const z = o.opener(b.tekst); if (z && z.pcm && z.pcm.length) { tel.gehoord++; log('gehoord'); zeg('', { pcm: z.pcm }); pomp(); }
   }
   function pakSnel(v, hit) { tel.register++; if (o.bijSnel) o.bijSnel(v, hit); lever(v, hit.tekst); }
   function lever(v, tekst) {
@@ -164,7 +164,7 @@ function maakKeten(o) {
   }
   async function zoek(v) {
     if (v.zoekt || v.klaar) return; v.zoekt = true; tel.zoek++; o.stand('zoekt'); const t = nu();
-    v.nog = [setTimeout(function () { nog(v, 1); }, NOG1_MS), setTimeout(function () { nog(v, 2); }, NOG2_MS)];
+    v.nog = [setTimeout(function () { nog(v); }, NOG_MS)];
     const eerst = v.t + NOG_ZELFDE_MS - 700 - nu(); if (eerst > 0) await new Promise(function (r) { setTimeout(r, eerst); });
     if (v.oud || dicht) { v.nog.forEach(clearTimeout); return; }
     let r = null; try { r = await o.zoek(v.vraag || v.tekst, v); } catch (e) { log('zoek', e.message); }
@@ -172,7 +172,9 @@ function maakKeten(o) {
     if (r && r.later) { zeg(voorStem(r.tekst), {}); r = await Promise.resolve(r.later).catch(function () { return null; }); if (!r || !r.tekst || v.oud || dicht) return; }   // de melding zelf telt nooit als antwoord
     lever(v, r && r.tekst ? r.tekst : MISLUKT);
   }
-  function nog(v, n) { if (v.klaar || v.oud || dicht || praat() || oor.praat || rij.length || vragen[vragen.length - 1] !== v) return; zeg(n === 1 ? (o.bronZin && o.bronZin(v)) || BEZIG : LANGER, {}); }
+  // Eén keer, en alleen wat waar is: waar hij in zoekt en hoe lang dat meestal duurt (gemeten: een gewone beurt is in de helft van de gevallen na 25 s klaar).
+  function nog(v) { if (v.klaar || v.oud || dicht || praat() || oor.praat || rij.length || vragen[vragen.length - 1] !== v) return; v.gemeld = true; zeg(voorStem((o.bronZin && o.bronZin(v)) || 'Dit moet ik opzoeken.') + ' Reken op een halve minuut; praat gerust door.', {}); }
+  function stand(v) { const s = Math.round((nu() - v.t) / 5000) * 5; return voorStem((o.bronZin && o.bronZin(v)) || 'Ik zoek het nog op.') + (s >= 10 ? ' Ik ben nu ' + G.vol(s) + ' seconden bezig.' : '') + (s < 30 ? ' Meestal duurt het een halve minuut.' : ' Dat is langer dan normaal.'); }
 
   const tik = setInterval(function () {
     if (dicht) return; pomp(); const t = nu(); while (straks.length && straks[0].t <= t) { const x = straks.shift(); if (o.gezegd) o.gezegd(x.v); }
@@ -183,6 +185,7 @@ function maakKeten(o) {
   setTimeout(function () { if (!dicht) o.stand('luistert'); }, 0);
   function info() { return { sec: Math.round((nu() - t0) / 1000), eerste: ms.eerste, antwoord: ms.antwoord, tel: tel, regels: regels, vragen: vragen.length }; }
   function stop(reden) { if (dicht) return; if (reden !== 'lijn weg') straks.splice(0).forEach(function (x) { if (o.gezegd) o.gezegd(x.v); }); dicht = true; clearInterval(tik); vragen.forEach(function (v) { (v.nog || []).forEach(clearTimeout); }); wisMond(); log('dicht', reden); o.klaar(reden, info()); }
-  return { in: function (buf) { if (!dicht) oor.in(buf, nu() < speelTot + 120 ? Math.max(luid, 900) : 0); }, stop: stop, info: info, get dicht() { return dicht; } };
+  function breng(tekst) { if (dicht || !tekst) return; zeg(voorStem(tekst).slice(0, 1400), {}); }   // iets uit een vorig gesprek dat hij nog niet hoorde
+  return { breng: breng, in: function (buf) { if (!dicht) oor.in(buf, nu() < speelTot + 120 ? Math.max(luid, 900) : 0); }, stop: stop, info: info, get dicht() { return dicht; } };
 }
 module.exports = { maakKeten, DUID_SYS, VAST };

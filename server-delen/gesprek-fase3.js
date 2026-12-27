@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BEURTEN, APP_CM_KOP, APP_DATA, APP_IO, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_LOG_MS, APP_NZA_KOP, APP_OMLIJSTING, APP_UIT, APP_UPLOAD_DIR, APP_VRAGEN, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, MK_TEKST, appAudit, appLeesStreng, appSchrijfJson, appStaat, appStuur, appVraagVan, appWeiger, codeDraadVanKanaal, codeIdVanKanaal, crypto, enqueue, fs, jobs, logError, path, processJob, resolveKeuze, rolPrimair, sessionKey } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPoetsPlan, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld, snelStaart, snelStaartKlaar, lijstDichtStil
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_IO_MERK, APP_KANAAL_VAN_CHAT, CODE_POD, NZA_VRAGEN, ROL_START_WACHT_MS, appChatLog, appLopendWeg, appLopendZet, appPoetsPlan, appPushNaBeurt, doorgeefTerugKlaar, doorgeefTerugNeem, rol, rolEerste, telLuistert, telNaBeurt, voorpostLogVeld, snelOnthoud, snelStaart, snelStaartKlaar, lijstDichtStil
 // ── fase 3: gesprek (bouwplan § 4.5, § 4.7, § 4.8) ──
 function appOmlijsting() {
   // wv4708 (systeemreview B2): de vaste omlijsting komt uit de release (mk-tekst.js OMLIJSTING: geen debug-bot, geen "hoort op het
@@ -266,7 +266,7 @@ function appRolOk() {
     .then(function () { clearTimeout(t); return rolPrimair(); });
 }
 function appLopend(kanaal) {
-  return Object.keys(jobs).some(function (id) { const j = jobs[id]; return j.app && j.app.kanaal === kanaal && (j.status === 'pending' || j.status === 'running'); });
+  return Object.keys(jobs).some(function (id) { const j = jobs[id]; return j.app && !j.eigen_rij && j.app.kanaal === kanaal && (j.status === 'pending' || j.status === 'running'); });
 }
 
 // beurt_id -> job, 24 u; in het geheugen en (best effort) op schijf, zodat ook een herhaling na een herstart geen tweede beurt geeft.
@@ -340,6 +340,8 @@ async function appNaBeurt(jobId) {
       vraag_hash: vraag ? vraag.hash : undefined, bestanden: Array.isArray(r.files) ? r.files.map(function (f) { return f && f.name; }).filter(Boolean) : [],
       open: j.app.open || undefined, draad: j.app.draad || undefined, over: j.app.over || undefined, fasen: j.fasen || undefined, snel: j.app.snel || undefined, voorpost: typeof S.voorpostLogVeld === 'function' ? S.voorpostLogVeld(j, jobId) : undefined });   // wv4199: eerste reactie (tekst die David zag) + tijden/kosten   // wv1712: alleen het veld; uitgeleverd alleen aan j.app.apparaat (appGeschiedenis); wv3156: draad; wv4180: fasen (alleen tijden)
     j.app.gelogd = goed;
+    // wv5246: een beurt uit de eigen rij (de auto) kent het hoofdgesprek nog niet; dat hoort hem bij zijn volgende beurt (snelStaart)
+    if (j.eigen_rij && !j.app.snel && r.ok !== false && out && typeof S.snelOnthoud === 'function') S.snelOnthoud(j.app.kanaal, j.app.tekst, out, 'in de auto');
     // wv3156: een antwoord van OVIS NZa wordt (of komt in) een vraagdraad; fail-open, het app-log blijft de bron (lijst() haalt in)
     if (j.app.kanaal === 'ovis-nza' && S.NZA_VRAGEN) {
       S.NZA_VRAGEN.naAntwoord({ job_id: jobId, soort: j.app.soort, tekst: j.app.tekst, getypt: new Date(j.created).toISOString(), t: new Date().toISOString(),
@@ -428,7 +430,9 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
       return { fout: 'bestanden' };
     }
   }
-  jobs[jobId] = { status: 'pending', created: Date.now(), workspace: DEFAULT_WS, chat_id: chatId, runtime: keuze.runtime,
+  // wv5246 (David 27-12: drie vragen uit de auto stonden vier minuten achter een lange beurt): meta.eigen = eigen sessie én eigen rij. Rechten, kanaal en
+  // geschiedenis blijven die van het hoofdgesprek; processJob geeft een overzicht van dat gesprek mee, en het hoofdgesprek hoort achteraf wat er gezegd is.
+  jobs[jobId] = { status: 'pending', created: Date.now(), workspace: DEFAULT_WS, chat_id: chatId, runtime: keuze.runtime, sessie_eigen: meta.eigen || undefined, eigen_rij: meta.eigen ? true : undefined,
     app: { kanaal: kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, soort: meta.soort, tekst: meta.tekst, tel: meta.tel || undefined,
       invoer: meta.upload ? meta.upload.lijst.map(function (x) { return x.doel; }) : [], rij: meta.rij || undefined, antwoord_op: meta.antwoord_op || undefined,
       antwoord_op_eigen: meta.antwoord_op ? meta.antwoord_op_eigen === true : undefined,   // wv4703: citeert David een antwoord van Socev zelf?
@@ -439,7 +443,7 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
   // stil weggooit; weg bij de start (gestart), bij Haal terug en bij de noodstop.
   if (meta.rij) appRijZet(jobId, { kanaal: kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, tekst: meta.tekst, getypt: new Date(jobs[jobId].created).toISOString(), invoer: jobs[jobId].app.invoer });
   // Zelfde wachtrij als /run: een Telegram-bericht en een app-bericht in hetzelfde gesprek lopen na elkaar.
-  enqueue(sessionKey(DEFAULT_WS, chatId), function () {
+  enqueue(sessionKey(DEFAULT_WS, meta.eigen || chatId), function () {
     // Nog in de wachtrij toen de noodstop kwam: vervalt, ook als de app intussen weer aan staat (Fable-review wv89 #3).
     const j = jobs[jobId];
     if (!j) { try { fs.rmSync(path.join(APP_IO, jobId), { recursive: true, force: true }); } catch (e) {} if (meta.bijVerval) meta.bijVerval(); if (meta.rij) appRijWeg(jobId); return Promise.resolve(); }   // al opgeruimd: processJob zou niets wissen
@@ -512,8 +516,8 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
       if (j.app.tussendoorTot) { appStaat.tussendoorTot = appStaat.tussendoorTot || {}; if (!(appStaat.tussendoorTot[kanaal] > j.app.tussendoorTot)) appStaat.tussendoorTot[kanaal] = j.app.tussendoorTot; }
       // appNaBeurt NIET teruggeven: een trage schijf mag de volgende beurt (ook uit Telegram) niet ophouden (Fable-review wv56 #3)
       // wv4598: open terugmeldingen van het doorgeefluik (werklijst-Ja zonder beurt) gaan mee; weg pas als deze beurt goed afliep
-      const snelTk = typeof S.snelStaart === 'function' ? S.snelStaart(kanaal, jobId) : '';   // wv5214: korte vragen die de pod intussen zelf beantwoordde
-      const terugTk = kanaal === 'hoofd' && typeof S.doorgeefTerugNeem === 'function' ? S.doorgeefTerugNeem(jobId) : '';
+      const snelTk = !meta.eigen && typeof S.snelStaart === 'function' ? S.snelStaart(kanaal, jobId) : '';   // wv5214: korte vragen die de pod intussen zelf beantwoordde
+      const terugTk = kanaal === 'hoofd' && !meta.eigen && typeof S.doorgeefTerugNeem === 'function' ? S.doorgeefTerugNeem(jobId) : '';
       return processJob(jobId, prompt + (staart || '') + snelTk + terugTk, '', [], chatId, DEFAULT_WS, keuze, '').then(function () {
         if (terugTk) S.doorgeefTerugKlaar(jobId);
         if (snelTk && typeof S.snelStaartKlaar === 'function') S.snelStaartKlaar(kanaal, jobId);

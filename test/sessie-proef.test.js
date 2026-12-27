@@ -181,3 +181,10 @@ test('sessieProefOverdracht in vm: heartbeat, hoofd, machinekamer, uit', async f
   if (SP.dagGrens(Date.now()) < Date.now() - 3600e3) assert.match(h3, /Hallo van de heartbeat/, 'tweede poging levert het bericht');
   fs.rmSync(d, { recursive: true });
 });
+
+test('wv5246 autoBlok: verse sessie = de laatste beurten, daarna alleen wat er bij kwam; eigen autobeurten niet nog eens', function () {
+  const l = [{ job_id: 'a', soort: 'bericht', t: '2026-11-26T08:00:00Z', tekst: 'Oude vraag', antwoord: 'Oud antwoord' }, { job_id: 'b', soort: 'tel', t: '2026-11-26T09:00:00Z', tekst: '[AUTO] Autovraag', antwoord: 'Autoantwoord' },
+    { job_id: 'c', soort: 'tel', snel: { soort: 'adres' }, t: '2026-11-26T09:10:00Z', tekst: '[AUTO] Adres', antwoord: 'Dorp 1' }, { job_id: 'd', soort: 'bericht', t: '2026-11-26T09:20:00Z', tekst: 'Nieuwe vraag', antwoord: 'Nieuw antwoord' }, { job_id: 'e', soort: 'tel', t: '2026-11-26T09:30:00Z', tekst: 'eigen', antwoord: 'nu' }];
+  const nu = T('2026-11-26T10:00:00Z'), v = SP.autoBlok(l, 0, nu, een, 'e'); assert.strictEqual(v.n, 4); assert.match(v.blok, /Oude vraag.*Autovraag.*Nieuwe vraag/);
+  const w = SP.autoBlok(l, T('2026-11-26T08:30:00Z'), nu, een, 'e'); assert.strictEqual(w.n, 2); assert.match(w.blok, /Dorp 1.*Nieuwe vraag/); assert.ok(!/Autovraag|Oude vraag/.test(w.blok)); assert.strictEqual(SP.autoBlok([], 0, nu, een).blok, '');
+});

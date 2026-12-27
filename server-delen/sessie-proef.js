@@ -11,7 +11,7 @@ module.exports = function maak(S) {
 // ({"aan": false} = terug, zonder uitrol). Module ontbreekt of faalt = oud gedrag (alles in 40687, geen overdracht).
 const SESSIE_PROEF_PAD = process.env.SESSIE_PROEF_PAD || path.join(HOME, 'sessie-proef.json');
 function sessieProefMod() { try { return require('./sessie-proef.js'); } catch (e) { return null; } }
-const sessieProefTijd = { heartbeat: 0, hoofd: 0 };   // laatste start heartbeat-tik / hoofdbeurt (geheugen; na herstart: vandaag 04:00)
+const sessieProefTijd = { heartbeat: 0, hoofd: 0, auto: 0 };   // laatste start heartbeat-tik / hoofdbeurt (geheugen; na herstart: vandaag 04:00)
 async function sessieProefOverdracht(jobId, j, chatId, ws, sessionId) {
   const SP = sessieProefMod();
   if (!SP || ws !== DEFAULT_WS) return '';
@@ -24,6 +24,12 @@ async function sessieProefOverdracht(jobId, j, chatId, ws, sessionId) {
     if (g.fout) throw g.fout;   // Codex wv4101 MOET 1: markering pas na een gelukte lezing (anders sloeg de volgende tik deze berichten over)
     u = SP.heartbeatBlok(g.items, van, tNu, S.appEenRegel);
     sessieProefTijd.heartbeat = j.created || tNu;
+  } else if (j.sessie_eigen === SP.AUTO_SESSIE) {   // wv5246: verse sessie = de laatste beurten; anders alleen wat er sinds de vorige autobeurt bij kwam
+    soort = 'auto';
+    const g = await S.appGeschiedenisRuw('hoofd');
+    if (g.fout) throw g.fout;
+    u = SP.autoBlok(g.items, sessionId ? sessieProefTijd.auto || SP.dagGrens(tNu) : 0, tNu, S.appEenRegel, jobId);
+    sessieProefTijd.auto = tNu;
   } else if (j.sessie_eigen) {
     return '';   // wv4600: nachtklus in eigen sessie — geen overdracht en de hoofd-markering blijft voor Davids eerstvolgende hoofdbeurt
   } else if (chatId === SP.HOOFD_CHAT) {

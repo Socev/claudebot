@@ -9,10 +9,10 @@ module.exports = function maak(S) {
 // daarna nog 5,4 s voor het eerste geluid. HOE, zonder iets aan zijn telefoon te veranderen (Onderweg 6.6; die haalt elk deel in één keer op):
 //   1. telUitschrijf: gpt-transcribe (± 0,45 s, beter in namen) in plaats van Whisper; Whisper blijft de terugval.
 //   2. telStemStroom: dezelfde stem als altijd (nl-nl-assistant-6) langs de snelle ingang van Gemini (1,3-1,8 s in plaats van 4,2 s per zin).
-//   3. De TUSSENZIN: een eigen item in de tel-rij (veld tussen, vr = de vraag waar hij bij hoort) met twee delen: een vaste opener die al ingesproken
-//      klaarligt, en een passende zin van een snel model. Is het antwoord er eerder, komt er een nieuwe vraag, of lukt de zin niet, dan is het deel
-//      0,15 s stilte: nooit een 404, want dan zegt Onderweg "Voorlezen lukte niet". Een tussenzin wordt één keer uitgegeven en nooit herhaald.
-//   4. Loopt de beurt na TUSSEN_LANG_MS nog, dan één keer waar hij mee bezig is.
+//   3. GEHOORD: een eigen item in de tel-rij (veld tussen, vr = de vraag waar hij bij hoort) met één deel: een zacht geluidje. Tot 27-12 was dit een
+//      ingesproken opener met een zin van een klein model; David hoorde daar gespeelde slimheid in (wv5246). Is het antwoord er eerder of komt er een
+//      nieuwe vraag, dan is het 0,15 s stilte: nooit een 404, want dan zegt Onderweg "Voorlezen lukte niet". Eén keer uitgegeven, nooit herhaald.
+//   4. Loopt de beurt na TUSSEN_LANG_MS nog, dan één keer waar hij in zoekt; is daar niets concreets over te zeggen, dan niets.
 //   5. telVoorstem: zodra de eerste zin van het antwoord er staat (de rest wordt nog geschreven), alvast inspreken.
 // wv5206 blijft gelden: een ouder antwoord komt nooit vóór het nieuwe; de tussenzin hoort bij één vraag.
 // UIT zonder herstart: bestand /opt/data/tel-snelstem-uit (dan alles zoals vóór wv5215). /health.app.tel.snelstem: tellingen en tijden, geen inhoud.
@@ -21,17 +21,16 @@ const ASS_UIT = process.env.APP_SNELSPRAAK_UIT || '/opt/data/app-snelspraak-uit'
 const TSS_DIR = process.env.TEL_STEM_DIR || '/opt/data/tel-stem';   // alleen de vaste openers (0600); nooit iets van David. Uitgezocht op 26-12: per opener de opname die het meest op de gewone stem lijkt (korte zinnetjes wisselen per keer)
 const TSS_STEM = 'nl-nl-assistant-6', TSS_STEM_MODEL = process.env.TEL_STEM_MODEL || 'gemini-3.8-flash-lite-tts';
 const TSS_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
-const TSS_ZIN_MODEL = 'gemini-3.5-flash-lite', TSS_ZIN_MS = 1800;
+const TSS_GEHOORD = '…';   // wat er op het scherm staat bij het geluidje
 const TUSSEN_LEASE_MS = 20 * 1000;        // zolang een tussenzin speelt; het antwoord wacht hier hooguit zo lang op
 const TUSSEN_GELDIG_MS = 25 * 1000;       // later opgehaald = stilte
-const TUSSEN_ZIN_WACHT_MS = 2600;         // deel 2 wacht hooguit zo lang op de passende zin
 const TUSSEN_LANG_MS = 20 * 1000;
 const TUSSEN_LIJST_MS = 10 * 60 * 1000;   // speelt hij net het dagbericht of Te lezen af, dan zet Onderweg elk item achter een tik: geen tussenzin
 const TSS_STT_MS = 5000;
 let TSM = null;
 try { TSM = require('./tel-stem.js'); } catch (e) { logError('tel-stem', e); }
-const tssTel = { n: 0, tussen: 0, lang: 0, zin: {}, stil: 0, stt: { snel: 0, terugval: 0, ms: [] }, app: { snel: 0, terugval: 0, ms: [] }, eerste_ms: [], antwoord_ms: [], stem: { stroom: 0, terugval: 0, ms: [] }, voorstem: 0 };
-const openersLaatst = [], tussenStaat = {}, voorgesproken = {}, volgers = {};
+const tssTel = { n: 0, tussen: 0, lang: 0, stil: 0, stt: { snel: 0, terugval: 0, ms: [] }, app: { snel: 0, terugval: 0, ms: [] }, eerste_ms: [], antwoord_ms: [], stem: { stroom: 0, terugval: 0, ms: [] }, voorstem: 0 };
+const tussenStaat = {}, voorgesproken = {}, volgers = {};
 function tssDuw(l, ms) { l.push(Math.round(ms)); if (l.length > 100) l.shift(); }
 function telSnelstemAan() { try { return !!TSM && !fs.existsSync(TSS_UIT); } catch (e) { return false; } }
 function tssVoor(t) { return telSnelstemAan() && telSoort(t) === 'onderweg'; }
@@ -52,16 +51,6 @@ function namenVers() {   // loopt achter de vraag om; een koude lijst houdt niet
     .then(function (r) { naamCache.ix = TSM.naamIndex(naamCache.personeel.map(function (x) { return x.naam; }).concat((Array.isArray(r) ? r : []).map(function (x) { return x.v; })), naamCache.personeel.map(function (x) { return x.naam; })); }).catch(function (e) { logError('tel-namen', e); });   // wv5216: eigen mensen mogen één klank schelen
 }
 const tssVlak = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
-// Wie kan hij bedoelen? Alleen als hij een losse voornaam noemt die twee of drie mensen op de praktijken nu hebben. Niet uit zijn contacten: dan noemt hij
-// bij een gezinslid een oude bekende (beluisterd 26-12).
-function mogelijkBedoeld(tekst) {
-  const vol = tssVlak(tekst), uit = [];
-  Array.from(new Set(String(tekst).replace(/[^\p{L}\s'’-]/gu, ' ').split(/\s+/).filter(function (x) { return /^\p{Lu}\p{Ll}{2,}/u.test(x); }).map(function (x) { return tssVlak(x).replace(/['’]s?$/, ''); }))).forEach(function (v) {
-    const l = naamCache.personeel.filter(function (x) { const d = tssVlak(x.naam).split(' '); return d.length > 1 && d[0] === v && !d.slice(1).some(function (a) { return a.length > 3 && vol.indexOf(a) >= 0; }); }).map(function (x) { return x.naam; });
-    if (l.length >= 2 && l.length <= 3) uit.push.apply(uit, l);
-  });
-  return uit.slice(0, 3);
-}
 async function namenHint() {
   let h = '';
   try { if (typeof S.appSpraakHint === 'function') h = (await Promise.race([S.appSpraakHint(), new Promise(function (r) { setTimeout(function () { r({ tekst: '' }); }, 150); })])).tekst || ''; } catch (e) { h = ''; }
@@ -151,21 +140,8 @@ async function telStemPcm(tekst, op, weg) {
 function telStemTerugval() { tssTel.stem.terugval++; }
 function stemMag() { return appTeller('tel-delen', S.TEL_DELEN_PER_DAG, 86400000); }
 
-// ── openers: één keer inspreken, daarna van schijf ──
-const openerGeluid = {};
+// ── vaste zinnetjes van het gesprek (tel-keten.js VAST): één keer goed ingesproken, op schijf ──
 function openerPad(z) { return path.join(TSS_DIR, appSha(TSS_STEM_MODEL + TSS_STEM + '|' + z).slice(0, 24) + '.wav'); }
-function openerAudio(z) {
-  if (openerGeluid[z]) return openerGeluid[z];
-  openerGeluid[z] = (async function () {
-    try { const b = fs.readFileSync(openerPad(z)); if (b.length > 2000) return b; } catch (e) { if (e.code !== 'ENOENT') logError('tel-opener', e); }
-    if (!stemMag()) throw new Error('dagplafond');
-    const b = await telStemStroom(z, null);
-    try { fs.mkdirSync(TSS_DIR, { recursive: true, mode: 0o700 }); const tmp = openerPad(z) + '.' + process.pid; fs.writeFileSync(tmp, b, { mode: 0o600 }); fs.renameSync(tmp, openerPad(z)); } catch (e) { logError('tel-opener', e); }
-    return b;
-  })();
-  openerGeluid[z].catch(function () { delete openerGeluid[z]; });
-  return openerGeluid[z];
-}
 let warmT = 0;
 // Bij elke melding vanuit de auto (hooguit eens per 20 min): openers, namen en de sleutel klaar, zodat de eerste vraag van de rit niet koud begint.
 function telSnelstemWarm() {
@@ -173,23 +149,9 @@ function telSnelstemWarm() {
   warmT = Date.now(); namenVers();
   if (S.openaiHulp && typeof S.openaiHulp.warm === 'function') S.openaiHulp.warm().catch(function () {});
   if (typeof S.appSpraakHint === 'function') Promise.resolve(S.appSpraakHint()).catch(function () {});
-  if (process.env.GEMINI_API_KEY_AUTO) TSM.alleOpeners().reduce(function (p, z) { return p.then(function () { return openerAudio(z); }).catch(function (e) { logError('tel-opener', e); }); }, Promise.resolve());
 }
 
 // ── de tussenzin ──
-async function maakZin(tekst, opener, eerder) {
-  const wie = TSM.mogelijkZin(tekst, mogelijkBedoeld(tekst)), t = appSleutelMasker(tekst);
-  if (wie) { tssTel.zin.namen = (tssTel.zin.namen || 0) + 1; return wie; }
-  const r = await fetch(TSS_GEMINI + TSS_ZIN_MODEL + ':generateContent', { method: 'POST', signal: AbortSignal.timeout(TSS_ZIN_MS), headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY_AUTO, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: TSM.SYSTEEM }] }, contents: [{ role: 'user', parts: [{ text: TSM.prompt(t, { opener: opener, eerder: eerder ? appSleutelMasker(eerder) : '' }) }] }],
-      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 160, thinkingConfig: { thinkingLevel: 'minimal' } } }) });
-  if (!r.ok) { await r.text().catch(function () {}); throw new Error('tussenzin ' + r.status); }
-  const j = await r.json(), uit = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (p) { return p.text || ''; }).join('');
-  let d = null; try { d = JSON.parse(uit); } catch (e) { d = null; }
-  const z = TSM.leesZin(Array.isArray(d) ? d[0] : d, t, opener);
-  tssTel.zin[z.zin ? 'ok' : z.reden] = (tssTel.zin[z.zin ? 'ok' : z.reden] || 0) + 1;
-  return z.zin;
-}
 function vraagItem(vr) { return telRij().find(function (x) { return x.vr === vr && !x.tussen; }) || null; }
 function nieuwId() { let id; do { id = crypto.randomBytes(8).toString('hex'); } while (jobs[id] || telRij().some(function (y) { return y.id === id; })); return id; }
 function duwTussen(t, vr, spreek, delenN, soort) {
@@ -204,19 +166,14 @@ function duwTussen(t, vr, spreek, delenN, soort) {
 function telTussenStart(t, o) {
   if (!tssVoor(t) || !process.env.GEMINI_API_KEY_AUTO || telStaat.gestopt) return;
   if (Date.now() - ((telStaat.lijstT || {})[t.id] || 0) < TUSSEN_LIJST_MS) return;
-  const vr = o.vr, soort = TSM.soortVraag(o.tekst), opener = TSM.kiesOpener(soort, openersLaatst), st = tussenStaat[vr] = { t: Date.now(), af: null, zin: null };
+  const vr = o.vr, st = tussenStaat[vr] = { t: Date.now(), af: null };
   tssTel.n++;
   Object.keys(tussenStaat).forEach(function (k) { if (Date.now() - tussenStaat[k].t > 30 * 60000) delete tussenStaat[k]; });
   st.weg = new Promise(function (r) { st.af = r; });   // antwoord klaar of nieuwe vraag: wie op de zin wacht, krijgt meteen stilte
-  const eerder = telRij().filter(function (x) { return x.apparaat === t.id && x.soort === 'antwoord' && !x.tussen && x.gespeeld && Date.now() - (x.t_klaar || 0) < 10 * 60000; }).pop();
-  openerAudio(opener).catch(function () {});
-  const zin = maakZin(o.tekst, opener, eerder ? eerder.spreek : '').then(function (z) { return z && stemMag() ? telStemStroom(tssSpreek(z), null) : null; });
-  zin.catch(function (e) { tssTel.zin.fout = (tssTel.zin.fout || 0) + 1; logError('tel-tussenzin', e); });
   const geef = function () {
     const v = vraagItem(vr);
     if (st.item || st.klaar || !v || v.soort !== 'bezig' || !telLuistert(t.id)) return;
-    openersLaatst.push(opener); if (openersLaatst.length > 12) openersLaatst.shift();
-    const x = duwTussen(t, vr, opener, 2, 'tussen'); st.item = x.id; st.zin = zin; st.opener = opener;
+    const x = duwTussen(t, vr, TSS_GEHOORD, 1, 'tussen'); st.item = x.id;
     tssTel.tussen++;
     telWek(t.id);
   };
@@ -233,8 +190,8 @@ async function telTussenLang(t, vr) {
   const v = nog();
   if (!v) return;
   const j = jobs[v.id], stappen = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : [];
-  const zin = TSM.voortgangZin(stappen, tssTel.lang);
-  if (!stemMag()) return;
+  const zin = TSM.voortgangZin(stappen);
+  if (!zin || !stemMag()) return;
   st.langGeluid = await telStemStroom(tssSpreek(zin), null);
   if (!nog()) return;
   duwTussen(t, vr, zin, 1, 'lang'); tssTel.lang++;
@@ -260,13 +217,10 @@ async function telTussenDeel(res, x, n) {
   const st = tussenStaat[x.vr], nu = Date.now(), v = vraagItem(x.vr);
   const weg = function () { return x.opzij || !st || st.klaar || !v || v.soort !== 'bezig' || Date.now() - x.t_klaar > TUSSEN_GELDIG_MS; };
   x.deel_t = nu; x.lease_tot = x.opzij ? 0 : Math.max(x.lease_tot || 0, nu + TUSSEN_LEASE_MS);
-  const grens = function (p, ms) { let tm; return Promise.race([p, st.weg, new Promise(function (r) { tm = setTimeout(function () { r(null); }, ms); })]).finally(function () { clearTimeout(tm); }); };
   let wav = null;
   if (!weg()) {
     try {
-      if (x.tussen === 'lang') wav = n === 1 ? st.langGeluid : null;
-      else if (n === 1) wav = await grens(openerAudio(x.spreek), 3000);
-      else if (n === 2) wav = await grens(st.zin.catch(function () { return null; }), TUSSEN_ZIN_WACHT_MS);
+      if (n === 1) wav = x.tussen === 'lang' ? st.langGeluid : TSM.wav(TSM.gehoord(), 24000);
     } catch (e) { logError('tel-tussen-deel', e); }
     if (weg()) wav = null;
   }
@@ -319,7 +273,7 @@ function telVoorgesproken(tekst) { const v = voorgesproken[appSha(tekst)]; retur
 function telSnelstemInfo() {
   const med = function (l, q) { const s = l.slice().sort(function (a, b) { return a - b; }); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : null; };
   const m = function (l) { return { n: l.length, helft: med(l, 0.5), een_op_tien: med(l, 0.9) }; };
-  return { aan: telSnelstemAan(), vragen: tssTel.n, tussenzin: tssTel.tussen, na_20s: tssTel.lang, zin: tssTel.zin, stil_deel: tssTel.stil, eerste_geluid_ms: m(tssTel.eerste_ms), antwoord_ms: m(tssTel.antwoord_ms),
+  return { aan: telSnelstemAan(), vragen: tssTel.n, gehoord: tssTel.tussen, na_20s: tssTel.lang, stil_deel: tssTel.stil, eerste_geluid_ms: m(tssTel.eerste_ms), antwoord_ms: m(tssTel.antwoord_ms),
     uitschrijven: { snel: tssTel.stt.snel, terugval: tssTel.stt.terugval, ms: m(tssTel.stt.ms) }, app: { aan: !fs.existsSync(ASS_UIT), snel: tssTel.app.snel, terugval: tssTel.app.terugval, ms: m(tssTel.app.ms) }, stem: { stroom: tssTel.stem.stroom, terugval: tssTel.stem.terugval, ms: m(tssTel.stem.ms) }, alvast: tssTel.voorstem, namen: naamCache.personeel.length };
 }
   const telAutoKort = TSM ? TSM.AUTO_KORT : '';

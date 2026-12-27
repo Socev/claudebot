@@ -138,7 +138,7 @@ const HANGT = /(?:\b(?:wacht|weten|vorig jaar|van|de|het|een|en|of|naar|mijn|te|
 const NIETS = /^(?:\W*(?:h+m+|mm+|o+k[eé]+|ja+|ja ja|nee|juist|precies|goed|mooi|prima|top|ah+|o+h+|eh+m?|uh+m?|fijn|duidelijk|helder)\W*)+$/i;
 const STOP = /^\W*(?:nou\s+)?(?:(?:ho|stop|stil|sst+|genoeg|hou (?:maar )?op|laat maar|klaar)\W*(?:maar|even|hoor|nu)?\W*)+$/i;
 const DANK = /^\W*(?:ok[eé]\W+|prima\W+|mooi\W+|top\W+|nee\W+)*(?:dank ?(?:je|u)(?: ?wel)?|bedankt|merci|dat was (?:het|alles)|doei|tot (?:straks|zo|later)|fijne dag)\b/i;
-const CONTACT = /^\W*(?:(?:hallo|h[eé]|so[ck]ev|zo-?l?k[ei][fv])\W*)*(?:ben je er nog|hoor je (?:me|mij)|ben je daar(?: nog)?|hallo|lukt het(?: nog)?|duurt het nog lang)\b[^.!?]{0,20}[.!?]*\s*$/i;
+const CONTACT = /^\W*(?:(?:hallo|h[eé]|so[ck]ev|zo-?l?k[ei][fv])\W*)*(?:ben je er nog|hoor je (?:me|mij)|ben je daar(?: nog)?|hallo|lukt het(?: nog)?|duurt (?:het|dat) nog lang|hoe ?lang (?:duurt (?:het|dat)|denk je|ben je|heb je)(?: er)? nog(?: (?:mee )?(?:bezig|nodig))?|hoe ver ben je)\b[^.!?]{0,20}[.!?]*\s*$/i;
 const VRAAG = /^\W*(?:(?:en|o ja|oh?|eh+|ehm?|h[eé]|ok[eé]|so[ck]ev|zo-?l?k[ei][fv]|zeg|nou|mooi zo|wacht|nee|goed|ja)\b\W*)*(?:wat|wie|waar|wanneer|waarom|hoe|hoeveel|welke?|is|zijn|heeft|heb|hebben|had|werkt|kun|kan|kunnen|moet|mag|staat|komt|gaat|ben|bel|stuur|zet|zoek|kijk|check|lees|vertel|herinner|maak|plan|noteer|ik wil (?:weten|graag)|staan|ligt|klopt|weet|weten|wordt|doet|helpt|geef|regel|leg|vraag|was|waren|zou|zullen)\b/i;
 function soortSnel(t) {
   const s = String(t || '').trim();

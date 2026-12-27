@@ -114,3 +114,9 @@ test('zoeker: de regel met het gevraagde gegeven komt mee, ook diep in een lange
   const z = ZK.maak({ zoekSnel: { groepen: () => [], grep: async () => ({ regels: [] }), context: () => ({ tekst: '### 10_Zakelijk/Proefcentrale.md\n1: # Proefcentrale' }), indexZoek: () => new Promise(() => {}) }, betekenis: async () => ({ rijen: [] }), mensen: async () => ({ lijst: [], op: {} }), agenda: async () => [], vandaag: () => VANDAAG, eerder: async () => [], lees: async () => lang });
   const b = await z.zoek('Wat is het nummer van de proefcentrale?'); assert.ok(b.some((x) => /0800-1234/.test(x.tekst)));
 });
+test('wv5246: het adres van de praktijk(en) staat vast; een woonadres blijft een woonadres', async () => {
+  const p = [{ naam: 'Tolgaarde', op: 'op', adres: 'Plein 1, 1234 AB Dorp' }, { naam: 'Groenhouten', op: 'op de', adres: 'Weg 2, 1234 CD Dorp' }], m = F.maak(bron({ praktijken: () => p }));
+  for (const v of ['Wat is het adres van de praktijk?', 'Waar zit de praktijk?', 'Geef de adressen van de praktijken']) assert.equal((await m.vraag(v)).kaal, 'Tolgaarde zit op Plein 1, 1234 AB Dorp.\nGroenhouten zit op de Weg 2, 1234 CD Dorp.', v);
+  assert.equal((await m.vraag('Adres Groenhouten?')).kaal, 'Groenhouten zit op de Weg 2, 1234 CD Dorp.');
+  assert.match((await m.vraag('Wat is het adres van Joris?')).kaal, /Nieuwe Steeg/); assert.ok(!(await m.vraag('Wat is het adres van de praktijk van Onbekend?')).ok);
+});

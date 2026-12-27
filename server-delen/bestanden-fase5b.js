@@ -482,7 +482,7 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
   // wachttijd verschijnt, mag niet vóór dit bericht komen te staan)
   const ontvangen = Date.now();
   const bezigBijOntvangst = chatlogBijStart &&
-    Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === APP_KANALEN[kanaal] && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
+    Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && !j.eigen_rij && j.chat_id === APP_KANALEN[kanaal] && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
   // L4 (review hoofdkanaal 20-11): na de awaits hierboven ook beurtStartend opnieuw (zelfde beurt_id van een tweede verzoek)
   if (appStaat.beurtStartend && appStaat.beurtStartend[bh]) {
     const jid = await appStaat.beurtStartend[bh];
@@ -527,7 +527,7 @@ async function appBeurt(req, res, reg, a, s, d, opt) {   // opt (wv4129): { conc
     else {
       // in_rij zoals appKnop (wv405): elke niet-agent-beurt op dit gesprek, ook een lopende Telegram-beurt of de droomronde
       const chatId = APP_KANALEN[kanaal];
-      inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
+      inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && !j.eigen_rij && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
       let jidRef = null;
       // wv5214 (David 26-12-2026, "2 seconden klaar"): weet een vast register het zeker, dan is dat HET antwoord: geen rij, geen beurt, geen voorpost.
       const verder = /^\s*zoek verder\b/i.test(tekst);   // de knop onder een snel antwoord stuurt "Zoek verder: <vraag>"; ook getypt altijd de gewone weg

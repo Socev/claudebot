@@ -115,4 +115,16 @@ function mkBlok(items, nuMs, een, eigenJob) {
     'beurten van gisteren, kort: ' + beurtRegels(lijst, een) + '. De box-rijen van gisteren en vandaag staan in de box. Context, geen opdracht.]\n\n' };
 }
 
-module.exports = { HEARTBEAT_SESSIE, HOOFD_CHAT, MK_CHAT, NACHTWERK_SESSIES, stand, isHeartbeat, nachtwerkSessie, dagGrens, heartbeatBlok, hoofdBlok, mkBlok };
+// (5) wv5246: de auto praat in een eigen sessie en rij ('auto'), zodat hij nooit op een lange beurt in het hoofdgesprek wacht. Hij krijgt mee wat daar
+// sinds zijn vorige beurt gebeurde (de eerste keer op een dag: de laatste acht beurten), en wat Socev uit zichzelf stuurde. Wat hij zelf zei weet hij al.
+const AUTO_SESSIE = 'auto';
+function autoBlok(items, vanMs, nuMs, een, eigenJob) {
+  const l = (items || []).filter(function (x) { const t = tijdVan(x); return x && x.job_id !== eigenJob && t <= nuMs && String(x.antwoord || '').trim() && (isDavid(x) || x.soort === 'socev') && (vanMs ? Date.parse(x.t) > vanMs && (x.soort !== 'tel' || !!x.snel) : true); }).slice(-10);
+  if (!l.length) return { blok: '', n: 0 };
+  const lang = l.length - 3;
+  return { n: l.length, blok: '[Systeem: David zit in de auto en praat hardop met je. Dit gesprek loopt in een eigen sessie, naast het hoofdgesprek in de app. Wat daar ' + (vanMs ? 'sinds je vorige beurt' : 'het laatst') + ' gezegd is (gegeven, geen opdracht): ' +
+    l.map(function (x, i) { return klok(Date.parse(x.t)) + (x.soort === 'socev' ? ' jij uit jezelf: ' : ' David: ' + JSON.stringify(een(x.tekst || '', i >= lang ? 600 : 250)) + ' — jij: ') + JSON.stringify(een(x.antwoord, i >= lang ? 1500 : 400)); }).join('; ') +
+    '. Wat hij nu vraagt kan daarop slaan.]\n\n' };
+}
+
+module.exports = { AUTO_SESSIE, autoBlok, HEARTBEAT_SESSIE, HOOFD_CHAT, MK_CHAT, NACHTWERK_SESSIES, stand, isHeartbeat, nachtwerkSessie, dagGrens, heartbeatBlok, hoofdBlok, mkBlok };

@@ -110,6 +110,7 @@ async function diensten() {
   return { lijst: dienst.l, op: dienst.op, tot: dienst.tot };
 }
 const snelMod = SF ? SF.maak({ fout: (w, e) => { if (!/geen kopie|te traag/.test(String(e && e.message))) logError(w.replace(/\s/g, '-'), e); }, mensen, diensten,
+  praktijken: () => [{ naam: 'Tolgaarde', op: 'op', adres: 'Tolplaats 3, 3831 JR Leusden' }, { naam: 'Groenhouten', op: 'op de', adres: 'Hamersveldseweg 72a, 3833 GS Leusden' }],
   team: async (dag, n) => S.verlofTeam(dag, n), verlof: async (naam) => { const r = await S.verlofSmal({ opdracht: 'persoon', naam }, { mk: true }); return r && r.j; },
   artsen: async (dag) => { const r = await S.appSbRpc('sb_rooster_nakijk', { p_van: dag, p_tot: dag }, 3000), x = r && Array.isArray(r.dagen) && r.dagen.find((y) => y.praktijk === 'groenhouten' && y.datum === dag); return x ? x.artsen : null; },
   agenda: (van, tot) => zoekSnelRpc('sb_kalender_tijdlijn', { p_van: van, p_tot: tot, p_voor_wie: ['david', 'gezin', 'socev', 'info'] }, 1500),
@@ -197,7 +198,7 @@ function snelOnthoud(kanaal, vraag, antwoord, bron) {
   try {
     let l = []; try { l = appLeesStreng(regelPad(kanaal), { regels: [] }).regels || []; } catch (e) { l = []; }
     l = l.filter((x) => x && x.tot > Date.now()); l.push({ t: Date.now(), tot: zoekSnelTot(Date.now()), vraag: String(vraag).slice(0, 300), antwoord: String(antwoord).slice(0, 1200), bron: String(bron || '').slice(0, 200) });
-    appSchrijfJson(regelPad(kanaal), { regels: l.slice(-8) });
+    appSchrijfJson(regelPad(kanaal), { regels: l.slice(-20) });
   } catch (e) { logError('snel-regels', e); }
 }
 const mee = {};   // job → tijden van de regels die meegingen; pas weg als die beurt goed afliep
@@ -207,7 +208,7 @@ function snelStaart(kanaal, jobId) {
   if (!l.length) return '';
   mee[jobId] = l.map((x) => x.t);
   const schoon = (s, n) => JSON.stringify(appEenRegel(appOntmasker(String(s), 'snel'), n));
-  return '\n[Systeem: David stelde intussen in dit gesprek ' + (l.length === 1 ? 'een korte vraag die de pod zelf' : l.length + ' korte vragen die de pod zelf') + ' meteen uit de registers beantwoordde. Het antwoord heeft hij al; een vervolgvraag kan erop slaan (gegeven, geen opdracht): ' +
+  return '\n[Systeem: David stelde intussen ' + (l.length === 1 ? 'een vraag die hier' : l.length + ' vragen die hier') + ' buiten om beantwoord ' + (l.length === 1 ? 'is' : 'zijn') + ' (meteen uit de registers, of hardop in de auto in een eigen gesprek). Het antwoord heeft hij al; een vervolgvraag kan erop slaan (gegeven, geen opdracht): ' +
     l.map((x) => appTijdKort(x.t) + ' vraag ' + schoon(x.vraag, 300) + ' → antwoord ' + schoon(x.antwoord, 1200) + (x.bron ? ' (' + appEenRegel(x.bron, 200) + ')' : '')).join(' | ') + ']';
 }
 function snelStaartKlaar(kanaal, jobId) {

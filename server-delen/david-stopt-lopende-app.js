@@ -212,7 +212,7 @@ async function appKnop(req, res, reg, a, s, d, kaart) {
     + (!kaart && rij.voorpost && typeof S.VOORPOST !== 'undefined' && S.VOORPOST ? S.VOORPOST.knopRegel(rij.voorpost, eigen ? eigen.tekst : null) : '');   // wv4199: wedervraag van de voorpost → Davids bericht erbij
   const chatId = APP_KANALEN[rij.kanaal];
   // wv405: loopt er al een beurt in dit gesprek (app of Telegram), dan komt deze erachter; de app toont dan "staat in de rij"
-  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
+  const inRij = Object.keys(jobs).some(function (id) { const j = jobs[id]; return !j.agent && !j.eigen_rij && j.chat_id === chatId && j.workspace === DEFAULT_WS && (j.status === 'pending' || j.status === 'running'); });
   const drukT = Date.now();
   const antwoord = { keuze: keuze, knop: eigen ? eigen.id : undefined, tekst: eigen ? eigen.tekst : undefined, t: new Date(drukT).toISOString(), apparaat: a.id, vingerafdruk: gevoeligJa || undefined, doorbouw: doorbouw || undefined, stop: (keuze === 'nee' && kaart && kaart.stop) || undefined,   // wv3692; wv4179: knop + tekst van een eigen knop
     via: viaOw ? 'onderweg' : undefined,   // wv3862

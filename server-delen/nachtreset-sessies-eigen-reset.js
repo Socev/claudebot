@@ -25,6 +25,7 @@ const NACHTRESET_SESSIES = ['cijfer-meester', 'ovis-nza', 'cijfermeester', 'tele
 (typeof CODE_IDS === 'undefined' ? [] : CODE_IDS).forEach(function (id) { NACHTRESET_SESSIES.push(CODE_APPS.SESSIE_VOOR + id); });   // wv3227: elk OVIS Code-gesprek begint elke nacht vers (STAND blijft)
 NACHTRESET_SESSIES.push('heartbeat');   // wv4101: eigen heartbeat-sessie (sessie-proef.js), elke nacht vers; eerste tik 07:05
 NACHTRESET_SESSIES.push('nacht-raw-input', 'nacht-whatsapp');   // wv4600: eigen sessie voor de nachtklussen van 05:00 en 05:45 (sessie-proef.js), elke nacht vers
+NACHTRESET_SESSIES.push('auto');   // wv5246: het gesprek in de auto (eigen sessie en rij)
 const NACHTRESET_UUR = 4;
 const nachtresetGedaan = {};   // sessiesleutel -> JJJJ-MM-DD (Amsterdam)
 function nachtresetTik(tijd) {

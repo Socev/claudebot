@@ -10,7 +10,8 @@ module.exports = function maak(S) {
 //   pod → app {"stand":"luistert|hoort|zoekt|antwoordt"} {"leeg":1} {"klaar":"<reden>","nog":n} {"fout":"…"}; app → pod {"stop":1}.
 // BRONNEN. Weten de vaste registers het (snelProbeer), dan is dat het antwoord, met een gewone afgeronde beurt in het gesprek van de Socev-app (snelBeurt). Anders een gewone
 // Socev-beurt in de hoofdchat (telBeurtStart, met de middenweg ervoor), precies als met de knop. Die beurt staat als item met vlag praat in de tel-rij: de gewone lus slaat hem
-// over zolang het gesprek open is. Gaat het gesprek dicht of valt het net weg, dan gaat de vlag eraf en leest Onderweg het antwoord voor zoals altijd.
+// over. IS HET GESPREK DICHT, DAN BEGINT SOCEV NOOIT MEER UIT ZICHZELF TE PRATEN (wv5246, David 27-12 10:05: "Ik schrok, ik kreeg net 2 minuten later plots de
+// antwoorden op alle gestelde vragen"). Stopte hij zelf, dan staat het antwoord stil in de app; viel de lijn weg, dan is het bewaard en komt het pas als hij weer een gesprek opent.
 // GRENZEN. Het gesprek zelf doet niets: geen versturen, betalen, afspraak of wissen. Wat Socev klaarzet, bevestigt David zoals nu. Duur per dag begrensd (PRAAT_S_PER_DAG); kosten ± 1 dollarcent per gesprek (uitschrijven, duiden, stem).
 // UIT zonder herstart: bestand /opt/data/tel-praat-uit; Onderweg valt dan terug op de gewone knop.
 const PRAAT_UIT = process.env.TEL_PRAAT_UIT || '/opt/data/tel-praat-uit';
@@ -18,7 +19,7 @@ const PRAAT_S_PER_DAG = 90 * 60, PRAAT_PER_UUR = 40, PRAAT_VERSIE = 23, ZOEK_MAX
 const DUID_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 let TG = null, TK = null, WK = null, TS = null;
 try { TG = require('./tel-gesprek.js'); TK = require('./tel-keten.js'); WK = require('./ws-klein.js'); TS = require('./tel-stem.js'); } catch (e) { logError('tel-praat', e); TK = null; }
-const staat = { open: {}, n: 0, sec: 0, dag: '', dagSec: 0, reden: {}, tel: {}, eerste: [], antwoord: [] }, openerLaatst = [];
+const staat = { open: {}, n: 0, sec: 0, dag: '', dagSec: 0, reden: {}, tel: {}, eerste: [], antwoord: [] };
 function dagSec() { const d = appYmd(Date.now()); if (staat.dag !== d) { staat.dag = d; staat.dagSec = 0; } return staat.dagSec; }
 function telPraatAan() { try { return !!TK && typeof S.telUitschrijf === 'function' && typeof S.telStemPcm === 'function' && !!process.env.GEMINI_API_KEY_AUTO && !!S.telSnelstemAan && S.telSnelstemAan() && !fs.existsSync(PRAAT_UIT); } catch (e) { return false; } }
 // Van "en haar nummer?" een hele vraag (± 0,35 s). Zelfde model en masker als de tussenzin.
@@ -43,42 +44,43 @@ function schrijf(t, raw) {
 
 // ── het gesprek zelf ──
 function gesprek(ws, t, req) {
-  const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0;
+  const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0, dichtReden = '';
   const zeg = function (x) { ws.tekst(JSON.stringify(x)); };
   const item = function (id) { return telRij().find(function (y) { return y.id === id; }); };
   const los = function (v) { const x = v.job && item(v.job); if (x) { x.gespeeld = true; telRijBewaar(); } };   // hij wil dit niet meer horen; het antwoord staat in de app
   const g = TK.maakKeten({ duid: duid, stem: S.telStemPcm,
-    opener: function (tekst) { const s = TS.soortVraag(tekst), z = TS.kiesOpener(s === 'verhaal' ? 'vraag' : s, openerLaatst),   // "Ja, ik snap je" past niet in een gesprek (beluisterd 26-12)
-      pcm = S.telOpenerPcm(z); if (!pcm) return null; openerLaatst.push(z); if (openerLaatst.length > 12) openerLaatst.shift(); return { tekst: z, pcm: pcm }; },
+    opener: function () { return { pcm: TS.gehoord() }; },   // een zacht geluidje: gehoord. Geen vulzin (wv5246)
     uit: function (b) { if (ws.wacht > 100000) return g.stop('lijn weg'); ws.data(inpak(b)); },   // 8 s achterstand = de lijn is dood; wat hij niet hoorde leest Onderweg straks voor
     leeg: function () { zeg({ leeg: 1 }); },
     stand: function (s) { if (s !== stand) { stand = s; zeg({ stand: s }); } },
     stt: function (raw) { return schrijf(t, raw); },
-    snel: async function (vraag) { if (typeof S.snelProbeer !== 'function') return null; const r = await S.snelProbeer('hoofd', vraag, {}); return r && r.tekst ? { tekst: r.kaal || r.tekst, r: r } : null; },
+    snel: async function (vraag) { if (typeof S.snelProbeer !== 'function') return null; const r = await S.snelProbeer('hoofd', vraag, {}); return r && r.tekst ? { tekst: String(r.kaal || r.tekst).replace(/, \d{4} ?[A-Z]{2} (?=\p{Lu})/gu, ' in '), r: r } : null; },
     bijSnel: function (v, hit) { try { if (typeof S.snelBeurt === 'function') S.snelBeurt({ id: t.app_apparaat || t.id }, 'hoofd', { tekst: '[AUTO] ' + (v.vraag || v.tekst), ontvangen: Date.now(), soort: 'tel', tel: t.id }, hit.r); } catch (e) { logError('tel-praat-log', e); } },
     zoek: async function (vraag, v) {
       if (telUit() || !(await appRolOk())) return { tekst: 'Dat kan nu even niet.' };
       const st = await telBeurtStart(t, vraag, '', { midden: true, praat: true });
       if (!st || !st.job_id) { logError('tel-praat', new Error('start ' + (st && st.fout))); return null; }
       v.job = st.job_id; items[st.job_id] = v;
-      telRij().push({ id: st.job_id, vr: st.job_id, apparaat: t.id, soort: 'bezig', praat: !g.dicht, t_start: Date.now(), tot: Date.now() + S.TEL_TTL_MS, k: { in: 'praat', tekens_in: vraag.length } }); telRijBewaar();
+      telRij().push({ id: st.job_id, vr: st.job_id, apparaat: t.id, soort: 'bezig', praat: !g.dicht, gespeeld: dichtReden === 'knop' || undefined, bewaard: g.dicht && dichtReden !== 'knop' ? Date.now() : undefined, vraagtekst: vraag.slice(0, 200), t_start: Date.now(), tot: Date.now() + S.TEL_TTL_MS, k: { in: 'praat', tekens_in: vraag.length } }); telRijBewaar();
       // als gespeeld geboekt wordt het pas als hij het ook zei (gezegd): valt de lijn net dan weg, dan leest Onderweg het alsnog voor
       const kom = async function (ms) { const eind = Date.now() + ms; while (Date.now() < eind) { const x = item(st.job_id); if (!x || v.oud || g.dicht) return null; if (x.soort !== 'bezig') return { tekst: x.spreek }; await new Promise(function (r) { setTimeout(r, 60); }); } return false; };
-      const r = await kom(ZOEK_MAX_MS); return r === false ? { tekst: 'Dit duurt langer. Ik lees het voor zodra ik het heb.', later: kom(15 * 60000) } : r;
+      const r = await kom(ZOEK_MAX_MS); return r === false ? { tekst: 'Dit duurt langer dan normaal. Ik kom erop terug zolang we praten; anders staat het straks in de app.', later: kom(15 * 60000) } : r;
     },
-    vervalt: los, gezegd: los, nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; telRijBewaar(); telWek(t.id); } },
-    bronZin: function (v) { const j = v.job && jobs[v.job], l = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : []; return TS.voortgangZin(l, staat.n); },
+    vervalt: los, gezegd: los, nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; x.bewaard = Date.now(); telRijBewaar(); } },   // de stem haperde: het staat in de app en komt terug in een volgend gesprek
+    bronZin: function (v) { const j = v.job && jobs[v.job], l = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : []; return TS.voortgangZin(l); },
     log: function (w) { if (/^(stt|stem|duiden|zoek|.*-fout)$/.test(w)) logError('tel-praat-' + w, new Error(String(arguments[1] || '').slice(0, 160))); },   // nooit wat hij zei
     klaar: function (reden, info) {
-      delete staat.open[t.id];
-      // wat nog loopt gaat de gewone weg: Onderweg leest het voor zodra het er is (drukte hij op stop, dan hoeft hij wat er al lag niet meer te horen)
-      Object.keys(items).forEach(function (id) { const x = item(id); if (!x || !x.praat || x.gespeeld) return; if (reden === 'knop' && x.soort !== 'bezig') x.gespeeld = true; else x.praat = false; }); telRijBewaar(); setTimeout(function () { telWek(t.id); }, 300);
+      dichtReden = reden; if (staat.open[t.id] === g || !staat.open[t.id]) delete staat.open[t.id];
+      Object.keys(items).forEach(function (id) { const x = item(id); if (!x || x.gespeeld) return; x.praat = false; if (reden === 'knop') x.gespeeld = true; else x.bewaard = Date.now(); }); telRijBewaar();
       const nog = Object.keys(items).filter(function (id) { const x = item(id); return x && !x.gespeeld; }).length;
       zeg({ klaar: reden, nog: nog }); setTimeout(function () { ws.sluit(1000); }, 200);
       const i = info, duw = function (l, x) { if (x) { l.push(x); if (l.length > 50) l.shift(); } }; dagSec(); staat.n++; staat.sec += i.sec; staat.dagSec += i.sec; staat.reden[reden] = (staat.reden[reden] || 0) + 1; duw(staat.eerste, i.eerste); duw(staat.antwoord, i.antwoord);
       Object.keys(i.tel).forEach(function (k) { staat.tel[k] = (staat.tel[k] || 0) + i.tel[k]; });
       telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, s: i.sec, reden: 'gesprek ' + reden + ' · ' + i.vragen + ' vragen · eerste ' + i.eerste + ' ms · antwoord ' + i.antwoord + ' ms · ' + Object.keys(i.tel).filter(function (k) { return i.tel[k]; }).map(function (k) { return k + ' ' + i.tel[k]; }).join(' ') });
     } });
+  // Wat bleef liggen toen de lijn wegviel: nu hij zelf weer een gesprek opent mag het, met zijn vraag erbij. Alleen van het laatste half uur, hooguit twee.
+  const nogOpen = telRij().filter(function (x) { return x.apparaat === t.id && x.bewaard && !x.gespeeld && x.soort === 'antwoord' && Date.now() - x.bewaard < 30 * 60000; }).slice(-2);
+  setTimeout(function () { nogOpen.forEach(function (x) { if (g.dicht) return; x.gespeeld = true; g.breng('Je vroeg daarnet nog: ' + String(x.vraagtekst || '').replace(/[.?!\s]*$/, '?') + ' ' + x.spreek); }); if (nogOpen.length) telRijBewaar(); }, 1200);
   regelT = setInterval(function () { if (g.dicht) return clearInterval(regelT); const ap = telApparaat(req); if (telUit() || !telPraatAan() || !ap.t || ap.t.id !== t.id) g.stop('uit'); }, 2000);   // ook als de telefoon intussen is ontkoppeld if (regelT.unref) regelT.unref();
   return g;
 }
