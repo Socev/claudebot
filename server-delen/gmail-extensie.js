@@ -2,7 +2,7 @@
 // server-delen/gmail-extensie.js — wv4900: Socev in Gmail (privé-extensie). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { gmailKopVan, gmailVakDelen, gmailVakDoenAan, INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
+  const { bankSmal, gmailKopVan, gmailVakDelen, gmailVakDoenAan, INTAKE_DIR, MAILMAN_DIR, SERVER_ECHT, VAULT, VV, appAgendaApi, appBeschrijf, appBindingCheck, appGelijk, appSleutelLees, appStuur, appTeller, appVersOk, appWebhookUrl, appWeiger, facturenLuikBytes, facturenOpen, fs, gmailConcept, gmailConceptRegel, gmailEntiteiten, gmailOpdracht, gmailSnel, gmailSpoor, gmailTeken, gmailVoorstelIo, gmailZoekAlles, harvesterClaude, intakeProces, logError, mailGesprekLees, mailVoorwerk, mailconceptDoktersmaten, mailman, ovisBoxRij, path, pdfTijdelijk, rolPrimair, schrijfLog } = S;
   const luikVoorrang = function (b, o) { return appAgendaApi(Object.assign({ voorrang: true }, b), o); };   // wv5161: David kijkt naar Gmail, dus eerst
   // via S.<naam>: nu
 // ── wv4900 (David 19-12-2026 00:33, "Ja, en bouw door tot ik het kan proberen"): Socev in Gmail — de extensie praat met de pod ──────────────
@@ -35,6 +35,7 @@ const gmailRonde = (function () {
         return { tekst: uit, ocr: true };
       }); },
       facturen: function () { const f = facturenOpen(); return f && f.db || null; },
+      eigenBank: async function (tekst, van) { if (typeof bankSmal !== 'function') return null; const r = await bankSmal({ opdracht: 'zoek', tekst: tekst, van: van, max: 50 }); return r && r.status === 200 && r.j && r.j.ok !== false && Array.isArray(r.j.posten) ? r.j.posten : null; },   // wv5184: zonder geheim, alleen zoeken in wat er al is
       register: function () { const j = JSON.parse(fs.readFileSync(GMAIL_RONDE_REGISTER, 'utf8')); return (Array.isArray(j.rijen) ? j.rijen : []).find(function (x) { return x && x.id === R.REGISTER_RIJ; }) || null; },
       stuur: async function (wf, body) {
         const geheim = process.env.API_SECRET;

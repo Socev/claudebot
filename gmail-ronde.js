@@ -515,7 +515,7 @@ function maak(o) {
     if (bw.includes('incasso')) return { inkoop: 'betaald', waarom: 'incasso volgens het stuk' };
     if (bw.includes('voldaan')) return { inkoop: 'betaald', waarom: 'al voldaan volgens het stuk' };
     let b = null;
-    if (x.fst.length && !isEigen(x.r.afzender)) try { const f = feiten(ACCOUNT, x.r.draad, true); if (f.betaald && f.basis === x.r.gmail_id) b = f.betaald; } catch (e) { fout('gmail-ronde', e); }
+    if (x.fst.length && !isEigen(x.r.afzender)) try { const f = feiten(ACCOUNT, x.r.draad, true); if (f.betaald && f.basis === x.r.gmail_id) b = f.betaald; else if (f.herinnering && f.herinnering.stand === 'betaald' && f.herinnering.mail === x.r.gmail_id && f.herinnering.datum) b = f.herinnering; } catch (e) { fout('gmail-ronde', e); }
     return b ? { inkoop: 'betaald', waarom: 'betaald op ' + dagKort(b.datum + 'T12:00:00Z') } : { inkoop: 'nog_betalen', waarom: null };
   }
   function naarBuiten(x) {
@@ -879,7 +879,7 @@ function maak(o) {
     const mf = d.prepare('SELECT * FROM mailfeit WHERE postvak = ? AND gmail_id = ?').get(postvak, laatste.gmail_id);
     let her = null;
     if (mf && (stil || !HER || mf.herinnering != null)) {
-      if (HER && mf.herinnering && !stil) her = JSON.parse(mf.herinnering);
+      if (HER && mf.herinnering && (!stil || postvak === ACCOUNT)) her = JSON.parse(mf.herinnering);
       uit.geen_document = !!mf.geen_document;
       for (const x of lijst(mf.bedragen)) bedragen.add(x);
       for (const x of lijst(mf.namen)) namen.add(x);
@@ -922,13 +922,30 @@ function maak(o) {
           const b = betaaldUit({ nummers: Array.from(nummers), bedragen: Array.from(bedragen), namen: Array.from(namen), los: Array.from(los), tijd: eerst.ontvangen }, tx);
           if (b) uit.betaald = { tekst: 'Betaald op ' + dagKort(b.datum + 'T12:00:00Z') + ': ' + euro(b.centen) + (b.aan ? ', aan ' + b.aan : ''), datum: b.datum, bedrag: euro(b.centen) };
         }
-        if (her) uit.herinnering = herStand(f, postvak, laatste, her, basis === laatste ? stukVan(laatste.gmail_id) : [], basis === laatste ? Array.from(bedragen) : [], basis === laatste ? Array.from(nummers) : [], namen);
+        if (her) uit.herinnering = herStand(f, postvak, laatste, her, basis === laatste ? stukVan(laatste.gmail_id) : [], basis === laatste ? Array.from(bedragen) : [], basis === laatste ? Array.from(nummers) : [], namen, uit);
       }
     } catch (e) { fout('gmail-ronde', e); }
     return uit;
   }
+  // De bankposten op Davids eigen rekeningen bij deze herinnering: op factuurnummer en op de naam van de afzender. Tien minuten bewaard in het geheugen; → { regels | null, loopt }
+  const eigenKas = new Map();
+  function eigenPosten(mail, nrs, van) {
+    let c = eigenKas.get(mail.gmail_id);
+    if (c && (c.loopt || nu() - c.t < 600000)) return c;
+    const oud = c && c.regels || null, wie = woorden(mail.naam).concat(woorden(domein(mail.afzender).split('.').slice(-2, -1).join(' ')))[0], q = nrs.slice(0, 3).map(function (x) { return x.t; }).concat(wie || []);
+    c = { t: nu(), regels: oud, loopt: true }; eigenKas.set(mail.gmail_id, c); if (eigenKas.size > 200) eigenKas.delete(eigenKas.keys().next().value);
+    if (!q.length) { c.loopt = false; return c; }
+    Promise.all(q.map(function (t) { return io.eigenBank(t, van); })).then(function (l) {
+      if (l.some(function (x) { return !Array.isArray(x); })) throw new Error('bankposten niet te lezen');
+      const zag = new Set();
+      c.regels = l.flat().filter(function (p) { const k = p.nr != null ? String(p.nr) : JSON.stringify(p); return zag.has(k) ? false : zag.add(k); })
+        .map(function (p) { return { boekdatum: String(p.datum || '').slice(0, 10), bedrag_centen: Math.round(Number(p.bedrag) * 100), tegenpartij_naam: p.tegenpartij || null, tegenpartij_iban: null, omschrijving: p.omschrijving || null, kenmerk: null }; })
+        .filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.boekdatum) && Number.isSafeInteger(x.bedrag_centen) && x.bedrag_centen !== 0; });
+    }).catch(function (e) { c.regels = null; fout('gmail-ronde', e); }).finally(function () { c.loopt = false; c.t = nu(); });   // niet te lezen = niet na te gaan; oude posten tellen dan niet meer (Codex MOET: een storno van daarna zou onzichtbaar zijn)
+    return c;
+  }
   // wv5184: een leverancier herinnert; is die factuur betaald (gmail-herinnering.js)? Ook van vóór deze mail, maar dan alleen op factuurnummer. → { stand, tekst } | null
-  function herStand(f, postvak, mail, her, stukken, bedragen, nummers0, namen0) {
+  function herStand(f, postvak, mail, her, stukken, bedragen, nummers0, namen0, uit) {
     const nr = new Map(), zet = function (n, t) { if (n && !nr.has(n)) nr.set(n, { n, t: String(t).slice(0, 30) }); }, bed = new Set(bedragen.concat(her.bedragen || [])), namen = new Set([...namen0, ...(her.woorden || []), ...woorden(mail.naam)]);
     for (const n of nummerInOnderwerp(mail.onderwerp)) zet(n, n);
     for (const x of her.nummers || []) zet(x.n, x.t);
@@ -939,8 +956,21 @@ function maak(o) {
     const tx = f.prepare('SELECT boekdatum, bedrag_centen, tegenpartij_naam, tegenpartij_iban, omschrijving, kenmerk FROM bank_transactie WHERE verwijderd_op IS NULL AND boekdatum >= ?').all(dag(t0 - 400 * DAG));
     const fs_ = f.prepare("SELECT nummer, incl, leverancier_naam, betaalspoor, betaald_gezien_op, ingevoerd_op FROM factuur WHERE nummer IS NOT NULL AND status NOT IN ('geen_factuur','dubbel')").all();
     const b = f.prepare("SELECT min(laatste_invoer_op) op FROM rekening WHERE controle = 1 AND bank_formaat = 'bankluis'").get();
+    let prive = null;   // in zijn eigen postvak ook de eigen rekeningen (bankluis, zoeken in wat er al is): 'ook' of, als dat nu niet lukt, 'niet'
+    if (postvak !== ACCOUNT) {
+      const e = io.eigenBank ? eigenPosten(mail, Array.from(nr.values()), dag(t0 - 400 * DAG)) : { regels: null };
+      if (e.loopt && !e.regels) { uit.bezig = true; return null; }
+      if (e.regels) tx.push(...e.regels); prive = e.regels ? 'ook' : 'niet';
+    }
     const u = HER.zoek({ nummers: Array.from(nr.values()), bedragen: Array.from(bed), namen: Array.from(namen), tijd: mail.ontvangen }, tx, fs_, woorden);
-    return u ? { stand: u.stand, tekst: HER.zin(u, { dagKort, euro, bank: b && b.op || null, prive: postvak !== ACCOUNT }) } : null;
+    return u ? { stand: u.stand, mail: mail.gmail_id, datum: u.per.map(function (p) { return p.datum; }).filter(Boolean).sort().pop() || null, tekst: HER.zin(u, { dagKort, euro, bank: b && b.op || null, prive }) } : null;
+  }
+  // Een herinnering in de ronde: vooraf lezen, zodat de facturenlijst hetzelfde zegt als de mail zelf. Hooguit twee per tik.
+  async function leesHerinneringen() {
+    if (!HER) return;
+    const l = open().prepare("SELECT b.gmail_id, b.draad, b.onderwerp, b.afzender, b.bijlagen FROM bericht b LEFT JOIN mailfeit m ON m.postvak = ? AND m.gmail_id = b.gmail_id WHERE b.weg IS NULL AND b.ontvangen >= ? AND m.herinnering IS NULL ORDER BY b.ontvangen DESC").all(ACCOUNT, iso(nu() - OUDER_MS))
+      .filter(function (b) { return /herinner|aanmaning|reminder|sommatie|openstaand/i.test(b.onderwerp || ''); }).slice(0, 2);
+    for (const b of l) try { await leesFeit(ACCOUNT, Object.assign({}, b, { bijlagen: lijst(b.bijlagen) })); } catch (e) { fout('gmail-ronde', e); return; }
   }
   async function leesFeit(postvak, b) {
     const m = await io.mail(b.gmail_id, postvak === ACCOUNT ? ACCOUNT : null);
@@ -948,7 +978,7 @@ function maak(o) {
     const t = String(m.tekst || '');
     const geen = !b.bijlagen.length && verwijstNaarBijlage(b.onderwerp, t);
     // Een herinnering wordt vaak doorgestuurd: dan staan nummer, bedrag en naam onder de kop van de doorsturing. Daarom de hele tekst, met de nummers uit het eigen deel voorop.
-    let her = ''; if (HER && HER.isHerinnering(b.onderwerp, t)) { const n = HER.nummersIn(eigenDeel(t), bewijsNummer); her = JSON.stringify({ nummers: n.length ? n : HER.nummersIn(t, bewijsNummer), bedragen: bedragenInTekst(t), woorden: woorden(t).slice(0, 200) }); }
+    let her = ''; if (HER && HER.isHerinnering(b.onderwerp, t)) { const n = HER.nummersIn(b.onderwerp + '\n' + eigenDeel(t), bewijsNummer); her = JSON.stringify({ nummers: n.length ? n : HER.nummersIn(t, bewijsNummer), bedragen: bedragenInTekst(t), woorden: woorden(t).slice(0, 200) }); }
     open().prepare('INSERT OR REPLACE INTO mailfeit (postvak, gmail_id, herinnering, geen_document, bedragen, namen, tijd) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(postvak, b.gmail_id, her, geen ? 1 : 0, JSON.stringify(bedragenInTekst(eigenDeel(t))), JSON.stringify(woorden(kaalOnderwerp(b.onderwerp) + ' ' + eigenDeel(t)).slice(0, 60)), iso());
   }
@@ -961,6 +991,7 @@ function maak(o) {
       staat.tik = iso();
       oogst();
       let n = 0;
+      await leesHerinneringen();
       const te = teLezen();
       const door = te.length ? [] : teLezenDoor();   // eerst de lijst voor David, dan wat er al wegging, dan pas opnieuw lezen
       if (door.length) for (const x of door.slice(0, LEES_PER_TIK)) { if (!(await leesDoor(x))) break; n++; }

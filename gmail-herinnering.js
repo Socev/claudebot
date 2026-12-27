@@ -17,11 +17,11 @@ function isHerinnering(onderwerp, tekst) {
   if (ZACHT.test(o)) return GELD.test(o) || (GELD.test(t) && HARD.test(t.replace(/\s+/g, ' ')));
   return HARD.test(t.replace(/\s+/g, ' ')) && /\b(?:herinner|aanmaning|reminder|nog niet (?:ontvangen|betaald|voldaan)|staat nog open|openstaan|overdue|sommatie)/i.test(t);
 }
-// Factuurnummers in lopende tekst: alleen vlak na factuur, nota of invoice; bewijs = gmail-ronde.js bewijsNummer
+// Factuurnummers in lopende tekst: alleen vlak na factuur, nota of invoice; bewijs = gmail-ronde.js bewijsNummer (die laat 2026-0417 vallen omdat het ook een datum kan zijn; met dat streepje is het een factuurnummer)
 const NR = /\b(?:factu(?:ur|ren)|invoices?|nota)(?:\s*-?\s*(?:nummers?|nr\.?|numbers?|no\.?))?\s*(?:is|met nummer)?\s*[:#]?\s*((?:[A-Z]{0,6}[-/]?\d[A-Z0-9.\-/]{3,29}(?:\s*(?:,|en|and|&)\s*)?){1,8})/gi;
 function nummersIn(tekst, bewijs) {
   const uit = [];
-  for (const m of String(tekst || '').matchAll(NR)) for (const s of m[1].split(/\s*(?:,|\ben\b|\band\b|&)\s*/i)) { const kaal = s.trim().replace(/[.\-/]+$/, ''), n = bewijs(kaal); if (n && !uit.some(function (x) { return x.n === n; })) uit.push({ n, t: kaal }); }
+  for (const m of String(tekst || '').matchAll(NR)) for (const s of m[1].split(/\s*(?:,|\ben\b|\band\b|&)\s*/i)) { const kaal = s.trim().replace(/[.\-/]+$/, ''), n = bewijs(kaal) || (/^20\d{2}[-/.]\d{4}$/.test(kaal) ? kern.normNummer(kaal) : null); if (n && !uit.some(function (x) { return x.n === n; })) uit.push({ n, t: kaal }); }
   return uit.slice(0, 12);
 }
 /*
@@ -67,7 +67,7 @@ function zoek(d, tx, facturen, woorden) {
   const b = (zonderNummer()[0] || {}).x;
   return b ? { stand: 'onzeker', per: [{ t: null, stand: 'onzeker', datum: b.boekdatum, centen: -b.bedrag_centen, aan: b.tegenpartij_naam || null }] } : { stand: 'niet', per: [] };
 }
-// De zin in het lint. o = { dagKort(iso), euro(centen), bank (ISO: tot wanneer de bank gelezen is), prive (dan alleen de zakelijke rekeningen gezocht) }
+// De zin in het lint. o = { dagKort(iso), euro(centen), bank (ISO: tot wanneer de bank gelezen is), prive: null (praktijkpostvak: zakelijke rekeningen), 'ook' (zijn eigen rekeningen meegezocht) of 'niet' (die waren nu niet te lezen) }
 function zin(u, o) {
   if (!u) return null;
   const p = u.per[0] || {}, dag = function (x) { return o.dagKort(x + 'T12:00:00Z'); }, bed = p.centen ? ': ' + o.euro(p.centen) : '', aan = p.aan ? ', aan ' + String(p.aan).slice(0, 60) : '', een = u.per.length < 2;
@@ -79,6 +79,7 @@ function zin(u, o) {
   if (u.stand === 'incasso') return 'Wordt vanzelf afgeschreven, nog niet op de bank gezien';
   if (u.stand === 'teruggeboekt') return 'Betaald, maar op ' + dag(p.datum) + ' teruggeboekt' + bed;
   if (u.stand === 'onzeker') return p.ander ? 'Op ' + dag(p.datum) + ' ging ' + o.euro(p.centen) + ' weg met dit nummer; dat is niet het factuurbedrag' : p.meer ? p.meer + ' afschrijvingen met dit nummer, de laatste op ' + dag(p.datum) + '; kijk in Facturen' : p.datum ? 'Op ' + dag(p.datum) + ' ging ' + o.euro(p.centen) + ' weg' + aan + '; onzeker of dat deze is' : 'Onzeker of deze betaald is; kijk in Facturen';
-  return (een ? (o.prive ? 'Zakelijk geen betaling gevonden' : 'Geen betaling gevonden') : 'Geen van de ' + u.per.length + ' facturen' + (o.prive ? ' zakelijk' : '') + ' betaald gevonden') + bank;   // privé: Facturen kent alleen de zakelijke rekeningen, en dat staat er
+  if (o.prive === 'niet') return 'Zakelijk geen betaling gevonden, privé nu niet na te gaan';
+  return (een ? 'Geen betaling gevonden' : 'Geen van de ' + u.per.length + ' facturen betaald gevonden') + bank;
 }
 module.exports = { isHerinnering, nummersIn, zoek, zin };
