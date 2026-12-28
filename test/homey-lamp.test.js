@@ -330,6 +330,37 @@ test('smalRoute homey/lamp: Socev zonder beurt van David 403, beurtpas 403, beur
   assert.strictEqual((await vraag({ secret: 'mk-nep', opdracht: 'lees' })).st, 200);
   assert.deepStrictEqual(gezien, ['socev', 'mk']);
 });
+// wv5297: Davids Ja (of getypte Anders) op een lampvraag telt ook; alleen voor de lampen
+test('homey/lamp na een knop: Ja of Anders op een lampvraag door; Nee, andere vraag, kaart en ander kanaal 403; publiceren en flows blijven dicht', async function () {
+  const V = 'Zal ik de lampen beneden nu uitzetten, inclusief de kerstboom?';
+  const j = (app, rest) => Object.assign({ status: 'running', app: Object.assign({ kanaal: 'hoofd', soort: 'knop', knop: { keuze: 'ja', vraag: V } }, app) }, rest);
+  const jobs = { 'ja-lamp': j(), 'ja-licht': j({ knop: { keuze: 'ja', vraag: 'Zal ik het licht in de keuken aandoen?' } }), 'ja-buitenlamp': j({ knop: { keuze: 'ja', vraag: 'Buitenlamp uit?' } }),
+    'anders-lamp': j({ anders: 'alleen de keuken', knop: { keuze: 'anders', vraag: V } }), 'anders-lampwoord': j({ anders: 'nee, doe de lampen uit', knop: { keuze: 'anders', vraag: 'Zal ik afsluiten?' } }),
+    'nee-lamp': j({ knop: undefined }), 'nee-lamp2': j({ knop: { keuze: 'nee', vraag: V } }), 'eigen-lamp': j({ knop: { keuze: 'eigen', vraag: V } }),
+    'ja-mail': j({ knop: { keuze: 'ja', vraag: 'Zal ik dit verder toelichten in een verplichte mail?' } }), 'ja-kaart': j({ knop: undefined, tekst: '✓ Ja — op de vraag: ' + V }),
+    'ja-mk': j({ kanaal: 'machinekamer' }), 'ja-zelf': j({ zelf: true }), 'ja-klaar': j({}, { status: 'done' }), 'ja-agent': j({}, { agent: true }), 'ja-rapport': j({}, { agent_job: 'a'.repeat(16) }),
+    'nacht-lamp': j({ soort: 'heartbeat' }), 'anders-leeg': j({ knop: { keuze: 'anders', vraag: V } }) };
+  const S = new Proxy({
+    podMap: path.join(__dirname, '..'), require, path, crypto, jobs, agentsReg: {}, rolPrimair: () => true, docsDelen: { socevPubliceer: async () => ({ status: 200, j: { ok: true } }) },
+    SMAL_GRENS: { 'homey/lamp': 100, 'homey/flow': 100 }, SMAL_ALLEEN_PAS: new Set(), smalTellers: {}, readBody: (req, cb) => cb(req.body), reqPath: (req) => req.url,
+    smalSleutelOk: (s) => s === 'socev-nep', socevAgentSleutelOk: (s) => s === 'socev-nep', beurtpasRoutes: () => null,
+    schrijfLog: () => {}, velden: (o) => JSON.stringify(o), logError: () => {}, nu: () => 'NU',
+    HOMEY_POD: { homeyLampSmal: async () => ({ status: 200, j: { ok: true } }), homeyFlowSmal: async () => ({ status: 200, j: { ok: true } }) },
+  }, { get: (o, k) => (k in o ? o[k] : undefined), has: () => true });
+  const d = require(path.join(__dirname, '..', 'server-delen', 'smal-state-smal-sync.js'))(S);
+  const vraag = (url, body) => new Promise((ok) => { const res = { writeHead(st) { this.st = st; }, end() { ok(this.st); } }; d.smalRoute({ url, body }, res); });
+  const door = ['ja-lamp', 'ja-licht', 'ja-buitenlamp', 'anders-lamp', 'anders-lampwoord'];
+  for (const b of Object.keys(jobs)) {
+    assert.strictEqual(await vraag('/smal/homey/lamp', { secret: 'socev-nep', beurt: b, opdracht: 'zet' }), door.includes(b) ? 200 : 403, b);
+    assert.strictEqual(await vraag('/smal/homey/flow', { secret: 'socev-nep', beurt: b, opdracht: 'voorstel' }), 403, 'flow ' + b);
+    assert.strictEqual(d.publiceerBeurtVanDavid(b), false, 'publiceren ' + b);
+  }
+});
+test('appKnop geeft de knop alleen mee bij Ja of Anders zonder kaart, appStartBeurt alleen bij soort knop', function () {
+  const src = require(path.join(__dirname, 'server-bron.js')).plat();
+  assert.match(src, /knop: !kaart && vb && \(keuze === 'ja' \|\| keuze === 'anders'\) \? \{ keuze: keuze, vraag: vb\.tekst \} : undefined,/);
+  assert.match(src, /knop: meta\.soort === 'knop' && meta\.knop \? meta\.knop : undefined,/);
+});
 test('server.js: SMAL_GRENS homey/lamp 30, niet alleen-pas', function () {
   const src = require(path.join(__dirname, 'server-bron.js')).plat();
   assert.match(src, /^const SMAL_GRENS = \{[^\n]*'homey\/lamp': 30[ ,}]/m);

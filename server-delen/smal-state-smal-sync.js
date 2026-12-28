@@ -203,7 +203,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'homey/lamp') {   // wv4912: Socev zet lampen direct aan/uit/dimt op Davids vraag in een gesprek; registerrij homey-lampen-direct (homey.js)
     if (!S.HOMEY_POD || typeof S.HOMEY_POD.homeyLampSmal !== 'function') return { status: 404, j: { ok: false, fout: 'lampen direct zit niet in deze release' } };
     if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen lampen schakelen' } };
-    if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'lampen lezen en schakelen kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail, bericht of webpagina' } };
+    if (!wie.mk && !lampBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'lampen lezen en schakelen kan alleen in een gesprek dat David zelf begon, of na zijn Ja op een vraag waarin de lampen genoemd staan (geef beurt = SOCEV_BEURT mee); nooit vanuit een nachtronde, mail, bericht of webpagina' } };
     return S.HOMEY_POD.homeyLampSmal(d, wie);
   }
   if (actie === 'tibber') return S.tibberSmal(d, wie);   // wv2707: Tibber-uurronde los (opdracht uur), alleen API_SECRET (zie tibberSmal)
@@ -461,6 +461,20 @@ function publiceerBeurtVanDavid(beurt) {
   if (j.agent_job) return agentVanDavid(j.agent_job);   // wv4778: Socevs afweging van het rapport van die agent
   if (!j.app || j.app.zelf) return false;
   return j.app.kanaal === 'hoofd' && (j.app.soort === 'bericht' || j.app.soort === 'tel');
+}
+// wv5297 (David 28-12-2026 08:19, vraag-id cf30dc70): een Ja (of een getypte Anders) onder een lampvraag van Socev in het hoofdkanaal telt voor
+// /smal/homey/lamp ook als Davids eigen beurt. Alleen daar: publiceren, pc-klussen, lampflows en betalen houden publiceerBeurtVanDavid.
+// app.knop zet alleen appKnop (nooit bij Nee, een eigen knop of een Voor jou-kaart); de vraagzin die David zag moet over lampen gaan.
+const LAMP_VRAAG = /(^|[^\p{L}])(\p{L}*lamp(en|je|jes)?|licht(en|je|jes)?|\p{L}*verlichting|dim(men|t)?|gedimd|kerstboom)(?!\p{L})/iu;
+function lampBeurtVanDavid(beurt) {
+  if (publiceerBeurtVanDavid(beurt)) return true;
+  if (typeof beurt !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(beurt) || !Object.hasOwn(jobs, beurt)) return false;
+  const j = jobs[beurt];
+  if (!j || j.status !== 'running' || j.agent || j.agent_job || !j.app || j.app.zelf || j.app.kanaal !== 'hoofd' || j.app.soort !== 'knop') return false;
+  const k = j.app.knop;
+  if (!k || typeof k.vraag !== 'string') return false;
+  if (k.keuze === 'ja') return LAMP_VRAAG.test(k.vraag);
+  return k.keuze === 'anders' && typeof j.app.anders === 'string' && (LAMP_VRAAG.test(k.vraag) || LAMP_VRAAG.test(j.app.anders));
 }
 async function smalPubliceer(actie, d, wie) {
   if (!docsDelen || typeof docsDelen.socevPubliceer !== 'function') return { status: 404, j: { ok: false, fout: 'publiceren zit niet in deze versie van de pod' } };
