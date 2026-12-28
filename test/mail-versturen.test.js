@@ -99,12 +99,13 @@ test('kaart of wachter lukt niet meteen: later nog eens, de mail niet', async fu
 test('waarschuwen, niet blokkeren: nog in te vullen en een genoemde bijlage', async function () {
   const s = opzet(), t = await s.v.toon(s.maak(1, 'prive', mail({ html: [], tekst: ['Bijgaand de brief. [nog in te vullen: datum]'], bijlagen: [] })), 'tel'); assert.strictEqual(t.j.let_op.length, 2); assert.ok(t.j.toon); assert.match(t.j.mail.tekst, /nog in te vullen/);
 });
-test('koppeling: welke kaart gaat dicht', function () {
+test('koppeling: welke kaart gaat dicht, en de standroute', async function () {
   const dir = path.join(tmp, 'deel'); fs.mkdirSync(dir, { recursive: true });
-  const D = require('../server-delen/mail-versturen.js')({ podMap: path.join(__dirname, '..'), require, fs, path, CONCEPT_LEER_DIR: dir, SERVER_ECHT: false, conceptLeer: { eigen: function () { return null; } }, logError: function (a, e) { throw e; }, rolPrimair: function () { return true; }, schrijfLog: function () {} });
+  const S = { gevraagd: [], appTeller: function () { return true; }, appStuur: function (r, st, j) { S.uit = j; },  podMap: path.join(__dirname, '..'), require, fs, path, CONCEPT_LEER_DIR: dir, SERVER_ECHT: false, conceptLeer: { eigen: function (pv, w) { S.gevraagd.push(w.draad); return null; } }, logError: function (a, e) { throw e; }, rolPrimair: function () { return true; }, schrijfLog: function () {} }, D = require('../server-delen/mail-versturen.js')(S);
   const P = function (id, soort, titel, stap, status) { return { id, soort, titel, stappen: [stap], status: status || 'open' }; }, l = 'https://mail.google.com/mail/?authuser=x@y.nl#all/' + G(1);
   const u = D.mvkKaarten([P(1, 'doen', 'Herinnering versturen', l), P(2, 'besluit', 'Versturen?', l), P(3, 'doen', 'Bel hem', l), P(4, 'doen', 'Bel hem', l), P(5, 'doen', 'Versturen', l + '9'), P(6, 'doen', 'Versturen', l, 'gedaan')], { draad: G(1), kaart: 4 });
-  assert.deepStrictEqual(u.map(function (p) { return p.id; }), [1, 4]);
+  assert.deepStrictEqual(u.map(function (p) { return p.id; }), [1, 4]); 
+  await D.appMailVersturen({}, { _app: {} }, {}, {}, { draden: [G(1), G(2), 'x', 5] }, 'POST /app/mail-versturen/stand'); assert.deepStrictEqual(S.uit, { ok: true, lijst: [] }); assert.deepStrictEqual(S.gevraagd, [G(1), G(1), G(2), G(2)]);
 });
 test('mailwachter: verstuurd = rust van vijf dagen, één keer, en een dichte of onbekende zaak blijft zoals hij is', async function () {
   let rij = { thread_id: G(1), status: 'gemeld', bevinding: 'oud' }, werk = [];

@@ -5075,7 +5075,7 @@ function handleApp(req, res) {
         if (route === 'POST /app/push/soorten') return appPushSoorten(req, res, a, d);
         if (route === 'POST /app/push/proef') return appPushProef(req, res, a);
         if (route.indexOf(' /app/studio/') > 0) return typeof appStudio === 'function' ? appStudio(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'studio');   // wv707
-        if (route === 'GET /app/mail-versturen' || route.indexOf('POST /app/mail-versturen/') === 0) return typeof appMailVersturen === 'function' ? appMailVersturen(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'mail-versturen');   // wv5306
+        if (route.indexOf('POST /app/mail-versturen/') === 0) return typeof appMailVersturen === 'function' ? appMailVersturen(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'mail-versturen');   // wv5306
         if (route === 'GET /app/bandjes' || route.indexOf('POST /app/bandjes/') === 0) return typeof appBandjes === 'function' ? appBandjes(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'bandjes');   // wv743
         if (route === 'GET /app/facturen' || route.indexOf(' /app/facturen/') > 0) return typeof appFacturen === 'function' ? appFacturen(req, res, a, s, d, route) : appWeiger(res, 404, 'onbekend', 'facturen');   // wv833: App Facturen
         if (route === 'GET /app/vast' || route === 'POST /app/vast') return appVastRoute(req, res, a, d);   // wv1051 (OVIS M1b): vastzetten

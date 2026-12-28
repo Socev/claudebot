@@ -1,6 +1,6 @@
 'use strict';
 // server-delen/mail-versturen.js — wv5306: de knop Versturen onder een mail die Socev klaarzette (mail-versturen.js). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
-//   GET  /app/mail-versturen?draden=a,b       wat kan er per gesprek (alleen eigen gegevens, geen Gmail)
+//   POST /app/mail-versturen/stand {draden}  (POST: de app tekent alleen korte paden zonder query)  wat kan er per gesprek (alleen eigen gegevens, geen Gmail)
 //   POST /app/mail-versturen/toon {concept_id}       de mail zoals hij nu in Gmail staat
 //   POST /app/mail-versturen/stuur {toon, sha, kaart?} precies die versie versturen; verse vingerafdruk van ná het tonen
 //   POST /bericht/mail-pas (pod-geheim)              n8n toetst de eenmalige pas vlak vóór het versturen
@@ -55,14 +55,14 @@ function mailVersturenTik() { if (rolPrimair() && mailVersturen) mailVersturen.t
 if (SERVER_ECHT) setInterval(mailVersturenTik, 20000).unref();
 async function appMailVersturen(req, res, a, s, d, route) {
   if (!mailVersturen) return appWeiger(res, 404, 'zit niet in deze versie van de pod', 'mail-versturen');
-  if (route === 'GET /app/mail-versturen') {
-    res._app.stil = true;
-    if (!appTeller('mail-versturen-kijk', 1200, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens mail-versturen');
-    const l = String(new URL(req.url, 'http://x').searchParams.get('draden') || '').split(',').filter(function (x) { return /^[0-9a-f]{12,24}$/.test(x); });
-    return appStuur(res, 200, { ok: true, lijst: mailVersturen.lijst(l) });
-  }
   d = d && typeof d === 'object' ? d : {};
   const wat = route.slice('POST /app/mail-versturen/'.length);
+  if (wat === 'stand') {
+    res._app.stil = true;
+    if (!appTeller('mail-versturen-kijk', 1200, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens mail-versturen');
+    const l = (Array.isArray(d.draden) ? d.draden : []).filter(function (x) { return typeof x === 'string' && /^[0-9a-f]{12,24}$/.test(x); });
+    return appStuur(res, 200, { ok: true, lijst: mailVersturen.lijst(l) });
+  }
   if (wat !== 'toon' && wat !== 'stuur') return appWeiger(res, 404, 'onbekend', 'mail-versturen');
   if (!appTeller('mail-versturen-' + wat, 60, 3600000)) return appWeiger(res, 429, 'te vaak dit uur; probeer het straks', 'grens mail-versturen');
   if (!rolPrimair()) return appWeiger(res, 409, 'deze pod staat op reserve', 'mail-versturen passief');
