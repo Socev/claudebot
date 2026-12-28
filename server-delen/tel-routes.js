@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CHATLOG_NIET, APP_KANALEN, DEFAULT_WS, TEL_BEURTEN_PER_DAG, TEL_BEURTEN_PER_UUR, TEL_CODE_POGINGEN, TEL_KOPPEL_PER_UUR, TEL_LOPEND_MAX, TEL_MAX_BYTES, TEL_MAX_S, TEL_REGISTER, TEL_ROUTE_RE, TEL_SLEUTEL_MS, TEL_TEKST_MAX, TEL_TTL_MS, TEL_UIT, TEL_VERZOEKEN_PER_UUR, TEL_WACHT_MAX_S, appAccessOk, appChatLogVoor, appGelijk, appOntmasker, appRolOk, appSchrijfJson, appSha, appStaat, appStartBeurt, appTelegram, appTeller, appWhisper, appYmd, crypto, fs, jobs, logError, reqPath, telAntwoordPoll, telApparaat, telAudit, telBezig, telConfig, telGeluidMislukt, telIngericht, telKaartStem, telOpname, telOpruim, telOudOpzij, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telToken, telUit, telUitgifte, telVolgende, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
 // ── routes ──
 function telIsPad(req) { const p = reqPath(req); return p === '/tel' || p.indexOf('/tel/') === 0; }
 function handleTel(req, res) {
@@ -253,6 +253,7 @@ function telUitRoute(req, res, t) {
     if (q.get('lijst') === 'tik') return S.telTikRoute(req, res, t, q);   // wv4016: een tik op JA/NEE = de knopdruk (niet gevoelig)
     if (q.get('lijst') === 'woord') return S.telKaartWoordRoute(req, res, t, q);   // wv4739: GEDAAN / JA / NEE in de rit-ronde (zelfde functie als de stem)
     if (q.get('lijst') === 'herhaal') return S.telHerhaalRoute(req, res, t, q);   // wv4017: eerste tik op JA bij een ✅-voorstel = de herhaalzin
+    if (q.get('lijst') === 'rit') return telRitMeldt(res, t, q);   // wv5310: begin, auto weg/terug, einde
     return telWeiger(res, 400, 'onbekende lijst', 'lijst');
   }
   res._tel.stil = true;   // de hartslag (± 1 per minuut) niet in het auditlog; alleen weigeringen
@@ -275,6 +276,20 @@ function telUitRoute(req, res, t) {
   const p = { res: res, timer: setTimeout(function () { telAntwoordPoll(t.id, { ok: true, bezig: telBezig(t.id), reden: 'tijd' }); }, w * 1000) };
   telStaat.polls[t.id] = p;
   res.on('close', function () { if (telStaat.polls[t.id] === p) { clearTimeout(p.timer); delete telStaat.polls[t.id]; } });
+}
+
+// wv5310: Onderweg 7.0 meldt wanneer een rit begon, de auto-Bluetooth erbij kwam, wegviel of terugkwam en wanneer hij sloot. Eén auditregel per
+// melding (nameting); weg of gesloten = hij luistert niet meer: open vraag dicht, plek niet meer Auto; stop sluit ook de rit.
+function telRitMeldt(res, t, q) {
+  const stand = String(q.get('stand') || ''), reden = String(q.get('reden') || ''), na = Number(q.get('na') || 0), s = Number(q.get('s') || 0);
+  if (telSoort(t) !== 'onderweg' || !/^(start|auto|los|terug|stop)$/.test(stand) || !/^[a-z]{1,12}$/.test(reden) || !Number.isInteger(na) || na < 0 || na > 604800 || !Number.isInteger(s) || s < 0 || s > 604800) return telWeiger(res, 400, 'onbekende ritmelding', 'rit');
+  if (stand === 'stop') { const gesloten = Date.now() - s * 1000; S.telRitStop(t, gesloten, gesloten - (reden === 'bluetooth' ? na * 1000 : 0)); }
+  if ((stand === 'los' || stand === 'stop') && s < 60) {
+    telStaat.plek[t.id] = { t: Date.now(), auto: false };
+    telAntwoordPoll(t.id, { ok: true, bezig: telBezig(t.id), reden: 'rit' });
+  }
+  res._tel.reden = 'rit ' + stand + ' · ' + reden + (na ? ' · na ' + na + ' s' : '') + (s > 60 ? ' · ' + s + ' s later gemeld' : '');
+  return telStuur(res, 200, { ok: true });
 }
 
 // wv622 (Tasker v7, 19-10-2026): de lus meldt zijn versie (&v=7), hoeveel aanvragen sinds de vorige geslaagde mislukten

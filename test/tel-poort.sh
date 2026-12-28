@@ -1112,6 +1112,21 @@ srv.listen(0, '127.0.0.1', async () => {
     // Auto na > 3 min: nieuwe rit
     await tel('GET', '/tel/uit?plek=Auto', { sleutel: OW2 });
     toets('8r Auto na een dichte rit: nieuwe rit', H.telRitNu().rijdt === true && H.telRitLaad().ritten.length === 2 && H.telRitten(10).length === 3 && H.telRitten(10)[0].loopt === true, H.telRitten(10));
+    // wv5310: Onderweg 7.0 meldt zelf het einde
+    await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=knop&na=0&s=7200', { sleutel: OW2 });
+    toets('8r late stop van een vorige rit laat de lopende rit staan', H.telRitNu().rijdt === true, H.telRitLaad());
+    H.telRitLaad().open.begin -= 20 * 60000;
+    let rm = await tel('GET', '/tel/uit?lijst=rit&stand=los&reden=bluetooth&na=0&s=0', { sleutel: OW2 });
+    toets('8r auto weg: rit blijft open, plek niet meer Auto', rm.status === 200 && H.telRitNu().rijdt === true && Object.values(H.telStaat.plek).every((x) => !x.auto), H.telStaat.plek);
+    rm = await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=bluetooth&na=60&s=1', { sleutel: OW2 });
+    toets('8r stop: rit dicht, eind = het moment dat de auto wegviel', rm.status === 200 && H.telRitNu().rijdt === false && H.telRitLaad().ritten.length === 3 && Math.abs(Date.now() - 61000 - H.telRitLaad().ritten[2].eind) < 2000, H.telRitLaad());
+    rm = await tel('GET', '/tel/uit?lijst=rit&stand=weg&reden=x', { sleutel: OW2 });
+    toets('8r onbekende ritmelding: 400', rm.status === 400, rm.status);
+    rm = await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=knop', { sleutel: TK3 });
+    toets('8r ritmelding van Tasker: 400', rm.status === 400, rm.status);
+    await tel('GET', '/tel/uit?plek=Auto', { sleutel: OW2 });
+    await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=stil&na=900&s=0', { sleutel: OW2 });
+    toets('8r stop na een stil kwartier: rit dicht, ook als hij op de pod later begon', H.telRitNu().rijdt === false && H.telRitLaad().ritten.length === 4, H.telRitLaad());
     // bewaren: 90 dagen, hooguit 500
     const oudR = []; for (let i = 0; i < 520; i++) oudR.push({ begin: new Date(Date.now() - (600 - i) * 3600000).toISOString(), eind: new Date(Date.now() - (600 - i) * 3600000 + 60000).toISOString(), soort: 'onderweg' });
     oudR.unshift({ begin: new Date(Date.now() - 100 * 86400000).toISOString(), eind: new Date(Date.now() - 100 * 86400000 + 60000).toISOString(), soort: 'onderweg' });

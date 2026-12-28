@@ -57,6 +57,17 @@ function telRitAuto(t) {
   else r.open = { begin: nu, laatst: nu, soort: 'onderweg' };
   telRitBewaar();
 }
+// wv5310: Onderweg 7.0 meldt zelf dat de rit klaar is (uit de auto, Sluiten, weggeveegd). gesloten = toen, eind = het moment waarop de auto wegviel. Een late
+// melding (de telefoon had geen bereik) raakt een rit die daarna begon niet.
+function telRitStop(t, gesloten, eind) {
+  if (telSoort(t) !== 'onderweg') return false;
+  const r = telRitLaad();
+  if (!r.open || r.open.begin > gesloten) return false;
+  r.ritten.push({ begin: r.open.begin, eind: Math.max(r.open.begin, eind), soort: r.open.soort });
+  r.open = null;
+  telRitBewaar();
+  return true;
+}
 function telRitNu() {
   try {
     const nu = Date.now();
@@ -173,5 +184,5 @@ async function telDagbericht(req, res, t, audio) {
   res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
   res.end(buf);
 }
-  return { TEL_DAGBERICHT_MAX, TEL_VOORJOU_MAX, TEL_VOORJOU_PER_UUR, appRittenRoute, telDagbericht, telDagberichtBestand, telRitAuto, telRitLaad, telRitNu, telRitSluit };
+  return { TEL_DAGBERICHT_MAX, TEL_VOORJOU_MAX, TEL_VOORJOU_PER_UUR, appRittenRoute, telDagbericht, telDagberichtBestand, telRitAuto, telRitLaad, telRitNu, telRitSluit, telRitStop };
 };
