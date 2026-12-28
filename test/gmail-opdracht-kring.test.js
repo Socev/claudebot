@@ -46,6 +46,12 @@ function z(extra) {
   is('poort: geen geldige id', k({ draad: 'x' }) === 'geen_bericht');
   const t = G.opdrachtTekst('kring', { draad: 'dddddddd0000000100', gmail_id: 'eeeeeeee0000000100', van: 'P <boekhouder@kantoor.invalid>', onderwerp: 'O', rol: 'je boekhouder (proef)' }, GW, false);
   is('opdracht kring: grondwet vooraan, rol, NIETS, nooit versturen', t.indexOf('GRONDWET-KERN v1') === 0 && t.includes('wie (vaste kring): je boekhouder (proef)') && t.includes('exact NIETS') && /Nooit: versturen/.test(t) && t.includes('Reken niets uit'));
+  // wv5313 (David 28-12-2026): een lijst met missende stukken eindigt met een concept, nooit met alleen vragen
+  is('opdracht kring: van Davids bord', t.includes('Wat kan ik alvast van Davids bord halen?'));
+  is('opdracht kring: stukken = altijd concept, wie zoekt verder', /\(e\) een verzoek om stukken/.test(t) && t.includes('Je bent pas klaar als er een verzendklaar concept staat, ook als je niets vond') &&
+    t.includes('Tolgaarde: een nieuwe mail aan de praktijkmanager van Tolgaarde') && t.includes('doorstuurconcept van deze mail aan doktersmaten@hapleusden.nl') && t.includes('Dit geldt niet bij (e)'));
+  is('opdracht kring: niets over wat ontbreekt aan de vrager, cadeau eruit', t.includes('Noem daarin nooit wat nog ontbreekt') && t.includes('een cadeau voor de ontvanger is'));
+  is('stukkenregel alleen bij kring', !G.opdrachtTekst('antwoord', { draad: 'dddddddd0000000100', gmail_id: 'eeeeeeee0000000100', van: 'P', onderwerp: 'O' }, GW, false).includes('STUKKEN:'));
   is('kring niet in de labelzoekvraag', !/null/.test(G.QUERY) && G.soortenVan(['Socev/Antwoord']).join() === 'antwoord');
 }
 
