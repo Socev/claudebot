@@ -71,6 +71,15 @@ test('leesfout = de regel blijft; onzichtbare kaart telt niet; reservekant schri
   assert.deepStrictEqual(ids(await maak({ zicht: false }).d.lijstDichteRegels(RIJEN(), V)), [1, 3]);
   assert.strictEqual(await maak({ rol: false }).d.lijstDichtStil('x'), null);
 });
+test('wv5300: deadline die ook als herinneringskaart open staat gaat uit het lijstje; dichte, onzichtbare of andere kaart niet', async function () {
+  const hk = function (c, x) { return Object.assign({ id: 11, sleutel: 'herinnering-dl-' + c.repeat(16), status: 'open', soort: 'doen', titel: 'Tarief op de website zetten — uiterlijk 31-12' }, x || {}); };
+  const van = async function (k, o) { return ids(await maak(Object.assign({ kaarten: [k] }, o || {})).d.lijstDichteRegels(RIJEN(), V)); };
+  assert.deepStrictEqual(await van(hk('b')), [1, 2, 3]);
+  assert.deepStrictEqual(await van(hk('b', { status: 'later' })), [1, 3]);
+  assert.deepStrictEqual(await van(hk('b'), { zicht: false }), [1, 3]);
+  assert.deepStrictEqual(await van(hk('c')), [1, 3]);
+  assert.deepStrictEqual(await van(hk('a')), [1, 3], 'al dicht: één keer');
+});
 const J = function (x) { return { beurt1: Object.assign({ status: 'running', app: { kanaal: 'hoofd', soort: 'bericht', apparaat: 'app1', tekst: '3) Collega: Kim handelt dit af\n4) laat los' } }, x || {}) }; };
 const vraag = function (x) { return Object.assign({ sleutel: 'a:' + V + ':3', punt: 'Bel de collega', citaat: 'Kim handelt dit af', beurt: 'beurt1' }, x || {}); };
 test('nu-af: via de gewone knop, met Davids woorden', async function () {

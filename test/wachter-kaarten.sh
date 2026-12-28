@@ -130,6 +130,18 @@ function wereld() {
   W.staat.ingangen['agenda|e1'] = { wachter: 'agenda', rij: 'e1', vraag: 'x', knoppen: [], status: 'klaar', dag: '2026-11-26', gezet_op: W.nu };
   s = await A.kaartStap();
   t('ingang ouder dan 2 dagen verloopt', W.staat.ingangen['agenda|e1'].status === 'verlopen', s);
+  // wv5300: staat dezelfde zaak (zelfde uiterste dag, zelfde woorden) al als herinneringskaart in Voor jou, dan geen tweede kaart
+  W.datum = '2026-12-01'; W.klok = '06:55'; W.staat.kaartdag = null;
+  W.kaarten['herinnering-v-1'] = { status: 'open', titel: 'Zorg dat de Proefbedrijf-rapportage maandag of dinsdag bij Jansje ligt — uiterlijk 3-12', deadline: '2026-12-03' };
+  W.kaarten['herinnering-v-2'] = { status: 'open', titel: 'Offerte dakdekker nakijken — uiterlijk 4-12', deadline: '2026-12-04', toon_vanaf: '2026-12-03T06:00:00Z' };
+  W.kaarten['herinnering-v-3'] = { status: 'gedaan', titel: 'Sleutels Proefpand ophalen — uiterlijk 5-12', deadline: '2026-12-05' };
+  const hz = [['h1', 'Proefbedrijf-rapportage: gaat hij maandag of dinsdag naar Jansje?', '2026-12-03'], ['h2', 'Proefbedrijf-rapportage: gaat hij woensdag naar Jansje?', '2026-12-09'],
+    ['h3', 'Heeft Jansje de tandarts gebeld?', '2026-12-03'], ['h4', 'Offerte dakdekker: heb je die nagekeken?', '2026-12-04'], ['h5', 'Sleutels Proefpand: zijn die opgehaald?', '2026-12-05']];
+  hz.forEach(function (x) { W.tabel.correspondentie[x[0]] = { thread_id: x[0], status: 'wacht', bevinding: 'b', bron: 'gmail', uiterlijk: x[2] }; });
+  z = await A.zet('correspondentie', hz.map(function (x) { return { rij: x[0], vraag: x[1], knoppen: ['herinnering', 'vallen'] }; }));
+  s = await A.kaartStap();
+  t('wv5300: herinneringskaart van dezelfde zaak = geen tweede; andere dag, andere zaak, nog niet zichtbaar of dicht = wel', s.al_herinnering === 1 && s.kaarten === 4 && W.staat.ingangen['correspondentie|h1'].status === 'overgeslagen', { z: z, s: s });
+  hz.forEach(function (x) { delete W.tabel.correspondentie[x[0]]; delete W.staat.ingangen['correspondentie|' + x[0]]; });
   t('info telt zonder namen', JSON.stringify(A.info()).indexOf('SOCEV') < 0);
   // wv4929: laag belang / geen antwoord nodig → zet weigert, en de ochtend slaat een ingang over als de laatste weging het intussen zegt
   W.datum = '2026-12-01'; W.klok = '06:55'; W.staat.kaartdag = null;

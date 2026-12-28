@@ -234,6 +234,19 @@ function rangschik(lijst) {
   });
 }
 
+// wv5300 (box 27-12: de AFAS-rapportage stond als herinnering én als wachterkaart): dezelfde zaak = dezelfde uiterste dag en minstens twee
+// gedeelde betekenisvolle woorden, samen minstens de helft van de kortste titel. Bij twijfel niet dezelfde: dan komt de kaart gewoon.
+const ZAAK_LEEG = new Set(('maandag dinsdag woensdag donderdag vrijdag zaterdag zondag januari februari maart april juni juli augustus september oktober november ' +
+  'december vandaag morgen uiterlijk mail antwoord herinnering naar voor over door deze heeft hebt gaat zorg zorgen ligt staat wordt worden moet moeten nog niet ' +
+  'alsnog inmiddels sturen stuur gestuurd bellen vragen vraag jouw zijn tolgaarde groenhouten praktijk').split(' '));
+function zaakWoorden(s) {
+  return new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 4 && !/^\d+$/.test(w) && !ZAAK_LEEG.has(w); }));
+}
+function zelfdeZaak(a, b) {
+  const x = zaakWoorden(a), y = zaakWoorden(b), n = Array.from(x).filter(function (w) { return y.has(w); }).length;
+  return n >= 2 && n * 2 >= Math.min(x.size, y.size);
+}
+
 // ── met io ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 /*
  * maak(io): io = {
@@ -304,6 +317,11 @@ function maak(io) {
     if (!dwing && (s.kaartdag === vandaag || io.klok() < KAART_UUR)) return { al_gedaan: s.kaartdag === vandaag, te_vroeg: s.kaartdag !== vandaag };
     const uit = { datum: vandaag, kaarten: 0, door: 0, verlopen: 0, in_lijstje: 0, dicht: 0, fouten: 0 };
     const kand = [];
+    let herinneringen = [];   // wv5300: open, nu zichtbare herinneringskaarten met een uiterste dag; niet te lezen = geen vergelijking
+    try {
+      const l = await io.rpc('mk_voor_jou_lijst', { p_alles: false });
+      herinneringen = ((l && l.punten) || []).filter(function (p) { return p && /^herinnering-/.test(String(p.sleutel)) && p.status === 'open' && p.deadline && !(Date.parse(p.toon_vanaf || '') > io.nu()); });
+    } catch (e) { io.log({ stap: 'herinneringen-niet-gelezen', fout: String(e && e.message || e).slice(0, 120) }); }
     for (const k of Object.keys(s.ingangen)) {
       const g = s.ingangen[k];
       if (g.status !== 'klaar') continue;
@@ -317,6 +335,10 @@ function maak(io) {
         try { l = await io.inLijstje(g.wachter, g.rij, vandaag); } catch (e) { l = false; }
         const vk = s.voorwerk[k];
         if (l && !(vk && vk.status === 'klaar')) { g.status = 'overgeslagen'; g.reden = 'staat vandaag in het actielijstje (heeft daar knoppen)'; uit.in_lijstje++; continue; }
+      }
+      const vh = s.voorwerk[k], uiterlijk = r.uiterlijk ? String(r.uiterlijk).slice(0, 10) : null;
+      if (g.door !== 'opruim' && uiterlijk && !(vh && vh.status === 'klaar') && herinneringen.some(function (p) { return String(p.deadline).slice(0, 10) === uiterlijk && zelfdeZaak(p.titel, g.vraag); })) {
+        g.status = 'overgeslagen'; g.reden = 'staat al als herinnering in Voor jou'; uit.al_herinnering = (uit.al_herinnering || 0) + 1; continue;
       }
       kand.push({ k: k, g: g, r: r, uiterlijk: r.uiterlijk ? String(r.uiterlijk).slice(0, 10) : null, dag: g.dag });
     }

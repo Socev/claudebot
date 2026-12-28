@@ -6,7 +6,7 @@
 //  1. lijstDichtRonde: elke open regel van vandaag waarvan de BRON al dicht is gaat uit het lijstje (status 'verbruikt', zoals een regel die
 //     elders al afgehandeld is). Bron dicht = deadline staat onder ## Afgehandeld en niet meer onder ## Actueel (deadline-lijstje.js pasToe
 //     als droge toets), actiepunt staat op afgerond of genegeerd. Staat er al een zichtbare Voor jou-kaart van de Actie-Bewaker over hetzelfde
-//     actiepunt, dan gaat de lijstregel ook weg (één plek; de kaart blijft). Draait na elke beurt in het hoofdkanaal en elke 10 minuten.
+//     actiepunt, of een herinneringskaart van dezelfde deadline (wv5300), dan gaat de lijstregel ook weg (één plek; de kaart blijft). Draait na elke beurt in het hoofdkanaal en elke 10 minuten.
 //     Bij elke leesfout of twijfel blijft de regel staan. Er wordt niets gewist.
 //  2. nuAfSmal (POST /smal/nu-af): Socev vinkt een punt af dat David in het gesprek afhandelde, via precies de knop die David zelf heeft
 //     (POST /app/actie of /app/voor-jou/keuze, dus ook Todoist en gekoppelde plekken, en ↩ werkt). Alleen in een beurt die David zelf begon en
@@ -38,6 +38,16 @@ function lijstDichtNorm(s) { return String(s == null ? '' : s).toLowerCase().nor
           if (u && u.niets === 'al afgehandeld') uit.push({ rij: r, waarom: 'deadline afgehandeld' });
         });
       } catch (e) { logError('lijst-dicht deadlines', e); }
+      // wv5300 (box 22-12: Nedasco stond twee keer): maakt de heartbeat later op de dag een herinneringskaart van dezelfde registerregel, dan
+      // blijft de kaart en gaat de lijstregel weg (zoals bij de actiepunten hieronder)
+      try {
+        const nu = Date.now(), punten = await S.appVjPunten();
+        dl.forEach(function (r) {
+          if (uit.some(function (u) { return u.rij === r; })) return;
+          const p = (punten || []).find(function (x) { return x && x.sleutel === 'herinnering-dl-' + String(r.sleutel).slice(3, 19); });
+          if (p && p.status === 'open' && S.appVjZichtbaar(p, vandaag, nu)) uit.push({ rij: r, waarom: 'staat als herinnering in Voor jou' });
+        });
+      } catch (e) { logError('lijst-dicht herinneringen', e); }
     }
     const ac = open.filter(function (r) { return r.bron === 'actie_state' && r.sleutel; });
     if (ac.length) {
