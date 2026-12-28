@@ -98,7 +98,7 @@ function rapportBericht(p) {
   let raw = String(p.output || '').trim();
   if (!p.ok && p.error) raw = 'Fout: ' + p.error + (raw ? '\n\n' + raw : '');
   if (!raw) raw = '(geen tekstuele output)';
-  return { route: route, kanaal: route === 'machinekamer' ? 'machinekamer' : 'hoofd', bron: route === 'machinekamer' ? 'agentrapport' : 'agentrapport-david', klasse: 'normaal',
+  return { route: route, kanaal: route === 'machinekamer' ? 'machinekamer' : 'hoofd',
     agent_job: p.job_id, tekst: ((p.ok ? '🤖 Agentrapport — ' : '⚠️ Agent mislukt — ') + label + '\n\n' + raw).slice(0, 60000) };
 }
 // Socev krijgt een rapport van n8n te wegen via POST /run met agent_job; de tekst staat na deze kop (n8n AI - Agent-rapport, Prompt voor Socev).
@@ -173,7 +173,7 @@ async function rapportHerkans(w) {
   if (stil) { w.poging--; w.volgende = Date.now() + stil; rapportBewaar(w); return rapportPlan(w, stil); }
   let mis = '';
   if (!w.bericht) {
-    const r = await S.berichtIntern({ kanaal: b.kanaal, bron: b.bron, klasse: b.klasse, tekst: b.tekst, agent_job: b.agent_job });
+    const r = await S.berichtIntern({ kanaal: b.kanaal === 'machinekamer' ? 'machinekamer' : 'hoofd', bron: b.kanaal === 'machinekamer' ? 'agentrapport' : 'agentrapport-david', klasse: 'normaal', tekst: b.tekst, agent_job: b.agent_job });
     if (r && r.status === 200 && r.j && r.j.ok) { w.bericht = r.j.id; rapportBewaar(w); } else mis = 'zelf in de app zetten gaf ' + (r ? r.status : '?');
   }
   if (w.bericht) {
