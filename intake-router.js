@@ -1392,14 +1392,18 @@ function maak(o) {
     }
     return { ai, plek };
   }
+  // Een latere handeling van David zonder leren op hetzelfde stuk (verwijderen gevraagd, ingetrokken) trekt zijn eerdere keuze (c) in: geen voorbeeld
+  // (wv3683 review MOET 2) en geen voorstel (wv5307). De rechtzet-notitie van de router niet, en verplaats_vault ook niet: die schrijft Verplaats
+  // zelf direct ná de nieuwe keuze (wv5307: daardoor telden Davids verplaatsingen nooit als voorbeeld).
+  const NIET_INGETROKKEN = "NOT EXISTS (SELECT 1 FROM correctie c2 WHERE c2.stuk_id = c.stuk_id AND c2.id > c.id AND c2.leren_mag = 0 AND c2.door <> 'router' " +
+    "AND coalesce(json_extract(c2.wat, '$.keuze'), '') <> 'verplaats_vault') ";
   // Davids laatste plek-keuzes als voorbeeld (alleen keuzes met leren_mag, de laatste keuze per stuk, vóór nu, niet dit stuk zelf, niet een stuk
   // dat zich tot een AI richtte); eerst die van hetzelfde afzenderadres. Regel = postvak | afzenderadres | onderwerp (≤ 90) → plek.
   function leerVoorbeelden(s, van) {
     const naar = nu(), adr = adresVan(van || '');
     const rows = db.prepare("SELECT c.stuk_id, c.wat, s.bron, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id AND s.versie = (SELECT MAX(versie) FROM stuk WHERE stuk_id = c.stuk_id) " +
       "WHERE c.leren_mag = 1 AND c.tijd < ? AND c.tijd >= ? AND c.stuk_id <> ? AND NOT EXISTS (SELECT 1 FROM besluit b WHERE b.stuk_id = c.stuk_id AND b.stap = 'injectie' AND b.uitkomst = 'boven_drempel') " +
-      // review MOET 2: een latere handeling van David zonder leren (bv. verwijderen gevraagd) trekt het voorbeeld in; de rechtzet-notitie van de router niet
-      "AND NOT EXISTS (SELECT 1 FROM correctie c2 WHERE c2.stuk_id = c.stuk_id AND c2.id > c.id AND c2.leren_mag = 0 AND c2.door <> 'router') " +
+      'AND ' + NIET_INGETROKKEN +
       'ORDER BY c.id DESC LIMIT 600').all(nuIso(naar), nuIso(naar - LEER_DAGEN * 864e5), String(s.stuk_id));
     const gezien = new Set(), zelf = [], rest = [];
     for (const r of rows) {
@@ -3054,7 +3058,7 @@ function maak(o) {
   }
   function keuzesPerAfzender() {   // van_adres → Map(entiteit → aantal); één keer per overzicht
     const uit = new Map();
-    for (const c of db.prepare("SELECT c.wat, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? AND c.wat LIKE '%\"entiteit\":\"%'").all(nuIso(nu() - 90 * DAG))) {
+    for (const c of db.prepare("SELECT c.wat, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? AND c.wat LIKE '%\"entiteit\":\"%' AND " + NIET_INGETROKKEN).all(nuIso(nu() - 90 * DAG))) {
       const w = safeJson(c.wat) || {}, m = safeJson(c.meta) || {};
       const van = adresVan(m.van || ''); if (!van || !w.entiteit || !KENNIS_MAP[w.entiteit]) continue;
       const x = uit.get(van) || new Map(); x.set(w.entiteit, (x.get(w.entiteit) || 0) + 1); uit.set(van, x);
@@ -3070,7 +3074,7 @@ function maak(o) {
     const uit = new Map();
     try { if (fs.existsSync(path.join(o.dir, 'voorstel-afzender-uit'))) return uit; } catch (e) { return uit; }
     const eigen = new Set((o.eigenAdressen ? o.eigenAdressen() : []).map(zonderPlus));
-    for (const c of db.prepare("SELECT c.wat, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? ORDER BY c.tijd, c.id").all(nuIso(nu() - 90 * DAG))) {
+    for (const c of db.prepare("SELECT c.wat, s.meta FROM correctie c JOIN stuk s ON s.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? AND " + NIET_INGETROKKEN + "ORDER BY c.tijd, c.id").all(nuIso(nu() - 90 * DAG))) {
       const w = safeJson(c.wat) || {}, m = safeJson(c.meta) || {};
       if (w.keuze !== 'bestemming' && w.keuze !== 'klopt') continue;
       if (!(w.lens === 'geen' || (w.lens === 'kennis' && w.entiteit && KENNIS_MAP[w.entiteit]))) continue;
@@ -3083,7 +3087,7 @@ function maak(o) {
   // wv4100 (3C93b): bron (postvak) → plekken die David daar de laatste 90 dagen het vaakst koos (alleen Brain-plekken; Niet bewaren heeft een eigen knop)
   function keuzesPerPostvak() {
     const uit = new Map();
-    for (const c of db.prepare("SELECT c.wat, l.bron FROM correctie c JOIN live_stuk l ON l.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? AND c.wat LIKE '%\"entiteit\":\"%'").all(nuIso(nu() - 90 * DAG))) {
+    for (const c of db.prepare("SELECT c.wat, l.bron FROM correctie c JOIN live_stuk l ON l.stuk_id = c.stuk_id WHERE c.leren_mag = 1 AND c.tijd >= ? AND c.wat LIKE '%\"entiteit\":\"%' AND " + NIET_INGETROKKEN).all(nuIso(nu() - 90 * DAG))) {
       const w = safeJson(c.wat) || {};
       if (!c.bron || (w.lens && w.lens !== 'kennis') || !w.entiteit || !KENNIS_MAP[w.entiteit]) continue;
       for (const b of [c.bron, '*']) { const x = uit.get(b) || new Map(); x.set(w.entiteit, (x.get(w.entiteit) || 0) + 1); uit.set(b, x); }   // '*' = alle postvakken

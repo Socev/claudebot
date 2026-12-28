@@ -1274,6 +1274,29 @@ test('wv4712 B5: vorige keuze voor hetzelfde adres wordt het voorstel met reden;
   E.r.sluit();
 });
 
+test('wv5307: een ingetrokken keuze is geen voorstel meer voor dat adres of postvak; Verplaats trekt de nieuwe keuze niet in', async () => {
+  const E = nkOmgeving(Array.from({ length: 6 }, () => ONB));
+  const a = E.mail('a@ander.example', 'Een'); await E.r.ronde();
+  assert.equal((await E.r.appKeuze({ stuk_id: a, keuze: 'bestemming', lens: 'kennis', entiteit: 'HAGRO' }, 'app:proef')).status, 200);
+  await E.volgende(); const a2 = E.mail('a@ander.example', 'Twee'); await E.r.ronde();
+  const s = async () => (await E.r.appOverzicht(50)).stukken.find((y) => y.stuk_id === a2);
+  assert.deepEqual((await s()).voorstel, { lens: 'kennis', entiteit: 'HAGRO' });
+  // Verplaats: keuze (leren 1) + verplaats_vault (leren 0) → de nieuwe plek blijft het voorstel en is een voorbeeld
+  E.klok.t += 1000;
+  assert.equal((await E.r.appKeuze({ stuk_id: a, keuze: 'bestemming', lens: 'kennis', entiteit: 'POT' }, 'app:proef')).status, 200);
+  assert.equal(E.db.prepare("SELECT count(*) n FROM correctie WHERE stuk_id = ? AND json_extract(wat, '$.keuze') = 'verplaats_vault'").get(a).n, 1);
+  assert.deepEqual((await s()).voorstel, { lens: 'kennis', entiteit: 'POT' });
+  await E.volgende(); E.mail('a@ander.example', 'Drie'); await E.r.ronde();
+  assert.equal(E.vragen.at(-1).voorbeelden.length, 1); assert.match(E.vragen.at(-1).voorbeelden[0], /POH-GGZ|POT/);
+  // ingetrokken: nergens meer
+  E.db.prepare("INSERT INTO correctie (stuk_id, tijd, door, wat, leidt_tot, leren_mag) VALUES (?,?,'david','{\"keuze\":\"ingetrokken\"}',NULL,0)").run(a, new Date(E.klok.t).toISOString());
+  const na = await s();
+  assert.ok(!/POT|HAGRO/.test(JSON.stringify([na.voorstel, na.kandidaten, na.reden])), JSON.stringify([na.voorstel, na.kandidaten, na.reden]));
+  await E.volgende(); E.mail('a@ander.example', 'Vier'); await E.r.ronde();
+  assert.deepEqual(E.vragen.at(-1).voorbeelden, []);
+  E.r.sluit();
+});
+
 test('wv4133: een plek-keuze gaat door naar MailMan (naKeuze met bron, bron_id, lens) en staat in mailKeuzes; een fout daar raakt de keuze niet', async () => {
   const gezien = [];
   const E = omgeving({ naKeuze: function (x) { gezien.push(x); throw new Error('mailman stuk'); } });
