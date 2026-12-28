@@ -77,7 +77,7 @@ test('elke registerrij die de lijst noemt heeft een geldige vorm, en de mailstro
   const genoemd = new Set(M.REGELS.map(function (r) { return r.rij; }).concat(M.UIT_RIJEN.map(function (r) { return r.rij; })));
   const over = JSON.parse(fs.readFileSync(f, 'utf8')).rijen.filter(function (r) { return /mail|gmail|doktersmaten/i.test([r.onderdeel, r.waar, r.soort].join(' ')) && !genoemd.has(r.id); }).map(function (r) { return r.id; });
   // bewust niet op de lijst: grenzen, wat niet gebouwd is, en knoppen of concepten op Davids eigen vraag
-  assert.deepEqual(over.filter(function (x) { return !['prive-grens', 'doktersmaten-grens', 'uitnodiging-archiveren', 'mailman-socev-labels', 'mailconcept-doktersmaten', 'pot-afschrift-knop'].includes(x); }), []);
+  assert.deepEqual(over.filter(function (x) { return !['prive-grens', 'doktersmaten-grens', 'uitnodiging-archiveren', 'mailman-socev-labels', 'mailconcept-doktersmaten', 'pot-afschrift-knop', 'mail-versturen-knop'].includes(x); }), []);
 });
 test('server.js: de zeven schrijfroutes van het Mail-scherm zijn dicht vóór elke koppeling; lezen en de extensie blijven', function () {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
