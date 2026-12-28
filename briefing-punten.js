@@ -403,7 +403,8 @@ function woordGelijk(a, b) {
   return kort.length >= 5 && lang.indexOf(kort.slice(0, Math.max(5, Math.min(kort.length, 7)))) === 0;
 }
 function alGevraagd(vraag, eerdere) {
-  const v = vraagKern(vraag), anders = function (a, b) { return a.size > 0 && b.size > 0 && !Array.from(a).some(function (x) { return b.has(x); }); };
+  // wv5302: namen met woordGelijk ("Proefelles" = "Proefelle"), anders gold dezelfde persoon als een andere zaak
+  const v = vraagKern(vraag), anders = function (a, b) { return a.size > 0 && b.size > 0 && !Array.from(a).some(function (x) { return Array.from(b).some(function (y) { return woordGelijk(x, y); }); }); };
   if (!v.plat) return null;
   return (Array.isArray(eerdere) ? eerdere : []).find(function (e) {
     const o = vraagKern(e);
@@ -414,6 +415,34 @@ function alGevraagd(vraag, eerdere) {
     const g = kl.filter(function (x) { return gr.some(function (y) { return woordGelijk(x, y); }); }).length;
     return g >= 2 && g / kl.length >= 0.6;
   }) || null;
+}
+// wv5302 (13-12-2026: het ochtendbericht vroeg Lowlands 2027 in de agenda te zetten terwijl Gmail het ticket er al in had gezet): bij een agendavraag
+// zoekt de pod die dag op en zet wat er al staat vooraan in de uitleg. De vraag blijft (David kan een ruimere afspraak willen).
+function vraagDatum(vraag, dag) {   // eerste datum in de vraag als JJJJ-MM-DD; zonder jaar de eerstvolgende; null = geen (geldige) datum
+  const l = plat(vraag).toLowerCase(), nu = Date.parse(String(dag) + 'T12:00:00Z');
+  if (!Number.isFinite(nu)) return null;
+  const iso = function (j, m, d) { const t = new Date(Date.UTC(j, m - 1, d, 12)); return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null; };
+  let m = /(?<![\d-])(\d{1,2})-(\d{1,2})(?:-(20\d\d))?(?![\d-])/.exec(l), mnd = m ? Number(m[2]) : 0;
+  if (!m) { m = new RegExp('(?<!\\d)(\\d{1,2}) (' + VRAAG_MAAND + ')[a-z]*(?: (20\\d\\d))?').exec(l); if (m) { const i = VRAAG_MAAND.split('|').indexOf(m[2]); mnd = i < 3 ? i + 1 : i; } }
+  if (m) {
+    if (m[3]) return iso(Number(m[3]), mnd, Number(m[1]));
+    const j = new Date(nu).getUTCFullYear(), a = iso(j, mnd, Number(m[1]));
+    return a && a < String(dag) ? iso(j + 1, mnd, Number(m[1])) : a;
+  }
+  if (/\b(vandaag|vanmiddag|vanavond)\b/.test(l)) return String(dag);
+  return /\bmorgen\b/.test(l) ? new Date(nu + 864e5).toISOString().slice(0, 10) : null;
+}
+const AGENDA_NAAM = { David: 'je agenda', Werk: 'je Werk-agenda', Gezin: 'de gezinsagenda', HAGRO: 'de HAGRO-agenda' };
+function agendaStaatAl(vraag, events) {   // de afspraak die een naam of zaakwoord met de vraag deelt, als één zin; null = niets gevonden
+  const v = vraagKern(vraag), w = v.w.concat(Array.from(v.naam)).filter(function (x) { return x.length >= 4; });
+  const e = (Array.isArray(events) ? events : []).find(function (x) {
+    if (!x || !AGENDA_NAAM[x.kalender] || x.status === 'cancelled') return false;
+    const t = norm(x.titel).split(' ');
+    return w.some(function (a) { return t.some(function (b) { return woordGelijk(a, b); }); });
+  });
+  if (!e) return null;
+  const tijd = e.hele_dag ? '' : (/T(\d\d:\d\d)/.exec(String(e.start || '')) || [])[1];
+  return 'Let op: die dag staat "' + woordKort(plat(e.titel), 80, '…') + '"' + (tijd ? ' (' + tijd + ')' : '') + ' al in ' + AGENDA_NAAM[e.kalender] + '.';
 }
 const GESPREK_NIET = /geld deze maand|uit je apps|gambia-weekreview/i;
 const TAK_KOP = /^[^\p{L}]*(later|ter info|socev zelf)\s*$/iu;   // wv4514
@@ -863,5 +892,5 @@ function klein(tekst, o) {
 }
 
 module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, laterDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, alGevraagd, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, alGevraagd, vraagDatum, agendaStaatAl, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };

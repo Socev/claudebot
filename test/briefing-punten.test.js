@@ -263,10 +263,52 @@ test('wv5186: briefingAutovragenZet slaat een beantwoorde vraag over, houdt de n
   assert.strictEqual(r2.gezet, 2); assert.strictEqual(r2.herhaald, 0); assert.strictEqual(fouten[0], 'briefing-autovragen');
 });
 
+test('wv5302: een punt dat David liet vallen is ook een antwoord, ook met de naam in de tweede naamval', () => {
+  const vr = 'Zal ik het addendum voor Proefelles 40 uur opmaken, klaar om te tekenen?', regel = 'Zet Proefelle per 1-1 op 40 uur: addendum en bericht aan Voorbeeldloon.';
+  assert.strictEqual(P.alGevraagd(vr, [regel]), regel);
+  assert.strictEqual(P.alGevraagd(vr, ['Zet Anderssen per 1-1 op 40 uur: addendum en bericht aan Voorbeeldloon.']), null, 'andere persoon');
+  const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
+  const f = src.slice(src.indexOf('async function briefingVragenEerder'), src.indexOf('async function afgevinktSmal'));
+  assert.ok(/lijstje-laten-vallen/.test(f) && /ochtendbericht-klopt-niet/.test(f) && /afgevinkt\.haal/.test(f), 'de bron van de poort leest ook wat David liet vallen');
+});
+
+test('wv5302: agendavraag — datum uit de vraag en de afspraak die er al staat', () => {
+  const D = '2026-12-13';
+  assert.strictEqual(P.vraagDatum('Zal ik Proeffest van vrijdag 20 augustus 2027 in je privé-agenda zetten?', D), '2027-08-20');
+  assert.strictEqual(P.vraagDatum('Zal ik de borrel van vr 8-1 in je agenda zetten?', D), '2027-01-08');
+  assert.strictEqual(P.vraagDatum('Zal ik de borrel van 8-1-2028 in je agenda zetten?', D), '2028-01-08');
+  assert.strictEqual(P.vraagDatum('Zal ik het gesprek vanavond in je agenda zetten?', D), D);
+  assert.strictEqual(P.vraagDatum('Zal ik het gesprek morgen in je agenda zetten?', D), '2026-12-14');
+  assert.strictEqual(P.vraagDatum('Zal ik de borrel in je agenda zetten?', D), null);
+  assert.strictEqual(P.vraagDatum('Zal ik de borrel van 31-2 in je agenda zetten?', D), null);
+  const ev = [{ kalender: 'Schapies', titel: 'Proeffest 2027', start: '2027-08-20', hele_dag: true }, { kalender: 'David', titel: 'Iemand is jarig', start: '2027-08-20', hele_dag: true }, { kalender: 'David', titel: 'Proeffest 2027 - Ticket', start: '2027-08-20T10:00:00+02:00', hele_dag: false }];
+  const v = 'Zal ik Proeffest van vrijdag 20 augustus 2027 in je privé-agenda zetten?';
+  assert.strictEqual(P.agendaStaatAl(v, ev), 'Let op: die dag staat "Proeffest 2027 - Ticket" (10:00) al in je agenda.');
+  assert.strictEqual(P.agendaStaatAl(v, [ev[1]]), null);
+  assert.strictEqual(P.agendaStaatAl(v, null), null);
+});
+
+test('wv5302: de agendavraag krijgt de regel in de uitleg; geen agenda te lezen = de vraag zoals hij was', async () => {
+  const kaarten = [], gevraagd = [];
+  const deel = (agenda) => require('../server-delen/onderweg-briefing.js')({
+    podMap: require('path').join(__dirname, '..'), require: require, BP: P, APP_BRIEFING_PUNT_ID: /^p/, appStaat: { tellers: {} }, telStaat: {}, nu: () => 'nu',
+    appRolOk: async () => true, appBriefingVaultBestaat: () => false, appVjPunten: async () => [], appSbRpc: async (n, a) => { kaarten.push(a.p); return { sleutel: a.p.sleutel }; },
+    logError: () => {}, schrijfLog: () => {}, velden: (o) => JSON.stringify(o), appYmd: () => DAG, appBriefingLaad: async () => null, briefingVragenEerder: async () => [], briefingAgendaDag: agenda
+  });
+  const av = { vragen: [{ punt: 'x', vraag: 'Zal ik Proeffest van 20-8 in je agenda zetten?', uitleg: 'Uitleg bij de proefvraag.', gevoelig: 'agenda' }, { punt: 'y', vraag: 'Zal ik de proefgarage van 20-8 bellen?', uitleg: 'Uitleg bij de tweede.', gevoelig: '-' }], fouten: [] };
+  await deel(async (d) => { gevraagd.push(d); return [{ kalender: 'Gezin', titel: 'Proeffest', start: d, hele_dag: true }]; }).briefingAutovragenZet(av, 'tekst', DAG);
+  assert.strictEqual(gevraagd.length, 1);
+  assert.strictEqual(kaarten[0].waarom, 'Let op: die dag staat "Proeffest" al in de gezinsagenda. Uitleg bij de proefvraag.');
+  assert.strictEqual(kaarten[1].waarom, 'Uitleg bij de tweede.');
+  kaarten.length = 0;
+  await deel(async () => { throw new Error('luik'); }).briefingAutovragenZet(av, 'tekst', DAG);
+  assert.strictEqual(kaarten[0].waarom, 'Uitleg bij de proefvraag.');
+});
+
 test('server: briefingAutovragenZet gebruikt kaartVanVraag en slaat niet-briefingkaarten over', () => {
   const src = require(require('path').join(__dirname, 'server-bron.js')).plat();
   const f = src.slice(src.indexOf('async function briefingAutovragenZet'), src.indexOf('const TEL_GESPREK_PER_UUR'));
-  assert.ok(/BP\.kaartVanVraag\(v\.vraag, v\.uitleg\)/.test(f) && /titel: kt\.titel, waarom: kt\.waarom/.test(f));
+  assert.ok(/BP\.kaartVanVraag\(v\.vraag, uitleg\)/.test(f) && /titel: kt\.titel, waarom: kt\.waarom/.test(f));
   assert.ok(/const b = appVjBriefing\(p\);\s*\n\s*if \(!b\) continue;/.test(f), 'null-kaart overslaan');
 });
 

@@ -342,6 +342,14 @@ test('wv2684 P12/P13: ingebrekestelling in de voorwaarden is geen keten; "Herinn
   assert.equal(so.soort, 'keten'); assert.equal(so.keten_kracht, 'hoog'); assert.equal(so.kracht, 'redelijk');
   assert.equal(K.soortBepaal({ tekst: 'Herinnering\nDe incasso van uw factuur is helaas niet gelukt.', velden: v }).soort, 'keten');
   assert.notEqual(K.soortBepaal({ tekst: 'Herinnering: uw afspraak morgen om 10:00', velden: [] }).soort, 'keten');
+  // wv5302 (22-12-2026): een tweede herinnering aan een actieverzoek met een dossiernummer is geen rekening
+  const dos = [{ veld: 'dossiernummer', waarde: '61000aa00001-xx1' }];
+  const actie = 'Tweede herinnering voor het uitvoeren van een openstaand actieverzoek\nBeste heer Voorbeeld, helaas hebben wij de gevraagde informatie nog niet ontvangen. Voer het actieverzoek binnen 3 werkdagen uit. Met vriendelijke groet, De Verzekeraar';
+  assert.equal(K.soortBepaal({ tekst: actie, onderwerp: actie.split('\n')[0], velden: dos }).soort, 'correspondentie');
+  assert.equal(K.soortBepaal({ tekst: 'Laatste herinnering: vul de vragenlijst 2027001 in', onderwerp: 'Laatste herinnering: vul de vragenlijst 2027001 in', velden: [] }).soort === 'keten', false);
+  for (const z of ['Uw premie is nog niet ontvangen.', 'Wij ontvingen de betaling niet.', 'Het bedrag van € 12,50 staat open.', 'IBAN NL91 ABNA 0417 1643 00', 'Factuur 2027001'])
+    assert.equal(K.soortBepaal({ tekst: 'Tweede herinnering\n' + z, velden: dos }).keten_kracht, 'hoog', z);
+  assert.equal(K.soortBepaal({ tekst: 'Aanmaning\nDossier', velden: dos }).keten_kracht, 'hoog');   // een echt aanmaanwoord blijft genoeg
   // keten-lens: soort hoog genoeg, afzender onbekend; facturenlens houdt zijn drempel
   const bs = K.bestemmingen(so, { kracht: 'geen' }, { knoop: null, kracht: 'geen' }, { velden: v });
   assert.deepEqual(bs.map((b) => b.lens + ':' + b.zou_auto), ['keten:true', 'facturen:false']);

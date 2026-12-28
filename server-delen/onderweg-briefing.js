@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): nu, telTikVoorstel, briefingVragenEerder
+  // via S.<naam> (verandert of bestaat pas later in server.js): nu, telTikVoorstel, briefingVragenEerder, briefingAgendaDag
 // ── wv4016 (Onderweg — dagbriefing als gesprek, fase 1; David Ja 22-11 22:33 met vingerafdruk, vraag-id c4d5ba57) ─────────────────
 // Ontwerp: vault 01_Ontwikkeling/Onderweg - dagbriefing als gesprek (bouwplan 24-11-2026).md (Codex NO-GO, 2 MOET verwerkt: fase 2
 // apart; een gesproken ja voert niets uit, alleen de tik). Toets: test/tel-poort.sh § 8y.
@@ -62,11 +62,18 @@ async function briefingAutovragenZet(av, tekst, dag) {
   for (let i = 0; i < av.vragen.length && i < BP.AV_MAX; i++) {
     const v = av.vragen[i];
     if (BP.alGevraagd(v.vraag, eerder)) { herhaald++; continue; }   // het nummer (i) blijft staan: een beantwoorde kaart van vandaag wordt zo nooit overschreven
+    // wv5302: bij een agendavraag staat vooraan wat er die dag al in de agenda staat; niet te lezen = de vraag zoals hij was
+    let uitleg = v.uitleg;
+    try {
+      const d = /agenda/i.test(v.vraag) && S.briefingAgendaDag ? BP.vraagDatum(v.vraag, dag) : null;
+      const al = d ? BP.agendaStaatAl(v.vraag, await S.briefingAgendaDag(d)) : null;
+      if (al) uitleg = al + ' ' + uitleg;
+    } catch (e) { logError('briefing-autovragen', e); }
     // wv4260: titel <= 90 en waarom <= 400 (databankgrenzen); een ingekorte titel krijgt de volle vraag vooraan in waarom én in herkomst
-    const kt = BP.kaartVanVraag(v.vraag, v.uitleg);
+    const kt = BP.kaartVanVraag(v.vraag, uitleg);
     const hb = { dag: dag, punt: model ? BP.puntBij(model, v.punt) : null, gevoelig: v.gevoelig };
     if (kt.kort) hb.vraag = v.vraag;
-    if (kt.waarom.indexOf(v.uitleg) < 0) hb.uitleg = v.uitleg;   // Codex MOET 2: de ingekorte uitleg niet kwijt (Ja-context, Onderweg)
+    if (kt.waarom.indexOf(uitleg) < 0) hb.uitleg = uitleg;   // Codex MOET 2: de ingekorte uitleg niet kwijt (Ja-context, Onderweg)
     const p = { sleutel: 'briefing-' + dag + '-' + (i + 1), soort: 'besluit', titel: kt.titel, waarom: kt.waarom, stappen: [], deadline: dag, waar: 'overal', prive: true,
       herkomst: { module: 'briefing', briefing: hb } };
     try { const r = await appSbRpc('mk_voor_jou_zet', { p: p }); if (r && r.sleutel) gezet++; else fouten++; }

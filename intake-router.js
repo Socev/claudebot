@@ -548,6 +548,10 @@ const W = {
   factuur: /\b(factuur|factuurnummer|invoice|nota\s*nr|notanummer)\b/i,
   credit: /\b(creditnota|creditfactuur|credit\s*note)\b/i,
   keten_sterk: /\b(aanmaning|betalingsherinnering|betaalherinnering|tweede\s+herinnering|laatste\s+herinnering|sommatie|ingebrekestelling|incassobureau|incassokosten|deurwaarder|dwangbevel|laatste\s+waarschuwing)\b/i,
+  // wv5302: "tweede/laatste herinnering" en "laatste waarschuwing" staan ook boven een verzoek om informatie (22-12-2026: het dossiernummer van een
+  // claimcontrole werd een kaart "nog niet betaald"). Alleen een aanmaning met iets van geld in het stuk; "openstaand" en "niet ontvangen" zijn dat niet.
+  keten_betaal: /\b(aanmaning|betalingsherinnering|betaalherinnering|sommatie|ingebrekestelling|incassobureau|incassokosten|deurwaarder|dwangbevel)\b/i,
+  betaal: /(€|\bEUR\b|\beuro\b)\s*\d|\d\s*(€|\bEUR\b|\beuro\b)|\b(factu(u)?r|nota\b|betaa?l|voldaan|voldoen|incass|ge[iï]ncasseerd|creditnota|declarati|overmak|overboek|verschuldigd|bedrag|premie|saldo|invoice|payment)/i,
   herinnering: /\bherinnering\b/i,
   keten_tekst: /\bnog\s+niet\s+(?:is\s+|zijn\s+|volledig\s+|hebben\s+)*(?:voldaan|ontvangen|betaald)\b|\b(?:incasso|incasseren|ge[iï]ncasseerd)\b[\s\S]{0,80}?\bniet\s+(?:gelukt|geslaagd|uitgevoerd|mogelijk)\b|\bopenstaande?\s+bedrag\b|\bnog\s+open\s*sta(?:at|an)\b/i,   // wv2684
   factuur_kop: /\b(?:factuur(?:nr|nummer)?|nota|invoice)\b/i,   // wv2684: ook "(factuurnr: …)" in het onderwerp
@@ -571,7 +575,8 @@ function soortBepaal(x) {
   // wv2684 (postketen): keten_kracht is de zekerheid voor de keten-lens alleen (soort keten + een nummer om op te zoeken); kracht blijft voor de facturenlens
   const nummer = heeft('dossiernummer') || heeft('kenmerk') || heeft('factuurnummer');
   const nummerKop = nummer || !!kopNummer(x.onderwerp);   // alleen voor de keten-lens (de facturenlens houdt zijn eigen drempel)
-  if (W.keten_sterk.test(kop)) {
+  const geld = heeft('bedrag') || heeft('factuurnummer') || W.betaal.test(t) || W.betaal.test(kop) || ibanIn(t);   // wv5302
+  if (W.keten_betaal.test(kop) || (W.keten_sterk.test(kop) && geld)) {
     bewijs.push('ketenwoord');
     if (nummer) { bewijs.push('kenmerk'); return { soort: 'keten', kracht: 'hoog', keten_kracht: 'hoog', bewijs }; }
     return { soort: 'keten', kracht: 'redelijk', keten_kracht: nummerKop ? 'hoog' : 'redelijk', bewijs: nummerKop ? bewijs.concat(['nummer_onderwerp']) : bewijs };
@@ -580,7 +585,7 @@ function soortBepaal(x) {
   if (W.herinnering.test(x.onderwerp || '') && W.factuur_kop.test(x.onderwerp || '') && kopNummer(x.onderwerp)) return { soort: 'keten', kracht: 'redelijk', keten_kracht: 'hoog', bewijs: ['herinnering', 'factuurcontext', 'nummer_onderwerp'] };
   // wv2684: "Herinnering" in de kop en in de eerste 600 tekens "nog niet (volledig) voldaan/ontvangen", "incasso … niet gelukt" of "openstaand bedrag" (dossiers E en G)
   const begin = x.begin != null ? x.begin : t.slice(0, KETEN_BEGIN);
-  if (W.herinnering.test(kop) && W.keten_tekst.test(begin)) return { soort: 'keten', kracht: 'redelijk', keten_kracht: nummerKop ? 'hoog' : 'redelijk', bewijs: ['herinnering', 'ketentekst'].concat(nummerKop ? ['kenmerk'] : []) };
+  if (W.herinnering.test(kop) && geld && W.keten_tekst.test(begin)) return { soort: 'keten', kracht: 'redelijk', keten_kracht: nummerKop ? 'hoog' : 'redelijk', bewijs: ['herinnering', 'ketentekst'].concat(nummerKop ? ['kenmerk'] : []) };
   if (W.credit.test(kop)) return { soort: 'bewijsstuk', sub: 'creditnota', kracht: heeft('factuurnummer') && heeft('bedrag') ? 'hoog' : 'redelijk', bewijs: ['creditwoord'] };
   if (W.factuur.test(kop)) {
     const n = ['factuurnummer', 'bedrag', 'factuurdatum'].filter(heeft).length, id = heeft('btw') || heeft('kvk');

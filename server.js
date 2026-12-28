@@ -5259,7 +5259,7 @@ const { TEL_KAARTSTEM_PER_DAG, telVoorstelKort, telVoorstelRoute, telVoorstelVan
 const jaVingerafdrukDeel = laadDeel('ja-vingerafdruk', { appAudit, appGelijk, appKnop, appRegister, appRolOk, appSha, appStaat, appTeller, appVoorJouKnop, appVragen, crypto, logError, telSessieOk, telSoort, telStaat, telStuur, telWeiger, require, podMap: __dirname });
 const { telAppSessieVan, telUitdagingRoute, telViaApp, telVingerJa, telVingerPubOk } = jaVingerafdrukDeel;
 // ── onderweg-briefing: verhuisd naar server-delen/onderweg-briefing.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const onderwegBriefingDeel = laadDeel('onderweg-briefing', { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden, get nu() { return nu; }, get telTikVoorstel() { return telTikVoorstel; }, get briefingVragenEerder() { return briefingVragenEerder; }, require, podMap: __dirname });
+const onderwegBriefingDeel = laadDeel('onderweg-briefing', { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, APP_JOB_RE, BP, TEL_VOORJOU_MAX, appAudit, appBriefingLaad, appBriefingPuntZet, appBriefingVaultBestaat, appGeminiStem, appKnop, appKort, appOntmasker, appRegister, appRolOk, appSbRpc, appSpreektekst, appStaat, appTeller, appVjAfgeleid, appVjGewoon, appVjOpmaakWeg, appVjPunten, appVjZichtbaar, appVoorJouKnop, appVragen, appYmd, logError, schrijfLog, telAppSessieVan, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telVjKaart, telVjKaartVers, telWeiger, velden, get nu() { return nu; }, get telTikVoorstel() { return telTikVoorstel; }, get briefingVragenEerder() { return briefingVragenEerder; }, get briefingAgendaDag() { return briefingAgendaDag; }, require, podMap: __dirname });
 const { TEL_TIK_PER_UUR, appGevStrengst, appVjBriefing, appVjBriefingContext, appVjBriefingVerlopen, briefingAutovragenZet, telBijVoor, telGesprekRoute, telGesprekStem, telTikRoute } = onderwegBriefingDeel;
 // ── onderweg-herhaal: verhuisd naar server-delen/onderweg-herhaal.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const onderwegHerhaalDeel = laadDeel('onderweg-herhaal', { APP_JOB_RE, TEL_TIK_PER_UUR, appAgendaBezig, appAgendaKnoppen, appAgendaPlat, appAgendaRoute, appAndersBericht, appAudit, appGelijk, appRolOk, appSha, appTeller, crypto, logError, telSessieOk, telSoort, telStaat, telStuur, telViaApp, telWeiger, require, podMap: __dirname });
@@ -8751,7 +8751,19 @@ const afgevinkt = AFGEVINKT_MOD ? AFGEVINKT_MOD.maak({
 async function briefingVragenEerder() {
   const r = await smalSbQuery("select titel, herkomst->'briefing'->>'vraag' as vraag, bewijs from machinekamer.voor_jou where sleutel like 'briefing-%' and gesloten_door = 'david' and gesloten_op >= now() - interval '14 days' order by gesloten_op desc limit 60");
   if (r.status !== 200) throw new Error('databank ' + r.status);
-  return r.rijen.filter(function (x) { return x && !(AFGEVINKT_MOD && AFGEVINKT_MOD.UITSTEL_RE.test(String(x.bewijs || ''))); }).map(function (x) { return String(x.vraag || x.titel || ''); });   // uitstel is geen antwoord
+  // wv5302: ook wat David in zijn lijstje liet vallen of onder het ochtendbericht Klopt niet gaf (23-12-2026: "40 uur" had hij 10-12 en 16-12 laten vallen)
+  let weg = [];
+  try {
+    if (afgevinkt) weg = (await afgevinkt.haal({})).vinkjes.filter(function (x) { return x.waar === 'lijstje-laten-vallen' || x.waar === 'ochtendbericht-klopt-niet'; }).map(function (x) { return x.taak; });
+  } catch (e) { logError('briefing-autovragen', e); }
+  return r.rijen.filter(function (x) { return x && !(AFGEVINKT_MOD && AFGEVINKT_MOD.UITSTEL_RE.test(String(x.bewijs || ''))); }).map(function (x) { return String(x.vraag || x.titel || ''); }).concat(weg);   // uitstel is geen antwoord
+}
+// wv5302: de afspraken van één dag voor een agendavraag uit het ochtendbericht (alleen lezen, zelfde luik als de agenda in de app)
+async function briefingAgendaDag(dag) {
+  const e = new Date(dag + 'T12:00:00Z'); e.setUTCDate(e.getUTCDate() + 1);
+  const r = await appAgendaApi({ actie: 'agenda', start: dag, end: e.toISOString().slice(0, 10), met_hagro: true });
+  if (!r || !Array.isArray(r.events)) throw new Error('agenda gaf geen lijst');
+  return r.events.filter(function (x) { return x && String(x.start).slice(0, 10) <= dag && !(x.hele_dag && x.einde && x.einde <= dag); });
 }
 async function afgevinktSmal(d) {
   if (!afgevinkt) return { status: 404, j: { ok: false, fout: 'afgevinkt.js zit niet in deze release' } };
