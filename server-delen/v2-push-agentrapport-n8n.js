@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, HOME, fs, http, https, path, saveAgents, schrijfLog } = S;
+  const { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, HOME, crypto, fs, http, https, path, saveAgents, schrijfLog } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANALEN, agentsReg, appLogLees, berichtBestandIntern, berichtIntern, logError, rolPrimair
 // ── v2: push van een agentrapport naar de n8n-webhook (met herkansing) ──────
 function postJson(urlStr, payload, cb) {
@@ -59,7 +59,7 @@ function agentStilAf(entry, jobId) {
 /* agentStil:einde */
 // ── wv5301 (28-12-2026): een agentrapport raakt niet meer kwijt ──
 // 27-12 20:30 gaf de webhook drie keer 500 binnen anderhalve minuut; daarna gaf de pod het op en moest David de bestanden zelf vinden. Nu staat een
-// rapport dat niet aankwam op schijf (HOME/agent-rapport-wacht/<job>.json, 0600, zonder het geheim) en volgen er pogingen na 30 s, 1 min, 10 min en
+// rapport tot het bezorgd is op schijf (HOME/agent-rapport-wacht/<job>.json, 0600, zonder het geheim) en volgen er pogingen na 30 s, 1 min, 10 min en
 // 1 uur; lukt ook dat niet, dan zet de pod het zelf in de app (dezelfde weg, tekst en plek als n8n; 23-07 pas om 07:00). Een herstart
 // maakt niets meer kapot: rapportRonde (vanuit weesRonde, elke 30 s, alleen primair) pakt een bestand zonder lopende timer weer op.
 // Nooit dubbel: vóór elke herkansing kijkt rapportAlBezorgd of het rapport er toch al is (een time-out kan een geslaagde aflevering zijn), en
@@ -101,17 +101,31 @@ function rapportBericht(p) {
   return { route: route, kanaal: route === 'machinekamer' ? 'machinekamer' : 'hoofd', bron: route === 'machinekamer' ? 'agentrapport' : 'agentrapport-david', klasse: 'normaal',
     agent_job: p.job_id, tekst: ((p.ok ? '🤖 Agentrapport — ' : '⚠️ Agent mislukt — ') + label + '\n\n' + raw).slice(0, 60000) };
 }
-// Is het rapport er toch al? socev: Socev kreeg het te wegen (rapport_gewogen, gezet door POST /run met agent_job); machinekamer en david: het
-// staat in het app-log (bij een app-klus in het gesprek van die app). Niet te lezen = nog niet bezorgd; dan vangt /bericht een dubbele.
+// Socev krijgt een rapport van n8n te wegen via POST /run met agent_job; de tekst staat na deze kop (n8n AI - Agent-rapport, Prompt voor Socev).
+const RAPPORT_SOCEV_KOP = '--- RAPPORT VAN DE AGENT ---\n';
+function rapportHash(t) { return crypto.createHash('sha256').update(String(t).replace(/\r\n?/g, '\n').trim()).digest('hex').slice(0, 16); }
+function rapportGewogen(jobId, prompt) {
+  const e = S.agentsReg && Object.prototype.hasOwnProperty.call(S.agentsReg, jobId) ? S.agentsReg[jobId] : null, i = String(prompt || '').indexOf(RAPPORT_SOCEV_KOP);
+  if (!e || i < 0) return;
+  e.gewogen = (Array.isArray(e.gewogen) ? e.gewogen : []).concat([rapportHash(String(prompt).slice(i + RAPPORT_SOCEV_KOP.length))]).slice(-4);
+  saveAgents();
+}
+function rapportVoorSocev(p) {
+  let t = String(p.output || '').trim();
+  if (!p.ok && p.error) t = 'FOUT: ' + p.error + (t ? '\n\n' + t : '');
+  if (!t) t = '(geen tekstuele output)';
+  return t.length > 60000 ? t.slice(0, 60000) + '\n[...afgekapt door n8n]' : t;
+}
+// Is precies dit rapport er toch al? socev: Socev kreeg het te wegen (gewogen); machinekamer en david: het staat in het app-log (bij een
+// app-klus in het gesprek van die app). Niet te lezen of net anders = nog niet bezorgd; dan vangt /bericht een dubbele.
 async function rapportAlBezorgd(w) {
   const p = w.payload, b = rapportBericht(p), e = S.agentsReg && S.agentsReg[p.job_id];
-  if (e && Number(e.rapport_gewogen) >= w.sinds) return true;
+  if (e && Array.isArray(e.gewogen) && e.gewogen.indexOf(rapportHash(rapportVoorSocev(p))) >= 0) return true;
   const kanalen = b.kanaal === 'machinekamer' ? Object.keys(S.APP_KANALEN || {}).filter(function (k) { return k === 'machinekamer' || k.indexOf('code-') === 0; }) : ['hoofd'];
-  const begin = b.tekst.slice(0, 600);
   for (const k of kanalen) {
     let regels = [];
     try { regels = await S.appLogLees(k); } catch (err) { continue; }
-    if (regels.some(function (x) { return x && x.agent_job === p.job_id && String(x.antwoord || '').slice(0, 600) === begin; })) return true;
+    if (regels.some(function (x) { return x && x.agent_job === p.job_id && String(x.antwoord || '') === b.tekst; })) return true;
   }
   return false;
 }
@@ -150,25 +164,38 @@ function rapportStuur(w) {
   });
 }
 async function rapportHerkans(w) {
-  if (await rapportAlBezorgd(w)) return rapportKlaar(w, 'was er al');
+  if (!w.bericht && await rapportAlBezorgd(w)) return rapportKlaar(w, 'was er al');
   w.poging++;
-  if (w.poging <= RAPPORT_PAUZES_MS.length + 1) return rapportStuur(w);
+  if (!w.bericht && w.poging <= RAPPORT_PAUZES_MS.length + 1) return rapportStuur(w);
   const b = rapportBericht(w.payload);
   if (b.route === 'socev' && AGENT_STIL_RE.test(String(w.payload.output || '').trim())) return rapportKlaar(w, 'niets te melden');
   const stil = rapportStilMs(Date.now());
   if (stil) { w.poging--; w.volgende = Date.now() + stil; rapportBewaar(w); return rapportPlan(w, stil); }
-  const files = w.payload.files || [];
-  const r = await S.berichtIntern({ kanaal: b.kanaal, bron: b.bron, klasse: b.klasse, tekst: b.tekst, agent_job: b.agent_job });
-  if (r && r.status === 200 && r.j && r.j.ok) {
-    if (!r.j.dubbel) for (const f of files) { if (f && f.name && f.content_base64) await S.berichtBestandIntern({ id: r.j.id, naam: f.name, base64: f.content_base64 }); }
-    return rapportKlaar(w, 'zelf in de app');
+  let mis = '';
+  if (!w.bericht) {
+    const r = await S.berichtIntern({ kanaal: b.kanaal, bron: b.bron, klasse: b.klasse, tekst: b.tekst, agent_job: b.agent_job });
+    if (r && r.status === 200 && r.j && r.j.ok) { w.bericht = r.j.id; rapportBewaar(w); } else mis = 'zelf in de app zetten gaf ' + (r ? r.status : '?');
+  }
+  if (w.bericht) {
+    // De bestanden erbij; een bestand dat er al hangt herkent /bericht/bestand aan zijn inhoud. Geweigerd (te groot, geen ruimte) = klaar: het staat
+    // nog bij de klus in Werkbestanden. Een storing = straks alleen de rest.
+    const rest = [];
+    for (const f of w.payload.files || []) {
+      if (!f || !f.name || !f.content_base64) continue;
+      const q = await S.berichtBestandIntern({ id: w.bericht, naam: f.name, base64: f.content_base64 });
+      if (q && q.status === 200) continue;
+      if (q && ((q.status >= 400 && q.status < 500) || q.status === 507)) rapportLog(w.payload, 'bestand geweigerd', { status: q.status });
+      else rest.push(f);
+    }
+    if (!rest.length) return rapportKlaar(w, 'zelf in de app');
+    w.payload.files = rest; mis = rest.length + ' bestand(en) nog niet bij het bericht';
   }
   if (w.poging >= RAPPORT_PAUZES_MS.length + 1 + RAPPORT_ZELF_MAX) {
     rapportStand(w.payload, 'mislukt: ' + String(w.fout || 'onbekend').slice(0, 200));
     rapportWeg(w); delete rapportBezig[rapportSleutel(w.payload)];
     return rapportLog(w.payload, 'opgegeven', { poging: w.poging });
   }
-  rapportMis(w, new Error('zelf in de app zetten gaf ' + (r ? r.status : '?')), RAPPORT_ZELF_PAUZE_MS);
+  rapportMis(w, new Error(mis), RAPPORT_ZELF_PAUZE_MS);
 }
 function rapportRonde() {
   let namen = [];
@@ -201,7 +228,8 @@ function sendReport(entry, result) {
     omgeving: entry.omgeving || ''   // wv424b (Fable wv424 #9): mk | smal | auto; AI - Agent-rapport zet "(smal)" bij een smalle machinekamer:-agent
   } };
   rapportBezig[rapportSleutel(w.payload)] = true;
+  rapportBewaar(w);   // vóór de eerste poging: ook een herstart midden in die poging verliest het rapport niet
   rapportStuur(w);
 }
-  return { agentStil, agentStilAf, postJson, rapportRonde, sendReport };
+  return { agentStil, agentStilAf, postJson, rapportGewogen, rapportRonde, sendReport };
 };

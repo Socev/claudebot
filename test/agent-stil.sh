@@ -53,13 +53,14 @@ else setTimeout(() => {
 }, 300);
 `, { mode: 0o755 });
 
-const rapporten = [];
+const rapporten = []; let runPoort = 0;
 const hook = http.createServer((req, res) => { let b = ''; req.on('data', (c) => b += c); req.on('end', () => {
   if (req.url.indexOf('/rest/v1/rpc/uitwijk_stand_lees') === 0) return res.end(JSON.stringify([{ actieve_kant: 'olares', sinds: null }]));
   if (req.url.indexOf('/rest/v1/') === 0) return res.end('[]');
   let p = null; try { p = JSON.parse(b); rapporten.push(p); } catch (e) {}
   const n = p ? rapporten.filter((x) => x.job_id === p.job_id).length : 0, kapot = p && /kapot(\d+)/.exec(String(p.label));
   if (p && /toch-binnen/.test(p.label) && n === 1) { fs.appendFileSync(path.join(W, 's', 'app-log', 'machinekamer.jsonl'), JSON.stringify({ t: new Date().toISOString(), job_id: 'a'.repeat(16), soort: 'socev', agent_job: p.job_id, antwoord: '🤖 Agentrapport — ' + p.label.replace(/^machinekamer:/, '') + '\n\n' + p.output }) + '\n'); res.writeHead(500); return res.end(); }
+  if (p && /weegt-al/.test(p.label) && n === 1) { const q = http.request({ host: '127.0.0.1', port: runPoort, path: '/run', method: 'POST', headers: { 'content-type': 'application/json' } }, () => { res.writeHead(500); res.end(); }); return q.end(JSON.stringify({ secret: 'proef', chat_id: 'proef-weeg', agent_job: p.job_id, prompt: '[AGENTRAPPORT] x\n\n--- RAPPORT VAN DE AGENT ---\n' + p.output })); }
   if (kapot && n <= Number(kapot[1])) { res.writeHead(500); return res.end(); }
   res.end('ok'); }); });
 
@@ -168,8 +169,10 @@ const stop = (srv) => { try { process.kill(-srv.p.pid, 'SIGKILL'); } catch (e) {
     const r1b = (await agent(srv, 'socev: kapot99 voor David', 'UIT:[Rapport voor David] SLEUTEL:r1b')).job_id;
     const r2 = (await agent(srv, 'machinekamer:kapot3 later goed', 'UIT:[Rapport twee] SLEUTEL:r2')).job_id;
     const r4 = (await agent(srv, 'machinekamer:toch-binnen', 'UIT:[Rapport vier] SLEUTEL:r4')).job_id;
+    runPoort = srv.poort;
+    const r6 = (await agent(srv, 'socev: weegt-al', 'UIT:[Rapport zes] SLEUTEL:r6')).job_id;
     const zag = []; const kijk = setInterval(() => { try { fs.readdirSync(wachtMap).forEach((f) => { if (zag.indexOf(f) < 0) { zag.push(f); const t = fs.readFileSync(path.join(wachtMap, f), 'utf8'); if (/"secret"/.test(t)) zag.push('SECRET'); } }); } catch (e) {} }, 50);
-    const a1 = await klaarIn(srv, r1, 40000), a1b = await klaarIn(srv, r1b, 40000), a2 = await klaarIn(srv, r2, 40000), a4 = await klaarIn(srv, r4, 40000);
+    const a1 = await klaarIn(srv, r1, 40000), a1b = await klaarIn(srv, r1b, 40000), a2 = await klaarIn(srv, r2, 40000), a4 = await klaarIn(srv, r4, 40000), a6 = await klaarIn(srv, r6, 40000);
     clearInterval(kijk);
     toets('R1 webhook blijft stuk: vijf pogingen, dan zelf in de app (één regel, zelfde vorm als n8n)', a1 && a1.rapport === 'verzonden' && aantal(r1) === 5 && vanJob(r1).length === 1 && vanJob(r1)[0].antwoord === '🤖 Agentrapport — kapot99 blijft stuk\n\nRapport een' && vanJob(r1)[0].bron === 'agentrapport', JSON.stringify([a1, aantal(r1), vanJob(r1)]));
     const mR1 = vanJob(r1)[0] ? fs.readdirSync(path.join(srv.d, 'app-bestanden')).map((d) => { try { return JSON.parse(fs.readFileSync(path.join(srv.d, 'app-bestanden', d, vanJob(r1)[0].job_id, 'meta.json'), 'utf8')); } catch (e) { return null; } }).filter(Boolean)[0] : null;
@@ -177,6 +180,7 @@ const stop = (srv) => { try { process.kill(-srv.p.pid, 'SIGKILL'); } catch (e) {
     toets('R1b route socev: het rapport staat in het hoofdgesprek', a1b && vanJob(r1b).length === 1 && applog('hoofd').some((x) => x.agent_job === r1b && x.bron === 'agentrapport-david' && /Rapport voor David/.test(x.antwoord)), JSON.stringify(vanJob(r1b)));
     toets('R2 vierde poging lukt: verzonden, geen eigen bericht', a2 && a2.rapport === 'verzonden' && aantal(r2) === 4 && vanJob(r2).length === 0, JSON.stringify([a2, aantal(r2)]));
     toets('R4 kwam ondanks de 500 toch aan: geen tweede poging, één bericht', a4 && a4.rapport === 'verzonden' && aantal(r4) === 1 && vanJob(r4).length === 1, JSON.stringify([a4, aantal(r4), vanJob(r4).length]));
+    toets('R6 Socev weegt het al (via /run) terwijl de webhook 500 gaf: geen tweede keer', a6 && a6.rapport === 'verzonden' && aantal(r6) === 1 && vanJob(r6).length === 0, JSON.stringify([a6, aantal(r6), vanJob(r6)]));
     toets('R wachtbestanden zonder het geheim, na afloop leeg', zag.length >= 3 && zag.indexOf('SECRET') < 0 && fs.readdirSync(wachtMap).length === 0, JSON.stringify([zag, fs.existsSync(wachtMap) && fs.readdirSync(wachtMap)]));
     const laat = await req(srv, 'POST', '/bericht', { secret: 'proef', kanaal: 'machinekamer', bron: 'agentrapport', klasse: 'normaal', tekst: '🤖 Agentrapport — kapot99 blijft stuk\n\nRapport een', agent_job: r1, sleutel: '12345:agentrapport' });
     toets('R5 n8n brengt hetzelfde rapport alsnog: dubbel, nog steeds één regel', laat.ok === true && laat.dubbel === true && vanJob(r1).length === 1, JSON.stringify(laat));

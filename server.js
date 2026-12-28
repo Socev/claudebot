@@ -1334,8 +1334,8 @@ const werklessenContextDeel = laadDeel('werklessen-context', { denkstand, CODE_A
 const { LESSEN_CF_ACCOUNT, LESSEN_DOMEIN, LESSEN_EMBED_MODEL, lessenBlok, lessenSb, lessenVector, processJob } = werklessenContextDeel;
 
 // ── v2-push-agentrapport-n8n: verhuisd naar server-delen/v2-push-agentrapport-n8n.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const v2PushAgentrapportN8nDeel = laadDeel('v2-push-agentrapport-n8n', { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, HOME, fs, http, https, path, saveAgents, schrijfLog, get APP_KANALEN() { return APP_KANALEN; }, get agentsReg() { return agentsReg; }, get appLogLees() { return appLogLees; }, get berichtBestandIntern() { return berichtBestandIntern; }, get berichtIntern() { return berichtIntern; }, get logError() { return logError; }, get rolPrimair() { return rolPrimair; }, require, podMap: __dirname });
-const { agentStil, agentStilAf, postJson, rapportRonde, sendReport } = v2PushAgentrapportN8nDeel;
+const v2PushAgentrapportN8nDeel = laadDeel('v2-push-agentrapport-n8n', { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, HOME, crypto, fs, http, https, path, saveAgents, schrijfLog, get APP_KANALEN() { return APP_KANALEN; }, get agentsReg() { return agentsReg; }, get appLogLees() { return appLogLees; }, get berichtBestandIntern() { return berichtBestandIntern; }, get berichtIntern() { return berichtIntern; }, get logError() { return logError; }, get rolPrimair() { return rolPrimair; }, require, podMap: __dirname });
+const { agentStil, agentStilAf, postJson, rapportGewogen, rapportRonde, sendReport } = v2PushAgentrapportN8nDeel;
 
 // ── eindcontrole-achtergrondagent: verhuisd naar server-delen/eindcontrole-achtergrondagent.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const eindcontroleAchtergrondagentDeel = laadDeel('eindcontrole-achtergrondagent', { INACT_MS, IO, JOBOUT_DIR, collectFiles, eindLevendeLoper, fs, logError, path, projectDirFor, rolPrimair, runBrein, saveAgents, schrijfLog, sendReport, socevProjectDirFor, transcriptLees, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appOpenKnip() { return appOpenKnip; }, get rolEerste() { return rolEerste; }, require, podMap: __dirname });
@@ -1807,7 +1807,7 @@ function handleRequest(req, res) {
       // wv4778: welke agent deze afweging hoort (alleen n8n met het pod-geheim komt hier); publiceerBeurtVanDavid kijkt of die agent van David kwam
       if (/^[0-9a-f]{16}$/.test(String(d.agent_job || '')) && Object.hasOwn(agentsReg, String(d.agent_job))) {
         jobs[jobId].agent_job = String(d.agent_job);
-        agentsReg[String(d.agent_job)].rapport_gewogen = Date.now(); saveAgents();   // wv5301: het rapport is aangekomen, ook als de webhook geen antwoord gaf
+        rapportGewogen(String(d.agent_job), prompt);   // wv5301: dit rapport is aangekomen, ook als de webhook geen antwoord gaf
       }
       res._log = { job_id: jobId, chat_id: chatId, workspace: ws, runtime: keuze.runtime, gereedschap: gereedschap || undefined, bron: spiegel ? 'telegram' : undefined };
       // Serieel per chat, ongeacht het brein: één gesprek, één beurt tegelijk.
