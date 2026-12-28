@@ -1,0 +1,33 @@
+{
+  "id": "drie-d",
+  "naam": "3D",
+  "opmerking": "wv5296 (David 28-12-2026): OVIS 3D. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
+  "code_apps": {
+    "groep": "app",
+    "wat": "Catalogus van al Davids 3D-modellen, van gebouw tot printmodel: bekijken in 3D, nieuwe versies, downloaden, en heen en terug naar Claude 3D Builds",
+    "waar": "app › Apps (tab drie-d); data pod `/opt/data/ovis-drie-d` (één map per model)",
+    "adressen": [],
+    "inlog": false,
+    "repos": ["socev-app", "claudebot"],
+    "pages": [],
+    "workers": [],
+    "code": "`drie-d.js`, `server-delen/drie-d.js`; app `src/DrieD.tsx`, `src/drieD/`",
+    "voorvoegsels": ["drie-d", "ovis-3d"],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "drie-d"
+  },
+  "app_ids": true,
+  "release": ["drie-d.js"],
+  "uitleg_release": {
+    "drie-d.js": "wv5296: kern van Apps › 3D (opslag, versies, meting); ontbreekt hij, dan geeft /app/drie-d 404 (de rest van de pod werkt)."
+  },
+  "vj_groep": "onderhoud",
+  "app": {
+    "tegel": "drie-d",
+    "plek": "apps",
+    "kort": "3D",
+    "uitleg": "Al je 3D-modellen, groot en klein: gebouwen, voorwerpen en dingen voor de 3D-printer. Tik er een aan om hem rond te draaien, zet er een nieuwe versie bij, download hem, of werk eraan verder in Claude.",
+    "icoon": ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"]
+  }
+}

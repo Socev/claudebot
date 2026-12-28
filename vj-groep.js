@@ -43,6 +43,7 @@ const MODULE = {
   kalender: 'agenda', agenda: 'agenda',
   plattegrond: 'onderhoud',
   verlof: 'personeel',
+  'drie-d': 'onderhoud',
 };
 
 function herkomstVan(p) { return p && p.herkomst && typeof p.herkomst === 'object' && !Array.isArray(p.herkomst) ? p.herkomst : {}; }
