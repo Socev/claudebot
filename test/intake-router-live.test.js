@@ -1480,3 +1480,75 @@ test('wv4697: tellerkaarten aan (schakelaar) = de dagkaart zoals vroeger', async
   assert.equal(E.tel.kaarten.length, 1); assert.equal(E.tel.kaarten[0].sleutel, 'intake-wacht-2026-10-28');
   E.r.sluit();
 });
+
+// ── wv5305: een nota uit Outlook is ook een factuur; bekende leverancier wint van het postvak ──
+test('wv5305: outlookFactuur — huurnota, nota en verwante vormen wel; beleidsnota, notaris, notitie, notulen en nota\'s niet', () => {
+  const ol = { bron: 'outlook:tolgaarde' }, cor = { soort: 'correspondentie' };
+  for (const x of ['Huurnota 1ste kwartaal 2027', 'FW: Huurnota 1ste kwartaal 2027', 'Bijlage: Honorariumnota 12.pdf', 'Eindnota energie', 'Uw nota staat klaar', 'Nota 2027-001', 'Digitale nota van Voorbeeld BV', 'Voorbeeld BV: nota nr. 12345'])
+    assert.equal(K.outlookFactuur(ol, cor, x), 'onderwerp', x);
+  for (const x of ['Beleidsnota 2027', 'Startnota huisvesting', 'Kadernota zorg', 'Afspraak notaris', 'Notariskosten', 'Notitie overleg', 'Notulen 12 januari', 'Nota bene: nieuwe openingstijden',
+    "FW: Informatie over de betaling van uw nota's per 1 januari", 'Nota van toelichting', 'Nota over wijkzorg', 'Uw nota jeugdbeleid 2027', 'Vraag over een nota', 'Connotatie', 'Nota van beantwoording', 'De nota van zienswijzen bestemmingsplan', 'Nota jeugdhulp', 'Nota 2027 wijkzorg', 'RE: Huurnota 1ste kwartaal 2027'])
+    assert.equal(K.outlookFactuur(ol, cor, x), null, x);
+  assert.equal(K.outlookFactuur({ bron: 'gmail:david' }, cor, 'Huurnota 1ste kwartaal 2027'), null);
+  // een aanmaning over een nota valt niet stil weg door de nieuwe woorden
+  assert.equal(K.outlookFactuur(ol, { soort: 'keten' }, 'Aanmaning huurnota 1ste kwartaal'), null);
+});
+
+test('wv5305: outlookFactuur — de zin van het model telt mee, alleen met een bijlage en alleen als het stuk zelf de factuur is', () => {
+  const ol = { bron: 'outlook:tolgaarde' }, cor = { soort: 'correspondentie' };
+  const f = (zin, extra) => K.outlookFactuur(ol, cor, 'V0099', Object.assign({ zin, bijlage: true }, extra));
+  for (const z of ['Vastgoedverhuurder stuurt als bijlage de huurfactuur voor het eerste kwartaal.', 'Factuur van Voorbeeld BV voor licentiekosten, met specificatie.', 'Digitale abonnementsfactuur van Voorbeeld B.V. met PDF.',
+    'Doorgestuurde nota van een leverancier voor de praktijk.', 'Een leverancier stuurt een digitale factuur met betaalverzoek.', 'Leverancier stuurt de factuur van mei als bijlage.'])
+    assert.equal(f(z), 'model', z);
+  for (const z of ['Administratiekantoor meldt dat er geen btw is berekend en vraagt om een correctie van de facturen.', 'Een collega meldt dat een bestelling pas komt na betaling van de factuur.', 'Leverancier stuurt een vraag over de factuur van mei.',
+    'Leverancier stuurt een contract en de factuur.', 'Factuur van Voorbeeld BV klopt niet; vraag om een nieuwe.', 'Leverancier stuurt een aanmaning voor de factuur.', 'Gemeente stuurt een beleidsnota over jeugdzorg.', 'Notaris stuurt de akte.', 'Leverancier stuurt de factuur volgende week; bijgevoegd is het leveringsoverzicht.', 'Leverancier stuurt de factuur na levering, met het leveringsoverzicht.', ''])
+    assert.equal(f(z), null, z);
+  assert.equal(f('Factuur van Voorbeeld BV.', { bijlage: false }), null);
+  assert.equal(K.outlookFactuur(ol, { soort: 'keten' }, 'V0099', { zin: 'Factuur van Voorbeeld BV.', bijlage: true }), null);
+  assert.equal(K.outlookFactuur(ol, cor, 'RE: V0099', { zin: 'Factuur van Voorbeeld BV.', bijlage: true }), null);
+});
+
+const HV5305 = { compilatienummer: 9, niet_dezelfde: [], entiteiten: [{ o: 'e-tg', k: 'TG', naam: 'Testgaarde praktijk', eigen: true, status: 'actief' }, { o: 'e-sl', k: 'SLOEL', naam: 'Stichting Proeflijn', eigen: true, status: 'actief' },
+  { o: 'e-gh', k: 'GH', naam: 'Proefhouten praktijk', eigen: true, status: 'actief' }, { o: 'v-1', k: 'org:proefvastgoed', naam: 'Proefvastgoed B.V.', voor: ['GH', 'SLOEL'], eigen: false, status: 'voorgesteld', concept: true }],
+  ids: [{ o: 'v-1', ns: 'domein', v: 'proefvastgoed.example', st: 'voorgesteld' }] };
+function omg5305(extra) {
+  return omgeving(Object.assign({ handvatten: async () => HV5305, lenzenLive: () => ['kennis', 'geen', 'facturen', 'keten', 'deadlines'], live: () => ({ 'gmail:david': true, 'outlook:tolgaarde': true }),
+    indelingLeren: () => ({ aan: true, auto: ['hoog', 'redelijk'], postvak: true, nakijken: true, outlook_facturen: true }),
+    indeling: async () => ({ ok: true, categorie: 'Huisartsenpraktijk Tolgaarde', zekerheid: 'laag', zin: 'Verhuurder reageert op een vraag.' }) }, extra));
+}
+const zet5305 = (E, ond, tekst, bijl, van) => E.zet({ bron: 'outlook:tolgaarde', profiel: 'outlook-mail@1', meta: { van: van || 'info@proefvastgoed.example', onderwerp: ond, aan: 'David Proef', bijlage_namen: bijl || [] },
+  delen: [{ deel: 'r1', rol: 'representatie', naam: 'x.md', mime: 'text/markdown', bytes: '---\nx: 1\n---\n' + tekst }] });
+
+test('wv5305: Huurnota uit Outlook → lens geen, niets in de vault en niets op Even nakijken; ook als alleen het model het ziet', async () => {
+  const E = omg5305({ indeling: async () => ({ ok: true, categorie: 'Huisartsenpraktijk Tolgaarde', zekerheid: 'laag', zin: 'Verhuurder stuurt als bijlage de huurfactuur.' }) });
+  const a = zet5305(E, 'Huurnota 1ste kwartaal 2027', 'Goedemorgen, bijgaand de huur over het 1ste kwartaal 2027. Met vriendelijke groet, Proef', ['1.pdf']);
+  const b = zet5305(E, 'Kwartaal 1', 'Goedemorgen, bijgaand het stuk over het 1ste kwartaal 2027. Met vriendelijke groet, Proef', ['1.pdf']);
+  await E.r.ronde();
+  for (const [id, w] of [[a, 'onderwerp'], [b, 'model']]) {
+    assert.equal(E.db.prepare('SELECT staat FROM live_stuk WHERE stuk_id = ?').get(id).staat, 'klaar');
+    assert.deepEqual(E.db.prepare('SELECT lens FROM bestemming WHERE stuk_id = ?').all(id).map((x) => x.lens), ['geen']);
+    assert.equal(JSON.parse(E.db.prepare("SELECT bewijs FROM besluit WHERE stuk_id = ? AND stap = 'outlook_factuur'").get(id).bewijs).waarom, w);
+  }
+  assert.deepEqual(E.bestanden(), []);
+  E.r.sluit();
+});
+
+test('wv5305: bekende leverancier die niet voor deze praktijk levert → bij geld niet het postvak: bestandsnaam wijst SLOEL aan, anders onzeker', async () => {
+  const E = omg5305();
+  const T = 'Goedemorgen, hierbij de huur, te betalen € 500,00 op rekening. Met vriendelijke groet, Proef';
+  const a = zet5305(E, 'RE: huur', T, ['260001.lop1lijn.pdf']);
+  const b = zet5305(E, 'RE: huur pand', T, ['260002.pdf']);
+  const c = zet5305(E, 'RE: huur', T, ['260003.pdf'], 'info@onbekend.example');            // geen bekende leverancier: het postvak blijft de gok
+  const d = zet5305(E, 'RE: afspraak', 'Goedemorgen, dinsdag om tien uur past ons goed. Met vriendelijke groet, Proef');   // geen geld: ongewijzigd
+  await E.r.ronde();
+  const sam = (id) => JSON.parse(E.db.prepare('SELECT samenvatting FROM router_stuk WHERE stuk_id = ?').get(id).samenvatting);
+  const ls = (id) => E.db.prepare('SELECT staat FROM live_stuk WHERE stuk_id = ?').get(id).staat;
+  assert.equal(sam(a).entiteit, 'SLOEL'); assert.equal(sam(a).bestemmingen[0].doel, 'POT'); assert.equal(ls(a), 'twijfel');   // SLOEL heeft geen eigen map in de Brain: ligt bij POT
+  assert.equal(sam(b).entiteit, null); assert.equal(ls(b), 'twijfel');
+  assert.equal(sam(c).entiteit, 'TG'); assert.equal(sam(d).entiteit, 'TG');
+  const ov = await E.r.appOverzicht(20);
+  const kaart = (id) => (ov.stukken || []).find((x) => x.stuk_id === id);
+  assert.match(kaart(b).reden_kort || kaart(b).reden || '', /bekende leverancier/i);
+  assert.equal((kaart(b).voorstel || {}).entiteit || null, null);
+  E.r.sluit();
+});

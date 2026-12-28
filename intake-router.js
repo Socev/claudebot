@@ -941,13 +941,43 @@ function webLenzen(s, bs, schaduw) {
  * en blijft. Davids eigen regel, de marker en Jev gaan voor. Schakelaar router.json outlook_facturen_overslaan (uit = het oude gedrag).
  */
 const OUTLOOK_FACTUUR_ONDERWERP = /factuur|invoice|creditnota|premienota|betaalnota/i;
-function outlookFactuur(s, so, onderwerp) {
+// wv5305 (David 28-12-2026, "Huurnota 1ste kwartaal 2027" stond als Brain-stuk op Even nakijken): een nota is ook een factuur. Een vaste rij
+// samenstellingen (beleidsnota, startnota, notaris, notitie en notulen dus niet) of het losse woord nota als eigen stuk ("Uw nota …", "nota nr. 12");
+// niet nota's, nota bene, nota van zienswijzen, nota over … en beleidsstukken. En extra = { zin, bijlage }: de zin van het vangnetmodel, alleen als er een bijlage
+// is en de zin zegt dat het stuk of de bijlage zelf de factuur is ("Factuur van …", "X stuurt als bijlage de huurfactuur"). Een aanmaning (soort keten) valt
+// door deze twee nieuwe wegen niet weg.
+const NOTA_SOORTEN = /(?:^|[^a-z])(?:huur|servicekosten|service|honorarium|declaratie|eind|slot|termijn|verzamel|reken|afreken|kosten|voorschot|machtigings|prolongatie|incasso|verzekerings|contributie|abonnements|energie|verkoop|inkoop|correctie|debet|rente)nota(?![a-z'’])/i;
+const NOTA_LOS = /^(?:(?:hierbij|bijgaand)\s+)?(?:uw|je|jouw|digitale)\s+(?:nieuwe\s+|digitale\s+)?nota(?![a-z'’])|^(?:(?:de|een|nieuwe|bijgaande?|hierbij|kopie)\s+)*nota\s*(?:$|[:#(]|(?:januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december)(?![a-z]))|(?:^|[^a-z])nota\s*(?:nr\.?|nummer|no\.?|#|:)?\s*(?!20\d\d\s+[a-z])[a-z]{0,4}[-/]?\d/i;
+const NOTA_NIET = /(?:^|[^a-z])nota\s+(?:bene|van\s+(?:toelichting|wijziging(?:en)?|inlichtingen|aanvulling(?:en)?|uitgangspunten|beantwoording|zienswijzen?|bevindingen|reactie|antwoord)|over|inzake)(?![a-z])|beleid|visie|kader/i;
+const MODEL_FACTUUR = /^(?:(?:een|de)\s+)?(?:[a-zë-]+e\s+){0,3}(?:[a-z-]*factuur|(?:huur|honorarium|eind|machtigings|prolongatie|premie|credit|betaal|abonnements)?nota)\s+(?:van|voor)\s|\s(?:stuurt|verstuurt|mailt)\s+(?:(?:als\s+bijlage|bijgaand|hierbij|ter\s+kennisgeving)\s+(?:(?:een|de|haar|zijn|hun)\s+)?(?:[a-zë-]+e\s+){0,3}|(?:(?:een|de|haar|zijn|hun)\s+)?digitale\s+)(?:[a-z-]*factuur|(?:huur|honorarium|eind|machtigings|prolongatie|premie|credit|betaal|abonnements)?nota)(?![a-z'’])|\s(?:stuurt|verstuurt|mailt)\s+(?:(?:een|de|haar|zijn|hun)\s+)?(?:[a-zë-]+e\s+){0,3}(?:[a-z-]*factuur|(?:huur|honorarium|eind|machtigings|prolongatie|premie|credit|betaal|abonnements)?nota)\s+(?:[a-z0-9-]+\s+){0,8}als\s+(?:pdf-?)?bijlage(?![a-z])/i;
+const MODEL_NIET = /contract|overeenkomst|offerte|polis|aanmaning|herinnering|sommatie|bezwaar|betwist|klopt niet|onjuist|foute?\b|corrigeer|vraag om|vraagt om een|volgt|volgende\s+(?:week|maand|keer)|nog niet|binnenkort|zodra|later/i;
+function outlookFactuur(s, so, onderwerp, extra) {
   if (!s || String(s.bron || '').indexOf('outlook:') !== 0) return null;
   const o = String(onderwerp || '');
   if (/^\s*(re|antw|aw|sv)\s*:/i.test(o)) return null;
   if (so && so.soort === 'bewijsstuk' && so.sub === 'factuur') return 'soort';
   const kern = o.replace(/^\s*(?:(?:fwd?|fw|doorst(?:uurd)?|tr)\s*:\s*)+/i, '').replace(/^\s*bijlage\s*:\s*/i, '');
-  return OUTLOOK_FACTUUR_ONDERWERP.test(kern) ? 'onderwerp' : null;
+  if (OUTLOOK_FACTUUR_ONDERWERP.test(kern)) return 'onderwerp';
+  if (so && so.soort === 'keten') return null;
+  if (!NOTA_NIET.test(kern) && (NOTA_SOORTEN.test(kern) || NOTA_LOS.test(kern))) return 'onderwerp';
+  const zin = extra && extra.bijlage ? String(extra.zin || '') : '';
+  return MODEL_FACTUUR.test(zin) && !MODEL_NIET.test(zin) ? 'model' : null;
+}
+/*
+ * wv5305 (2): het postvak zegt bij geld weinig als de afzender een bekende leverancier is die volgens het register (`voor`: wie hem betaalt of
+ * mailt) niet voor deze praktijk werkt. → null (postvak blijft de gok) of { knoop, kenmerk }: knoop alleen met bewijs in onderwerp of bestandsnaam
+ * (gezien: "260231.lop1lijn.pdf" en "260336.lop1lijn.pdf" = Leusden op één Lijn), anders null = onzeker. Nooit vanzelf plaatsen: kracht hooguit zwak.
+ */
+const NAAM_PLEK = [[/(?:^|[^a-z0-9])l(?:eusden)?[ ._-]?op[ ._-]?(?:1|een|één)[ ._-]?lijn(?![a-z0-9])/i, 'SLOEL']];
+function leverancierPlek(reg, van, postvak, namen) {
+  const d = domeinVan(van);
+  if (!postvak || !d || CONSUMENT.test(orgDomein(d))) return null;
+  const os = new Set(zoek(reg, 'domein', d).concat(zoek(reg, 'domein', orgDomein(d))).map(function (h) { return h.o; }));
+  if (os.size !== 1) return null;
+  const e = reg.ent.get(Array.from(os)[0]), voor = e && !e.eigen && Array.isArray(e.voor) ? e.voor : [];
+  if (!voor.length || voor.indexOf(postvak) >= 0) return null;
+  const hit = NAAM_PLEK.find(function (n) { return voor.indexOf(n[1]) >= 0 && namen.some(function (x) { return n[0].test(String(x || '')); }); });
+  return { knoop: hit ? hit[1] : null, kenmerk: hit ? 'leverancier+bestandsnaam' : 'leverancier_andere_plek' };
 }
 function zonderPlus(a) { const at = a.lastIndexOf('@'), p = a.indexOf('+'); return p > 0 && p < at ? a.slice(0, p) + a.slice(at) : a; }
 function eigenVerzonden(meta, eigenAdr) {
@@ -1230,7 +1260,7 @@ function deadlineInvoegen(tekst, regel, stukId) {
   return r.join('\n');
 }
 
-const K = { REGELVERSIE, eigenVerzonden, outlookFactuur, KOP_MAX, orgDomein, adresVan, dkimUitslag, mailLees, bboxRegels, velden, letterlijk, ibanGeldig, geldIn, soortBepaal, register, afzenderBepaal, entiteitBepaal, bestemmingen, normAlias, LABEL_KNOOP,
+const K = { REGELVERSIE, eigenVerzonden, outlookFactuur, leverancierPlek, KOP_MAX, orgDomein, adresVan, dkimUitslag, mailLees, bboxRegels, velden, letterlijk, ibanGeldig, geldIn, soortBepaal, register, afzenderBepaal, entiteitBepaal, bestemmingen, normAlias, LABEL_KNOOP,
   kopNummer, regelVoorwaarden, regelPast, regelZoek, regelBestemmingen, herbereken, REGEL_LENZEN,
   bestemmingenLive, jevOordeel, kennisNaam, bijlageNaam, kennisInhoud, slug, KENNIS_MAP, KENNIS_ENTITEIT, INDELING, JEV_DREMPEL,
   systeemOordeelRegels, systeemOordeelModel, systeemNaam, systeemBoxRegel, systeemDavidRegel, stilUur, SYSTEEM_MAP, SYSTEEM_VOORSTEL, SYSTEEM_SOORTEN,
@@ -1696,6 +1726,13 @@ function maak(o) {
           // de entiteiten met een raw_input-map); de router neemt hem over zoals de map bij map@1. Marker, Jev en Davids regels gaan zoals altijd voor.
           if (s.profiel === 'tabula@1' && KENNIS_MAP[meta.plek]) { en.knoop = meta.plek; en.kracht = 'hoog'; en.bewijs = 'tabula'; en.twijfel = null; en.kenmerken = ['tabula_plek']; }
           const labels = Array.from(new Set([].concat(meta.entiteit || [], delen.map(function (d) { const m = safeJson(d.meta); return m && m.entiteit; }).filter(Boolean)))).map(function (l) { return LABEL_KNOOP[l] || null; }).filter(Boolean);
+          // wv5305: alleen het postvak als bewijs, geld in het stuk en een bekende leverancier van andere plekken → de bestandsnaam of onzeker
+          let lev = null;
+          if (en.knoop && en.knoop === POSTVAK_KNOOP[s.bron] && en.kenmerken.length === 1 && en.kenmerken[0] === 'postvak'
+            && (geldIn(tekst) || so.soort === 'bewijsstuk' || so.soort === 'keten')) {
+            lev = leverancierPlek(r, vanAdres, en.knoop, [onderwerp].concat(namen, Array.isArray(meta.bijlage_namen) ? meta.bijlage_namen : []));
+            if (lev) { en.knoop = lev.knoop; en.kracht = lev.knoop ? 'zwak' : 'geen'; en.kenmerken = [lev.kenmerk]; en.twijfel = lev.knoop ? null : 'leverancier_andere_plek'; }
+          }
           B('entiteit', en.knoop || 'onbekend', en.kracht, { kenmerken: en.kenmerken, twijfel: en.twijfel || null, label_route: labels });
           // Davids regels gaan vóór de standaard (wv1408); de marker ging hierboven al voor
           const mk = kenmerkenStuk(s, meta, delen, { soort: so.soort, afzender: af.knoop || null, afzender_kracht: af.kracht, entiteit: en.knoop || null,
@@ -1723,6 +1760,8 @@ function maak(o) {
             if (!rg && !jevStop && en.kracht !== 'hoog' && so.soort !== 'geen_post') {
               const vn = await vangnet(s, onderwerp, vanAdres, meta.van_naam, tekst);
               if (vn === 'wacht') return null;
+              // wv5305: het model zag hetzelfde postvak; zijn gok op dat postvak wint niet van wat het register over de leverancier weet
+              if (lev) for (const v of ['knoop', 'vermoeden']) if (vn[v] === POSTVAK_KNOOP[s.bron]) { vn[v] = null; vn.reden = vn.reden || 'leverancier_andere_plek'; }
               B('vangnet', vn.knoop || 'onbekend', vn.knoop ? 'redelijk' : null, { categorie: vn.categorie || null, reden: vn.reden || null, eerder: { knoop: en.knoop || null, kracht: en.kracht },
                 zekerheid: vn.zekerheid || undefined, zin: vn.zin || undefined, vermoeden: vn.vermoeden || undefined, niet_bewaren: vn.niet_bewaren || undefined, leren: vn.leren, voorbeelden: vn.voorbeelden });   // wv3683
               if (vn.knoop) { en.knoop = vn.knoop; en.kracht = 'redelijk'; en.bewijs = 'model'; }
@@ -1730,7 +1769,7 @@ function maak(o) {
               // het stuk binnen in het postvak van een praktijk, dan gaat het naar die praktijk. HAGRO- en POT-post kiest het model dus eerst; niet bij
               // een model dat niet antwoordde, "niet bewaren" of een ander vermoeden (dat blijft een vraag of, met nakijken, een eigen afweging)
               // review MOET 1: nooit over een privé-signaal heen (entiteit of routelabel Privé, of de privégrens zag gezin + gezondheid)
-              else if (stand.postvak && vn.reden === 'onbekend' && POSTVAK_KNOOP[s.bron] && KENNIS_MAP[POSTVAK_KNOOP[s.bron]] && en.knoop !== 'PRIVE' && labels.indexOf('PRIVE') < 0 && !priveVroeg()) {
+              else if (!lev && stand.postvak && vn.reden === 'onbekend' && POSTVAK_KNOOP[s.bron] && KENNIS_MAP[POSTVAK_KNOOP[s.bron]] && en.knoop !== 'PRIVE' && labels.indexOf('PRIVE') < 0 && !priveVroeg()) {
                 en.knoop = POSTVAK_KNOOP[s.bron]; en.kracht = 'redelijk'; en.bewijs = 'postvak'; B('postvak_terugval', en.knoop, null, { bron: s.bron });
               }
               vnUit = vn;
@@ -1750,12 +1789,15 @@ function maak(o) {
             }
             bs = webLenzen(s, bs, schaduwLenzen);
             // wv4533: een factuur uit Outlook negeren (David stuurt hem zelf door naar Gmail); Davids regel en Jev gaan voor
-            const olf = !rg && !jevStop && stand.outlookFacturen && lenzenLive().indexOf('geen') >= 0 ? outlookFactuur(s, so, onderwerp) : null;
+            const olf = !rg && !jevStop && stand.outlookFacturen && lenzenLive().indexOf('geen') >= 0 ? outlookFactuur(s, so, onderwerp, { zin: vnUit && vnUit.zin,
+              bijlage: (Array.isArray(meta.bijlage_namen) && meta.bijlage_namen.length > 0) || /^\s*bijlage\s*:/i.test(onderwerp) || delen.some(function (d) { return d.rol === 'bijlage'; }) }) : null;
             if (olf) {
               schaduwLenzen = schaduwLenzen.concat(bs.filter(function (b) { return b.lens !== 'geen'; }).map(function (b) { return Object.assign({}, b, { zou_auto: false, reden: 'outlook_factuur' }); }));
               bs = [{ lens: 'geen', doel: null, zou_auto: true, reden: 'outlook_factuur' }];
               B('outlook_factuur', 'overslaan', null, { waarom: olf, soort: so.soort + (so.sub ? ':' + so.sub : '') });
             }
+            // wv5305: SLOEL heeft geen eigen map; in de Brain hoort het bij POT (PLEK_UITLEG). Alleen hier, dus nooit vanzelf
+            if (lev && lev.knoop && !KENNIS_MAP[lev.knoop]) bs = bs.map(function (b) { return b.lens === 'kennis' && b.doel === lev.knoop ? Object.assign({}, b, { doel: 'POT', zou_auto: false, reden: 'entiteit_niet_zeker' }) : b; });
             // de kennislens heeft een eigen entiteit met een raw_input-map nodig (Fable wv1408 #6)
             bs = bs.map(function (b) { return b.lens === 'kennis' && b.zou_auto && !KENNIS_MAP[b.doel] ? Object.assign({}, b, { zou_auto: false, reden: 'entiteit_zonder_map' }) : b; });
             if (jevStop) bs = bs.map(function (b) { return Object.assign({}, b, { zou_auto: false, reden: jv.gemeten ? 'jev' : 'jev_geen_uitslag' }); });
@@ -1863,6 +1905,7 @@ function maak(o) {
             entiteit: en.knoop || null, entiteit_kracht: en.kracht, label_route: labels, bestemmingen: bs, twijfel, regel: rg ? 'R' + rg.id + '@' + rg.versie : null, velden: vd.velden.map(function (v) { return v.veld; }), kenmerken: vd.kenmerken, geld: geldIn(tekst) };
           if (live) { sam.live = true; sam.entiteit_bewijs = en.bewijs || (rg ? 'regel' : 'regels'); sam.jev = jv.gemeten ? (jv.boven ? 'boven' : 'onder') : 'geen_uitslag'; if (jv.overgeslagen) sam.jev_overgeslagen = jv.overgeslagen; if (schaduwLenzen.length) sam.schaduw_lenzen = schaduwLenzen.map(function (b) { return b.lens; }); if (naKeuze || zachtDoor) sam.na_keuze = true; if (zachtDoor || (naKeuze && marker !== 'geen')) sam.mogelijk_medisch = true; if (zachtDoor) sam.weging = weging && weging.hard ? 'hard' : 'zacht'; }
           sam.label_gelijk = labels.length ? labels.indexOf(en.knoop) >= 0 : null;
+          if (lev && !en.knoop) sam.entiteit_twijfel = 'leverancier_andere_plek';   // wv5305
           if (nakijk) sam.nakijken = true;   // wv4094: op de nakijklijst (Even nakijken)
           if (aiStand) sam.ai_label = aiStand;   // wv4367: Davids _AI_ op dit stuk ('eigen') of eerder in de draad ('draad')
           if (priveSchaduw) sam.prive_schaduw = priveSchaduw;   // wv2336: de privégrens zou dit stuk bij Privé zetten; echte uitkomst prive/zakelijk/onbekend
@@ -3000,6 +3043,7 @@ function maak(o) {
     if (!tw.length) return null;
     const rd = String(tw[0].reden || '');
     if (/^uitvoeren_mislukt/.test(rd)) return 'plaatsen lukte niet; kies opnieuw';
+    if (sam.entiteit_twijfel === 'leverancier_andere_plek' && (rd === 'geen_entiteit' || rd === 'soort_of_afzender_niet_hoog')) return 'bekende leverancier, maar niet zeker voor welke plek';
     if (rd === 'entiteit_niet_zeker' && sam.entiteit_kracht && sam.entiteit_kracht !== 'geen' && sam.afzender_kracht === 'hoog') return 'past bij meer dan één plek';
     return REDEN_TEKST[rd] || 'Intake is niet zeker genoeg';
   }
