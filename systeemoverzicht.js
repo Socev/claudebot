@@ -9,7 +9,7 @@
  * WAT. De kern (met de hand geschreven) heeft twee merktekens:
  * - INHOUD_BEGIN … INHOUD_EIND: de inhoudsopgave van de archiefpagina's, door deze module geschreven (per pagina de onderwerpen,
  *   gegroepeerd op het deel vóór " — " of ": ", met aantallen). Nooit met de hand bijwerken.
- * - NIEUW: alles wat daarna als `## ` sectie staat, is een nieuwe bouwnotitie (agents schrijven nog steeds "onderaan het Systeemoverzicht",
+ * - NIEUW: alles wat daarna als `## ` sectie staat (of als `### ` zonder `## ` erboven), is een nieuwe bouwnotitie (agents schrijven nog steeds "onderaan het Systeemoverzicht",
  *   Grondwet-kern regel 5). De nachtketen-stap systeemoverzicht-indelen verhuist elke nacht elke zo'n sectie ONGEWIJZIGD naar de
  *   archiefpagina van zijn onderwerp (onderwerpVan: vaste regels op de kop, anders op het begin van de tekst, anders "Overig") en
  *   werkt de inhoudsopgave bij.
@@ -59,7 +59,7 @@ const REGELS = [
   ['mail', /^Werkstroom|^OVIS Intake|^OVIS MailMan|^OVIS Mail\b|^ScanSnap/],
   ['pod', /kaartje per App/],
   ['geld', /Bankluis|^Bank\b|Factur|Financiën|Beleggen|HoldingLener|Vastgoed|Excel-inspecteur|AH-kassa|ElevenLabs|Aansluiting bank/],
-  ['apps', /MemoryLane|Shopper|Pakjes|OSINT|Tripper|GHAWA|\bPMA\b|Imagine|Personeelsscherm|OVIS Scherm|^Studio|Tabula|Bandjes|InfiniSplat|AnyStitch|Unlimited SVG|Gambia|Forum|NZa|Cijfer-Meester|Contractgenerator/],
+  ['apps', /Proefdorp|echte Leusden|OVIS BvdL|OVIS 3D|MemoryLane|Shopper|Pakjes|OSINT|Tripper|GHAWA|\bPMA\b|Imagine|Personeelsscherm|OVIS Scherm|^Studio|Tabula|Bandjes|InfiniSplat|AnyStitch|Unlimited SVG|Gambia|Forum|NZa|Cijfer-Meester|Contractgenerator/],
   ['veilig', /Twee benen|[Uu]itwijk|R230|Rolwachter|[Bb]ack-?up|herstelproef|Kwetsbaarhe|Sleutelportaal|kluis-waarde|geheimen|Beurtpas|Laatste afsch|Proefkopie|CISO|\bJev\b|Herkomst van de pod|AVG-stukken|^Correctie 19-11|Beheer-PAT|Takeout|Syncthing/],
   ['app', /^Socev-app|^Voor jou|^Te lezen|^Gesprek|^Seintjes|Overzicht als lijst|ongezien in het lijstje|takenlijst|Anders-knop|Licht of donker|^Schrappen|^Apps[:›]|^OVIS Code|Engineer-knop|^App Docs|^App Mediatheek|Socev waar je al bent|Bestandenportaal|Chrome-extensie|Ringkaart|App Second Brain|^Agents ›/],
   ['web', /[Ww]ebsite|Worker|Cloudflare|Tunnel|Domeinen|socev\.dev|tolgaarde\.nl|Waarnemingspagina|Startpagina|Uitlegpagina|Eemwerk|shizzle|huisartsmdu|koopgids|Koopgids|Knie-app|AIX|Texere|[Ee]xterne wachter/],
@@ -86,15 +86,19 @@ function paginaRel(id) { return path.join(ARCH_REL, PER_ID[id].titel + '.md'); }
 
 // `## `-secties buiten codeblokken, als [{kop, tekst}] (tekst = kopregel t/m de regel vóór de volgende kop). Codeblok (review MOET 1):
 // een hek van ≥ 3 ` of ~ opent; alleen een hek van hetzelfde teken, minstens even lang en zonder info-tekst sluit.
-function secties(t) {
-  const L = t.split('\n'); const uit = []; let hek = null, cur = null; const voor = [];
+// ookDrie (wv5303, 28-12-2026; alleen voor wat onder NIEUW staat): een `### `-kop zonder `## ` erboven is ook een bouwnotitie en wordt
+// `## `. Agents schreven ze zo; de stap zag ze niet en de kern liep twee keer naar 100 kB. Ná een `## ` blijft ### een tussenkop.
+function secties(t, ookDrie) {
+  const L = t.split('\n'); const uit = []; let hek = null, cur = null, echt = false; const voor = [];
   for (let i = 0; i < L.length; i++) {
-    const r = L[i];
+    let r = L[i];
     const h = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(r);
     if (h) {
       if (!hek) { if (!(h[1][0] === '`' && h[2].indexOf('`') >= 0)) hek = { teken: h[1][0], n: h[1].length }; }
       else if (h[1][0] === hek.teken && h[1].length >= hek.n && !h[2].trim()) hek = null;
     }
+    if (!hek && !h && ookDrie && !echt && /^### /.test(r)) r = r.slice(1);
+    else if (!hek && !h && /^## /.test(r)) echt = true;
     if (!hek && !h && /^## /.test(r)) { if (cur) uit.push(cur); cur = { kop: r, regels: [r] }; continue; }
     if (cur) cur.regels.push(r); else voor.push(r);
   }
@@ -171,7 +175,7 @@ async function ronde(o) {
   const kern = VV.lees(kernPad);
   const i = kern.indexOf(NIEUW);
   if (i < 0 || kern.indexOf(INHOUD_BEGIN) < 0 || kern.indexOf(INHOUD_EIND) < 0) return { ok: true, al_gedaan: true, detail: { geen_merkteken: true } };
-  const na = secties(kern.slice(i + NIEUW.length)).secties;
+  const na = secties(kern.slice(i + NIEUW.length), true).secties;
   const plan = na.map(function (s) { return { kop: s.kop, tekst: s.tekst, id: onderwerpVan(s.kop, s.tekst.slice(s.kop.length)) }; });
   const verhuisd = [];
   if (!o.droog) {
@@ -195,7 +199,7 @@ async function ronde(o) {
     verhuisd.length = 0;   // wijzig() kan de functie tot drie keer aanroepen
     const j = t.indexOf(NIEUW); if (j < 0) return t;
     const kop = t.slice(0, j + NIEUW.length), staart = t.slice(j + NIEUW.length);
-    const s = secties(staart);
+    const s = secties(staart, true);
     const blijft = s.secties.filter(function (x) {
       const id = onderwerpVan(x.kop, x.tekst.slice(x.kop.length));
       const weg = !o.droog && !!tekstVan[id] && heeftSectie(tekstVan[id], x.tekst);

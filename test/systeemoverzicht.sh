@@ -9,6 +9,7 @@
 #  E  codeblok: ## binnen ``` of ~~~ (ook met een kortere ``` binnen ````) is geen kop (review MOET 1)
 #  F  zonder merktekens: niets geschreven, al_gedaan; droog: niets geschreven
 #  G  kern > 100 kB na de ronde (iets boven NIEUW bijgeschreven): ok false met reden; NIEUW-secties toch verhuisd
+#  I  ### zonder ## erboven (wv5303) telt als notitie en wordt ##; in een codeblok of ná een ## niet
 #  H  krimpgrens: zonder krimpOk weigert vault-veilig het weghalen (bewijs dat de stap krimpOk nodig heeft)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -82,6 +83,15 @@ const N2 = '\n## OVIS PMA — fase 9: proef (9-12-2026, wv2)\n- punt\n';
   const v5 = vault('groot', '## Te groot\n' + 'x'.repeat(110 * 1024) + '\n', N2);
   const r5 = await S.ronde({ vault: v5, VV: VV, vandaag: '2026-12-09' });
   toets('G kern > 100 kB: ok false met reden, toch verhuisd', !r5.ok && /100 kB/.test(r5.reden) && r5.detail.verhuisd === 1, r5);
+  // I (wv5303): ### zonder ## erboven is ook een notitie
+  const v7 = vault('drie', '', '\n### Voor jou: drie hekjes (wv7)\nregel\n```\n### geen kop\n```\n#### tussenkop\neind\n\n### OVIS PMA — fase 8 (wv8)\n- p\n\n## Voor jou: gewoon (wv9)\ntekst\n### blijft tussenkop\nslot\n');
+  const r7 = await S.ronde({ vault: v7, VV: VV, vandaag: '2026-12-28' });
+  const k7 = fs.readFileSync(path.join(v7, S.KERN_REL), 'utf8'), a7 = fs.readFileSync(appPag(v7), 'utf8');
+  toets('I drie notities verhuisd, kern leeg, losse regel blijft', r7.ok && r7.detail.verhuisd === 3 && !/drie hekjes|fase 8|gewoon/.test(k7.slice(k7.indexOf(S.NIEUW))) && k7.indexOf(S.NIEUW + '\nlosse regel') > 0, r7);
+  toets('I kop werd ##, codeblok en tussenkoppen ongemoeid', a7.indexOf('## Voor jou: drie hekjes (wv7)\nregel\n```\n### geen kop\n```\n#### tussenkop\neind') > 0 && a7.indexOf('### Voor jou') < 0 && a7.indexOf('## Voor jou: gewoon (wv9)\ntekst\n### blijft tussenkop\nslot') > 0);
+  toets('I inhoudsopgave telt ze mee', /Voor jou \(2\)/.test(k7), k7.slice(0, 900));
+  const r8 = await S.ronde({ vault: v7, VV: VV, vandaag: '2026-12-29' });
+  toets('I tweede ronde: niets', r8.ok && r8.al_gedaan && fs.readFileSync(path.join(v7, S.KERN_REL), 'utf8') === k7);
   // H
   const v6 = vault('krimp', '', '\n## Voor jou: groot\n' + 'y'.repeat(60 * 1024) + '\n');
   let geweigerd = false;

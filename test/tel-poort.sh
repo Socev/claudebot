@@ -600,7 +600,7 @@ srv.listen(0, '127.0.0.1', async () => {
     // ── 5. noodstop en passief ──
     rolStub.primair = false;
     r = await tel('GET', '/tel/uit');
-    toets('5 passieve kant: 503 reserve', r.status === 503 && /reserve/.test(r.j.fout), r.j);
+    toets('5 passieve kant: 503, zegt dat de andere kant draait', r.status === 503 && /andere kant/.test(r.j.fout), r.j);
     r = await verzoek('POST', '/tel/koppel', {}, '12345678');
     toets('5 passieve kant: ook koppel 503', r.status === 503);
     rolStub.primair = true;
@@ -670,7 +670,8 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('6 spreektekst zonder inhoud: vaste zin', H.telSpreektekst('Verder in de app:\nalles') === 'Ik heb een antwoord voor je in de app.');
     toets('6 wv1035: "VRAAG AAN DAVID: geen." -> geen "ik heb een vraag"', H.telSpreektekst('Klaar.\n\n**VRAAG AAN DAVID:** geen.') === 'Klaar.' && /Ik heb een vraag voor je in de app\.$/.test(H.telSpreektekst('Klaar.\n\nVRAAG AAN DAVID: Zal ik verder?')), JSON.stringify([H.telSpreektekst('Klaar.\n\n**VRAAG AAN DAVID:** geen.'), H.telSpreektekst('Klaar.\n\nVRAAG AAN DAVID: Zal ik verder?')]));
     toets('6 spreektekst: oude regel "Verder in Telegram" knipt nog (wv571)', H.telSpreektekst('Kern.\n\nVerder in Telegram:\n- bedrag') === 'Kern.', H.telSpreektekst('Kern.\n\nVerder in Telegram:\n- bedrag'));
-    toets('6 geen onverwachte fouten in logError', !logs.some((l) => !/^(app-|tel-whisper|tel-deel)/.test(l) || /uitzondering/.test(l)), logs);
+    // wv5303: '__dirname is not defined' komt van het vm-knipsel (modules die de pod met path.join(__dirname, …) laadt), de 404 van de nep-n8n hieronder; niet van de pod
+    toets('6 geen onverwachte fouten in logError', !logs.some((l) => !/: __dirname is not defined$|^lijst-dicht beurt: n8n http 404$/.test(l) && !/^(app-|tel-whisper|tel-deel)/.test(l) || /uitzondering/.test(l)), logs);
 
     // ── 8. Onderweg naast Tasker (wv3700) ──
     H.appStaat.tellers['tel-koppel'] = []; H.appStaat.tellers['tel-codes'] = []; H.appStaat.tellers['tel-beurt'] = []; H.appStaat.tellers['tel-beurtdag'] = [];

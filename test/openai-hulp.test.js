@@ -105,6 +105,25 @@ test('maskeer: geheim-vormige stukken vervangen, gewone tekst blijft', async fun
   assert.strictEqual((await t.h.vraag({ afnemer: 'review', invoer: PATIENT, maskeer: true })).status, 'poort');
   n.srv.close(); t.h.sluit();
 });
+test('wv5303: boek — kosten buiten de pod om tellen mee, één keer per ref, zonder netwerk en niet als aanroep of weigering', async function () {
+  const n = await nepApi(); const t = nieuw(n.url, { aan: true });
+  const voor = t.h.stand().maand_usd;
+  assert.deepStrictEqual(t.h.boek({ afnemer: 'proef', usd: 16, ref: 'wv1 rit', geschat: true }), { ok: true, usd: 16 });
+  assert.deepStrictEqual(t.h.boek({ afnemer: 'proef', usd: 99, ref: 'wv1 rit' }), { ok: true, al: true, usd: 16 });
+  assert.deepStrictEqual(t.h.boek({ afnemer: 'proef', usd: 1.5, ref: 'wv2 rit' }), { ok: true, usd: 1.5 });
+  assert.strictEqual(t.h.stand().maand_usd, voor + 17.5); assert.strictEqual(t.h.stand().cyclus.usd, voor + 17.5);
+  const v = t.h.verbruik(), a = v.deze_maand.per_afnemer.find(function (x) { return x.afnemer === 'proef'; });
+  assert.strictEqual(a.usd, 17.5); assert.strictEqual(a.aanroepen, 0); assert.strictEqual(a.geweigerd, 0);
+  assert.strictEqual(v.deze_maand.geweigerd, 0); assert.strictEqual(v.deze_maand.fouten, 0); assert.strictEqual(v.deze_maand.aanroepen, 0);
+  assert.strictEqual(v.deze_maand.niet_toegedeeld_usd, 17.5);
+  assert.deepStrictEqual(v.deze_maand.per_status, {});
+  assert.ok(v.aannames.some(function (x) { return /^\$ 17,50 van proeven buiten de teller.*\$ 16,00 geschat/.test(x); }), JSON.stringify(v.aannames));
+  const mis = function (x) { return t.h.boek(Object.assign({ afnemer: 'proef', usd: 1, ref: 'wv3 rit' }, x)).status; };
+  assert.deepStrictEqual([mis({ usd: 0 }), mis({ usd: -1 }), mis({ usd: 501 }), mis({ usd: '5' }), mis({ usd: NaN }), mis({ ref: 'x' }), mis({ ref: null }), mis({ afnemer: 'Fout Naam' }), mis({ dag: '2099-01-01' }), mis({ dag: '2001-01-01' }), mis({ dag: 'gisteren' })],
+    ['bedrag', 'bedrag', 'bedrag', 'bedrag', 'bedrag', 'ref', 'ref', 'afnemer', 'dag', 'dag', 'dag']);
+  assert.strictEqual(t.h.stand().maand_usd, voor + 17.5); assert.strictEqual(n.verzoeken.length, 0);
+  n.srv.close(); t.h.sluit();
+});
 test('uit (geen openai.json): geweigerd, geen aanroep, wel een rij', async function () {
   const n = await nepApi(); const t = nieuw(n.url, null);
   const r = await t.h.vraag({ afnemer: 'proef', invoer: 'Zeg pong.' });

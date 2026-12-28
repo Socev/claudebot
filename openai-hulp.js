@@ -274,6 +274,7 @@ function cyclusVan(ms, start, eind) {
     cyclus_verstreken: Math.min(1, Math.max(0, (ms - Date.parse(startIso(start))) / (Date.parse(startIso(eind)) - Date.parse(startIso(start))))) };
 }
 const GESLAAGD = ['ok', 'onvolledig'];
+const GEBOEKT = 'geboekt', BOEK_MAX_USD = 500, BOEK_REF = /^[a-z0-9][a-z0-9 ._-]{3,79}$/i;   // wv5303: kosten buiten deze module (boek), geen aanroep
 function isFout(status) { return /^api_/.test(status) || status === 'fout'; }
 
 // Tekst uit een Responses-antwoord: alle output_text-delen achter elkaar.
@@ -371,6 +372,26 @@ function maak(o) {
         prijs_onbekend, status, fout, ref, ms, zoek) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(new Date(nu()).toISOString(),
         periodeVan(nu(), 1), r.afnemer, r.model || null, r.batch ? 1 : 0, r.in || 0, r.cache || 0, r.schrijf || 0, r.uit || 0,
         r.redeneer || 0, r.usd || 0, prijsDatum(r.model), r.prijs_onbekend ? 1 : 0, r.status, kort(r.fout, 120), kort(r.ref, 80), r.ms == null ? null : r.ms, r.zoek || 0);
+  }
+  /*
+   * Kosten van een proef die OpenAI buiten deze module om aanriep, achteraf in de telling zetten (wv5303, 28-12-2026: 26 en 27-12 telde de pod
+   * $ 2,49 en was het echt $ 40 à 45). b: { afnemer, usd, ref, geschat?, dag? (JJJJ-MM-DD, in deze cyclus, niet in de toekomst) }. Geen aanroep,
+   * geen netwerk; dezelfde afnemer + ref telt één keer (al: true). Telt mee in maand, cyclus en grens; nooit geweigerd om de grens: het geld is al uit.
+   */
+  function boek(b) {
+    b = isObj(b) ? b : {};
+    const afnemer = AFNEMER.test(String(b.afnemer || '')) ? String(b.afnemer) : null, usd = typeof b.usd === 'number' ? rond(b.usd) : NaN;
+    const ref = typeof b.ref === 'string' && BOEK_REF.test(b.ref) ? b.ref : null, i = inst(), vandaag = dagNL(nu());
+    if (!afnemer) return { ok: false, status: 'afnemer' };
+    if (!(usd > 0 && usd <= BOEK_MAX_USD)) return { ok: false, status: 'bedrag' };
+    if (!ref || geheimIn(ref)) return { ok: false, status: 'ref' };
+    if (b.dag != null && (!echteDag(b.dag) || b.dag > vandaag || b.dag < i.cyclus_start)) return { ok: false, status: 'dag' };
+    const oud = db.prepare('SELECT usd FROM aanroep WHERE status = ? AND afnemer = ? AND ref = ?').get(GEBOEKT, afnemer, ref);
+    if (oud) return { ok: true, al: true, usd: oud.usd };
+    const ms = b.dag != null && b.dag !== vandaag ? Date.parse(startIso(b.dag)) + 12 * 3600000 : nu();
+    db.prepare('INSERT INTO aanroep (t, periode, afnemer, model, usd, status, fout, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(new Date(ms).toISOString(), periodeVan(ms, 1), afnemer, 'buiten de teller', usd, GEBOEKT, b.geschat === true ? 'geschat' : null, ref);
+    return { ok: true, usd: usd };
   }
   function rij(r) { try { rijRuw(r); } catch (e) { fout('openai-rij', e); } }
   async function sleutel() {
@@ -896,15 +917,15 @@ function maak(o) {
     for (const r of rijen) {
       const n = r.n, usd = Number(r.usd) || 0, gelukt = GESLAAGD.indexOf(r.status) >= 0;
       u.usd += usd;
-      u.per_status[r.status] = (u.per_status[r.status] || 0) + n;
-      if (gelukt) u.aanroepen += n; else if (isFout(r.status)) u.fouten += n; else u.geweigerd += n;
+      if (r.status !== GEBOEKT) u.per_status[r.status] = (u.per_status[r.status] || 0) + n;   // de app leest elke andere status als weigering
+      if (gelukt) u.aanroepen += n; else if (r.status === GEBOEKT) { /* achteraf geboekt bedrag, geen aanroep */ } else if (isFout(r.status)) u.fouten += n; else u.geweigerd += n;
       if (r.status === 'onvolledig') u.onvolledig += n;
       const mk = prijsSleutel(r.model) || kort(r.model, 60) || 'onbekend';
       const m = u.per_model[mk] || (u.per_model[mk] = { model: mk, aanroepen: 0, usd: 0, tokens: 0, bekend: !!prijsSleutel(r.model) });
       const a = u.per_afnemer[r.afnemer] || (u.per_afnemer[r.afnemer] = { afnemer: r.afnemer, aanroepen: 0, usd: 0, geweigerd: 0 });
       const sb = r.batch ? u.batch : u.standaard;
       m.usd += usd; a.usd += usd; sb.usd += usd;
-      if (gelukt) { m.aanroepen += n; a.aanroepen += n; sb.aanroepen += n; } else if (!isFout(r.status)) a.geweigerd += n;
+      if (gelukt) { m.aanroepen += n; a.aanroepen += n; sb.aanroepen += n; } else if (!isFout(r.status) && r.status !== GEBOEKT) a.geweigerd += n;
       m.tokens += (r.invoer || 0) + (r.uitvoer || 0);
       for (const k of SOORTEN) u.tokens[k].tokens += r[k] || 0;
       const pk = prijsSleutel(r.model);
@@ -938,6 +959,8 @@ function maak(o) {
     const open = db.prepare('SELECT ingediend, afnemer, model, aantal, status, reserve_usd FROM batch WHERE klaar = 0 ORDER BY ingediend').all();
     const aannames = ['eigen telling van de pod (OpenAI geeft het saldo niet aan een projectsleutel); maanden zijn kalendermaanden, Nederlandse tijd'];
     if (i.start_afgeleid) aannames.push('begin van de cyclus afgeleid: einddatum min één jaar');
+    const gb = db.prepare("SELECT COALESCE(SUM(usd), 0) AS u, COALESCE(SUM(CASE WHEN fout = 'geschat' THEN usd ELSE 0 END), 0) AS g FROM aanroep WHERE status = ? AND t >= ? AND t < ?").get(GEBOEKT, startIso(i.cyclus_start), startIso(i.cyclus_eind));
+    if (gb.u > 0) aannames.push('$ ' + gb.u.toFixed(2).replace('.', ',') + ' van proeven buiten de teller, achteraf geboekt' + (gb.g > 0 ? ' (waarvan $ ' + gb.g.toFixed(2).replace('.', ',') + ' geschat)' : ''));
     return { ok: true, versie: VERSIE, aan: i.aan, nu: new Date(t).toISOString(), prijzen: { tekst: PRIJS_DATUM, terra: PRIJZEN['gpt-6.1-terra'].datum, beeld: BEELD_DATUM },
       tegoed_usd: i.tegoed_usd, open_batch_usd: g.open_batch, cyclus: g.cyclus, maand: g.maand,
       deze_maand: uitsplitsing(g.maand.begin, g.maand.eind), sinds_begin: uitsplitsing(i.cyclus_start, i.cyclus_eind), per_dag: per_dag,
@@ -946,7 +969,7 @@ function maak(o) {
   }
   function sluit() { try { db.close(); } catch (e) {} }
   async function warm() { return !!(await sleutel()); }   // wv5215: de sleutel alvast in het geheugen (begin van een rit)
-  return { vraag, praat, stem, zoek, beeld, transcribeer, warm, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
+  return { boek, vraag, praat, stem, zoek, beeld, transcribeer, warm, batchIndienen, batchTik, batchStand, stand, health, verbruik, sluit };
 }
 
 module.exports = { maak, VERSIE, PRIJZEN, PRIJS_DATUM, BEELDPRIJZEN, BEELD_DATUM, BEELD_MODELLEN, ZOEK_USD, ZOEK_MAX, ZOEK_PLAFOND_USD, _intern: { schoneUrl, zoekBronnen, kosten, kostenBeeld, schatting, periodeVan, cyclusVan, tekstVan, geheimIn, maskeer, prijsSleutel } };

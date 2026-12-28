@@ -146,6 +146,7 @@ jobs:
           if [ "$(echo "$C" | grep -c "set_devices_capabilities_values")" != "2" ] || ! grep -qxF "  if (lampModus !== 'zet') nee('schrijven alleen in lamp-zet');" <<< "$C" || ! grep -qxF "    if (LAMP_APPARATEN.indexOf(id) < 0) { fout.push('apparaat niet op de lamplijst'); return; }" <<< "$C" || ! grep -qxF "  const f = lampStaatToets(a.state);" <<< "$C" || ! grep -qxF "const LAMP_MAX = 10;" <<< "$C"; then echo "::error::homey.js: set_devices_capabilities_values buiten lampToets/lamp-zet"; exit 1; fi
           echo "homey.js: alleen lezen, plus de eigen lampflows via flowToets en lampen direct via lampToets."
           node --test test/homey-lamp.test.js
+          node --test test/homey.test.js
 
       # aireport.js (wv4465): AI Report (MCP) alleen lezen. Eén fetch, altijd achter verzoekToets, redirects uit; alleen POST op
       # /oauth/register, /oauth/token en /mcp; op /mcp alleen initialize/notifications/initialized/tools/list/tools/call; tools/call alleen
