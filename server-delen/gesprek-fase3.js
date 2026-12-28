@@ -434,7 +434,8 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
   // geschiedenis blijven die van het hoofdgesprek; processJob geeft een overzicht van dat gesprek mee, en het hoofdgesprek hoort achteraf wat er gezegd is.
   jobs[jobId] = { status: 'pending', created: Date.now(), workspace: DEFAULT_WS, chat_id: chatId, runtime: keuze.runtime, sessie_eigen: meta.eigen || undefined, eigen_rij: meta.eigen ? true : undefined,
     app: { kanaal: kanaal, apparaat: a.id, beurt_id: meta.beurt_id || null, soort: meta.soort, tekst: meta.tekst, tel: meta.tel || undefined,
-      invoer: meta.upload ? meta.upload.lijst.map(function (x) { return x.doel; }) : [], rij: meta.rij || undefined, antwoord_op: meta.antwoord_op || undefined,
+      herpakt: meta.herpakt || undefined,   // wv5301
+      invoer: meta.upload ? meta.upload.lijst.map(function (x) { return x.doel; }) : (Array.isArray(meta.invoer) ? meta.invoer : []), rij: meta.rij || undefined, antwoord_op: meta.antwoord_op || undefined,
       antwoord_op_eigen: meta.antwoord_op ? meta.antwoord_op_eigen === true : undefined,   // wv4703: citeert David een antwoord van Socev zelf?
       antwoord_op_socev: meta.antwoord_op ? meta.antwoord_op_socev === true : undefined,   // wv4950: of een eigen bericht van Socev (ochtendbericht …)
       anders: meta.soort === 'knop' && typeof meta.anders === 'string' && meta.anders.trim() ? meta.anders : undefined,   // wv4843: Davids Anders-toelichting (alleen uit appKnop)
@@ -511,7 +512,10 @@ function appStartBeurt(a, kanaal, promptTekst, meta) {
         return { kanaal: kanaal, chat_id: chatId, beurt_id: j.app.beurt_id || null, soort: j.app.soort, apparaat: j.app.apparaat || null,
           tekst: String(j.app.tekst || '').slice(0, APP_SPIEGEL_MAX), getypt: new Date(j.created).toISOString(), antwoord_op: j.app.antwoord_op || undefined,
           invoer: (j.app.invoer && j.app.invoer.length) ? j.app.invoer : undefined, gestart: Date.now(), runtime: keuze.runtime, knop: meta.knop_sleutel || undefined,
-          draad: j.app.draad || undefined };   // wv3156
+          draad: j.app.draad || undefined, over: j.app.over || undefined,   // wv3156
+          // wv5301: genoeg om dit bericht na een containerherstart één keer opnieuw op te pakken (appHerpak)
+          opdracht: meta.soort === 'bericht' && String(meta.opdracht || promptTekst).length <= 200000 ? (meta.opdracht || promptTekst) : undefined, herpakt: meta.herpakt || undefined,
+          antwoord_op_eigen: j.app.antwoord_op_eigen, antwoord_op_socev: j.app.antwoord_op_socev };
       });
       // review #8: het tussendoor-venster van het volgende bericht begint pas bij dit bericht als dit echt start
       if (j.app.tussendoorTot) { appStaat.tussendoorTot = appStaat.tussendoorTot || {}; if (!(appStaat.tussendoorTot[kanaal] > j.app.tussendoorTot)) appStaat.tussendoorTot[kanaal] = j.app.tussendoorTot; }

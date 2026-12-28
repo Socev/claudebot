@@ -44,6 +44,11 @@ function briefingKleinNoteer(dag, id, k) {
   appSchrijfJson(BRIEFING_KLEIN_LOG, m);
   schrijfLog(berichtLogTijd() + ' briefing-klein ' + velden({ dag: dag, bericht: id, zicht: k.woorden_zicht, vol: k.woorden_vol, vandaag: k.vandaag, weten: k.weten, ingegrepen: k.ingegrepen ? 'ja' : 'nee', stil: k.stil ? 'ja' : 'nee' }));
 }
+// wv5301: hetzelfde rapport van dezelfde klus is één bericht, wie het ook brengt (n8n met zijn executie-id als sleutel, of de pod zelf na mislukte pogingen).
+function berichtRapportSleutel(bron, agentJob, tekst) {
+  if ((bron !== 'agentrapport' && bron !== 'agentrapport-david') || !agentJob) return null;
+  return 'agentrapport:' + agentJob + ':' + appSha(String(tekst || '').replace(/\r\n?/g, '\n'));
+}
 async function berichtNieuw(res, d) {
   const kanaal = String(d.kanaal || ''), bron = String(d.bron || ''), klasse = String(d.klasse || 'normaal');
   if (!BERICHT_KANALEN[kanaal]) return berichtStuur(res, 400, { ok: false, fout: 'onbekend kanaal' });
@@ -99,7 +104,8 @@ async function berichtNieuw(res, d) {
     try { const k = BP.klein(kt, { dag: appYmd(Date.now()) }); if (k && k.veranderd && String(k.antwoord || '').trim()) briefKlein = k; } catch (e) { logError('briefing-klein', e); briefKlein = null; }
   }
   const idx = berichtIndex(), nu = Date.now();
-  const sl = d.sleutel ? appSha('bericht:' + d.sleutel) : null;
+  const rapSl = berichtRapportSleutel(bron, d.agent_job, d.tekst);   // wv5301
+  const sl = rapSl ? appSha(rapSl) : d.sleutel ? appSha('bericht:' + d.sleutel) : null;
   const dubbelVan = function (tNu) { return sl ? Object.keys(idx).find(function (id) { return idx[id].sleutel === sl && tNu - Date.parse(idx[id].t) < BERICHT_SLEUTEL_MS; }) : null; };
   const stuurDubbel = function (al) {
     res._log = { bericht: al, dubbel: true };

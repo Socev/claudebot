@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft } = S;
+  const { IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rapportRonde, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, agentsReg, appBewaarAgent, appGesneuveldRonde, appOpenKnip, appVerlorenRonde, klusDagRonde, wkVoorwerkAfloop, zoekUitAfloop
 // ── wv211: wees-agents na een herstart van server.js (8-10-2026) ─────────────
 // WAAROM. Een uitrol (of crash) stopt alleen server.js; agents draaien detached in een eigen procesgroep en leven door
@@ -28,7 +28,7 @@ function weesEindtekst(a) {
   }
   // wv715: een socev-transcript via de loper; appVerlorenAfronden leest het vooraf asynchroon (a.tekst_vooraf)
   let regels; try { regels = (typeof a.tekst_vooraf === 'string' ? a.tekst_vooraf : transcriptLees(a.transcript)).split('\n'); } catch (e) { return { tekst: '' }; }
-  if (a.anker) regels = transcriptBeurtDeel(regels, a.anker);   // wv716 C1: alleen het deel van DEZE beurt
+  if (a.anker) regels = transcriptBeurtDeel(regels, a.anker, a.anker_laatst);   // wv716 C1: alleen het deel van DEZE beurt
   let msgId = null; const delen = [];
   for (let i = regels.length - 1; i >= 0; i--) {
     if (!regels[i].trim()) continue;
@@ -70,16 +70,31 @@ function transcriptUserTekst(r) {
   if (typeof c === 'string') return c;
   return (Array.isArray(c) ? c : []).map(function (b) { return b && typeof b.text === 'string' ? b.text : ''; }).join('\n');
 }
-function transcriptBeurtDeel(regels, anker) {
-  let begin = -1;
-  for (let i = 0; i < regels.length; i++) {
-    if (!regels[i].trim()) continue;
-    let r; try { r = JSON.parse(regels[i]); } catch (e) { continue; }
-    if (!transcriptEchteUser(r)) continue;
-    if (begin < 0) { if (transcriptUserTekst(r).indexOf(anker) >= 0) begin = i; continue; }
-    return regels.slice(begin, i);
-  }
-  return begin < 0 ? [] : regels.slice(begin);
+// wv5301: laatst = de laatste user-regel met het anker (een opnieuw opgepakte beurt houdt zijn job-id en staat dus twee keer in het transcript)
+function transcriptBeurtDeel(regels, anker, laatst) {
+  const users = [];
+  regels.forEach(function (l, i) {
+    if (l.indexOf('"user"') < 0) return;
+    let r; try { r = JSON.parse(l); } catch (e) { return; }
+    if (transcriptEchteUser(r)) users.push({ i: i, raak: transcriptUserTekst(r).indexOf(anker) >= 0 });
+  });
+  const raak = users.filter(function (u) { return u.raak; });
+  if (!raak.length) return [];
+  const begin = laatst ? raak[raak.length - 1] : raak[0], na = users[users.indexOf(begin) + 1];
+  return regels.slice(begin.i, na ? na.i : undefined);
+}
+// wv5301: hoe ver kwam een afgebroken beurt? null = niet te zien; anders {laatste: niemand ging daarna verder in deze sessie, tools: ['naam {invoer}', …]}
+function transcriptBeurtVerloop(tekst, anker) {
+  const regels = String(tekst || '').split('\n'), deel = transcriptBeurtDeel(regels, anker, true);
+  if (!deel.length) return null;
+  const tools = [];
+  deel.forEach(function (l) {
+    if (!l.trim()) return;
+    let r; try { r = JSON.parse(l); } catch (e) { return; }
+    const c = r && r.type === 'assistant' && r.message && r.message.content;
+    (Array.isArray(c) ? c : []).forEach(function (b) { if (b && b.type === 'tool_use') tools.push(String(b.name) + ' ' + JSON.stringify(b.input || {})); });
+  });
+  return { laatste: regels.lastIndexOf(deel[0]) + deel.length >= regels.length, tools: tools };
 }
 
 function weesStop(a, reden) {
@@ -195,8 +210,9 @@ function weesRonde() {
   }
   // wv364: bestanden van agents die bij een herstart sneuvelden alsnog in de tab Bestanden (alleen als primair).
   if (rolPrimair()) { try { S.appGesneuveldRonde(nu); } catch (e) { logError('app-gesneuveld', e); } }
+  if (rolPrimair() && typeof rapportRonde === 'function') { try { rapportRonde(); } catch (e) { logError('agent-rapport', e); } }   // wv5301: niet afgeleverde rapporten na een herstart
   if (rolPrimair() && typeof S.klusDagRonde === 'function') S.klusDagRonde(Date.now()).catch(function (e) { logError('klusdag', e); });   // wv4698
   S.appVerlorenRonde();   // wv716: app-beurten die een herstart niet overleefden (alleen als primair; zelf gevangen)
 }
-  return { WEES_POLL_MS, weesEindtekst, weesRonde, weesStop };
+  return { WEES_POLL_MS, transcriptBeurtVerloop, weesEindtekst, weesRonde, weesStop };
 };

@@ -174,7 +174,7 @@ function betaalNoemt(tekst, site) {
 function betaalDavidsBeurt(beurt) {
   if (typeof beurt !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(beurt) || !Object.hasOwn(jobs, beurt)) return null;
   const j = jobs[beurt];
-  if (!j || j.status !== 'running' || j.agent || j.agent_job || !j.app || j.app.zelf || j.app.kanaal !== 'hoofd') return null;
+  if (!j || j.status !== 'running' || j.agent || j.agent_job || !j.app || j.app.zelf || j.app.herpakt || j.app.kanaal !== 'hoofd') return null;   // wv5301: na een herstart opnieuw opgepakt = nooit (nog eens) betalen
   return j.app.soort === 'bericht' || j.app.soort === 'tel' ? j : null;
 }
 async function betaalSiteGenoemd(j, site) {

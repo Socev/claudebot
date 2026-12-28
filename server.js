@@ -809,7 +809,9 @@ try {
     // Review-fix 16-8 (#6): een herstart middenin de webhook-herkansingen zou
     // het rapport anders eeuwig op 'herkansing-N' laten staan — nooit
     // afgeleverd, nooit als mislukt gemarkeerd, dus onzichtbaar voor de skill.
-    if (agentsReg[id].rapport && agentsReg[id].rapport.indexOf('herkansing-') === 0) {
+    // wv5301: staat het rapport nog op schijf (agent-rapport-wacht), dan pakt rapportRonde het weer op en blijft het 'herkansing-N'.
+    if (agentsReg[id].rapport && agentsReg[id].rapport.indexOf('herkansing-') === 0 &&
+        !['', '-tussenstand'].some(function (x) { return fs.existsSync(path.join(HOME, 'agent-rapport-wacht', id + x + '.json')); })) {
       agentsReg[id].rapport = 'mislukt: containerherstart tijdens herkansing';
       dirty = true;
     }
@@ -1332,8 +1334,8 @@ const werklessenContextDeel = laadDeel('werklessen-context', { denkstand, CODE_A
 const { LESSEN_CF_ACCOUNT, LESSEN_DOMEIN, LESSEN_EMBED_MODEL, lessenBlok, lessenSb, lessenVector, processJob } = werklessenContextDeel;
 
 // ── v2-push-agentrapport-n8n: verhuisd naar server-delen/v2-push-agentrapport-n8n.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const v2PushAgentrapportN8nDeel = laadDeel('v2-push-agentrapport-n8n', { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, http, https, saveAgents, schrijfLog, require, podMap: __dirname });
-const { agentStil, agentStilAf, postJson, sendReport } = v2PushAgentrapportN8nDeel;
+const v2PushAgentrapportN8nDeel = laadDeel('v2-push-agentrapport-n8n', { AGENT_WEBHOOK_SECRET, AGENT_WEBHOOK_URL, HOME, fs, http, https, path, saveAgents, schrijfLog, get APP_KANALEN() { return APP_KANALEN; }, get agentsReg() { return agentsReg; }, get appLogLees() { return appLogLees; }, get berichtBestandIntern() { return berichtBestandIntern; }, get berichtIntern() { return berichtIntern; }, get logError() { return logError; }, get rolPrimair() { return rolPrimair; }, require, podMap: __dirname });
+const { agentStil, agentStilAf, postJson, rapportRonde, sendReport } = v2PushAgentrapportN8nDeel;
 
 // ── eindcontrole-achtergrondagent: verhuisd naar server-delen/eindcontrole-achtergrondagent.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const eindcontroleAchtergrondagentDeel = laadDeel('eindcontrole-achtergrondagent', { INACT_MS, IO, JOBOUT_DIR, collectFiles, eindLevendeLoper, fs, logError, path, projectDirFor, rolPrimair, runBrein, saveAgents, schrijfLog, sendReport, socevProjectDirFor, transcriptLees, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appOpenKnip() { return appOpenKnip; }, get rolEerste() { return rolEerste; }, require, podMap: __dirname });
@@ -1360,15 +1362,15 @@ const achtergrondagentDeel = laadDeel('achtergrondagent', { denkstand, AGENT_EIN
 const { mkN8nLeesRoute, processAgent, terraLopend } = achtergrondagentDeel;
 
 // ── wees-agents-herstart-server: verhuisd naar server-delen/wees-agents-herstart-server.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const weesAgentsHerstartServerDeel = laadDeel('wees-agents-herstart-server', { IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft, get APP_OPEN_LEEG() { return APP_OPEN_LEEG; }, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appGesneuveldRonde() { return appGesneuveldRonde; }, get appOpenKnip() { return appOpenKnip; }, get appVerlorenRonde() { return appVerlorenRonde; }, get klusDagRonde() { return klusDagRonde; }, get wkVoorwerkAfloop() { return wkVoorwerkAfloop; }, get zoekUitAfloop() { return zoekUitAfloop; }, require, podMap: __dirname });
-const { WEES_POLL_MS, weesEindtekst, weesRonde, weesStop } = weesAgentsHerstartServerDeel;
+const weesAgentsHerstartServerDeel = laadDeel('wees-agents-herstart-server', { rapportRonde, IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft, get APP_OPEN_LEEG() { return APP_OPEN_LEEG; }, get agentsReg() { return agentsReg; }, get appBewaarAgent() { return appBewaarAgent; }, get appGesneuveldRonde() { return appGesneuveldRonde; }, get appOpenKnip() { return appOpenKnip; }, get appVerlorenRonde() { return appVerlorenRonde; }, get klusDagRonde() { return klusDagRonde; }, get wkVoorwerkAfloop() { return wkVoorwerkAfloop; }, get zoekUitAfloop() { return zoekUitAfloop; }, require, podMap: __dirname });
+const { WEES_POLL_MS, transcriptBeurtVerloop, weesEindtekst, weesRonde, weesStop } = weesAgentsHerstartServerDeel;
 
 // ── dagregel-klusrapporten-archief: verhuisd naar server-delen/dagregel-klusrapporten-archief.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const dagregelKlusrapportenArchiefDeel = laadDeel('dagregel-klusrapporten-archief', { logError, path, schrijfLog, velden, get APP_DATA() { return APP_DATA; }, get APP_KANALEN() { return APP_KANALEN; }, get appLeesStreng() { return appLeesStreng; }, get appLogLees() { return appLogLees; }, get appSchrijfJson() { return appSchrijfJson; }, get appYmd() { return appYmd; }, get berichtFout() { return berichtFout; }, get berichtIntern() { return berichtIntern; }, get berichtLogTijd() { return berichtLogTijd; }, get klusArchief() { return klusArchief; }, get klusArchiefAan() { return klusArchiefAan; }, require, podMap: __dirname });
 const { klusDagRonde } = dagregelKlusrapportenArchiefDeel;
 
 // ── verloren-app-antwoord-herstart: verhuisd naar server-delen/verloren-app-antwoord-herstart.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const verlorenAppAntwoordHerstartDeel = laadDeel('verloren-app-antwoord-herstart', { FG_MAX_MS, IO, KILL_GRACE_MS, SERVER_ECHT, fs, groepSignaal, jobs, logError, path, rolPrimair, schrijfLog, socevPad, transcriptLeesAsync, weesEindtekst, get APP_BEURT_LOPEND() { return APP_BEURT_LOPEND; }, get APP_JOB_RE() { return APP_JOB_RE; }, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get APP_KANALEN() { return APP_KANALEN; }, get APP_SPIEGEL_ANTWOORD_MAX() { return APP_SPIEGEL_ANTWOORD_MAX; }, get appBewaar() { return appBewaar; }, get appKnopRijZet() { return appKnopRijZet; }, get appLogLees() { return appLogLees; }, get appLogSchrijf() { return appLogSchrijf; }, get appLopendLees() { return appLopendLees; }, get appLopendWeg() { return appLopendWeg; }, get appLopendZet() { return appLopendZet; }, get appProcStat() { return appProcStat; }, get appVraagLeeg() { return appVraagLeeg; }, require, podMap: __dirname });
+const verlorenAppAntwoordHerstartDeel = laadDeel('verloren-app-antwoord-herstart', { FG_MAX_MS, IO, KILL_GRACE_MS, SERVER_ECHT, fs, groepSignaal, jobs, logError, path, rolPrimair, schrijfLog, socevPad, transcriptBeurtVerloop, transcriptLees, transcriptLeesAsync, weesEindtekst, get APP_BESTANDEN_DIR() { return APP_BESTANDEN_DIR; }, get APP_BEURT_LOPEND() { return APP_BEURT_LOPEND; }, get APP_JOB_RE() { return APP_JOB_RE; }, get APP_KANAAL_VAN_CHAT() { return APP_KANAAL_VAN_CHAT; }, get APP_KANALEN() { return APP_KANALEN; }, get APP_SPIEGEL_ANTWOORD_MAX() { return APP_SPIEGEL_ANTWOORD_MAX; }, get appBewaar() { return appBewaar; }, get appKnopRijZet() { return appKnopRijZet; }, get appLogLees() { return appLogLees; }, get appLogSchrijf() { return appLogSchrijf; }, get appLopendLees() { return appLopendLees; }, get appLopendWeg() { return appLopendWeg; }, get appLopendZet() { return appLopendZet; }, get appProcStat() { return appProcStat; }, get appStartBeurt() { return appStartBeurt; }, get appVraagLeeg() { return appVraagLeeg; }, require, podMap: __dirname });
 const { APP_VERLOREN_GRENS_MS, appLopendLeeft, appVerlorenRonde } = verlorenAppAntwoordHerstartDeel;
 
 // ── kanaalwachtrij-wees: verhuisd naar server-delen/kanaalwachtrij-wees.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -1803,7 +1805,10 @@ function handleRequest(req, res) {
       let telHint = '';
       try { telHint = telZelfStart(d.agent_job, jobId); } catch (e) { logError('tel-zelf-start', e); }
       // wv4778: welke agent deze afweging hoort (alleen n8n met het pod-geheim komt hier); publiceerBeurtVanDavid kijkt of die agent van David kwam
-      if (/^[0-9a-f]{16}$/.test(String(d.agent_job || '')) && Object.hasOwn(agentsReg, String(d.agent_job))) jobs[jobId].agent_job = String(d.agent_job);
+      if (/^[0-9a-f]{16}$/.test(String(d.agent_job || '')) && Object.hasOwn(agentsReg, String(d.agent_job))) {
+        jobs[jobId].agent_job = String(d.agent_job);
+        agentsReg[String(d.agent_job)].rapport_gewogen = Date.now(); saveAgents();   // wv5301: het rapport is aangekomen, ook als de webhook geen antwoord gaf
+      }
       res._log = { job_id: jobId, chat_id: chatId, workspace: ws, runtime: keuze.runtime, gereedschap: gereedschap || undefined, bron: spiegel ? 'telegram' : undefined };
       // Serieel per chat, ongeacht het brein: één gesprek, één beurt tegelijk.
       // De spiegel niet teruggeven: een trage schijf mag de volgende beurt niet ophouden, en een fout raakt de beurt nooit (fail-open).
@@ -5185,7 +5190,7 @@ const { berichtLogTijd, berichtNieuw } = agentrapportRijAppLabelDeel;
 
 // ── vraag-plek: verhuisd naar server-delen/vraag-plek.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const vraagPlekDeel = laadDeel('vraag-plek', { APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_JOB_RE, APP_UIT, BERICHT_BESTAND_BODY_MAX, BERICHT_BODY_MAX, BERICHT_CONTROLE_MARGE_MS, BERICHT_GETIKT_MAX, appAntwoord, appBestandenOpruim, appEenRegel, appGezienWachtAf, appGlijd, appHandeling, appKort, appLeesJson, appRolOk, appSbRpc, appSessieTot, appSha, appSlot, appStaat, appStuur, appVeiligeNaam, appVjAfleidWoorden, appVjBeantwoordKort, appVjGewoon, appVjOpmaakWeg, appVragen, appWeiger, appYmd, appZelfdeBijAgent, berichtAppActief, berichtBody, berichtGeheimOk, berichtGezienDoorDavid, berichtGezienErgens, berichtIndex, berichtIndexBewaar, berichtNaElkaar, berichtNieuw, berichtStuur, berichtVjKnoplink, fs, klusArchief, logError, meldSeintje, ovisAms, ovisBoxRij, path, reqPath, get agentsReg() { return agentsReg; }, get smsIngangRoute() { return smsIngangRoute; }, get smsPasRoute() { return smsPasRoute; }, require, podMap: __dirname });
-const { BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, appAanwezig, appBerichtGetikt, berichtFout, berichtIntern, berichtKaartZin, berichtRoute, berichtVraagKaartLees, klusArchiefKaart, klusArchiefVangnet } = vraagPlekDeel;
+const { BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, appAanwezig, appBerichtGetikt, berichtBestandIntern, berichtFout, berichtIntern, berichtKaartZin, berichtRoute, berichtVraagKaartLees, klusArchiefKaart, klusArchiefVangnet } = vraagPlekDeel;
 // ── duimpjes: verhuisd naar server-delen/duimpjes.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const duimpjesDeel = laadDeel('duimpjes', { APP_DATA, APP_JOB_RE, APP_KANALEN, APP_LOG_MS, appLeesStreng, appLogLees, appSbRpc, appSchrijfJson, appStuur, appTeller, appUitvoer, appWeiger, jobs, logError, path, require, podMap: __dirname });
 const { appReactieRoute, appReacties } = duimpjesDeel;

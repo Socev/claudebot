@@ -10,6 +10,9 @@
 #  S6 machinekamer:, NIETS maar mislukt (is_error) -> webhook
 #  S7 machinekamer:, NIETS na een herstart (geen levensteken) -> webhook (de herstartregel staat erachter)
 #  S8 david:, NIETS -> webhook
+#  R  wv5301: een rapport dat niet aankomt (webhook 500) raakt niet kwijt en komt nooit dubbel: R1 blijft hij stuk, dan zet de pod het na vijf
+#     pogingen zelf in de app, met het bestand; R2 lukt het later, dan geen eigen bericht; R3 een herstart midden in de pogingen verliest niets;
+#     R4 kwam het ondanks de fout toch aan, dan stopt de pod; R5 brengt n8n hetzelfde rapport alsnog, dan blijft het één bericht
 #  W  de wees-aflevering gebruikt dezelfde poort (statisch: agentStil vóór sendReport en appBewaarAgent met null)
 # Kruisproef: AGENT_STIL_BRON=<pad naar oude server.js> -> S1/S2 en W moeten rood worden.
 set -u
@@ -54,7 +57,11 @@ const rapporten = [];
 const hook = http.createServer((req, res) => { let b = ''; req.on('data', (c) => b += c); req.on('end', () => {
   if (req.url.indexOf('/rest/v1/rpc/uitwijk_stand_lees') === 0) return res.end(JSON.stringify([{ actieve_kant: 'olares', sinds: null }]));
   if (req.url.indexOf('/rest/v1/') === 0) return res.end('[]');
-  try { rapporten.push(JSON.parse(b)); } catch (e) {} res.end('ok'); }); });
+  let p = null; try { p = JSON.parse(b); rapporten.push(p); } catch (e) {}
+  const n = p ? rapporten.filter((x) => x.job_id === p.job_id).length : 0, kapot = p && /kapot(\d+)/.exec(String(p.label));
+  if (p && /toch-binnen/.test(p.label) && n === 1) { fs.appendFileSync(path.join(W, 's', 'app-log', 'machinekamer.jsonl'), JSON.stringify({ t: new Date().toISOString(), job_id: 'a'.repeat(16), soort: 'socev', agent_job: p.job_id, antwoord: '🤖 Agentrapport — ' + p.label.replace(/^machinekamer:/, '') + '\n\n' + p.output }) + '\n'); res.writeHead(500); return res.end(); }
+  if (kapot && n <= Number(kapot[1])) { res.writeHead(500); return res.end(); }
+  res.end('ok'); }); });
 
 function maakServer(bron, naam, poort) {
   const d = path.join(W, naam);
@@ -63,7 +70,9 @@ function maakServer(bron, naam, poort) {
   const vervang = [['const INACT_MS = 20 * 60 * 1000;', 'const INACT_MS = 4000;'], ['const WATCH_INTERVAL_MS = 30 * 1000;', 'const WATCH_INTERVAL_MS = 500;'],
    ['const KILL_GRACE_MS = 10 * 1000;', 'const KILL_GRACE_MS = 1000;'], ['const AGENT_START_SPREIDING_MS = 20 * 1000;', 'const AGENT_START_SPREIDING_MS = 300;'],
    ['const VROEG_LEVEN_MS = 3 * 60 * 1000;', 'const VROEG_LEVEN_MS = 3000;'], ['const EIND_POLL_MS = 15 * 1000;', 'const EIND_POLL_MS = 300;'],
-   ['const EIND_BEZINK_MS = 5 * 1000;', 'const EIND_BEZINK_MS = 200;']];
+   ['const EIND_BEZINK_MS = 5 * 1000;', 'const EIND_BEZINK_MS = 200;'],
+   ['const RAPPORT_PAUZES_MS = [30 * 1000, 60 * 1000, 10 * 60 * 1000, 60 * 60 * 1000];', 'const RAPPORT_PAUZES_MS = [300, 300, 1500, 1500];'],
+   ['if (d[0] >= 7 && d[0] < 23) return 0;', 'return 0;'], ['const WEES_POLL_MS = 30 * 1000;', 'const WEES_POLL_MS = 1000;']];
   vervang.forEach(([x, y]) => { s = s.split(x).join(y); });
   fs.writeFileSync(path.join(d, 'server.js'), s);
   // wv4744 (C1g-3): de kerndelen (server-delen/) gaan mee, met dezelfde vervangingen (een deel laadt verplicht; zonder start de pod niet)
@@ -150,6 +159,34 @@ const stop = (srv) => { try { process.kill(-srv.p.pid, 'SIGKILL'); } catch (e) {
     const log = fs.readFileSync(path.join(srv.d, 'api.log'), 'utf8');
     const stilRegels = log.split('\n').filter((r) => /"soort":"agent-stil"/.test(r));
     toets('log: precies twee agent-stil-regels (S1, S2)', stilRegels.length === 2, stilRegels.length + '');
+    // ── R: wv5301 ──
+    const applog = (k) => { try { return fs.readFileSync(path.join(srv.d, 'app-log', k + '.jsonl'), 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x)); } catch (e) { return []; } };
+    const vanJob = (id) => applog('machinekamer').concat(applog('hoofd')).filter((x) => x.agent_job === id);
+    const wachtMap = path.join(srv.d, 'home', 'agent-rapport-wacht'), aantal = (id) => rapporten.filter((x) => x.job_id === id).length;
+    fs.mkdirSync(path.join(srv.d, 'app-log'), { recursive: true });
+    const r1 = (await agent(srv, 'machinekamer:kapot99 blijft stuk', 'MODUS:BESTAND UIT:[Rapport een] SLEUTEL:r1')).job_id;
+    const r1b = (await agent(srv, 'socev: kapot99 voor David', 'UIT:[Rapport voor David] SLEUTEL:r1b')).job_id;
+    const r2 = (await agent(srv, 'machinekamer:kapot3 later goed', 'UIT:[Rapport twee] SLEUTEL:r2')).job_id;
+    const r4 = (await agent(srv, 'machinekamer:toch-binnen', 'UIT:[Rapport vier] SLEUTEL:r4')).job_id;
+    const zag = []; const kijk = setInterval(() => { try { fs.readdirSync(wachtMap).forEach((f) => { if (zag.indexOf(f) < 0) { zag.push(f); const t = fs.readFileSync(path.join(wachtMap, f), 'utf8'); if (/"secret"/.test(t)) zag.push('SECRET'); } }); } catch (e) {} }, 50);
+    const a1 = await klaarIn(srv, r1, 40000), a1b = await klaarIn(srv, r1b, 40000), a2 = await klaarIn(srv, r2, 40000), a4 = await klaarIn(srv, r4, 40000);
+    clearInterval(kijk);
+    toets('R1 webhook blijft stuk: vijf pogingen, dan zelf in de app (één regel, zelfde vorm als n8n)', a1 && a1.rapport === 'verzonden' && aantal(r1) === 5 && vanJob(r1).length === 1 && vanJob(r1)[0].antwoord === '🤖 Agentrapport — kapot99 blijft stuk\n\nRapport een' && vanJob(r1)[0].bron === 'agentrapport', JSON.stringify([a1, aantal(r1), vanJob(r1)]));
+    const mR1 = vanJob(r1)[0] ? fs.readdirSync(path.join(srv.d, 'app-bestanden')).map((d) => { try { return JSON.parse(fs.readFileSync(path.join(srv.d, 'app-bestanden', d, vanJob(r1)[0].job_id, 'meta.json'), 'utf8')); } catch (e) { return null; } }).filter(Boolean)[0] : null;
+    toets('R1 het bestand hangt aan het bericht', mR1 && mR1.bestanden.length === 1 && mR1.bestanden[0].naam === 'stand.md', JSON.stringify(mR1));
+    toets('R1b route socev: het rapport staat in het hoofdgesprek', a1b && vanJob(r1b).length === 1 && applog('hoofd').some((x) => x.agent_job === r1b && x.bron === 'agentrapport-david' && /Rapport voor David/.test(x.antwoord)), JSON.stringify(vanJob(r1b)));
+    toets('R2 vierde poging lukt: verzonden, geen eigen bericht', a2 && a2.rapport === 'verzonden' && aantal(r2) === 4 && vanJob(r2).length === 0, JSON.stringify([a2, aantal(r2)]));
+    toets('R4 kwam ondanks de 500 toch aan: geen tweede poging, één bericht', a4 && a4.rapport === 'verzonden' && aantal(r4) === 1 && vanJob(r4).length === 1, JSON.stringify([a4, aantal(r4), vanJob(r4).length]));
+    toets('R wachtbestanden zonder het geheim, na afloop leeg', zag.length >= 3 && zag.indexOf('SECRET') < 0 && fs.readdirSync(wachtMap).length === 0, JSON.stringify([zag, fs.existsSync(wachtMap) && fs.readdirSync(wachtMap)]));
+    const laat = await req(srv, 'POST', '/bericht', { secret: 'proef', kanaal: 'machinekamer', bron: 'agentrapport', klasse: 'normaal', tekst: '🤖 Agentrapport — kapot99 blijft stuk\n\nRapport een', agent_job: r1, sleutel: '12345:agentrapport' });
+    toets('R5 n8n brengt hetzelfde rapport alsnog: dubbel, nog steeds één regel', laat.ok === true && laat.dubbel === true && vanJob(r1).length === 1, JSON.stringify(laat));
+    const r3 = (await agent(srv, 'machinekamer:kapot3 herstart', 'UIT:[Rapport drie] SLEUTEL:r3')).job_id;
+    for (let i = 0; i < 200 && aantal(r3) < 3; i++) await slaap(50);
+    await slaap(150); stop(srv); await slaap(300);
+    toets('R3 rapport staat op schijf tijdens de pogingen', fs.existsSync(path.join(wachtMap, r3 + '.json')), fs.existsSync(wachtMap) && fs.readdirSync(wachtMap).join());
+    srv = maakServer(BRON, 's', vrijePoort()); await wachtOp(srv);
+    const a3 = await klaarIn(srv, r3, 40000);
+    toets('R3 na de herstart gaat het gewoon verder: verzonden, vier pogingen', a3 && a3.rapport === 'verzonden' && aantal(r3) === 4 && fs.readdirSync(wachtMap).length === 0, JSON.stringify([a3, aantal(r3)]));
   } catch (e) { console.log('ROOD  uitzondering: ' + (e && e.stack || e)); fout++; }
   // W: wees-aflevering (statisch; de wees-toets zelf is test/wees-agent.sh)
   const s = process.env.AGENT_STIL_BRON ? fs.readFileSync(BRON, 'utf8') : require(path.join(process.cwd(), 'test', 'server-bron.js')).plat();   // wv4744: delen teruggevouwen

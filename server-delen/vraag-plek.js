@@ -98,7 +98,10 @@ function berichtFout(r) {
 }
 // wv895: een bericht van de pod zelf (manager-ronde op afroep), via precies dezelfde weg als POST /bericht: een kleine stand-in voor res
 // (berichtStuur gebruikt alleen headersSent, writeHead en end; res._log mag). Geeft {status, j}; na 30 s zonder antwoord {status: 0}.
-function berichtIntern(d) {
+function berichtIntern(d) { return berichtViaStandIn(function (res) { return berichtNieuw(res, d); }); }
+// wv5301: een bestand bij zo'n eigen bericht, via dezelfde weg als POST /bericht/bestand
+function berichtBestandIntern(d) { return berichtViaStandIn(function (res) { return berichtBestand(res, d); }); }
+function berichtViaStandIn(doe) {
   return new Promise(function (klaar) {
     let status = 0, af = false;
     const eind = function (x) { if (!af) { af = true; clearTimeout(tm); klaar(x); } };
@@ -106,7 +109,7 @@ function berichtIntern(d) {
     const res = { headersSent: false, _log: null,
       writeHead: function (st) { status = st; this.headersSent = true; },
       end: function (b) { let j = null; try { j = JSON.parse(b); } catch (e) {} eind({ status: status, j: j }); } };
-    Promise.resolve().then(function () { return berichtNieuw(res, d); }).catch(function (e) { logError('bericht-intern', e); eind({ status: 500, j: null }); });
+    Promise.resolve().then(function () { return doe(res); }).catch(function (e) { logError('bericht-intern', e); eind({ status: 500, j: null }); });
   });
 }
 
@@ -251,5 +254,5 @@ function appBerichtGetikt(req, res, a, d) {
   if (n && !berichtIndexBewaar()) return appWeiger(res, 500, 'opslaan lukte niet', 'berichten.json');
   appStuur(res, 200, { ok: true, gezet: n });
 }
-  return { BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, appAanwezig, appBerichtGetikt, berichtFout, berichtIntern, berichtKaartZin, berichtRoute, berichtVraagKaartLees, klusArchiefKaart, klusArchiefVangnet };
+  return { BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, appAanwezig, appBerichtGetikt, berichtBestandIntern, berichtFout, berichtIntern, berichtKaartZin, berichtRoute, berichtVraagKaartLees, klusArchiefKaart, klusArchiefVangnet };
 };

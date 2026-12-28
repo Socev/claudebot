@@ -27,6 +27,8 @@
 #      r-d tweede herstart houdt opnieuw vast, r2 /run op 40687 blijft pending, r3 een ander kanaal loopt meteen, r-c twee rijen op
 #      40687: pas vrij na de tweede dood, r-g dan het eigen antwoord, r5 rij boven de grens: vast tot de ronde hem doodt,
 #      r-a rij zonder pid_start (machinekamer): vrij op het plafond zonder kill, r-e daarna lopend.wees en beurten 0
+#   s  wv5301: containerherstart (ook de CLI weg): een getypt bericht wordt één keer vanzelf opnieuw opgepakt, zelfde job, één regel;
+#      niet bij een begonnen betaling, een tweede keer, iets nieuws van David of na een uur
 # Deel 2 (vm, alleen het rondeblok): k twee rondes tegelijk -> één regel per id (C4); C11 het app-log per id één keer gelezen.
 # Gebruik: bash test/app-verloren-beurt.sh   (± 8 minuten; de ronde loopt na 15 s en dan elke 30 s)
 set -u
@@ -140,6 +142,7 @@ function rij(id, x) {
 }
 function transcript(id, regelsTxt) { const p = path.join(PROJ, id + '-sessie.jsonl'); fs.writeFileSync(p, regelsTxt.join('\n') + '\n'); return p; }
 
+const wvS = {};
 (async () => {
   try {
     await new Promise((r) => sb.listen(0, '127.0.0.1', r));
@@ -290,6 +293,7 @@ function transcript(id, regelsTxt) { const p = path.join(PROJ, id + '-sessie.jso
     l = van('hoofd', jobE)[0] || {};
     toets('E2E C1: het antwoord van DEZE beurt, niet dat van de hervattende Telegram-beurt', l.job_id === jobE && l.ok === true && /\n\nANTWOORD e2e$/.test(l.antwoord || '') && !/TELEGRAM/.test(l.antwoord || ''), l);
     toets('E2E regel na de herstart met Davids vraag en het bestand', l.na_herstart === true && l.tekst === 'SLEUTEL:e2e WACHT BESTAND de vraag' && JSON.stringify(l.bestanden) === '["uit-e2e.md"]', l);
+    await wachtTot(() => !(leesReg() || {})[jobE], 3);   // de rij gaat weg vlak ná de regel in het app-log
     toets('E2E register leeg', !fs.existsSync(REG) || !leesReg()[jobE]);
 
     // E2E-2: de Telegram-beurt hervat en antwoordt terwijl onze CLI nog loopt; onze CLI schrijft daarna -> geen eigen eindtekst
@@ -328,6 +332,75 @@ function transcript(id, regelsTxt) { const p = path.join(PROJ, id + '-sessie.jso
     const hp = await req('GET', '/health/publiek');
     toets('D /health/publiek zonder proces', hp._status === 200 && !('proces' in hp), hp);
     stopServer(); await slaap(500);
+
+    // ── s: wv5301, containerherstart (server.js én CLI weg): één keer vanzelf opnieuw oppakken ──────────────────────────
+    const prompts = (tp, sl) => { try { return fs.readFileSync(tp, 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((x) => x.type === 'user' && typeof x.message.content === 'string' && x.message.content.indexOf('SLEUTEL:' + sl) >= 0).map((x) => x.message.content); } catch (e) { return []; } };
+    const dood = async (pid) => { try { process.kill(-pid, 'SIGKILL'); } catch (e) {} try { process.kill(pid, 'SIGKILL'); } catch (e) {} await slaap(300); };
+    const T = (naam, input) => JSON.stringify({ type: 'assistant', isSidechain: false, message: { id: 'mt', role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: naam, input: input }], stop_reason: 'tool_use' }, timestamp: new Date().toISOString() }) + '\n';
+    async function start(sl, kanaal) {
+      const q = await req('POST', '/app/beurt', { kanaal: kanaal || 'hoofd', beurt_id: 'proef-s-' + sl + '-0001', tekst: 'SLEUTEL:' + sl + ' WACHT vraag ' + sl }, appKoppen());
+      await wachtTot(() => fs.existsSync(path.join(HOME, 'cli-' + sl)) && leesReg() && leesReg()[q.job_id] && leesReg()[q.job_id].pid, 20);
+      return { id: q.job_id, rij: (leesReg() || {})[q.job_id] || {} };
+    }
+    sessies(); startServer(); await wachtGezond(); await wachtRol('primair');
+    const s1 = await start('s1');
+    await start('s2', 'cijfer-meester').then((q) => { wvS.s2 = q; });
+    // s1 las en schreef iets onschuldigs, s2 was al aan het betalen
+    fs.appendFileSync(s1.rij.transcript, T('Bash', { command: 'ls notities' }));
+    fs.appendFileSync(wvS.s2.rij.transcript, T('Bash', { command: 'curl -s localhost/smal/betaal/start' }));
+    stopServer(); await dood(s1.rij.pid); await dood(wvS.s2.rij.pid);
+    fs.unlinkSync(path.join(HOME, 'cli-s1'));
+    // kant-en-klare rijen: s3 al eens opgepakt, s4 David typte intussen iets nieuws, s5 met bijlage in de bewaarmap (nog geen CLI), s6 te oud
+    const klaarRij = (id, sl, kan, x) => rij(id, Object.assign({ kanaal: kan, chat_id: kan === 'ovis-nza' ? 'ovis-nza' : 'telegram-debug', tekst: 'vraag ' + sl, opdracht: 'SLEUTEL:' + sl + ' vraag', gestart: Date.now() - 60000, getypt: new Date(Date.now() - 61000).toISOString() }, x));
+    const s3 = hex(8), s4 = hex(8), s5 = hex(8), s6 = hex(8);
+    const reg0 = leesReg();
+    reg0[s3] = klaarRij(s3, 's3', 'machinekamer', { herpakt: Date.now() - 1000 });
+    reg0[s6] = klaarRij(s6, 's6', 'machinekamer', { gestart: Date.now() - 2 * 3600000 });
+    reg0[s4] = klaarRij(s4, 's4', 'ovis-nza', {});
+    fs.appendFileSync(path.join(LOG, 'ovis-nza.jsonl'), JSON.stringify({ t: new Date().toISOString(), getypt: new Date(Date.now() - 5000).toISOString(), job_id: hex(8), soort: 'bericht', tekst: 'nieuw', antwoord: 'x', ok: true }) + '\n', { mode: 0o600 });
+    const mapS5 = path.join(BEWAAR, new Date(Date.now() - 60000).toISOString().slice(0, 10), s5, 'in');
+    fs.mkdirSync(mapS5, { recursive: true }); fs.writeFileSync(path.join(mapS5, 'foto.png'), 'x');
+    reg0[s5] = klaarRij(s5, 's5', 'machinekamer', { invoer: ['foto.png'] });
+    fs.writeFileSync(REG, JSON.stringify(reg0), { mode: 0o600 });
+    startServer(); await wachtGezond(); await wachtRol('primair');
+    await wachtTot(() => fs.existsSync(path.join(HOME, 'cli-s1')), 40);
+    toets('s1 na de herstart start de beurt vanzelf opnieuw, rij draagt herpakt', !!((leesReg() || {})[s1.id] || {}).herpakt, leesReg());
+    toets('s1 nog geen regel "verloren" in het gesprek', van('hoofd', s1.id).length === 0, van('hoofd', s1.id));
+    const gs = await req('GET', '/app/geschiedenis/hoofd', null, appKoppen());
+    toets('s1 de app ziet hem lopen met zijn eigen tekst en id', (gs.lopend || []).some((q) => q.job_id === s1.id && /vraag s1$/.test(q.tekst)), gs.lopend || gs);
+    // s7: alleen server.js weg tijdens de opgepakte beurt: het antwoord van de TWEEDE poging (zelfde anker twee keer in het transcript)
+    stopServer(); await slaap(300);
+    fs.writeFileSync(path.join(HOME, 'los-s1'), '');
+    await slaap(1500);
+    startServer(); await wachtGezond(); await wachtRol('primair');
+    await wachtTot(() => van('hoofd', s1.id).length >= 1 && van('machinekamer', s5).length >= 1, 45);
+    l = van('hoofd', s1.id)[0] || {};
+    toets('s1/s7 precies één regel: Davids vraag met het antwoord van de tweede poging', van('hoofd', s1.id).length === 1 && l.ok === true && /ANTWOORD s1$/.test(l.antwoord || '') && l.tekst === 'SLEUTEL:s1 WACHT vraag s1' && l.getypt === s1.rij.getypt, van('hoofd', s1.id));
+    const p1s = prompts(s1.rij.transcript, 's1');
+    toets('s1 Socev kreeg de vraag precies twee keer, de tweede met "wat je al deed" en "niets dubbel"', p1s.length === 2 && !/server herstartte/.test(p1s[0]) && /server herstartte[\s\S]*wat je al deed[\s\S]*Doe niets dubbel/.test(p1s[1]), p1s);
+    l = van('cijfer-meester', wvS.s2.id)[0] || {};
+    toets('s2 er liep al een betaling: niet opnieuw, met uitleg', van('cijfer-meester', wvS.s2.id).length === 1 && l.ok === false && /al iets in gang gezet/.test(l.antwoord || '') && prompts(wvS.s2.rij.transcript, 's2').length === 1, l);
+    toets('s3 al eens opgepakt: verloren, geen kring', (van('machinekamer', s3)[0] || {}).fout === 'verloren-na-herstart', van('machinekamer', s3));
+    toets('s4 David typte al iets nieuws: verloren', (van('ovis-nza', s4)[0] || {}).fout === 'verloren-na-herstart', van('ovis-nza', s4));
+    toets('s6 ouder dan een uur: verloren', (van('machinekamer', s6)[0] || {}).fout === 'verloren-na-herstart', van('machinekamer', s6));
+    l = van('machinekamer', s5)[0] || {};
+    const alleP = fs.readdirSync(PROJ).map((f) => prompts(path.join(PROJ, f), 's5')).flat();
+    toets('s5 bijlage: opnieuw gestart met het pad van de bewaarde bestanden', l.ok === true && /ANTWOORD s5$/.test(l.antwoord || '') && JSON.stringify(l.invoer) === '["foto.png"]' && alleP.length === 1 && alleP[0].indexOf(mapS5) >= 0 && !/wat je al deed/.test(alleP[0]), [l, alleP]);
+    toets('s register leeg', !fs.existsSync(REG), leesReg());
+    // s8: ook de tweede poging sneuvelt in een containerherstart → één regel, geen derde start
+    const s8 = await start('s8');
+    stopServer(); await dood(s8.rij.pid); fs.unlinkSync(path.join(HOME, 'cli-s8'));
+    startServer(); await wachtGezond(); await wachtRol('primair');
+    await wachtTot(() => fs.existsSync(path.join(HOME, 'cli-s8')), 40);
+    await wachtTot(() => ((leesReg() || {})[s8.id] || {}).pid && leesReg()[s8.id].pid !== s8.rij.pid, 10);
+    const pid8 = ((leesReg() || {})[s8.id] || {}).pid;
+    stopServer(); if (pid8) await dood(pid8);
+    startServer(); await wachtGezond(); await wachtRol('primair');
+    await wachtTot(() => van('hoofd', s8.id).length >= 1, 45);
+    await slaap(1000);
+    toets('s8 tweede keer afgebroken: één regel verloren, geen derde poging', van('hoofd', s8.id).length === 1 && van('hoofd', s8.id)[0].fout === 'verloren-na-herstart' && prompts(s8.rij.transcript, 's8').length === 2, [van('hoofd', s8.id), prompts(s8.rij.transcript, 's8').length]);
+    stopServer(); await slaap(500);
+    if (process.env.ALLEEN_S) throw new Error('klaar na deel s');
 
     // ── r: wv722, de kanaalwachtrij vasthouden zolang een wees-CLI van dat kanaal leeft ─────────────────────────────────
     extraEnv.APP_VERLOREN_GRENS_MS = '60000';
