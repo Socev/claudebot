@@ -22,7 +22,7 @@ function opzet(dir) {
     return uit({ ok: true, verstuurd: true, verstuurd_id: id, in_verzonden: true });
   };
   s.dir = dir; s.luik = luik;
-  s.start = function () { s.v = M.maak({ dir, nu: function () { return s.t; }, fout: function (a, e) { s.fouten.push(a + ' ' + (e && e.message)); }, log: function () {}, aan: function () { return s.aan; }, luik, tekst: htmlTekst,
+  s.start = function () { s.v = M.maak({ dir, nu: function () { return s.t; }, fout: function (a, e) { s.fouten.push(a + ' ' + (e && e.message)); }, log: function () {}, aan: function () { return s.aan; }, alleen: function () { return s.alleen || ''; }, luik, tekst: htmlTekst,
     eigen: function (pv, w) { return Array.from(s.concepten.values()).find(function (c) { return c.postvak === pv && (w.id ? c.concept_id === w.id : c.draad === w.draad); }) || null; }, na: async function (v) { s.na.push(v); return s.naUit; } }); };
   s.start();
   s.maak = function (n, pv, m) { const id = 'r-10000' + n; s.concepten.set(id, { postvak: pv || 'prive', concept_id: id, draad: G(n), uitkomst: null }); s.gmail.set(id, { draad: G(n), bericht: G(n + 500), mail: m || mail() }); return id; };
@@ -95,6 +95,12 @@ test('uit, niet van Socev, geen ontvanger, weggegooid, plafond', async function 
 test('kaart of wachter lukt niet meteen: later nog eens, de mail niet', async function () {
   const s = opzet(), id = s.maak(1); s.naUit = { kaart: false, wachter: true }; const r = await s.druk(await s.v.toon(id, 'tel')); assert.deepStrictEqual([r.j.nu.stand, r.j.nu.kaarten], ['verstuurd', []]);
   s.naUit = { kaart: true, wachter: true, dicht: [7] }; s.t += 21000; await s.v.tik(); s.t += 60000; await s.v.tik(); assert.strictEqual(s.na.length, 2); assert.deepStrictEqual(s.v.stand(G(1)).kaarten, [7]); assert.strictEqual(s.tel('verstuur'), 1);
+});
+test('proefstand: alleen een mail die enkel naar het eigen adres gaat', async function () {
+  const s = opzet(), eigen = mail({ kop: { from: ['a@v.nl'], to: ['David <IK@voorbeeld.nl>'], subject: ['Proef'] } }), a = s.maak(1), p = s.maak(2, 'prive', eigen); s.concepten.get(p).aan = 'ik@voorbeeld.nl'; s.concepten.get(a).aan = 'lot@voorbeeld.nl';
+  const t = await s.v.toon(a, 'tel'); s.alleen = 'ik@voorbeeld.nl'; assert.strictEqual(s.v.stand(G(1)), null); assert.strictEqual(s.v.stand(G(2)).stand, 'kan');
+  assert.strictEqual((await s.v.toon(a, 'tel')).j.reden, 'proef'); assert.strictEqual((await s.druk(t)).j.reden, 'proef'); assert.strictEqual(s.tel('verstuur'), 0);
+  s.gmail.get(p).mail = mail({ kop: { to: ['ik@voorbeeld.nl'], bcc: ['x@v.nl'] } }); assert.strictEqual((await s.v.toon(p, 'tel')).j.reden, 'proef'); s.gmail.get(p).mail = eigen; assert.strictEqual((await s.druk(await s.v.toon(p, 'tel'))).j.nu.stand, 'verstuurd');
 });
 test('waarschuwen, niet blokkeren: nog in te vullen en een genoemde bijlage', async function () {
   const s = opzet(), t = await s.v.toon(s.maak(1, 'prive', mail({ html: [], tekst: ['Bijgaand de brief. [nog in te vullen: datum]'], bijlagen: [] })), 'tel'); assert.strictEqual(t.j.let_op.length, 2); assert.ok(t.j.toon); assert.match(t.j.mail.tekst, /nog in te vullen/);

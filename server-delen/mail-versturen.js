@@ -10,6 +10,8 @@ module.exports = function maak(S) {
   // via S.<naam>: berichtStuur, nu
 const MVK_DIR = process.env.GMAIL_OPDRACHT_DIR || '/opt/data/gmail-opdracht', MVK_REGISTER = process.env.TOESTEMMINGEN_PAD || '/opt/data/mk-scripts/toestemmingen.json', MVK_WACHT_MS = 20000;
 function mvkWf(pv) { try { const w = String(JSON.parse(fs.readFileSync(path.join(MVK_DIR, 'versturen.json'), 'utf8'))[pv] || ''); return /^[A-Za-z0-9]{8,40}$/.test(w) ? w : ''; } catch (e) { return ''; } }
+// proefstand: staat er alleen_aan in versturen.json, dan werkt de knop alleen voor mail die enkel naar dat adres gaat; onleesbaar = de schakelaar is al uit
+function mvkAlleen() { try { const j = JSON.parse(fs.readFileSync(path.join(MVK_DIR, 'versturen.json'), 'utf8')); return 'alleen_aan' in j ? String(j.alleen_aan || 'niemand') : ''; } catch (e) { return 'niemand'; } }
 function mvkAan(rij) { try { const j = JSON.parse(fs.readFileSync(MVK_REGISTER, 'utf8')); return !!process.env.API_SECRET && !!mvkWf('prive') && !!mvkWf('doktersmaten') && (Array.isArray(j.rijen) ? j.rijen : []).some(function (x) { return x && x.id === rij && x.status === 'aan'; }); } catch (e) { return false; } }   // onleesbaar = uit
 // Eén aanroep, nooit vanzelf een tweede. Alleen een 404 van n8n zelf (oud adres: er is niets gedraaid) mag nog eens. 401 = niet bereikt, zeker niets gebeurd.
 async function mvkLuik(pv, body) {
@@ -47,7 +49,7 @@ const mailVersturen = (function () {
   try {
     if (!conceptLeer || !fs.existsSync(path.join(__dirname, 'mail-versturen.js'))) return null;
     const M = require(path.join(__dirname, 'mail-versturen.js'));
-    return M.maak({ dir: CONCEPT_LEER_DIR, fout: logError, log: function (r) { schrijfLog(S.nu() + ' ' + r); }, aan: function () { return mvkAan(M.REGISTER_RIJ); }, eigen: conceptLeer.eigen, luik: mvkLuik,
+    return M.maak({ dir: CONCEPT_LEER_DIR, fout: logError, log: function (r) { schrijfLog(S.nu() + ' ' + r); }, aan: function () { return mvkAan(M.REGISTER_RIJ); }, alleen: mvkAlleen, eigen: conceptLeer.eigen, luik: mvkLuik,
       tekst: require(path.join(__dirname, 'mail-tekst.js')).htmlTekst, na: mvkNa });
   } catch (e) { logError('mail-versturen', e); return null; }
 })();

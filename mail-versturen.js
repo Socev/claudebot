@@ -9,7 +9,7 @@
  * EERLIJK. "Verstuurd" alleen als het verzonden bericht gezien is; "niet verstuurd" alleen als dat vaststaat; al het andere is onzeker en wordt nagekeken (alleen lezen), nooit opnieuw gestuurd.
  * SCHAKELAAR = registerrij mail-versturen-knop op aan én de twee workflows in versturen.json; anders bestaat de knop niet.
  *
- * io = { dir, nu(), toeval() → 32 hex, fout(soort, e), log(regel), aan() → bool, eigen(postvak, { id | draad }) → conceptrij|null, luik(postvak, body) → Promise<{ status, j }>, tekst(html) → platte tekst,
+ * io = { dir, nu(), toeval() → 32 hex, fout(soort, e), log(regel), aan() → bool, alleen() → adres|'' (proefstand: alleen mail die enkel aan dit adres gaat), eigen(postvak, { id | draad }) → conceptrij|null, luik(postvak, body) → Promise<{ status, j }>, tekst(html) → platte tekst,
  *   na(verzending) → Promise<{ kaart, wachter, dicht: [kaart-id] }> (kaart dicht en mailwachter laten weten; herhaalbaar) }
  */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -19,6 +19,7 @@ const KIJK_NA = [20000, 60000, 4 * 60000 + 5000, 15 * 60000, 60 * 60000];   // s
 const ID = /^[0-9a-f]{12,24}$/, CID = /^r-?[0-9]{5,25}$/, HEX32 = /^[0-9a-f]{32}$/;
 const ZIN = {
   uit: 'Versturen vanuit de app staat uit; verstuur hem in Gmail.',
+  proef: 'De knop werkt nu alleen voor de proefmail aan jezelf; verstuur deze in Gmail.',
   geen_eigen: 'Dit concept is niet door Socev klaargezet (of ouder dan 30 dagen); verstuur hem in Gmail.',
   geen_concept: 'Het concept staat er niet meer: al verstuurd of weggegooid.',
   te_groot: 'De bijlagen zijn te groot voor deze knop; verstuur hem in Gmail.',
@@ -88,6 +89,8 @@ function maak(io) {
     return (db = d);
   }
   const aan = function () { try { return io.aan() === true; } catch (e) { return false; } };   // onleesbaar = uit
+  const adres = function (x) { const m = /<([^<>]+)>\s*$/.exec(String(x)); return (m ? m[1] : String(x)).trim().toLowerCase(); };
+  const magNaar = function (l) { const a = io.alleen ? String(io.alleen() || '').toLowerCase() : ''; return !a || (l.length > 0 && l.every(function (x) { return adres(x) === a; })); };
   const nee = function (status, reden, erbij) { return { status, j: Object.assign({ ok: false, reden, fout: ZIN[reden] }, erbij) }; };
   const zet = function (id, o) { const k = Object.keys(o); open().prepare('UPDATE verzending SET ' + k.map(function (x) { return x + ' = ?'; }).join(', ') + ' WHERE id = ?').run(...k.map(function (x) { return o[x]; }), id); };
   const laatste = function (pv, cid) { return open().prepare('SELECT * FROM verzending WHERE postvak = ? AND concept_id = ? ORDER BY id DESC LIMIT 1').get(pv, cid); };
@@ -104,7 +107,7 @@ function maak(io) {
     const c = eigenVan({ draad: String(draad) }), v = c ? laatste(c.postvak, c.concept_id) : open().prepare('SELECT * FROM verzending WHERE draad = ? ORDER BY id DESC LIMIT 1').get(String(draad));
     const basis = { draad: String(draad), concept_id: c ? c.concept_id : v && v.concept_id, postvak: c ? c.postvak : v && v.postvak }, s = v && vorm(v);
     if (s) return Object.assign(basis, s);
-    if (!c || !aan() || dood.has(c.concept_id) || (c.uitkomst && !(v && v.status === 'mislukt'))) return null;   // uitkomst = gemeten: al verstuurd of weggegooid
+    if (!c || !aan() || dood.has(c.concept_id) || !magNaar(ontvangers([c.aan || '', c.cc || ''])) || (c.uitkomst && !(v && v.status === 'mislukt'))) return null;   // uitkomst = gemeten: al verstuurd of weggegooid
     return Object.assign(basis, { stand: 'kan', zin: v && v.status === 'mislukt' ? ZIN[v.reden] || ZIN.niet_weg : undefined });
   }
   function lijst(draden) { return Array.from(new Set(draden)).slice(0, 20).map(stand).filter(Boolean); }
@@ -122,6 +125,7 @@ function maak(io) {
     if (a.status !== 200 || j.ok !== true) return nee(j.reden === 'geen_concept' || j.reden === 'te_groot' ? 409 : 502, ['geen_concept', 'te_groot'].includes(j.reden) ? j.reden : 'lezen');
     if (!ID.test(String(j.bericht_id || '')) || !ID.test(String(j.thread_id || '')) || !/^[0-9a-f]{64}$/.test(String(j.sha || ''))) return nee(502, 'lezen');
     const w = weergave(j, io.tekst), t = nu(), id = toeval(), heeft = w.aan.length + w.cc.length + w.bcc.length > 0;
+    if (heeft && !magNaar(w.aan.concat(w.cc, w.bcc))) return nee(409, 'proef');
     for (const [k, x] of getoond) if (t - x.op > TOON_MS) getoond.delete(k);
     if (heeft) getoond.set(id, { op: t, apparaat: String(apparaat), postvak: c.postvak, concept_id: c.concept_id, draad: j.thread_id, bericht_id: j.bericht_id, sha: j.sha, merk: merk(w), aan: w.aan.concat(w.cc, w.bcc).join(', '), onderwerp: w.onderwerp });
     const let_op = [];
@@ -136,6 +140,7 @@ function maak(io) {
     if (!aan()) return nee(409, 'uit');
     const id = String(d && d.toon || ''), x = HEX32.test(id) ? getoond.get(id) : null;
     if (!x || x.apparaat !== String(b.apparaat) || x.sha !== d.sha || nu() - x.op > TOON_MS) return nee(409, 'verlopen', { opnieuw: true });
+    if (!magNaar(ontvangers([x.aan]))) return nee(409, 'proef');
     const vers = Number(b.vers()) || 0;
     if (!vers || vers <= x.op) return { status: 403, j: { ok: false, fout: 'bevestig met je vingerafdruk', vers_nodig: true } };   // een vingerafdruk van vóór het tonen hoort bij iets anders
     if (open().prepare("SELECT count(*) n FROM verzending WHERE gedrukt > ? AND status <> 'mislukt'").get(nu() - DAG).n >= DAG_MAX) return nee(429, 'vol');
