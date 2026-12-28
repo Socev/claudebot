@@ -14,7 +14,7 @@ create table if not exists secondbrain.locatie_app (
   batterij int, laadt boolean,
   verbruik jsonb,                            -- wat Android over Onderweg zelf bijhoudt (opgeteld sinds de laatste herstart van de teller)
   apparaat text, versie int,
-  unique (apparaat, gemeten, aanleiding)
+  unique nulls not distinct (apparaat, gemeten, aanleiding, gebied)   -- een herhaalde verzending telt niet dubbel
 );
 create index if not exists locatie_app_gemeten on secondbrain.locatie_app (gemeten desc);
 create table if not exists secondbrain.locatie_app_verzoek (
@@ -33,7 +33,7 @@ declare m jsonb; v_id bigint; n int := 0; v_t timestamptz; v_lat double precisio
 begin
   for m in select * from jsonb_array_elements(coalesce(p->'metingen', '[]'::jsonb)) limit 50 loop
     v_t := to_timestamp((m->>'t')::double precision / 1000);
-    continue when v_t is null or v_t > now() + interval '5 minutes' or v_t < now() - interval '8 days';
+    continue when v_t is null or v_t > now() + interval '5 minutes' or v_t < now() - interval '60 days';
     v_lat := (m->>'lat')::double precision; v_lon := (m->>'lon')::double precision; v_acc := (m->>'acc')::real;
     v_plek := null; v_afst := null;
     if v_lat is not null and v_lon is not null then
