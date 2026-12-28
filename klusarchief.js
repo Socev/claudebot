@@ -22,13 +22,27 @@ function slotTekst(tekst) {
   }
   return null;
 }
-// Wacht de klus op het systeem (en niet op David)? Alleen als de wachttekst MET een systeemwacht begint en nergens David of iets van hem noemt
+// Wacht de klus op het systeem (en niet op David)? Alleen als het wachtdeel MET een systeemwacht begint en David of iets van hem niet noemt
 // (Codex ronde 1 MOET 1: een systeemwoord alleen bewijst niet wie aan zet is; twijfel = op David = zichtbaar).
-const SYSTEEM_BEGIN = /^wacht\s*[:：—–-]?\s*(?:op\s+)?(?:de\s+|het\s+|een\s+)?(?:pod-uitrol|app-uitrol|uitrol|pod-herstart|bundel|tikker|eerste nacht|nachtronde|nacht\b|nacontrole|natoets|nameting|agent|achtergrondagent|review|codex|herstart|dagstand|rij\b|vervolgrij|werkvoorraad|productierun|n8n-run|ci\b|bouw\b|build)/i;
-const DAVID_WOORD = /\b(david|je|jij|jou|jouw|kaart|ja|nee|akkoord|goedkeur\w*|keuze|kies\w*|antwoord\w*|toestemming|vingerafdruk|besluit\w*|beslis\w*|knop)\b/i;
+// wv5301 (28-12-2026): 30 vangnetrijen sinds 9-12 leverden geen kaart op. Wachtdeel (tot de eerste komma, puntkomma, haakje of "daarna") en
+// vervolg worden nu apart gewogen: "uitrol, daarna kun je het proberen" is geen wacht op David; een woord voor een handeling of keuze van
+// hem blijft in beide delen doorslaggevend. Toets: test/klusarchief.sh A12-A13 (de echte slotregels van 9 t/m 28-12).
+const SYSTEEM_BEGIN = new RegExp('^(?:tot\\s+|op\\s+|na\\s+)?(?:de\\s+|het\\s+|een\\s+)?(?:(?:eerstvolgende|eerste|volgende|nieuwe|tweede|twee)\\s+)*' +
+  '(?:pod-uitrol|app-uitrol|uitrol|update|versie\\b|pod-herstart|bundel|tikker|eerste nacht|nachtronde|nacht\\b|nacontrole|natoets|nameting|agent|achtergrondagent|review|codex|herstart|dagstand|rij\\b|vervolgrij|' +
+  'vervolgklus|klus\\b|klussen\\b|film\\b|video\\b|beelden\\b|bericht in de app|proefseintje|werkvoorraad|productierun|n8n-run|ci\\b|bouw\\b|build)', 'i');
+// "morgenochtend", "tot 07:30", "vanaf 1 januari": alleen een systeemwacht als het daarna vanzelf gaat
+const TIJD_BEGIN = /^(?:(?:tot|na|vanaf|op)\s+)?(?:morgen\w*|vanavond|vannacht|vanmiddag|\d{1,2}[:.]\d{2}\b|\d{1,2}(?:-\d{1,2}\b|\s+(?:jan|feb|maart|apr|mei|juni|juli|aug|sep|okt|nov|dec)\w*))/i;
+const TOETS_OP_DATUM = /^(?:de\s+|een\s+)?(?:test|proef)\b.*\b(?:vanaf|om|op)\s+\d/i;
+const HANDELING_WOORD = /\b(david\w*|jij|jou|jouw|hij|hem|zijn|kaart\w*|ja|nee|akkoord|goedkeur\w*|keuze\w*|kies\w*|antwoord\w*|toestemming|vingerafdruk|besluit\w*|beslis\w*|knop\w*|moet\w*|open|opent|klik\w*|tik|tikt|druk\w*|sluit\w*|herlaad\w*|herlad\w*|herstart je|installeer\w*|log|inlog\w*|teken\w*|handteken\w*|scan\w*|typ|typt|vul|vult|stuur\w*|betaal\w*|bel|belt|upload\w*|geef|geeft|controleer\w*|bevestig\w*|zet je|laat je)\b/i;
+// "je" in het vervolg mag alleen in een vorm die niets van hem vraagt
+const JE_ONSCHULDIG = /\b(?:(?:kun|kunt|probeer|krijg|zie|vind|heb|merk) je|je (?:kunt|krijgt|ziet|vindt|merkt)|(?:op|in) je (?:pc|werk-pc|laptop|telefoon|scherm|inbox|mail|gmail|agenda|app))\b/gi;
 function wachtOpSysteem(slot) {
-  const t = String(slot || '').trim();
-  return SYSTEEM_BEGIN.test(t) && !DAVID_WOORD.test(t.replace(/^wacht\b/i, ''));
+  const t = String(slot || '').replace(/https?:\/\/\S+/g, ' ').replace(/\bVoor jou\b/g, ' ').replace(/\b(?:onder de knop|op zijn (?:vroegst|laatst))\b/gi, ' ').replace(/^\s*wacht\s*[:：—–-]?\s*/i, '').trim();
+  const k = /[,;(]|\.\s|\b(?:en\s+)?(?:daarna|dan|waarna)\b/i.exec(t);
+  const deel = (k ? t.slice(0, k.index) : t).trim(), rest = k ? t.slice(k.index) : '';
+  const kaal = function (x) { return x.replace(JE_ONSCHULDIG, ' '); };
+  if (HANDELING_WOORD.test(t) || /\bje\b/i.test(kaal(deel)) || /\bje\b/i.test(kaal(rest))) return false;
+  return SYSTEEM_BEGIN.test(deel) || TOETS_OP_DATUM.test(deel) || (TIJD_BEGIN.test(deel) && /\bvanzelf\b/i.test(t));
 }
 function alsBericht(label) { return RAPPORT_ALS_BERICHT.some(function (re) { return re.test(String(label || '')); }); }
 
