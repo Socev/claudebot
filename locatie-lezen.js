@@ -7,12 +7,14 @@
 //   opdracht 'nu' (standaard): plek/klasse/status/leeftijd/onzeker uit locatie_nu, de Onderweg-rit, en (alleen buiten thuis) de dichtstbijzijnde
 //     woonplaats uit een lokale lijst (woonplaatsen-nl.json: BAG-woonplaatsen met middelpunt, PDOK, opgehaald 5-12-2026) en coördinaten
 //     op 4 decimalen voor 'in de buurt'-vragen. Geen geocodeerdienst: er gaat geen locatie de pod uit (Codex wv4603 MOET 1).
+//   opdracht 'route' {dag?} (wv5318): de ritten van één dag uit Onderweg 7.2: vertrek en aankomst met tijd en plek, de wegen op volgorde, kilometers; in woorden, zonder coördinaten.
 //   opdracht 'verloop' {dag?}: de wissels van plek/klasse/status op één dag (hooguit 7 dagen terug), zonder coördinaten.
 // David is de enige gebruiker (toegang breed); de coördinaten blijven binnen het gesprek (skill: nooit in een bericht naar buiten).
 // io: { sql(q) -> Promise<rijen[]>, rit() -> {rijdt, sinds}|null, woonplaatsen?: [[naam, gemeente, provincie, lat, lon]], nuMs? }
 
 const MAX_TERUG = 7;
 const MAX_RIJEN = 400;
+const MAX_ROUTE_TERUG = 90;   // zo lang bewaart de databank de route
 
 function getal(v) { const n = Number(v); return v == null || v === '' || !Number.isFinite(n) ? null : n; }
 function rond(v, dec) { const n = getal(v); if (n == null) return null; const f = Math.pow(10, dec); return Math.round(n * f) / f; }
@@ -55,6 +57,7 @@ function maak(io) {
       snelheid_kmu: getal(r.snelheid_ms) == null ? null : rond(getal(r.snelheid_ms) * 3.6, 0),
       onderweg: rit
     };
+    if (io.routeZin) { try { const z = io.routeZin(); if (z) u.nu_onderweg = z; } catch (e) { /* dan zonder */ } }   // verser en preciezer dan Tasker
     const lat = getal(r.lat), lon = getal(r.lon);
     // Thuis: geen coördinaten of adres nodig (de plek zegt genoeg). Elders: grof genoeg voor 'wat is hier in de buurt'.
     if (r.klasse !== 'thuis' && lat != null && lon != null) {
@@ -66,13 +69,38 @@ function maak(io) {
     return u;
   }
 
-  async function verloop(d) {
+  // dag → { dag } of { fout }
+  function dagVan(d, max) {
     const vandaag = amsDag(nuMs());
     const dag = d.dag == null || d.dag === '' ? vandaag : String(d.dag);
     const p = Date.parse(dag + 'T12:00:00Z');   // ook terugrekenen: Date.parse maakt van 2026-11-31 stil 1-12 (Codex wv4603 ZOU 1)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dag) || !Number.isFinite(p) || new Date(p).toISOString().slice(0, 10) !== dag) return { ok: false, fout: 'dag als JJJJ-MM-DD' };
     const terug = Math.round((Date.parse(vandaag + 'T12:00:00Z') - Date.parse(dag + 'T12:00:00Z')) / 86400000);
-    if (terug < 0 || terug > MAX_TERUG) return { ok: false, fout: 'dag hooguit ' + MAX_TERUG + ' dagen terug en niet in de toekomst' };
+    if (terug < 0 || terug > max) return { ok: false, fout: 'dag hooguit ' + max + ' dagen terug en niet in de toekomst' };
+    return { dag: dag };
+  }
+
+  async function route(d) {
+    const g = dagVan(d, MAX_ROUTE_TERUG); if (g.fout) return g; const dag = g.dag;
+    const op = function (k) { return k + " >= ('" + dag + "'::date)::timestamp at time zone 'Europe/Amsterdam' and " + k + " < ('" + dag + "'::date + 1)::timestamp at time zone 'Europe/Amsterdam'"; };   // dag is streng gecontroleerd in dagVan
+    const ms = function (k) { return '(extract(epoch from ' + k + ') * 1000)::bigint::text'; };
+    const ritten = await io.sql('select id::text as id, apparaat, ' + ms('eind') + ' as eind from secondbrain.locatie_rit where ' + op('begin') + ' order by begin limit 40');
+    const plekken = (await io.sql('select naam, lat, lon, straal_m from secondbrain.locatie_plekken')).map(function (x) { return { naam: String(x.naam), lat: Number(x.lat), lon: Number(x.lon), straal: Number(x.straal_m) || 150 }; });
+    const nav = await io.sql('select ' + ms('gekozen') + ' as t, naam from secondbrain.locatie_navigatie where ' + op('gekozen') + ' order by gekozen limit 40');
+    const uit = [], W = require('./route-woorden.js');
+    for (const r of ritten) {
+      if (!/^\d{13}$/.test(String(r.id)) || !/^[a-f0-9]{1,32}$/.test(String(r.apparaat))) continue;
+      const p = (await io.sql('select ' + ms('gemeten') + " as t, lat, lon, nauwkeurigheid_m as acc, snelheid_ms as spd, koers from secondbrain.locatie_punt where rit = " + r.id + " and apparaat = '" + r.apparaat + "' order by gemeten limit 6000"))
+        .map(function (x) { return { t: Number(x.t), lat: Number(x.lat), lon: Number(x.lon), acc: getal(x.acc), spd: getal(x.spd), koers: getal(x.koers) }; });
+      const s = W.rit(p, plekken); if (!s || (s.km < 0.5 && r.eind)) continue;   // een blokje op het parkeerterrein is geen rit
+      const loopt = !r.eind && nuMs() - s.eind < 30 * 60000, eind = r.eind ? Number(r.eind) : s.eind, n = nav.filter(function (x) { return Number(x.t) > s.begin - 15 * 60000 && Number(x.t) < eind; }).map(function (x) { return W.klok(Number(x.t)) + ' ' + W.zonderPunt(x.naam); });
+      uit.push({ vertrek: W.klok(s.begin), van: s.van, aankomst: loopt ? null : W.klok(eind), naar: loopt ? null : s.naar, loopt: loopt, nu: loopt ? s.naar : undefined, duur_min: Math.round((eind - s.begin) / 60000), km: s.km, wegen: s.wegen, navigatie_gekozen: n.length ? n : undefined, zonder_meting_min: s.zonder_meting_min || undefined });
+    }
+    return { ok: true, opdracht: 'route', dag: dag, ritten: uit, uitleg: uit.length ? undefined : 'geen ritten gemeten op deze dag: dat zegt niet dat hij niet reed (Onderweg meet dit sinds versie 7.2, met de locatie aan); kijk ook bij verloop' };
+  }
+
+  async function verloop(d) {
+    const g = dagVan(d, MAX_TERUG); if (g.fout) return g; const dag = g.dag;
     // dag is hierboven streng gecontroleerd (alleen cijfers en streepjes); geen andere invoer in de query.
     const q = "select gemeten, klasse, status, plek, onzeker from secondbrain.locatie where bron <> 'proef'" +
       " and gemeten >= ('" + dag + "'::date)::timestamp at time zone 'Europe/Amsterdam'" +
@@ -95,7 +123,8 @@ function maak(io) {
     const o = String((d && d.opdracht) || 'nu');
     if (o === 'nu') return nu();
     if (o === 'verloop') return verloop(d || {});
-    return { ok: false, fout: "opdracht is 'nu' of 'verloop'" };
+    if (o === 'route') return route(d || {});
+    return { ok: false, fout: "opdracht is 'nu', 'verloop' of 'route'" };
   }
   return { actie: actie };
 }

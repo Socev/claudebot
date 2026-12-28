@@ -3,7 +3,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { VAULT, appAgendaApi, appYmd, appYmdPlus, claudeWarm, fs, logError, openaiHulp, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appAfspraken, appEenRegel, appGeschiedenisRuw, appVjPunten, appVjZichtbaar, sessieProefMod
+  // via S.<naam> (verandert of bestaat pas later in server.js): routeZin, appAfspraken, appEenRegel, appGeschiedenisRuw, appVjPunten, appVjZichtbaar, sessieProefMod
 // WAAROM. David na zijn eerste autogesprek (27-12-2026): "het valt snel door de mand … voelt als simulatie van slimheid, terwijl we zoeken naar een intelligente
 // sparringspartner in de auto." HOE. Eén model houdt het hele gesprek vast en weet vooraf wat Socev nu weet: agenda, open punten, actueel.md, de laatste berichten van het
 // hoofdgesprek en wat eerder in deze rit gezegd is. Het antwoord stroomt; tel-keten.js spreekt de eerste zin uit terwijl de rest nog geschreven wordt.
@@ -44,7 +44,7 @@ function autoPartnerWarm() { if (autoPartnerAan() && Date.now() - apCache.op > A
    wie het eerst een letter heeft wint, de ander stopt. h = het hele gesprek zoals de OpenAI-lijn het krijgt; mist = wat het warme proces niet zelf zei en nog moet horen. */
 function autoPartner(o) {
   const s = apStand(), h = [], naam = 'auto-partner', claude = /^claude-/.test(s.model), TWEEDE = claude ? ['gpt-6.2-sol', 'low'] : ['gpt-6.1-terra', 'none'], NA = claude ? AP_RESERVE_CLAUDE_MS : AP_RESERVE_NA_MS;
-  let nu = null, dicht = false, mis = 0, achter = '', warm = null, warmDood = !claude, mist = []; apTel.gesprekken++;
+  const wegen = []; let plekT = 0, plekVorig = ''; let nu = null, dicht = false, mis = 0, achter = '', warm = null, warmDood = !claude, mist = []; apTel.gesprekken++;
   const klaar = (apCache.tekst && Date.now() - apCache.op < AP_VERS_MS ? Promise.resolve(apCache.tekst) : apVervers()).then(function (t) {
     achter = t + (o && o.eerder ? '\n\n## EERDER IN DEZE RIT ZEIDEN JULLIE\n' + o.eerder : '') + '\n\nNU: ' + AP_PT.klokRegel(Date.now()) + '. David zit in de auto.';   // het wisselende achteraan: het begin blijft dan in het geheugen van OpenAI
     h.push({ role: 'user', content: AP_PT.SYS + '\n\n' + AP_PT.START(achter) }, { role: 'assistant', content: 'STIL' });   // de instructie vooraan in het eerste bericht: als losse instructie telt OpenAI hem elke beurt vol mee (gemeten 27-12)
@@ -86,9 +86,11 @@ function autoPartner(o) {
     });
   }
   return {
-    get dicht() { return dicht; }, bron: function () { return [achter]; },
+    get dicht() { return dicht; }, bron: function () { return [achter].concat(wegen.slice(-6)); },
     breek: function () { if (!nu || nu.weg) return; nu.weg = true; if (warm && nu.aanWarm) warm.breekAf(); if (nu.gevraagd) h.push({ role: 'assistant', content: (nu.x || '') + ' …' }); nu = null; },
     zeg: async function (bericht, op) {
+      // wv5318: waar hij is gaat met zijn vraag mee, uit het geheugen (geen wachttijd); de eerste keer met de hele rit, daarna alleen als er iets veranderde
+      if (typeof S.routeZin === 'function' && /(?:^|\n)David: /.test(bericht) && Date.now() - plekT > 30000) { const z = S.routeZin(plekT > 0).replace(/[[\]]/g, ' '); if (z && z !== plekVorig) { plekVorig = z; plekT = Date.now(); wegen.push(z); bericht = '[WAAR HIJ NU IS: ' + z + ']\n' + bericht; } }
       const b = nu = { t: Date.now(), x: '', weg: false, aanWarm: false, gevraagd: false }; await klaar; if (dicht) return { ok: false, tekst: '', fout: 'dicht' }; apTel.beurten++;
       if (b.weg) { h.push({ role: 'user', content: bericht }, { role: 'assistant', content: '…' }); if (claude) mist.push('[Even daarvoor, door hem zelf afgebroken: ' + bericht + ']'); return { ok: false, afgebroken: true, tekst: '' }; }
       h.push({ role: 'user', content: bericht }); b.gevraagd = true; const r = await (claude && s.samen !== false && /(?:^|\n)David: /.test(bericht) ? samen : vraag)(b, bericht, op);

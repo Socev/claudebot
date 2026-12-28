@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_TE_LEZEN, TEL_AFZEGGEN, TEL_LEASE_MS, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appLeesStreng, appMoetIets, appRolOk, appSchrijfJson, appSha, appSpreektekst, appStaat, appTeLezen, appTeller, appVjAfgeleid, appVjPunten, appVoorleesDelen, crypto, jobs, logError, teLezenMod, telAudio, telDelen, telKostenRegel, telLuistert, telOchtendTel, telRij, telRijBewaar, telRitGetikt, telSessieOk, telSoort, telStaat, telStuur, telWeiger, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer
+  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer
 // ── wv3826 (Onderweg fase 2b-b/c; besluitenpagina 434 + 484, David 21-11: "daar brengen we alles in onder", toestanden van het
 // autodashboard). Ontwerp + Codex-review: mk-scripts/wv3826/ontwerp.md. Toets: test/tel-poort.sh § 8s. Geen nieuw /tel-pad (tunnel en
 // Access laten er maar vijf door): de snelle vraag is een kop op POST /tel/beurt, Te lezen zijn lijsten op GET /tel/uit.
@@ -43,7 +43,7 @@ function telSnelStart(res, t, tekst, k) {
   telRijBewaar();
   res._tel.reden = 'snel ' + id;
   telStuur(res, 202, { ok: true, id: id, verstaan: vraag.slice(0, 600), snel: 'ja' });
-  Promise.resolve().then(function () { return S.zoekSnelVoer(a, id, vraag, true); })
+  Promise.resolve().then(function () { const weg = typeof S.routeAntwoord === 'function' ? S.routeAntwoord(vraag) : null; return weg ? { status: 200, j: { ok: true, soort: 'antwoord', tekst: weg.tekst } } : S.zoekSnelVoer(a, id, vraag, true); })
     .then(function (r) { telNaSnel(id, r && r.status === 200 ? r.j : null); }, function (e) { logError('tel-snel', e); telNaSnel(id, null); })
     .finally(function () { delete zs.bezig[a.id]; });
 }

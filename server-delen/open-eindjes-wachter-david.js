@@ -38,7 +38,7 @@ function eindjesTg(o) {
 const locatieLezen = (function () {
   const p = path.join(__dirname, 'locatie-lezen.js');
   if (!fs.existsSync(p)) return null;
-  try { return require(p).maak({ sql: eindjesSql, rit: telRitNu }); } catch (e) { logError('locatie-lezen', e); return null; }
+  try { return require(p).maak({ sql: eindjesSql, rit: telRitNu, routeZin: function () { return typeof S.routeZin === 'function' ? S.routeZin() : ''; } }); } catch (e) { logError('locatie-lezen', e); return null; }
 })();
 // wv4535: Signal lezen vanuit het gesprek (POST /smal/signal), alleen SELECT via eindjesSql (eigen databank).
 const signalLezen = (function () {

@@ -1132,6 +1132,13 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8r locatie: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);
     rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: TK3, body: '{"aan":false}', ct: 'application/json' });
     toets('8r locatie van Tasker: 404', rm.status === 404, rm.status);
+    // wv5318: de route van een rit (de verwerking zelf: test/locatie-route.test.js)
+    rm = await tel('POST', '/tel/uit?lijst=route', { sleutel: OW2, body: '{"regels":1}', ct: 'application/json' });
+    toets('8r route: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);
+    rm = await tel('POST', '/tel/uit?lijst=route', { sleutel: TK3, body: '{"regels":[]}', ct: 'application/json' });
+    toets('8r route van Tasker: 404', rm.status === 404, rm.status);
+    rm = await tel('POST', '/tel/uit?lijst=route', { sleutel: 'f'.repeat(64), body: '{"regels":[]}', ct: 'application/json' });
+    toets('8r route zonder geldige sleutel: 401', rm.status === 401, rm.status);
     rm = await tel('POST', '/tel/uit?lijst=rit', { sleutel: OW2, body: '{}', ct: 'application/json' });
     toets('8r andere lijst met inhoud: 404', rm.status === 404, rm.status);
     rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: OW2, body: 'x'.repeat(30000), ct: 'application/json' });

@@ -87,7 +87,7 @@ const rij = { klasse: 'overig', status: 'Autorijden', plek: null, gemeten: '2026
   const a = src.indexOf("  if (actie === 'locatie') {"), b = src.indexOf("  if (actie === 'rooster') {", a);
   toets('blok in smalActie', a > 0 && b > a);
   toets('leeslog zonder plek of coördinaten', a > 0 && !/plek|lat|lon|plaats/.test(src.slice(src.indexOf('schrijfLog', a), src.indexOf('\n', src.indexOf('schrijfLog', a)))));
-  toets('module krijgt eindjesSql en telRitNu', /require\(p\)\.maak\(\{ sql: eindjesSql, rit: telRitNu \}\)/.test(src));
+  toets('module krijgt eindjesSql en telRitNu', /require\(p\)\.maak\(\{ sql: eindjesSql, rit: telRitNu, routeZin:/.test(src));
   toets('woonplaatsenlijst compleet', require('./woonplaatsen-nl.json').rijen.length > 2400);
 
   if (fs.existsSync('/app/sb-sql')) {

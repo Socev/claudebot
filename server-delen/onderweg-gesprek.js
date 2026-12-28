@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CF_ACCOUNT, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appRolOk, appSpreektekst, appStaat, appTeller, appVandaag, appYmdPlus, crypto, jobs, logError, telBeurtStart, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telUit, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer, telNaSnel, telSnelApparaat, telSnelKan, snelBeurt, snelProbeer, telSnelstemAan, telTussenNu, telTussenStart
+  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, TEL_SNEL_VRAAG_MAX, zoekSnelVoer, telNaSnel, telSnelApparaat, telSnelKan, snelBeurt, snelProbeer, telSnelstemAan, telTussenNu, telTussenStart
 // ── wv3878 (opzet Fable "Onderweg — opzet door Fable" § 6 stap 2, David Ja 22-11 14:35; ontwerp + review: bouwplan Onderweg
 // § "Onderweg 6.2 — stap 2"). Toets: test/tel-poort.sh § 8w. Geen nieuw /tel-pad (tunnel en Access laten er maar vijf door).
 //
@@ -234,8 +234,9 @@ function telKiesStart(res, t, tekst, k) {
 const TEL_KIES_TUSSEN_NA_MS = 350, TEL_KIES_ZOEK_MS = 3500;
 const TEL_CONTACT_RE = /\b(adres\w*|telefoon\w*|nummer\w*|mobiel\w*|mailadres\w*|e-?mail\w*|woont|wonen|bereik\w*)\b/i;
 async function telKiesVlug(a, id, t, tekst, vraag) {
-  if (typeof S.snelProbeer === 'function') {
-    const r = await S.snelProbeer('hoofd', tekst, {});
+  const weg = typeof S.routeAntwoord === 'function' ? S.routeAntwoord(tekst) : null;   // wv5318: waar ben ik, hoe laat reed ik weg
+  if (weg || typeof S.snelProbeer === 'function') {
+    const r = weg || await S.snelProbeer('hoofd', tekst, {});
     if (!r || !r.tekst) { if (S.telTussenNu) S.telTussenNu(id); return null; }
     try { if (typeof S.snelBeurt === 'function') S.snelBeurt(a, 'hoofd', { tekst: '[AUTO] ' + tekst, ontvangen: Date.now(), soort: 'tel', tel: t.id }, r); } catch (e) { logError('tel-kies-log', e); }   // geschiedenis en wat de grote sessie moet weten
     return { status: 200, j: { ok: true, soort: 'antwoord', tekst: r.kaal || r.tekst } };
