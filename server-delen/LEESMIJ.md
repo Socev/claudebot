@@ -102,6 +102,7 @@ top-level gebruik vóór de laadplek (Rolwachter, OVIS-register, Harvester, SEPA
 | reeks | wv3740 (91 regels) | wv4735, 9-12-2026 |
 | shopper | OVIS Shopper (299 regels) | wv4735, 9-12-2026 |
 | sleutelportaal | Sleutelportaal (803 regels) | wv4735, 9-12-2026 |
+| mail-versturen | nieuw, wv5306 (knop Versturen; kern mail-versturen.js) | 28-12-2026 |
 | sms-tik | wv3664 (89 regels) | wv4735, 9-12-2026 |
 | studio | Studio (207 regels) | wv4735, 9-12-2026 |
 | tabula | Apps › Tabula (191 regels) | wv4735, 9-12-2026 |

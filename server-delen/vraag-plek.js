@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_MAX, APP_JOB_RE, APP_UIT, BERICHT_BESTAND_BODY_MAX, BERICHT_BODY_MAX, BERICHT_CONTROLE_MARGE_MS, BERICHT_GETIKT_MAX, appAntwoord, appBestandenOpruim, appEenRegel, appGezienWachtAf, appGlijd, appHandeling, appKort, appLeesJson, appRolOk, appSbRpc, appSessieTot, appSha, appSlot, appStaat, appStuur, appVeiligeNaam, appVjAfleidWoorden, appVjBeantwoordKort, appVjGewoon, appVjOpmaakWeg, appVragen, appWeiger, appYmd, appZelfdeBijAgent, berichtAppActief, berichtBody, berichtGeheimOk, berichtGezienDoorDavid, berichtGezienErgens, berichtIndex, berichtIndexBewaar, berichtNaElkaar, berichtNieuw, berichtStuur, berichtVjKnoplink, fs, klusArchief, logError, meldSeintje, ovisAms, ovisBoxRij, path, reqPath } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, smsIngangRoute, smsPasRoute
+  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, mailPasRoute, smsIngangRoute, smsPasRoute
 // ── wv1820: één vraag, één plek (David 28-10 07:58: "De vraag stond er twee keer in, een andere vraag ook") ──
 // Een agentrapport of /run met een VRAAG AAN DAVID-regel krijgt geen knoppen als dezelfde klus al een besluitkaart in Voor jou zette
 // voor dezelfde vraag. Zelfde klus = ouder_job van een rij in herkomst.wv (mk_voor_jou_vraag_jobs) of herkomst.beurt = agent_job (of
@@ -216,6 +216,7 @@ function berichtRoute(req, res) {
       if (!naUit && fs.existsSync(APP_UIT)) return berichtStuur(res, 503, { ok: false, fout: 'app staat uit (noodstop)', terugval: true });
       if (p === '/bericht') return berichtNieuw(res, d);
       if (p === '/bericht/sms-pas') return S.smsPasRoute(res, d);   // wv3664
+      if (p === '/bericht/mail-pas') return typeof S.mailPasRoute === 'function' ? S.mailPasRoute(res, d) : berichtStuur(res, 200, { ok: false });   // wv5306: n8n toetst de pas van de knop Versturen
       if (p === '/bericht/sms-ingang') return S.smsIngangRoute(res, d);   // wv3668
       if (p === '/bericht/bestand') return berichtBestand(res, d);
       if (p === '/bericht/voor-jou-knoplink') return berichtVjKnoplink(res, d);   // wv4192 (3C91)

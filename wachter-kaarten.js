@@ -436,6 +436,13 @@ function maak(io) {
   }
 
   // elke 10 min: hervatten, algemene knoppen doorgeven, kaarten van dichte rijen sluiten
+  // wv5306: David verstuurde de klaargezette mail met de knop: de mailwachter weet het en kijkt over 5 dagen weer (zoals "Ik stuur een herinnering"). Herhaalbaar via het merk; true = klaar.
+  async function mailVerstuurd(draad, id, om) {
+    const r = await io.rij('correspondentie', String(draad)), merk = '[v:' + id + ']';
+    if (!isOpen('correspondentie', r) || String(r.bevinding || '').indexOf(merk) >= 0) return true;
+    const vandaag = io.datum(), w = await io.werk('correspondentie', String(draad), r, rijData('correspondentie', r, { tekst: 'mail verstuurd om ' + om, effect: 'rust', tot: plus(vandaag, 5) }, vandaag, merk));
+    return !!(w && w.n > 0);
+  }
   async function ronde() { return metSlot(rondeBinnen); }
   async function rondeBinnen() {
     const s = staat();
@@ -640,7 +647,7 @@ function maak(io) {
     return { aan: true, kaartdag: s.kaartdag || null, ingangen: tel, voorwerk: vw, naloopdag: s.naloopdag || null,
       voorrang: s.naloop_voorrang ? Object.keys(s.naloop_voorrang).length : 0 };
   }
-  return { zet: zet, kaartStap: kaartStap, tik: tik, ronde: ronde, detail: detail, info: info, voorwerkStap: voorwerkStap, voorwerkAfloop: voorwerkAfloop,
+  return { zet: zet, kaartStap: kaartStap, tik: tik, mailVerstuurd: mailVerstuurd, ronde: ronde, detail: detail, info: info, voorwerkStap: voorwerkStap, voorwerkAfloop: voorwerkAfloop,
     naloopStap: naloopStap, opruim: opruim };
 }
 

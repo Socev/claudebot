@@ -106,7 +106,7 @@ const BERICHT_KIJKT_MARGE_MS = 8 * 1000;     // na de volgende poll heeft de app
 const BERICHT_INVOER_MS = 2 * 60 * 1000;     // wv804 (ontwerp § 2): echte invoer op een ander apparaat < 2 min = David is bezig
 const BERICHT_BEZIG_MAX = 3;                 // wv804 Fable M1: bezig aan het eind van een bundel = hooguit 3× opnieuw plannen
 const BERICHT_CONTROLE_MARGE_MS = 90 * 1000; // wv292 (Fable wv263 #7): n8n kijkt na een uitgesteld seintje opnieuw (controle_na)
-const BERICHT_RE = /^\/bericht(\/(bestand|stand|naar-telegram|sms-pas|sms-ingang|voor-jou-knoplink))?$/;   // wv4192: voor-jou-knoplink = kaartscript geeft de link van een knopstap af   // wv3664: sms-pas = n8n toetst de pas van Davids sms-tik terug; wv3668: sms-ingang = handtekening van een binnenkomende sms
+const BERICHT_RE = /^\/bericht(\/(bestand|stand|naar-telegram|sms-pas|mail-pas|sms-ingang|voor-jou-knoplink))?$/;   // wv4192: voor-jou-knoplink = kaartscript geeft de link van een knopstap af   // wv3664: sms-pas = n8n toetst de pas van Davids sms-tik terug; wv3668: sms-ingang = handtekening van een binnenkomende sms
 
 function berichtIsPad(req) { return BERICHT_RE.test(reqPath(req)); }
 function berichtStuur(res, status, obj) {
