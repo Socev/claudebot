@@ -1127,6 +1127,17 @@ srv.listen(0, '127.0.0.1', async () => {
     await tel('GET', '/tel/uit?plek=Auto', { sleutel: OW2 });
     await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=stil&na=900&s=0', { sleutel: OW2 });
     toets('8r stop na een stil kwartier: rit dicht, ook als hij op de pod later begon', H.telRitNu().rijdt === false && H.telRitLaad().ritten.length === 4, H.telRitLaad());
+    // wv5311: metingen van Onderweg als inhoud op hetzelfde pad (de verwerking zelf: test/locatie-app.test.js)
+    rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: OW2, body: '{"aan":"ja"}', ct: 'application/json' });
+    toets('8r locatie: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);
+    rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: TK3, body: '{"aan":false}', ct: 'application/json' });
+    toets('8r locatie van Tasker: 404', rm.status === 404, rm.status);
+    rm = await tel('POST', '/tel/uit?lijst=rit', { sleutel: OW2, body: '{}', ct: 'application/json' });
+    toets('8r andere lijst met inhoud: 404', rm.status === 404, rm.status);
+    rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: OW2, body: 'x'.repeat(30000), ct: 'application/json' });
+    toets('8r te grote melding: 413', rm.status === 413, rm.status);
+    rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: 'f'.repeat(64), body: '{"aan":false}', ct: 'application/json' });
+    toets('8r locatie zonder geldige sleutel: 401', rm.status === 401, rm.status);
     // bewaren: 90 dagen, hooguit 500
     const oudR = []; for (let i = 0; i < 520; i++) oudR.push({ begin: new Date(Date.now() - (600 - i) * 3600000).toISOString(), eind: new Date(Date.now() - (600 - i) * 3600000 + 60000).toISOString(), soort: 'onderweg' });
     oudR.unshift({ begin: new Date(Date.now() - 100 * 86400000).toISOString(), eind: new Date(Date.now() - 100 * 86400000 + 60000).toISOString(), soort: 'onderweg' });

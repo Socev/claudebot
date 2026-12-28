@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_BSN_MASKER, APP_LOCATIE_CACHE_MS, APP_LOCATIE_VERS_S, APP_OPEN_MS, APP_PLEKKEN, APP_REGISTER, APP_SLOT_VRIJ, APP_VAST_AGENDA_DICHT, appAudit, appGoedkeurderFout, appNoodLoopt, appRegister, appSbRpc, appSchrijfJson, appSessiesWeg, appStaat, appStuur, appTelegram, appWeiger, logError } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appKlok
+  // via S.<naam> (verandert of bestaat pas later in server.js): appKlok, locatieAppVraag
 // ── fase 4: invoerslot op locatie (wv134; bouwplan § 4.10, § 4.11, § 6 fase 4) ──
 function appPlekTekst(x) { return x && x.soort === 'vast' ? 'vaste plek ' + x.vaste_plek : 'reist mee'; }
 // Keuze van de telefoon bij goedkeuren of wijzigen. Zonder soort: meereizend (zoals vóór fase 4).
@@ -47,6 +47,24 @@ function appOpenWeg(id, o, waarom) {
 // melding van een andere plek kwam), of als de laatste melding 0-20 min oud is (op 'ontvangen'), niet 'auto', en plek = de vaste plek.
 // Al het andere is dicht, met de reden in gewone taal. Waar David wél is, staat er niet in (§ 4.11: alleen "op de plek / niet").
 async function appSlot(a) {
+  const uit = await appSlotWeeg(a);
+  try { appSlotSpoor(a, uit); } catch (e) { logError('app-slot-spoor', e); }
+  return uit;
+}
+// wv5311 (28-12-2026: David stond op Tolgaarde voor een dichte pc en er was niets van terug te vinden): de app kijkt zelf naar GET /app/slot en
+// verstuurt dan niets, dus er kwam nooit een 423 in de audit. Nu één auditregel per apparaat zodra het slot dichtgaat of dicht blijft om een
+// andere reden, en één als het weer opengaat; niet elke minuut. Bij dicht vraagt de pod Onderweg om een meting (proef naast Tasker; telt niet voor het slot).
+function appSlotSpoor(a, uit) {
+  if (!uit.vast) return;
+  const spoor = appStaat.slotSpoor = appStaat.slotSpoor || {};
+  const soort = uit.open ? 'open' : uit.reden.replace(/\d+/g, '#'), was = spoor[a.id];
+  if (was === soort) return;
+  spoor[a.id] = soort;
+  if (uit.open) { if (was !== undefined) appAudit({ route: 'slot', m: '-', status: 200, apparaat: a.id, reden: 'slot weer open: ' + uit.reden }); return; }
+  appAudit({ route: 'slot', m: '-', status: 423, apparaat: a.id, reden: 'slot dicht: ' + uit.reden });
+  if (typeof S.locatieAppVraag === 'function') S.locatieAppVraag('slot');
+}
+async function appSlotWeeg(a) {
   // wv2369: agenda_knoppen = mag dit apparaat de agenda-✅/↩️ drukken (de app toont ze anders niet; schakelaar APP_VAST_AGENDA_DICHT)
   if (!a || a.soort !== 'vast') return { vast: false, open: true, agenda_knoppen: true };
   const uit = { vast: true, plek: a.vaste_plek || null, open: false, via: null, open_tot: null, reden: '', agenda_knoppen: !APP_VAST_AGENDA_DICHT };

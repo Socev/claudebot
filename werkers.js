@@ -352,6 +352,7 @@ const KLOK_INTERN = {
   'openai-hulp.js:weg': 'kijkt tijdens één antwoord of het nog gewild is en breekt het anders af; stopt met dat verzoek (wv5248)',
   'ws-klein.js:eind': 'teken van leven op één open lijn met de telefoon; stopt met die lijn (wv5216)',
   'server-delen/tel-snelstem.js:stop': 'volgt één lopende autobeurt en stopt met die beurt (eerste zin alvast inspreken, wv5215); plant niets',
+  'server-delen/locatie-app.js:locatieAppTik': 'proef locatie in Onderweg: hooguit drie keer per dag om een meting vragen om de antwoordtijd te meten, twee weken lang (wv5311); niets naar David',
   'server-delen/snel-antwoord.js:snelAan': 'mensenlijst en diensten voor het snelle antwoord warm houden in het geheugen (elke 20 min, alleen lezen; wv5214)',
   'server-delen/smal-state-smal-sync.js:pcKlusTik': 'uitslag van een klaargezette werk-pc-klus één keer in de app zetten; plant zelf niets (wv5018, geregistreerd in wv5027)',
   'server-delen/kanaalwachtrij-wees.js:account2MeetRonde': 'verbruik van abonnement 2 meten voor /health en de tank (elke 10 min)',   // wv4744: was handwerk

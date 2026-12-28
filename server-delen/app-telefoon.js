@@ -86,6 +86,7 @@ function telInfo() {
     ochtend: (function () { try { return telOchtendStand(); } catch (e) { return { fout: true }; } })(),   // wv4152
     praat: (function () { try { return S.telPraatInfo ? S.telPraatInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5216: het gesprek in de auto
     snelstem: (function () { try { return S.telSnelstemInfo ? S.telSnelstemInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5215: tussenzin, eerste geluid, uitschrijven
+    locatie: (function () { try { return typeof S.locatieAppInfo === 'function' ? S.locatieAppInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5311: proef naast Tasker
     rit_ronde: (function () { try { return ritRondeBestand ? ritRondeBestand.stand() : null; } catch (e) { return { fout: true }; } })() };   // wv4739
 }
 // Bij afsluiten (SIGTERM van uitrol.sh of de supervisor): elke open lange vraag een leeg antwoord, dan pas het standaardgedrag.

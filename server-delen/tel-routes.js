@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CHATLOG_NIET, APP_KANALEN, DEFAULT_WS, TEL_BEURTEN_PER_DAG, TEL_BEURTEN_PER_UUR, TEL_CODE_POGINGEN, TEL_KOPPEL_PER_UUR, TEL_LOPEND_MAX, TEL_MAX_BYTES, TEL_MAX_S, TEL_REGISTER, TEL_ROUTE_RE, TEL_SLEUTEL_MS, TEL_TEKST_MAX, TEL_TTL_MS, TEL_UIT, TEL_VERZOEKEN_PER_UUR, TEL_WACHT_MAX_S, appAccessOk, appChatLogVoor, appGelijk, appOntmasker, appRolOk, appSchrijfJson, appSha, appStaat, appStartBeurt, appTelegram, appTeller, appWhisper, appYmd, crypto, fs, jobs, logError, reqPath, telAntwoordPoll, telApparaat, telAudit, telBezig, telConfig, telGeluidMislukt, telIngericht, telKaartStem, telOpname, telOpruim, telOudOpzij, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telToken, telUit, telUitgifte, telVolgende, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
+  // via S.<naam> (verandert of bestaat pas later in server.js): locatieAppRoute, TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
 // ── routes ──
 function telIsPad(req) { const p = reqPath(req); return p === '/tel' || p.indexOf('/tel/') === 0; }
 function handleTel(req, res) {
@@ -21,7 +21,7 @@ function handleTel(req, res) {
   const weg = function (st, f, r) { req.resume(); return telWeiger(res, st, f, r); };
   if (telUit()) return weg(503, 'de telefoonkoppeling staat uit (noodstop)', fs.existsSync(TEL_UIT) ? 'tel-uit' : 'app-uit');
   const route = req.method + ' ' + p;
-  if (!TEL_ROUTE_RE.test(p) || !/^(GET \/tel\/(uit|deel\/)|POST \/tel\/(koppel|beurt|gespeeld\/))/.test(route)) return weg(404, 'onbekend', 'pad/methode');
+  if (!TEL_ROUTE_RE.test(p) || !/^(GET \/tel\/(uit|deel\/)|POST \/tel\/(koppel|beurt|uit|gespeeld\/))/.test(route)) return weg(404, 'onbekend', 'pad/methode');
   appRolOk().then(function (primair) {
     if (!primair) return weg(503, 'Socev draait nu op de andere kant; probeer het zo opnieuw', 'rol passief');
     if (route === 'POST /tel/koppel') return telKoppel(req, res);
@@ -40,6 +40,7 @@ function handleTel(req, res) {
       telStaat.soort[t.id] = telSoort(t);   // wv3700
       if (!appTeller('tel-alles', TEL_VERZOEKEN_PER_UUR, 3600000)) return weg(429, 'te veel verzoeken', 'grens alles');
       if (route === 'POST /tel/beurt') return telBeurt(req, res, t);
+      if (route === 'POST /tel/uit') return telLocatie(req, res, t);   // wv5311
       req.resume();
       if (route === 'GET /tel/uit') return telUitRoute(req, res, t);
       if (route.indexOf('GET /tel/deel/') === 0) { const d = p.split('/'); return S.telDeel(req, res, t, d[3], Number(d[4])); }
@@ -276,6 +277,15 @@ function telUitRoute(req, res, t) {
   const p = { res: res, timer: setTimeout(function () { telAntwoordPoll(t.id, { ok: true, bezig: telBezig(t.id), reden: 'tijd' }); }, w * 1000) };
   telStaat.polls[t.id] = p;
   res.on('close', function () { if (telStaat.polls[t.id] === p) { clearTimeout(p.timer); delete telStaat.polls[t.id]; } });
+}
+
+// wv5311: metingen van Onderweg (proef naast Tasker), als inhoud op het bestaande pad; zie locatie-app.js
+function telLocatie(req, res, t) {
+  if (telSoort(t) !== 'onderweg' || !/^\/tel\/uit\?lijst=locatie$/.test(String(req.url || '')) || typeof S.locatieAppRoute !== 'function') { req.resume(); return telWeiger(res, 404, 'onbekend', 'locatie'); }
+  telKlein(req, function (fout, tekst) {
+    if (fout) return telWeiger(res, 413, 'melding te groot of afgebroken', 'locatie: body ' + fout);
+    S.locatieAppRoute(res, t, tekst).catch(function (e) { logError('locatie-app', e); telWeiger(res, 500, 'fout op de pod', 'uitzondering'); });
+  }, 24 * 1024);
 }
 
 // wv5310: Onderweg 7.0 meldt wanneer een rit begon, de auto-Bluetooth erbij kwam, wegviel of terugkwam en wanneer hij sloot. Eén auditregel per
