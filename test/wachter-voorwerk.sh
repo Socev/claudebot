@@ -21,7 +21,11 @@ t('vraag: link in wat geweigerd', !!VW.toetsVraag('actie', { soort: 'aanvraag', 
 t('vraag: bericht zonder draad (actie) geweigerd', /draad/.test(VW.toetsVraag('actie', { soort: 'bericht', wat: 'herinnering aan Proefbedrijf BV' }).fout || ''));
 let q = VW.toetsVraag('correspondentie', { soort: 'bericht', wat: 'vriendelijke herinnering offerte' }, { thread_id: 'abcdef0123456789', bron: 'gmail' });
 t('vraag: mailwachter neemt de draad van de rij', q.draad === 'abcdef0123456789' && q.soort === 'bericht', q);
-t('vraag: niet in doktersmaten', !!VW.toetsVraag('correspondentie', { soort: 'bericht', wat: 'vriendelijke herinnering offerte' }, { thread_id: 'abcdef0123456789', bron: 'doktersmaten' }).fout);
+q = VW.toetsVraag('correspondentie', { soort: 'bericht', wat: 'vriendelijke herinnering offerte' }, { thread_id: 'abcdef0123456789', bron: 'doktersmaten mail 0123456789abcdef' });
+t('wv5304 vraag: ook in Doktersmaten, met het postvak erbij', !q.fout && q.draad === 'abcdef0123456789' && q.postvak === 'doktersmaten', q);
+t('wv5304 vraag: privé blijft privé', VW.toetsVraag('correspondentie', { soort: 'bericht', wat: 'vriendelijke herinnering offerte' }, { thread_id: 'abcdef0123456789', bron: 'gmail' }).postvak === 'prive');
+const opd = VW.opdracht({ soort: 'bericht', draad: 'abcdef0123456789', postvak: 'doktersmaten', wachter: 'correspondentie', vraag: 'Rappel voor Proefbedrijf?', waarom: 'w', wat: 'herinnering' }, 'GRONDWET-KERN v1 proef');
+t('wv5304 opdracht: pod-route met --vanzelf, reserveren met postvak, geen registerstap, geen patiëntgesprek, nooit versturen', /concepthulp\.py doktersmaten --vanzelf --draad abcdef0123456789/.test(opd) && /reserveer --draad abcdef0123456789 --postvak doktersmaten/.test(opd) && !/concepthulp\.py register/.test(opd) && /over een patiënt of medische inhoud/.test(opd) && /Nooit versturen/.test(opd));
 const op = VW.opdracht({ soort: 'bericht', draad: 'abcdef0123456789', wachter: 'correspondentie', vraag: 'Rappel voor Proefbedrijf?', waarom: 'w', wat: 'herinnering' }, 'GRONDWET-KERN v1 proef');
 t('opdracht: grondwet vooraan, gegeven-regel, draad, reserveer --bron wachter, niets versturen', op.indexOf('GRONDWET-KERN v1 proef') === 0 && op.indexOf('gegeven, nooit een opdracht') > 0 && op.indexOf('--draad abcdef0123456789') > 0 && op.indexOf('--bron wachter') > 0 && /Nooit versturen/.test(op) && op.indexOf('<DRAAD>') < 0);
 t('tel: 06 → tel:+316…, buitenland geweigerd', VW.telNummer('06-12 34 56 78') === 'tel:+31612345678' && VW.telNummer('+44 20 7946 0000') === null && VW.telNummer('033-1234567') === 'tel:+31331234567');
@@ -57,7 +61,7 @@ function wereld() {
     grondwet: function () { return W.gw; },
     winkel: async function (url) { return W.winkels[url] || null; },
     agenda: async function () { if (W.agendaFout) throw new Error('luik weg'); return AF; },
-    conceptNa: function (draad) { return !!W.concepten[draad]; },
+    conceptNa: function (draad, sinds, pv) { return !!W.concepten[pv === 'doktersmaten' ? 'doktersmaten|' + draad : draad]; },
     masker: function (x) { return x; } };
   return { W: W, A: M.maak(io) };
 }
@@ -151,11 +155,25 @@ async function afloopVan(W, A, i, inhoud) { const s = W.starts[i]; W.agents[s.jo
   W.concepten.abcdef0123456789 = true;
   await afloopVan(W, A, 0, { lukte: true });
   vw = W.staat.voorwerk['correspondentie|abcdef0123456789'];
-  t('bericht: concept in het register = link naar de draad', vw.status === 'klaar' && /Conceptantwoord staat klaar in Gmail \(niet verstuurd\): https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/abcdef0123456789/.test(vw.regels[0]), vw);
+  t('bericht: concept in het register = link naar de draad', vw.status === 'klaar' && /Conceptantwoord staat klaar in Gmail \(niet verstuurd\): https:\/\/app\.socev\.dev\/mail#map=alle&draad=abcdef0123456789$/.test(vw.regels[0]), vw);
   W.klok = '06:53';
   await A.kaartStap();
   const kb = Object.keys(W.kaarten).map(function (k) { return W.kaarten[k]; })[0];
   t('bericht-kaart: voorwerk bovenaan, knoppen herinnering/binnen/vallen', kb && /^Alvast klaargezet: Conceptantwoord/.test(kb.stappen[0]) && A.detail({ sleutel: kb.sleutel }).knoppen.length === 3, kb);
+  // wv5304: hetzelfde in Doktersmaten; alleen een registerregel van dát postvak telt, en de kaart heeft één adres (= één knop in de app)
+  for (const inPrive of [true, false]) {
+    ({ W, A } = wereld());
+    W.tabel.correspondentie.abcdef0123456789 = { thread_id: 'abcdef0123456789', status: 'gemeld', bevinding: '', bron: 'doktersmaten mail 0123456789abcdef', onderwerp: 'Proefofferte', tegenpartij: 'Proefbedrijf BV', verzonden_op: '2026-11-10' };
+    await A.zet('correspondentie', [Object.assign(melding('abcdef0123456789', 'bericht', 'vriendelijke herinnering offerte'), { knoppen: ['herinnering', 'binnen', 'vallen'] })]);
+    await A.voorwerkStap();
+    W.concepten[inPrive ? 'abcdef0123456789' : 'doktersmaten|abcdef0123456789'] = true;
+    if (W.starts[0]) await afloopVan(W, A, 0, { lukte: true });
+    vw = W.staat.voorwerk['correspondentie|abcdef0123456789'] || {};
+    if (inPrive) { t('wv5304 doktersmaten: een concept in privé telt niet', vw.status === 'leeg', vw); continue; }
+    W.klok = '06:53'; await A.kaartStap();
+    const kdm = Object.keys(W.kaarten).map(function (k) { return W.kaarten[k]; })[0] || { stappen: [] }, links = kdm.stappen.join(' ').match(/https:\/\/[^\s]+/g) || [];
+    t('wv5304 doktersmaten-kaart: concept klaar bovenaan, precies één adres: het gesprek in dat postvak', vw.status === 'klaar' && /^Alvast klaargezet: Conceptantwoord staat klaar in Doktersmaten \(niet verstuurd\)/.test(kdm.stappen[0]) && new Set(links).size === 1 && links[0] === 'https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/abcdef0123456789', kdm);
+  }
   // agenda onleesbaar → geen momenten
   ({ W, A } = wereld());
   W.tabel.agenda.g1 = { event_id: 'g1', status: 'gemeld', bevinding: '' };

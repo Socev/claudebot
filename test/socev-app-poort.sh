@@ -8350,6 +8350,10 @@ async function bewijs(o) {
           ['-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY----- rest', W + ' rest'], ['kaal -----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjE', 'kaal ' + W],
           ['b64 Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A=', 'b64 ' + W], ['hex 3f9a0c7be4d1286f5a0b9c3e7d24f1a6b8c05e9d', 'hex ' + W],
           ['https://api.example.com/x?access_token=Qm9vYmFyMTIzNDU2Nzg5MGFiY2Rl&x=1', 'https://api.example.com/x?access_token=' + W + '&x=1'],
+          // wv5304: het postvak in een Gmail-link is geen sleutel; alles wat er alleen op lijkt wel
+          ['https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/1a2b3c4d5e6f7a8b', 'https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/1a2b3c4d5e6f7a8b'],
+          ['https://x.example/?authuser=abcdefghijklmnop1234567', 'https://x.example/?authuser=' + W],
+          ['https://x.example/?authuser_token=proefadres@voorbeeld.nl', 'https://x.example/?authuser_token=' + W],
           ['fout https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage', 'fout https://api.telegram.org/bot' + W + '/sendMessage'],
           ['aws wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'aws ' + W], ['b64 7Hq2kLm9/pRsTuV3wXyZ0aBcD+eFgH1iJ/KLmnopQ==', 'b64 ' + W],
           ['in https://david:Geheim123wachtwoord@n8n.example.com/x', 'in https://david:' + W + '@n8n.example.com/x'],

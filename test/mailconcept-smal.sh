@@ -12,7 +12,7 @@ let fout = 0;
 function toets(naam, ok, extra) { console.log((ok ? 'GROEN ' : 'ROOD  ') + naam + (extra ? '  [' + extra + ']' : '')); if (!ok) fout++; }
 const slaap = (ms) => new Promise((r) => setTimeout(r, ms));
 ['home', 'vault', 'repo', 'io', 'jobout'].forEach((m) => fs.mkdirSync(path.join(d, m), { recursive: true }));
-['server.js', 'mail-ontvangers.js', 'voorwerk-poort.js', 'concept-leer.js', 'vault-veilig.js'].forEach((f) => fs.copyFileSync(f, path.join(d, f)));
+['server.js', 'mail-ontvangers.js', 'voorwerk-poort.js', 'mailconcept-vanzelf.js', 'concept-leer.js', 'vault-veilig.js'].forEach((f) => fs.copyFileSync(f, path.join(d, f)));
 fs.cpSync('server-delen', path.join(d, 'server-delen'), { recursive: true });   // wv4744 (C1g-3): kerndelen verplicht
 const poort = vrijePoort(), sbPoort = vrijePoort(), n8nPoort = vrijePoort();
 // wv4882: nep-n8n. NepWorkflow123 bestaat niet (= niet bereikt, zoals voorheen); NepWorkflow456 heeft een webhook die de aanroep bewaart.
@@ -127,6 +127,17 @@ function post(pad, body) {
     fs.writeFileSync(path.join(d, 'geen-register.json'), JSON.stringify({ rijen: [{ id: 'mailconcept-doktersmaten', status: 'aan', ruim: ['nieuw'] }] }));
     r = await post('/smal/mailconcept', Object.assign({}, dm, { bijlagen: [{ naam: 'b.pdf', inhoud_base64: pdf }] }));
     toets('doktersmaten: ruim zonder bijlagen = bijlagen 400', r.st === 400 && /bijlagen/.test(r.j.fout), r.st);
+    toets('wv5304: de zin zegt niet meer dat collega\'s meekijken', (await post('/smal/mailconcept', dm)).j.regel === 'Het concept staat in de draad in het doktersmaten-postvak; David opent het daar en verstuurt zelf.');
+    const n0 = n8nAanroepen.length;
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { opdracht: 'doktersmaten-vanzelf' }));
+    toets('wv5304 vanzelf: gesprek niet na te lezen = geen concept, n8n niet aangeroepen', r.st === 200 && r.j.gemaakt === false && r.j.reden === 'onleesbaar' && n8nAanroepen.length === n0, JSON.stringify(r.j));
+    r = await post('/smal/mailconcept', Object.assign({}, dm, { opdracht: 'doktersmaten-vanzelf', draad: '', nieuw: true }));
+    toets('wv5304 vanzelf: nooit een nieuwe mail', r.st === 200 && r.j.gemaakt === false && n8nAanroepen.length === n0, JSON.stringify(r.j));
+    fs.appendFileSync(path.join(d, 'vault', '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), JSON.stringify({ concept_id: 'r-99999', thread_id: 'aa11bb22cc33dd44', postvak: 'doktersmaten', vanzelf: true, run: '2026-12-29' }) + '\n');
+    r = await post('/smal/mailconcept', { secret: 'proef', opdracht: 'vanzelf-lijst', run: '2026-12-29' });
+    toets('wv5304 vanzelf-lijst: alleen wat de pod die dag uit zichzelf zette', r.st === 200 && JSON.stringify(r.j.concepten) === '[{"concept_id":"r-99999","thread_id":"aa11bb22cc33dd44"}]', JSON.stringify(r.j));
+    r = await post('/smal/mailconcept', { secret: 'proef', opdracht: 'draad', postvak: 'doktersmaten', draad: 'aa11bb22cc33dd44' });
+    toets('wv5304 draad in Doktersmaten: niet te lezen = 502, geen val naar privé', r.st === 502 && /\(Doktersmaten\)/.test(r.j.fout), JSON.stringify(r.j));
     r = await post('/smal/mailconcept', { secret: 'proef', opdracht: 'stuur' });
     toets('onbekende opdracht = 400 (geen concept maken)', r.st === 400, r.st);
   } finally { try { process.kill(-p.pid, 'SIGKILL'); } catch (e) {} sb.close(); n8n.close(); }

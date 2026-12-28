@@ -68,6 +68,7 @@ const VERBODEN_RE = /(https?:\/\/|\[\[|\]\]|\/opt\/|\/app\/|\bwv\d{2,}\b)/i;
 // over?"): de mailkaart linkt naar de Mail-App op die draad (privé-Gmail; de app opent hem zelf, ook op de telefoon), noemt onderwerp, datum en
 // ontvanger, telt "sinds" vanaf verzonden_op, en een rij waarvan de laatste weging zegt "geen antwoord (strikt) nodig"/"laag belang" krijgt geen kaart.
 const MAIL_APP_DRAAD = 'https://app.socev.dev/mail#map=alle&draad=';
+const MAIL_DM_DRAAD = 'https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/';   // wv5304: zelfde link als in wachter-voorwerk.js, dan toont de app één knop
 const GEEN_NODIG_RE = /\blaag belang\b|\bgeen (mail-?)?antwoord (strikt )?nodig\b|\b(mail-?)?antwoord (is )?niet strikt nodig\b/i;   // ontkenning direct bij het antwoord (Codex r1 ZOU 1)
 
 // ── puur ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -172,7 +173,9 @@ function kaartVoor(g, rij, dag, vw) {
     const op = mailDatum(rij), ond = kort(zonderLinks(rij.onderwerp), 160), aan = kort(zonderLinks(rij.tegenpartij), 160);
     const feit = g.door || !(op || aan || ond) ? '' : 'Je mail' + (op ? ' van ' + dm(op) : '') + (aan ? ' aan ' + aan : '') + (ond ? ': \u201e' + ond + '\u201d' : '') + '. ';
     const maten = /doktersmaten/i.test(String(rij.bron || ''));
-    if (!maten && /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || ''))) stappen.push(feit + 'Open hem in Gmail: ' + MAIL_APP_DRAAD + rij.thread_id);
+    const heeftDraad = /^[0-9a-f]{10,24}$/.test(String(rij.thread_id || ''));
+    if (!maten && heeftDraad) stappen.push(feit + 'Open hem in Gmail: ' + MAIL_APP_DRAAD + rij.thread_id);
+    else if (maten && heeftDraad) stappen.push(feit + 'Open hem in het postvak Doktersmaten: ' + MAIL_DM_DRAAD + rij.thread_id + (ond ? ' (op je telefoon: zoek daar op het onderwerp).' : ''));   // wv5304
     else if (maten) stappen.push(feit + 'Hij staat in het doktersmaten-postvak' + (ond ? '; zoek daar op het onderwerp.' : '.'));
     else if (feit) stappen.push(feit.trim());
   }
@@ -281,7 +284,7 @@ function maak(io) {
     if (s.voorwerk[k]) return { uitkomst: 'al eerder' };
     if (io.klok() >= VW_START_TOT) return { uitkomst: 'te laat' };
     if (Object.keys(s.voorwerk).filter(function (x) { return s.voorwerk[x].dag === vandaag; }).length >= VW_PER_NACHT) return { uitkomst: 'vol' };
-    s.voorwerk[k] = { status: 'wacht', wachter: wachter, rij: g.rij, soort: t.soort, wat: t.wat, draad: t.draad, vraag: g.vraag, waarom: g.waarom,
+    s.voorwerk[k] = { status: 'wacht', wachter: wachter, rij: g.rij, soort: t.soort, wat: t.wat, draad: t.draad, postvak: t.postvak, vraag: g.vraag, waarom: g.waarom,
       dag: vandaag, gezet_op: io.nu(), pogingen: 0 };
     return { uitkomst: 'komt', soort: t.soort };
   }
@@ -555,7 +558,7 @@ function maak(io) {
       const t = VW.toetsVraag(w, { soort: VW.KIES, wat: n.tekst.slice(0, 200).padEnd(10, '.') }, n.r);
       if (t.fout) { uit.fouten++; io.log({ stap: 'naloop-fout', wachter: w, fout: t.fout }); return false; }
       s.ingangen[k] = Object.assign(g, { status: 'klaar', gezet_op: io.nu() });
-      s.voorwerk[k] = { status: 'wacht', wachter: w, rij: n.rij, soort: t.soort, wat: t.wat, draad: t.draad, vraag: g.vraag, waarom: g.waarom,
+      s.voorwerk[k] = { status: 'wacht', wachter: w, rij: n.rij, soort: t.soort, wat: t.wat, draad: t.draad, postvak: t.postvak, vraag: g.vraag, waarom: g.waarom,
         dag: vandaag, gezet_op: io.nu(), pogingen: 0, door: door };
       ruimte--; return true;
     };

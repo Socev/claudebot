@@ -6201,7 +6201,7 @@ async function mailVoorwerkLees(id) {
 const voorwerkOnderzoeksrunLeesluikVoorDeel = laadDeel('voorwerk-onderzoeksrun-leesluik-voor', { MAILMAN_DIR, PORT, VAULT, VV, account1Vangnet, account2Token, appAgendaApi, appYmdPlus, crypto, facturenOpen, facturenRoutes, fs, kiesAccount, logError, mailman, metOomEerst, path, readBody, schrijfLog, spawn, velden, get CR_CONTACTEN_WF() { return CR_CONTACTEN_WF; }, get HARVESTER_BIN() { return HARVESTER_BIN; }, get HARVESTER_ENV() { return HARVESTER_ENV; }, get HARVESTER_MODEL() { return HARVESTER_MODEL; }, get crPost() { return crPost; }, get nmbrsData() { return nmbrsData; }, get nmbrsKind() { return nmbrsKind; }, get nu() { return nu; }, require, podMap: __dirname });
 const { mailGesprekLees, mailStemGids, mailVoorwerkVersie, mailVoorwerkVerwerkers, voorwerkKind, voorwerkLuikIo, voorwerkLuikOpen, voorwerkLuikRoute, voorwerkOnderzoek } = voorwerkOnderzoeksrunLeesluikVoorDeel;
 // ── mailconcept-chatroute: verhuisd naar server-delen/mailconcept-chatroute.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const mailconceptChatrouteDeel = laadDeel('mailconcept-chatroute', { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, path, potVzRegister, get conceptLeer() { return conceptLeer; }, get conceptVervangKaart() { return conceptVervangKaart; }, require, podMap: __dirname });
+const mailconceptChatrouteDeel = laadDeel('mailconcept-chatroute', { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, mcVanzelfLijst, path, potVzRegister, get conceptLeer() { return conceptLeer; }, get conceptVervangKaart() { return conceptVervangKaart; }, get gmailLees() { return gmailLees; }, require, podMap: __dirname });
 const { mailconceptSmal } = mailconceptChatrouteDeel;
 // ── wv4108 (besluitenpagina nr 448 = 3C148, David Ja 25-11-2026 21:47): mailconcept in een doktersmaten-draad ─────────────────────────────
 // WAAROM. Loopt een draad via het gedeelde doktersmaten-postvak, dan kreeg David tekst in de chat om over te plakken; een concept in zijn
@@ -6255,6 +6255,10 @@ function mcHerkomst(d) {
   if (t(d.wat)) uit.wat = t(d.wat);
   return uit;
 }
+function mcVanzelfLijst(run) {   // wv5304: voor de herinneringsronde (n8n) die een kaart maakt
+  const r = String(VV().lees(path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), 'utf8', { max: 8388608 }) || '').split('\n').slice(-500);
+  return require(path.join(__dirname, 'mailconcept-vanzelf.js')).lijst(r, run);
+}
 async function mailconceptDoktersmaten(d, draad) {
   const st = mcDmStand();
   const plak = ' Geef de tekst in de chat om te plakken, met erbij dat David hem uit doktersmaten verstuurt.';
@@ -6274,6 +6278,14 @@ async function mailconceptDoktersmaten(d, draad) {
   if (metBijlagen && st.ruim.indexOf('bijlagen') < 0) return { status: 400, j: { ok: false, fout: 'bijlagen kunnen (nog) niet in doktersmaten: maak het concept zonder en zeg David welk bestand hij er zelf aan hangt' } };
   const bijl = metBijlagen ? mcDmBijlagen(d.bijlagen) : { lijst: [], bytes: 0 };
   if (bijl.fout) return { status: 400, j: { ok: false, fout: bijl.fout } };
+  // wv5304: een wachter die uit zichzelf een herinnering klaarzet, alleen als het gesprek en het concept door de patiëntpoort komen
+  const vanzelf = d.vanzelf === true, VZ = vanzelf ? require(path.join(__dirname, 'mailconcept-vanzelf.js')) : null;
+  if (vanzelf) {
+    const v = await VZ.toets({ draad: draad, concept: tekst, onderwerp: onderwerp, bijlagen: metBijlagen,
+      lees: function (x) { return gmailLees.heel(x); }, poort: function (stuk) { return require(path.join(__dirname, 'intake', 'patientpoort.js')).beoordeel(stuk); } });
+    if (v.fout) logError('mailconcept-vanzelf', v.fout);
+    if (!v.mag) return { status: 200, j: { ok: true, gemaakt: false, reden: v.reden, regel: v.regel } };
+  }
   if (!appTeller('mailconcept-doktersmaten', 10, 3600000)) return { status: 429, j: { ok: false, fout: 'hooguit 10 doktersmaten-concepten per uur' } };
   const geheim = process.env.API_SECRET;
   if (!geheim) return { status: 200, j: { ok: true, gemaakt: false, reden: 'niet_ingericht', regel: 'De pod mist zijn geheim voor deze route.' + plak } };
@@ -6304,7 +6316,7 @@ async function mailconceptDoktersmaten(d, draad) {
     const regel = { aangemaakt: new Date().toISOString(), concept_id: String(j.concept_id), thread_id: draadUit, postvak: 'doktersmaten', aan: aan.slice(0, 500), onderwerp: onderwerp,
       hash: crypto.createHash('sha256').update(tekst).digest('hex'), tekens: tekst.length };
     if (nieuw) regel.nieuw = true;
-    Object.assign(regel, mcHerkomst(d));
+    Object.assign(regel, mcHerkomst(d), vanzelf ? Object.assign({ vanzelf: true }, VZ.rondeVelden(d)) : {});
     if (bijl.lijst.length) regel.bijlagen = bijl.lijst.map(function (b) { return b.naam.slice(0, 120); });
     let reg = true;
     try { potVzRegister(regel); } catch (e) { logError('mailconcept-doktersmaten-register', e); reg = false; }
@@ -6315,7 +6327,7 @@ async function mailconceptDoktersmaten(d, draad) {
     const mis = bijl.lijst.length && aantal !== bijl.lijst.length ? ' LET OP: ' + aantal + ' van de ' + bijl.lijst.length + ' bijlagen hangen eraan; zeg David welke hij zelf toevoegt.' : '';
     return { status: 200, j: { ok: true, gemaakt: true, concept_id: regel.concept_id, thread_id: draadUit, bijlagen: aantal, register: reg,
       regel: (nieuw ? 'Het concept staat als nieuwe mail bij de concepten in het doktersmaten-postvak' : 'Het concept staat in de draad in het doktersmaten-postvak') +
-        (aantal ? ', met ' + aantal + (aantal === 1 ? ' bijlage' : ' bijlagen') : '') + ' (collega\'s zien het ook); David opent het daar en verstuurt zelf.' + mis } };
+        (aantal ? ', met ' + aantal + (aantal === 1 ? ' bijlage' : ' bijlagen') : '') + '; David opent het daar en verstuurt zelf.' + mis } };
   }
   // review Codex wv4108 MOET 2: zonder duidelijk antwoord (time-out, 5xx, 200 zonder geldig id) weten we niet of Gmail het concept al opsloeg:
   // dan 'onbekend', geen nieuwe poging, en David kijkt zelf in de draad. 409/400/401 en 'niet bereikt' zijn zeker: niets gemaakt.

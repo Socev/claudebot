@@ -36,7 +36,7 @@ t('rijData vallen → genegeerd', M.rijData('agenda', { status: 'gemeld' }, { te
 const k = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: rappel voor de offerte?', waarom: 'w', concept: 'Hoi, hoe staat het met de offerte?', knoppen: [] }, { thread_id: 'abcdef0123456789', uiterlijk: '2026-11-30', bron: 'gmail' }, V);
 t('kaart: sleutel, lengtes, concept als kopieerblok, maillink, deadline', M.SLEUTEL_RE.test(k.sleutel) && k.titel.length <= 90 && k.stappen[0].indexOf('`Hoi') > 0 && k.stappen[1].indexOf('https://app.socev.dev/mail#map=alle&draad=abcdef0123456789') > 0 && k.stappen.join(' ').indexOf('mail.google.com') < 0 && k.deadline === '2026-11-30' && k.sleutel.length <= 61 && /^[a-z0-9][a-z0-9-]{1,60}$/.test(k.sleutel), k);
 const kd = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: rappel voor de offerte?', knoppen: [] }, { thread_id: 'abcdef0123456789', bron: 'doktersmaten id' }, V);
-t('kaart: doktersmaten zonder link', kd.stappen.join(' ').indexOf('https://') < 0 && kd.stappen[0].indexOf('doktersmaten') > 0, kd);
+t('wv5304 kaart: doktersmaten met link naar het gesprek in dat postvak', kd.stappen[0] === 'Open hem in het postvak Doktersmaten: https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/abcdef0123456789', kd);
 
 // met io
 function wereld() {

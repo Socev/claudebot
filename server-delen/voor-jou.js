@@ -34,7 +34,8 @@ const APP_SLEUTEL_VORM_RE = new RegExp('(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{16,
   + '|(?<!\\d)\\d{8,10}:AA[A-Za-z0-9_-]{30,}|-----BEGIN[\\s\\S]*?(?:-----END[^\\n]*?-----|(?=\\n\\s*\\n)|$)', 'g');
 const APP_SLEUTEL_URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/g;
 const APP_SLEUTEL_INLOG_RE = /^(https?:\/\/[^\s\/@:]+:)([^\s@\/]{6,})@/i;   // Fable wv580 #7: https://naam:wachtwoord@host
-const APP_SLEUTEL_PARAM_RE = /([?&#][A-Za-z0-9_.-]*(?:token|key|secret|sig|signature|password|passwd|auth|code)[A-Za-z0-9_.-]*=)([^&#\s<>"'`]{16,})/gi;
+// wv5304: ?authuser=<mailadres> in een Gmail-link zegt welk postvak open moet, geen sleutel (zelfde uitzondering in machinekamer.voor_jou_sleutel_masker)
+const APP_SLEUTEL_PARAM_RE = /([?&#](?!authuser=[A-Za-z0-9._+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,10}(?:[&#]|$))[A-Za-z0-9_.-]*(?:token|key|secret|sig|signature|password|passwd|auth|code)[A-Za-z0-9_.-]*=)([^&#\s<>"'`]{16,})/gi;
 const APP_SLEUTEL_LANG_RE = /(?<![A-Za-z0-9_+=\/-])[A-Za-z0-9_+=\/-]{40,}/g;   // met '/': standaard base64 (Fable wv580 #2)
 // Lange reeks zonder vaste vorm: alleen een sleutel als hij letters én een cijfer heeft, niet grotendeels uit woorden en getallen
 // bestaat (vault-slug "2026-10-10-notulen-artsenoverleg-tolgaarde-concept", bronnaam met hash-staart, label "machinekamer-wv576-…")

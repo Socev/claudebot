@@ -48,6 +48,13 @@ const gmailConcept = (function () {
       agenda: async function (van, tot) { const j = await appAgendaApi({ actie: 'agenda', start: van, end: new Date(Date.parse(tot) + 86400000).toISOString().slice(0, 10) }); return (j && Array.isArray(j.events) ? j.events : []).filter(function (e) { return e && e.status !== 'cancelled'; }).map(function (e) { return { titel: e.titel, start: e.start, einde: e.einde, agenda: e.kalender, plek: e.locatie, updated: e.updated }; }); },
       contact: basis.contact, facturen: basis.facturen, nmbrs: basis.nmbrs };
     gmailLees = { gesprek: gesprek, luik: function (slot) { return L.maakLuik(luikIo, { slot: slot }); }, io: luikIo, eigenAdres: eigenAdres };
+    // wv5304: het hele Doktersmaten-gesprek voor de patiënttoets van een concept uit zichzelf; onvolledig = gooien
+    gmailLees.heel = function (draad) {
+      return require(path.join(__dirname, 'mailconcept-vanzelf.js')).heelGesprek(draad, { log: function (d) { return mailman.postvakBerichten({ postvak: postvakLog.doktersmaten, draad: d }); },
+        zoek: async function (q) { const j = await appAgendaApi({ actie: 'mail_zoeken', account: 'doktersmaten', query: q, max: 25 }, { timeoutMs: 30000 }); if (!j || j.fout || !Array.isArray(j.mails)) throw new Error('lees-luik: zoeken mislukt'); return j.mails; },
+        mail: async function (id) { const m = await appAgendaApi({ actie: 'mail_lezen', account: 'doktersmaten', id: id }, { timeoutMs: 30000 }); return m && String(m.id || '') === id ? m : null; },
+        namen: async function (id) { const r = await facturenLuikBytes({ actie: 'mail_bijlage', account: 'doktersmaten', id: id }), l = r && r.json && r.json.bijlagen; return Array.isArray(l) ? l.map(function (b) { return String(b && b.naam || ''); }) : null; } });
+    };
     function stem(van, slot) {
       let gids = '', prof = '', corr = ''; const M = require(path.join(__dirname, 'mailvoorwerk.js'));
       try { gids = String(mailStemGids() || '').slice(0, 20000); } catch (e) { logError('gmail-concept', e); }

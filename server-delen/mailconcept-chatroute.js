@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, path, potVzRegister } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): conceptLeer, conceptVervangKaart
+  const { crypto, logError, mailGesprekLees, mailStemGids, mailconceptDoktersmaten, mcHerkomst, mcVanzelfLijst, path, potVzRegister } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): conceptLeer, conceptVervangKaart, gmailLees
 // ── wv4098 (besluitenpagina nr 348 = 3C48 en nr 339 = 3C39, David Ja 25-11-2026 21:46): mailconcept in de chatroute ─────────────────
 // WAAROM. Socev zei bij elk draadconcept "cc zie ik niet" en niets keek of een bedrag of datum in een chatconcept ergens vandaan kwam.
 // WAT. POST /smal/mailconcept {secret, opdracht, …} (SOCEV_AGENT_SLEUTEL of API_SECRET; 60 per uur), alleen lezen, nooit een concept:
@@ -16,16 +16,18 @@ async function mailconceptSmal(d) {
   const O = require(path.join(__dirname, 'mail-ontvangers.js'));
   const draad = d.draad == null || d.draad === '' ? '' : String(d.draad);
   if (draad && !/^[0-9a-f]{12,24}$/.test(draad)) return { status: 400, j: { ok: false, fout: 'draad = Gmail-threadId (hex)' } };
+  const dm = d.postvak === 'doktersmaten';   // wv5304: ontvangers en feitenstrook ook voor een Doktersmaten-gesprek (gmailLees: berichten zonder concepten, de laatste zes)
   const lees = async function () {
+    if (dm) try { const g = await S.gmailLees.gesprek('doktersmaten', draad); return g && g.berichten.length ? g : null; } catch (e) { logError('mailconcept-gesprek', e); return null; }
     try { return await mailGesprekLees(draad); } catch (e) { logError('mailconcept-gesprek', e); return null; }
   };
   if (d.opdracht === 'draad') {
     if (!draad) return { status: 400, j: { ok: false, fout: 'draad ontbreekt' } };
     const g = await lees();
-    if (!g) return { status: 502, j: { ok: false, fout: 'het lees-luik gaf deze draad niet (alleen privé-Gmail); loop de ontvangers zelf na' } };
+    if (!g) return { status: 502, j: { ok: false, fout: 'het lees-luik gaf deze draad niet ' + (dm ? '(Doktersmaten)' : '(alleen privé-Gmail)') + '; loop de ontvangers zelf na' } };
     const r = O.ontvangers(g.berichten);
     if (!r) return { status: 404, j: { ok: false, fout: 'geen bericht in deze draad' } };
-    const concept = g.berichten.some(function (b) { return b && Array.isArray(b.labels) && b.labels.indexOf('DRAFT') >= 0; });
+    const concept = (Array.isArray(g.concepten) && g.concepten.length > 0) || g.berichten.some(function (b) { return b && Array.isArray(b.labels) && b.labels.indexOf('DRAFT') >= 0; });
     return { status: 200, j: { ok: true, draad, soort: r.soort, aan: r.aan, cc: r.cc, van: r.van, van_adres: r.van_adres, van_reden: r.van_reden,
       onderwerp: O.antwoordOnderwerp(r.onderwerp), weggelaten: r.weggelaten, eigen_weg: r.eigen_weg, concept_in_draad: concept, regel: O.ontvangersRegel(r) } };
   }
@@ -87,6 +89,12 @@ async function mailconceptSmal(d) {
     return { status: 200, j: Object.assign({ ok: true }, st) };
   }
   if (d.opdracht === 'doktersmaten') return mailconceptDoktersmaten(d, draad);   // wv4108 (nr 448): alleen met registerrij aan
+  // wv5304: een wachter uit zichzelf; eigen opdrachtnaam, zodat een oudere pod (zonder de patiënttoets) hem weigert in plaats van hem gewoon te zetten
+  if (d.opdracht === 'doktersmaten-vanzelf') return mailconceptDoktersmaten(Object.assign({}, d, { vanzelf: true }), draad);
+  if (d.opdracht === 'vanzelf-lijst') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.run || ''))) return { status: 400, j: { ok: false, fout: 'run = JJJJ-MM-DD' } };
+    try { return { status: 200, j: { ok: true, concepten: mcVanzelfLijst(d.run) } }; } catch (e) { logError('mailconcept-vanzelf', e); return { status: 500, j: { ok: false, fout: 'register niet te lezen' } }; }
+  }
   return { status: 400, j: { ok: false, fout: "opdracht 'draad', 'feiten', 'register', 'vervang', 'vervang-stand' of 'doktersmaten'" } };
 }
   return { mailconceptSmal };

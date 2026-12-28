@@ -122,7 +122,11 @@ const wachterKaarten = WK_MOD ? WK_MOD.maak({
     if (j.fouten && (Array.isArray(j.fouten) ? j.fouten.length : true)) throw new Error('niet alle agenda\'s te lezen');
     return j.events.filter(function (e) { return e && e.status !== 'cancelled'; }).map(function (e) { return { start: e.start, einde: e.einde }; });
   },
-  conceptNa: function (draad, sinds) { return (typeof S.gmailOpdrachtConceptNa === 'function' && S.gmailOpdrachtConceptNa(draad, sinds)) || wkVoorwerkLogKlaar(draad, sinds); },
+  conceptNa: function (draad, sinds, postvak) {
+    // wv5304: bij Doktersmaten telt alleen de registerregel die de pod zelf schreef toen het concept er stond
+    if (postvak === 'doktersmaten') return typeof S.gmailOpdrachtConceptNa === 'function' && S.gmailOpdrachtConceptNa(draad, sinds, postvak);
+    return (typeof S.gmailOpdrachtConceptNa === 'function' && S.gmailOpdrachtConceptNa(draad, sinds)) || wkVoorwerkLogKlaar(draad, sinds);
+  },
   masker: function (t) { return typeof appSleutelMasker === 'function' ? appSleutelMasker(String(t)) : String(t); },
   // wv4711 (B4 naloop): alle open rijen van een wachter, en wat er op een dag in zijn lijstje stond (bron|sleutel)
   lijst: async function (w) {

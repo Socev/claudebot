@@ -19,7 +19,7 @@ t('kies: actie zonder draad', q.soort === 'kies' && q.draad === null, q);
 q = VW.toetsVraag('correspondentie', { soort: 'kies', wat: 'Antwoord van Proefbedrijf BV: offerte' }, { thread_id: 'abcdef0123456789', bron: 'gmail' });
 t('kies: mail neemt de draad', q.draad === 'abcdef0123456789', q);
 q = VW.toetsVraag('correspondentie', { soort: 'kies', wat: 'Antwoord van Proefbedrijf BV: offerte' }, { thread_id: 'abcdef0123456789', bron: 'doktersmaten' });
-t('kies: doktersmaten = geen draad', q.draad === null, q);
+t('wv5304 kies: doktersmaten met draad en postvak, bericht mag', q.draad === 'abcdef0123456789' && q.postvak === 'doktersmaten' && VW.kiesbaar(Object.assign({ wachter: 'correspondentie' }, q)).indexOf('bericht') >= 0, q);
 t('kies: kiesbaar actie zonder bericht', VW.kiesbaar({ wachter: 'actie', draad: null }).indexOf('bericht') < 0 && VW.kiesbaar({ wachter: 'actie', draad: null }).indexOf('bellen') >= 0);
 t('kies: kiesbaar mail met draad', VW.kiesbaar({ wachter: 'correspondentie', draad: 'abcdef0123456789' }).join() === 'bericht,bellen');
 const op = VW.opdracht({ soort: 'kies', wachter: 'personeel', draad: null, vraag: 'Personeel: proef', waarom: 'w', wat: 'Proefmedewerker: jaargesprek', door: 'opruim' }, 'GRONDWET-KERN v1 proef');
@@ -68,7 +68,7 @@ t('bericht: registerstap staat in de opdracht', /concepthulp\.py register --conc
   const mw = M.kaartVoor({ wachter: 'correspondentie', rij: 'abcdef0123456789', vraag: 'SOCEV PROEF: Proefmanagers antwoorden niet, wat doen we?', waarom: 'w', knoppen: [] }, mr, V, null);
   t('wv4929 kaart van de wachter zelf: stap noemt datum, ontvanger en onderwerp', /^Je mail van 20-11 aan Proefmanagers .*: \u201eProef-GGZ .*\u201d\. Open hem in Gmail: https:\/\/app\.socev\.dev\/mail#map=alle&draad=abcdef0123456789$/.test(mw.stappen[0]), mw.stappen);
   const mm = M.kaartVoor(mi, Object.assign({}, mr, { bron: 'doktersmaten mail 0123456789abcdef' }), V, null);
-  t('wv4929 doktersmaten: geen link, wel waar', mm.stappen.join(' ').indexOf('https://') < 0 && /doktersmaten-postvak/.test(mm.stappen.join(' ')), mm.stappen);
+  t('wv5304 doktersmaten: link naar het gesprek in dat postvak', mm.stappen.some(function (x) { return x.indexOf('Open hem in het postvak Doktersmaten: https://mail.google.com/mail/?authuser=doktersmaten@hapleusden.nl#all/abcdef0123456789') >= 0; }), mm.stappen);
   t('wv4929 laag belang: laatste weging telt', M.geenKaartNodig('correspondentie', { bevinding: 'Proef. Geen mail-antwoord strikt nodig. \u2016 Weging: geen reactie; geen antwoord strikt nodig, laag belang; stil.' })
     && M.geenKaartNodig('correspondentie', { bevinding: 'Proefgesprek opstarten. Intern, laag belang, log' })
     && !M.geenKaartNodig('correspondentie', { bevinding: 'Proef: laag belang. \u2016 Weging: nu dringend, deadline vrijdag.' })
