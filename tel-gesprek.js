@@ -110,6 +110,7 @@ const VLOER_MAAL = 1.7, STIL_MS = 340, VAST_MS = 180, BEGIN_MS = 100, VOOR_BROKK
 function maakOor(h) {
   const st = {}, hist = []; let vloer = null, n = 0, praat = false, hardMs = 0, stilMs = 0, segMs = 0, seg = [], voor = [], voorMs = 0, echo = 0; const verh = [];
   return {
+    slot() { if (!praat) return; praat = false; const raw = Buffer.concat(seg), duur = hardMs; seg = []; hardMs = 0; h.eind(raw, duur); },   // wv5326: hij tikte op Klaar midden in een zin
     get praat() { return praat; }, get vloer() { return vloer; }, get echo() { return echo; },
     // luid = hoe hard Socev op dit moment klinkt (0 = stil): dan ligt de drempel boven zijn eigen echo
     in(buf, luid) {

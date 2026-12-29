@@ -22,20 +22,29 @@ const DUID_SYS = 'Je krijgt het einde van een gesprek in de auto tussen David en
 const AANSPREEK = /^\W*(?:schat(?:je)?|lieverd|liefje|lief|jongens|meiden|meisje|pap|papa|mam|mama|(?!Socev)\p{Lu}\p{Ll}{2,}(?=,))\b/u, NOGEENS = /\b(?:nog (?:eens|een keer|een maal|’?s)|herhaal|langzamer?|wat zei|zei je|zeg dat|ook (?:al)?weer|hoe laat was|welke? .* (?:zei|noemde))\b/i;
 const DANK = ['Graag gedaan.', 'Tuurlijk.', 'Geen dank.'], HIER = 'Ja, zeg het maar.', NIET = ['Dat verstond ik niet goed. Zeg je het nog een keer?', 'Sorry, wat zei je?'], MISLUKT = 'Dat is niet gelukt. Vraag het me straks nog eens.';
 const VAST = DANK.concat(HIER, NIET);   // één keer goed ingesproken, op de pod bewaard (korte zinnetjes klinken anders per keer anders)
-const HANG_MS = 1500, VOORUIT_MS = 700, NOG_ZELFDE_MS = 1500, DICHT_MS = 380, DICHT_HARD_MS = 230, DEMP_MS = 160, NOG_MS = 7000, NOG_P_MS = 9000, RUST_MS = 60000, RUST_DAG_MS = 5000, REG_WACHT_MS = 900, FLARD_MS = 1000, EERST_MIN = 16, LOS_MIN = 90, MAX_MS = 20 * 60000, WACHT_MAX_MS = 150000, BROK = RATE * 2 * 40 / 1000;
+const HANG_MS = 1500, VOORUIT_MS = 700, NOG_ZELFDE_MS = 1500, DICHT_MS = 380, DICHT_HARD_MS = 230, DEMP_MS = 160, NOG_MS = 7000, NOG_P_MS = 9000, RUST_MS = 60000, RUST_DAG_MS = 5000, REG_WACHT_MS = 900, FLARD_MS = 1000, EERST_MIN = 16, LOS_MIN = 90, MAX_MS = 20 * 60000, WACHT_MAX_MS = 150000, KOP_MS = 20000, LEEG_MAX_MS = 60000, RAW_MAX_MS = 300000, KLAAR_NET_MS = 4000, LAATSTE_MS = 45000, NALOOP_MS = 15000, BROK = RATE * 2 * 40 / 1000;
+/*
+ * NIETS KWIJT EN KLAAR (wv5326, David 29-12-2026 06:08: "het complete begin mist … er is ook geen antwoord gekomen"). Gemeten in zijn gesprek van 06:02, 53 s: (1) een beurt hield alleen de
+ * laatste twaalf stukjes tussen twee pauzes vast, dus van een lang verhaal viel het begin weg (van 36,6 s geluid bleef 25,6 s over). Nu wordt na KOP_MS de tekst tot daar vastgezet (b.kop) en alleen
+ * het vervolg opnieuw uitgeschreven. (2) Hij tikte binnen een seconde na zijn laatste woord op Klaar, zoals bij de oude knop: "ik ben uitgepraat". Dat sloot het gesprek zonder antwoord. Nu krijgt
+ * hij dan nog dat ene antwoord (naloop): hooguit NALOOP_MS na zijn tik, anders alleen in de app. Tikt hij terwijl Socev praat of later dan KLAAR_NET_MS na zijn laatste woord, dan is het gewoon klaar.
+ */
 /*
  * PARTNER (wv5248, David 27-12: "we zoeken naar een intelligente sparringspartner in de auto"). Is o.partner er, dan voert één model het gesprek (tel-partner.js: instructie, keuring). Registers
  * blijven eerst en letterlijk; de rest beantwoordt de partner zelf, zin voor zin terwijl hij schrijft. Opzoeken loopt ernaast en komt terug als het er is. Valt hij uit, dan de weg van hierboven.
  * o: { uit(buf), leeg(), stand(x), stt(raw), duid(regels, tekst) → { soort, vraag, over, zeg, vervangt }, snel(vraag) → { tekst } | null, bijSnel(v, hit), zoek(vraag, v) → { tekst, later?: Promise },
  *   partner: { zeg(bericht, op(heel)) → { ok, tekst }, breek(), bron() → [teksten], dicht } | undefined,
  *   regel(x) bij elke gesproken regel,
- *   stem(tekst, op(buf), weg() → bool) → Promise, bronZin(v), opener(tekst) → { tekst, pcm } | null, log(…), klaar(reden, info), gezegd(v), nietGezegd(v), vervalt(v) }  →  { in(buf), stop(reden), info(), dicht }
+ *   stem(tekst, op(buf), weg() → bool) → Promise, bronZin(v), opener(tekst) → { tekst, pcm } | null, log(…), klaar(reden, info, na: { antwoord, doe: [[soort, tekst]] } | null), laat(info) als info.open: het hele verslag, gezegd(v), nietGezegd(v), vervalt(v) }  →  { in(buf), stop(reden), info(), dicht }
  */
 function maakKeten(o) {
   const nu = Date.now, t0 = nu(), log = o.log || function () {}, regels = [], alles = [], vragen = [];
   let dicht = false, speelTot = 0, luid = 0, laatsteDavid = nu(), laatsteStem = nu(), klaarSoort = null, sttOpen = 0, beurt = null, begonT = 0, overStem = false, alvast = null, dankNr = 0, afsluiten = false;
-  const tel = { gehoord: 0, register: 0, zoek: 0, uit_gesprek: 0, onderbroken: 0, hervat: 0, niet_verstaan: 0, stem_fout: 0, partner: 0, partner_mis: 0, vulzin_weg: 0, getal_weg: 0, stil: 0 }, ms = { eerste: null, antwoord: null };
-  const regel = function (wie, t) { const x = { wie: wie, t: t }; regels.push(x); alles.push(x); if (regels.length > 40) regels.shift(); if (alles.length > 800) alles.shift(); if (o.regel) setTimeout(function () { if (!dicht) o.regel(x); }, 0); return x; };
+  const tel = { gehoord: 0, register: 0, zoek: 0, uit_gesprek: 0, onderbroken: 0, hervat: 0, niet_verstaan: 0, stem_fout: 0, partner: 0, partner_mis: 0, naloop: 0, vulzin_weg: 0, getal_weg: 0, stil: 0 }, ms = { eerste: null, antwoord: null };
+  const regel = function (wie, t) { const x = { wie: wie, t: t }; regels.push(x); alles.push(x); if (regels.length > 40) regels.shift(); if (alles.length > 800) alles.shift(); if (o.regel) setTimeout(function () { if (loopt()) o.regel(x); }, 0); return x; };
+
+  let na = null;   // hij tikte net op Klaar: de microfoon is dicht, zijn laatste woorden en dat ene antwoord komen nog
+  const loopt = function () { return !dicht || (!!na && !na.weg); };   // daarna is het gesprek geboekt en mag er niets meer bewaard worden
 
   // ── de mond: zinnen in volgorde, hooguit VOORUIT_MS vooruit naar de telefoon, zodat onderbreken meteen werkt en een gat in het net niet hoorbaar is ──
   const rij = []; const straks = [];   // gezegd wordt pas geboekt als het ook geklonken heeft
@@ -180,24 +189,32 @@ function maakKeten(o) {
   const oor = maakOor({
     begin: function (over) { overStem = over; laatsteDavid = begonT = nu(); if (beurt) beurt.nog = true; o.stand('hoort'); },
     duurt: function (hard, duur) { laatsteDavid = nu(); if (!praat() || pauze) return; if (hard >= DEMP_MS) demp = true; if (hard >= DICHT_HARD_MS && duur >= DICHT_MS) onderbreek(); },
-    vast: function (raw) { if (dicht) return; const b = beurt && !beurt.af && begonT - beurt.t < (beurt.v ? NOG_ZELFDE_MS : 6000) ? beurt.raw : []; alvast = { n: raw.length, t: nu(), p: Promise.resolve(o.stt(Buffer.concat(b.concat(raw)))) }; alvast.p.catch(function () {}); },
+    vast: function (raw) { if (dicht) return; const b = beurt && !beurt.af && begonT - beurt.t < (beurt.v ? NOG_ZELFDE_MS : 6000) ? beurt.raw : []; alvast = { n: raw.length, t: nu(), kopNr: beurt && b === beurt.raw ? beurt.kopNr : 0, p: Promise.resolve(o.stt(Buffer.concat(b.concat(raw)))) }; alvast.p.catch(function () {}); },
     eind: function (raw) { demp = false; const t = nu(); laatsteDavid = t; verstaan(raw, t, overStem).catch(function (e) { log('verstaan-fout', e.message); }); },
   });
   function echoTekst(t) { const w = plat(t).match(/[a-z]{3,}|\d+/g) || [], r = ' ' + plat(regels.filter(function (x) { return x.wie === 'Socev'; }).slice(-3).map(function (x) { return x.t; }).join(' ') + ' ' + (nuZin ? nuZin.tekst : '')).replace(/[^a-z0-9]+/g, ' ') + ' '; return w.length > 0 && w.every(function (x) { return r.indexOf(' ' + x) >= 0; }) && soortSnel(t) !== 'vraag'; }
+  const duurMs = function (l) { return l.reduce(function (a, x) { return a + x.length; }, 0) / 48; };
+  function noteer(b, volg, tekst) {   // de nieuwste uitschrijving telt; een oudere die later binnenkomt niet meer
+    if (volg < b.tekstVan) return; b.tekstVan = volg; b.tekst = tekst;
+    if (!b.regel || (regels.indexOf(b.regel) < 0 && alles.indexOf(b.regel) < 0)) b.regel = regel('David', tekst); else if (b.regel.t !== tekst) { b.regel.t = tekst; if (o.regel && loopt()) o.regel(b.regel); }
+  }
+  function soortP(tekst, metP) { const s = soortSnel(tekst); if (metP && s === 'dank' && tekst.split(/\s+/).length > 7) return 'iets'; return metP && s === 'niets' && antwoordtOp() ? 'iets' : s; }   // "nee" op een vraag van Socev is een antwoord, geen gebrom
   // Hoort dit bij dezelfde beurt? Gemeten van zijn vorige laatste woord tot hij weer begon.
   async function verstaan(raw, t, over) {
-    const zelfde = beurt && !beurt.af && begonT - beurt.t < (beurt.v ? NOG_ZELFDE_MS : 6000), b = zelfde ? beurt : (beurt = { af: false, raw: [], tekst: '', regel: null });
-    b.raw.push(raw); if (b.raw.length > 12) b.raw.shift(); b.nog = false; b.t = t; const volg = (b.volg = (b.volg || 0) + 1);
+    const zelfde = beurt && !beurt.af && begonT - beurt.t < (beurt.v ? NOG_ZELFDE_MS : 6000), b = zelfde ? beurt : (beurt = { af: false, raw: [], kop: '', kopNr: 0, tekst: '', tekstVan: 0, regel: null });
+    b.raw.push(raw); while (b.raw.length > 1 && duurMs(b.raw) > RAW_MAX_MS) { b.raw.shift(); log('stt', 'uitschrijven lukt al minuten niet'); } b.nog = false; b.t = t; const volg = (b.volg = (b.volg || 0) + 1);
     if (b.v && !b.v.klaar) laatVallen(b.v);   // hij praat door: de vorige duiding vervalt
     if (b.v && b.v.z) b.v.z.forEach(laatVallen);
-    sttOpen++; let tekst = ''; const al = alvast; alvast = null; try { tekst = String(await (al && raw.length >= al.n && raw.length - al.n < 48 * 260 && nu() - al.t < 1200 ? al.p : o.stt(Buffer.concat(b.raw))) || '').trim(); } catch (e) { log('stt', e.message); } finally { sttOpen--; }
-    log('verstaan', tekst, nu() - t + ' ms'); if (volg !== b.volg) return;
+    const stukjes = b.raw.slice(), kop = b.kop, kopNr = b.kopNr; let mis = false;   // elke uitschrijving = het vastgezette begin + alles daarna
+    sttOpen++; let tekst = ''; const al = alvast; alvast = null; try { tekst = String(await (al && al.kopNr === kopNr && raw.length >= al.n && raw.length - al.n < 48 * 260 && nu() - al.t < 1200 ? al.p : o.stt(Buffer.concat(stukjes))) || '').trim(); } catch (e) { mis = true; log('stt', e.message); } finally { sttOpen--; }
+    const lang = duurMs(stukjes); if (!mis && b.kopNr === kopNr && lang > (tekst ? KOP_MS : LEEG_MAX_MS)) { b.kop = [kop, tekst].filter(Boolean).join(' '); b.kopNr++; b.raw = b.raw.slice(stukjes.length); }
+    tekst = [kop, tekst].filter(Boolean).join(' ');
+    log('verstaan', tekst, nu() - t + ' ms'); if (volg !== b.volg) { if (tekst && !(over && echoTekst(tekst))) noteer(b, volg, tekst); return; }   // hij praatte door: wel alvast bewaren wat er staat
     if (!tekst) { if (!oor.praat) hervat(); return; }
     if (over && echoTekst(tekst)) { log('eigen stem', tekst); if (!b.tekst) b.af = true; hervat(); return; }
-    b.tekst = tekst; if (o.tekst) o.tekst('david', tekst); if (!b.regel || regels.indexOf(b.regel) < 0) b.regel = regel('David', tekst); else b.regel.t = tekst;
-    if (b.nog) return;
-    let s = soortSnel(tekst); const metP = partnerAan(); klaarSoort = s;
-    if (metP) { if (s === 'dank' && tekst.split(/\s+/).length > 7) s = 'iets'; if (s === 'niets' && antwoordtOp()) s = 'iets'; }   // "nee" op een vraag van Socev is een antwoord, geen gebrom
+    noteer(b, volg, tekst); if (o.tekst) o.tekst('david', tekst);
+    if (b.nog || dicht) return;
+    const metP = partnerAan(), s = soortP(tekst, metP); klaarSoort = s;
     if (s === 'leeg' || s === 'niets') { b.af = s === 'niets'; hervat(); return; }
     if (s === 'dank') { b.af = true; wisMond(); afsluiten = true; if (nu() - laatsteStem > 300) zeg(DANK[dankNr++ % DANK.length], {}); return; }
     if (s === 'stop') { b.af = true; vragen.forEach(function (v) { if (!v.klaar) laatVallen(v); }); if (P.bezig) { P.nr++; P.bezig = false; o.partner.breek(); } P.in.splice(0).forEach(function (z) { if (o.vervalt) o.vervalt(z); }); wisMond(); stil(); afsluiten = true; return; }
@@ -280,8 +297,33 @@ function maakKeten(o) {
     if (t - t0 > MAX_MS) return stop('te lang'); if (!bezig && t - Math.max(laatsteDavid, laatsteStem, speelTot, t0) > (afsluiten ? RUST_DAG_MS : RUST_MS)) return stop('stil');
   }, 40);
   setTimeout(function () { if (!dicht) o.stand('luistert'); }, 0);
-  function info() { return { sec: Math.round((nu() - t0) / 1000), eerste: ms.eerste, antwoord: ms.antwoord, tel: tel, regels: regels, alles: alles, vragen: vragen.length }; }
-  function stop(reden) { if (dicht) return; if (reden !== 'lijn weg') straks.splice(0).forEach(function (x) { if (o.gezegd) o.gezegd(x.v); }); dicht = true; clearInterval(tik); if (P.bezig) { P.nr++; P.bezig = false; o.partner.breek(); } vragen.forEach(function (v) { (v.nog || []).forEach(clearTimeout); }); wisMond(); log('dicht', reden); o.klaar(reden, info()); }
+  function info(open) { return { open: !!open, sec: Math.round((nu() - t0) / 1000), eerste: ms.eerste, antwoord: ms.antwoord, tel: tel, regels: regels, alles: alles, vragen: vragen.length }; }
+  function stop(reden) {
+    if (na) { if (reden !== 'knop' && reden !== 'lijn weg') na.af(null); return; }   // de telefoon hangt na Klaar zelf op; een nieuw gesprek of uit = meteen boeken
+    if (dicht) return; const v = beurt && beurt.v, sprak = !!nuZin || praat(), net = nu() - laatsteDavid < KLAAR_NET_MS;
+    const wil = reden === 'knop' && partnerAan() && net && !sprak && (oor.praat || sttOpen > 0 || (!!beurt && !beurt.af && !!beurt.tekst && !(v && !v.oud && (v.klaar || v.klaar0))));
+    if (reden !== 'lijn weg') straks.splice(0).forEach(function (x) { if (o.gezegd) o.gezegd(x.v); }); dicht = true; clearInterval(tik); const brak = P.bezig || !!v; if (P.bezig) { P.nr++; P.bezig = false; o.partner.breek(); } vragen.forEach(function (x) { (x.nog || []).forEach(clearTimeout); }); wisMond(); log('dicht', reden);
+    if ((!oor.praat && !sttOpen && !wil) || reden === 'nieuw gesprek' || reden === 'uit') return o.klaar(reden, info(), null);
+    // Uitschrijven kan haperen: zijn woorden wachten daarop (LAATSTE_MS), ook als het voor een antwoord hardop dan te laat is (NALOOP_MS).
+    const T = na = { weg: false, laat: false, af: function (u) { if (T.weg) return; T.weg = true; clearTimeout(T.klok); const open = sttOpen > 0; o.klaar(reden, info(open), T.laat && u ? { antwoord: '', doe: u.doe.length ? u.doe : [] } : u); if (open) T.rest(); },
+      rest: async function () { const tot = nu() + LAATSTE_MS; while (sttOpen && nu() < tot) await new Promise(function (r) { setTimeout(r, 100); }); if (o.laat) o.laat(info(false)); } };   // al een nieuw gesprek: het verslag volgt zodra zijn laatste woorden er zijn
+    T.klok = setTimeout(function () { T.laat = true; if (!sttOpen) T.af(wil && beurt && beurt.tekst && !beurt.af ? { antwoord: '', doe: [['socev', beurt.tekst]] } : null); }, NALOOP_MS);
+    naloop(wil, brak).then(na.af, function (e) { log('naloop-fout', e.message); na.af(null); });
+  }
+  async function naloop(wil, brak) {
+    if (oor.praat) oor.slot(); const tot = nu() + LAATSTE_MS; while (sttOpen && nu() < tot) await new Promise(function (r) { setTimeout(r, 25); });   // zijn laatste woorden horen erbij
+    const b = beurt, metP = partnerAan(); if (na.weg || !wil || !b || b.af || !b.tekst) return null; const s = soortP(b.tekst, metP); if (s !== 'vraag' && s !== 'iets') return null; if (na.laat) return { antwoord: '', doe: [['socev', b.tekst]] };
+    tel.naloop++; const v = { t: nu(), beurt: b, tekst: b.tekst, vraag: b.tekst }, geef = function (t, doe) { if (na.weg) return null; if (t) regel('Socev', t); return { antwoord: t, doe: doe || [] }; };
+    const hit = await Promise.race([register(v, s).catch(function () { return null; }), new Promise(function (r) { setTimeout(r, REG_WACHT_MS); })]); if (na.weg) return null; if (hit) { tel.register++; if (o.bijSnel) o.bijSnel(v, hit); return geef(hit.tekst); }
+    if (metP) for (let k = 0, bericht = P.noten.splice(0).concat(brak ? DOOR : [], 'David: ' + b.tekst, '[Hij tikte op Klaar: hij is uitgepraat en wacht op je antwoord. Daarna is het gesprek dicht, dus geen wedervraag. Reageer in elk geval kort op wat hij vertelde; STIL alleen bij de radio of als hij het tegen iemand anders had.]').join('\n'); k < 2; k++) {
+      const uit = [], doe = []; let knip = ''; const lezer = PT.maakLezer({ stil: function () {}, doe: function (x, t) { doe.push([x, t]); }, zin: function (z) { if (knip) return; if (PT.vul(z)) { tel.vulzin_weg++; return; } if (PT.vreemd(z, ctx(uit)).length) { tel.getal_weg++; knip = z; return; } uit.push(z); } });
+      tel.partner++; const r = await o.partner.zeg(bericht, function () {}); if (na.weg) return null; if (!r.ok) { tel.partner_mis++; break; } lezer.voeg(r.tekst, true);
+      if (knip && !uit.length && !doe.length) { bericht = '[Dit klonk niet, want een getal erin staat nergens in je gegevens: "' + knip + '". Zeg het opnieuw met het getal zoals het er staat, of zonder getal.]'; continue; }
+      if (!uit.length && !doe.length) { tel.stil++; return null; }
+      return geef(uit.concat(doe.length ? (doe[0][0] === 'zoek' ? 'Dat zoek ik op; het staat straks in de app.' : uit.length ? [] : 'Dat pak ik op; het staat straks in de app.') : []).join(' '), doe.slice(0, 2));
+    }
+    return geef('Daar kom ik zo op terug, in de app.', [['socev', b.tekst]]);   // het model is weg: een gewone beurt, en dat zeggen
+  }
   function breng(tekst, job) { if (dicht || !tekst) return; P.bron.push(tekst); P.noten.push('[Letterlijk aan hem verteld, nog van een vorig gesprek: "' + tekst.slice(0, 1400) + '"]'); zeg(voorStem(tekst).slice(0, 1400), { v: { job: job, klaar: true, t: nu(), beurt: { t: nu() }, tekst: tekst } }); }   // iets uit een vorig gesprek dat hij nog niet hoorde
   return { breng: breng, partner: P, in: function (buf) { if (!dicht) oor.in(buf, nu() < speelTot + 120 ? Math.max(luid, 900) : 0); }, stop: stop, info: info, get dicht() { return dicht; } };
 }
