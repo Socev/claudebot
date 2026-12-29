@@ -514,8 +514,7 @@ const k = K.maak({ staatMap: ${JSON.stringify(echt)}, ams: () => ({ datum: '2026
       tripperBoekingenStap: async () => ({ ok: true, detail: {} }),   // wv4334 (eigen toets: test/reis-boekingen.sh)
       appPortieOpruimStap: async (c) => { roep.push('portie:' + c.datum); return { ok: true, detail: { weg: 0 } }; },
       deadlineVerlopenStap: async (c) => { roep.push('dlverlopen:' + c.datum); return { ok: true, detail: { verplaatst: 1 } }; },   // wv4717 (03:50 ná ovis-deadlines; eigen toets: test/deadline-lijstje.sh)   // wv4506 (05:10; eigen toets: test/briefing-punten.test.js)
-      preventor: { ronde: async (c) => { roep.push('preventor:' + c.datum); return { ok: true, detail: {} }; } },
-      preventorFoto: { hervat: () => { foto5321++; return Promise.resolve(); } },   // wv5321: foto's en middelen die nog wachten   // wv5315 (06:55 ná apps-editie; eigen toets: test/preventor.test.js)
+      preventorNacht: async (c) => { foto5321++; roep.push('preventor:' + c.datum); return { ok: true, detail: {} }; },   // wv5315 (06:55 ná apps-editie), wv5334: verzamelen, wachtende foto's (wv5321) en het advies; eigen toetsen: test/preventor*.test.js
       mlStraatNacht: { start: async () => { roep.push('mlstraat'); return { ok: true, detail: { gestart: true } }; }, uitslag: async (c) => { roep.push('mlstraatuit:' + c.datum); return { ok: true, detail: {} }; } },   // wv5127
       loketOchtendEditie: async (c) => { roep.push('apps:' + c.datum); return { ok: true, detail: { regels: 0 } }; },   // wv3815
       appBriefingRustStap: async (c) => { roep.push('rust:' + c.datum); return { ok: true, detail: { lopend: 1 } }; },   // wv3940

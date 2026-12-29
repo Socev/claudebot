@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, preventor, preventorFoto, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): entiteitNuMaak, ghawaOchtendStap, mlWeekboek, nu, pmaExportStap, promedicoBotsingen, rol, secondbrain, tripperBoekingenStap
+  const { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): entiteitNuMaak, ghawaOchtendStap, mlWeekboek, nu, pmaExportStap, preventorNacht, promedicoBotsingen, rol, secondbrain, tripperBoekingenStap
 // ── Nachtketen (wv1868, SB2 fase 3d; ontwerp vault "01_Ontwikkeling/Second Brain 2.0 - fase 3 intake, nachtketen en schrijvers (ontwerp
 // 28-10-2026).md" § 4; logica en waarom in nachtketen.js) ──
 // Elke minuut (echte pod, rol primair, vlag aan). Stappen in volgorde; elke stap gebruikt hetzelfde object en dezelfde stempel als zijn oude
@@ -228,10 +228,7 @@ const nachtketen = (function () {
       { naam: 'apps-editie', start_na: [6, 50], limiet_min: 3, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return loketOchtendEditie(ctx); } },
       // wv5315: OVIS Preventor stap 1 — werk, slaap/hrv, sport en Davids toon van de laatste 14 dagen vastleggen (preventor.js); ná de ochtendstappen van
       // David, want de toon vraagt een modelaanroep. Schakelaar = bestand /opt/data/preventor/uit. Een fout meldt de keten (box-rij), David hoort niets.
-      { naam: 'preventor', start_na: [6, 55], na: ['apps-editie'], limiet_min: 20, pogingen: 2, inProces: true, meldtZelf: false, doe: async function (ctx) {
-        if (preventorFoto) preventorFoto.hervat().catch(function (e) { logError('preventor-foto', e); });   // wv5321: foto's en middelen die nog wachten
-        return preventor ? preventor.ronde({ datum: ctx.datum }) : { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
-      } },
+      { naam: 'preventor', start_na: [6, 55], na: ['apps-editie'], limiet_min: 20, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return S.preventorNacht(ctx); } },   // wv5334: verzamelen, daarna hooguit wekelijks een advies (server-delen/preventor.js)
       // wv4131 (2C90): zondag het Weekboek van MemoryLane (één Sonnet-aanroep) + één loketregel vóór apps-editie (06:50); andere dagen al_gedaan.
       // Te weinig stof = overgeslagen (ok). Mislukt na twee pogingen = box-rij van de stap zelf (meldtZelf).
       // wv4109 (L18): levende herinneringen — 01:00 zet hooguit drie oude MemoryLane-foto's als filmpje in de stapel van Imagine (stil als er

@@ -2,7 +2,7 @@
 // server-delen/preventor.js — wv5316: OVIS Preventor (Apps › Preventor). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, preventor, preventorFoto } = S;
+  const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, harvesterClaude, logError, loketMeld, nu, path, preventor, preventorFoto, schrijfLog } = S;
 // ── wv5316 (David 28-12-2026: "OVIS Preventor ... waar je inzichten geeft in hoe ik het doe"): zijn week, de dagen en wat samenhangt ──────
 // De kern (preventor.js, preventor-reken.js) heeft de databank en rekent; dit deel geeft de routes. Alleen een app-sessie (David).
 //   GET  /app/preventor               → de week, de dagstrook van 8 weken en de zeven vragen
@@ -15,15 +15,42 @@ module.exports = function maak(S) {
 //   POST /app/preventor/foto    { beurt, n: [..], tekst, bron: 'camera' | 'gekozen', tijd }   foto's via /app/upload/<beurt>/<n>; dezelfde beurt = dezelfde inzending
 //   POST /app/preventor/stuk    { id, factor? | weg? | door? | zeg? | gebruik?, per_dag? }
 //   POST /app/preventor/foto/dag { datum, alles: true | false | null }   "dit was alles vandaag" (wv5333)
+// wv5334 ("ongevraagd afentoe adviezen geven"); de kern staat in preventor-advies.js, de nachtstap roept preventorNacht aan:
+//   POST /app/preventor/advies  { id, doe: 'doe' | 'niet' | 'later' | null }
 //   POST /app/preventor/middel  { id, doe: 'stop' | 'weer' | 'niet' | 'wel' | 'terug' }
 const PV_LINK = 'https://app.socev.dev/?app=preventor';
 appStaat.tellers.preventor = [];
+const PV_REGEL = { app: 'preventor', onderwerp: 'advies' };
+const preventorAdvies = (function () {
+  const p = path.join(__dirname, 'preventor-advies.js');
+  try {
+    return preventor && fs.existsSync(p) ? require(p).maak({ map: '/opt/data/preventor', db: preventor.db, stand: function () { return preventor.stand(pvVoeding()); }, voeding: pvVoeding,
+      middelen: function () { return preventorFoto ? preventorFoto.overzicht().middelen : []; }, log: function (r) { schrijfLog(nu() + ' ' + r); }, claude: function (s, v, schema, opt) { return harvesterClaude(s, v, schema, opt); },
+      // de regel in het ochtendbericht van datum, onder Uit je Apps; geen eigen bericht, kaart of seintje
+      meld: function (tekst, datum) { return loketMeld(Object.assign({ laan: 'editie', editie: 'ochtend', datum: datum, tekst: tekst, doel: { scherm: 'preventor' }, link: PV_LINK }, PV_REGEL)); } }) : null;
+  } catch (e) { logError('preventor-advies', e); return null; }
+})();
+/* faalt dit deel, dan blijft de rest van het scherm staan */
+function pvAdvies(f) { try { return preventorAdvies ? f(preventorAdvies) : null; } catch (e) { logError('preventor-advies', e); return null; } }
+function pvAntwoord(id, wat) {
+  const zin = preventorAdvies ? preventorAdvies.antwoord(id, wat) : null;
+  if (zin && wat) loketMeld(Object.assign({ laan: 'teller', aantal: 0 }, PV_REGEL)).catch(function (e) { logError('preventor-advies', e); });   // al beantwoord: dan niet nog in het ochtendbericht (aantal 0 haalt de regel weg)
+  return zin;
+}
+/* nachtketenstap preventor: verzamelen, en daarna hooguit één keer per week kijken of er een advies is. Een fout meldt de keten. */
+async function preventorNacht(ctx) {
+  if (preventorFoto) preventorFoto.hervat().catch(function (e) { logError('preventor-foto', e); });   // wv5321: foto's en middelen die nog wachten
+  if (!preventor) return { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
+  const r = await preventor.ronde({ datum: ctx.datum });
+  if (!r.ok || r.al_gedaan || !preventorAdvies) return r;   // niet alles binnen: geen advies op halve gegevens; de volgende nacht kijkt hij alsnog
+  try { r.detail.advies = await preventorAdvies.ronde(ctx.datum); return r; } catch (e) { return { ok: false, reden: 'preventor-advies: ' + String(e && e.message || e).slice(0, 100), detail: r.detail }; }
+}
 function appPreventor(req, res, a, route, d) {
   if (!preventor) return appWeiger(res, 404, 'Preventor zit niet in deze versie van de pod', 'preventor ontbreekt');
   if (!appTeller('preventor', 1500, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens preventor');
   if (/^(GET|POST) \/app\/preventor\/(foto|stuk|middel)/.test(route)) return pvFoto(res, a, route, d);
   try {
-    if (route === 'GET /app/preventor') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, preventor.stand(pvVoeding()))); }
+    if (route === 'GET /app/preventor') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, preventor.stand(pvVoeding()), { advies: pvAdvies(function (A) { return A.toon(); }) })); }
     const m = /^GET \/app\/preventor\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(route);
     if (m) {
       const u = pvDag(m[1]);
@@ -35,6 +62,12 @@ function appPreventor(req, res, a, route, d) {
       if (!preventor.oordeel(d && d.id, wat)) return appWeiger(res, 400, 'dat bericht of oordeel ken ik niet', 'preventor oordeel');
       res._app.reden = 'preventor oordeel ' + (wat || 'terug');
       return appStuur(res, 200, { ok: true });
+    }
+    if (route === 'POST /app/preventor/advies') {
+      const zin = pvAntwoord(d && d.id, d && d.doe === null ? null : String(d && d.doe || '-'));
+      if (!zin) return appWeiger(res, 400, 'dat advies of antwoord ken ik niet', 'preventor advies');
+      res._app.reden = 'preventor advies ' + (d.doe || 'terug');
+      return appStuur(res, 200, { ok: true, zin: zin });
     }
     return appWeiger(res, 404, 'onbekend', 'preventor');
   } catch (e) {
@@ -128,16 +161,17 @@ function preventorSmal(d) {
   const opdracht = String(d && d.opdracht || 'stand');
   if (d.proef || ['foto', 'zeg', 'gebruik', 'middel', 'eten', 'alles', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
   if (opdracht === 'dag') { const u = pvDag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
-  if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag)');
+  if (opdracht === 'advies') { const zin = pvAntwoord(d.id, d.doe === 'terug' ? null : String(d.doe || '-')); return zin ? { status: 200, j: { ok: true, zin: zin, link: PV_LINK } } : fout(400, 'dat advies of antwoord ken ik niet (doe, niet, later, terug)'); }
+  if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag, advies)');
   const u = preventor.stand(pvVoeding());
   if (u.leeg) return fout(404, 'er is nog niets verzameld');
   const regels = u.regels.map(function (r) { return { naam: r.naam, waarde: r.waarde, tegen_zijn_acht_weken: r.bij, details: r.details.map(function (x) { return x.join(': '); }) }; });
-  return { status: 200, j: { ok: true, opdracht: opdracht, van: u.van, tot: u.tot, loopt_achter: u.achter || undefined, uitgezet: u.uit || undefined, zin: u.zin, regels: regels,
+  return { status: 200, j: { ok: true, opdracht: opdracht, van: u.van, tot: u.tot, loopt_achter: u.achter || undefined, uitgezet: u.uit || undefined, zin: u.zin, advies_nu: pvAdvies(function (A) { return A.toon(); }) || undefined, adviezen_tot_nu: pvAdvies(function (A) { return A.eerder(); }) || undefined, regels: regels,
     hangt_samen: { volledige_dagen: u.samen.dagen, gevonden: u.samen.gevonden, vragen: u.samen.vragen.map(function (v) { return { vraag: v.vraag, antwoord: v.tekst }; }) },
     over_langere_tijd: { vanaf: u.samen.lang.vanaf, dagen: u.samen.lang.dagen, roosterdagen: u.samen.lang.werkdagen, uitkomsten: u.samen.lang.lijst.map(function (l) { return l.tekst; }) },
     toonlezing: u.toon, eten_op_fotos: u.voeding || undefined,
     let_op: 'Op de praktijk = aanwezigheid volgens zijn telefoon, thuiswerk telt niet mee. Irritatie = een lezing door een model die David zelf kan verbeteren; naar Socev en naar anderen (zijn eigen mail en WhatsApp) staan apart, tel ze niet op. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde. Eten komt van foto\'s en is een schatting; alleen hele dagen tellen. Een dag zonder of met weinig foto\'s is onbekend: nooit zeggen dat hij toen weinig at, en geen tekort of gemiddelde noemen dat hier niet staat.', link: PV_LINK } };
 }
 // ── einde OVIS Preventor ──
-  return { appPreventor, preventorSmal };
+  return { appPreventor, preventorSmal, preventorNacht };
 };

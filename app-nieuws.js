@@ -99,6 +99,13 @@ function invoer(m, nu) {
     taalmodel: m.taalmodel === true, buffer: buffer, link: link };
 }
 
+const HERHAAL_NIET = new Set(['kalender/diensten']);
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+/* staat er in de tekst een datum ("8 januari 2027") van vandaag tot en met zeven dagen verder? Geen leesbare datum = ja: dan liever een keer te vaak */
+function binnenWeek(tekst, dag) {
+  const l = Array.from(String(tekst).matchAll(/(\d{1,2}) ([a-z]+) (\d{4})/g)).filter(function (m) { return MAANDEN.indexOf(m[2]) >= 0; }).map(function (m) { return Math.round((Date.UTC(Number(m[3]), MAANDEN.indexOf(m[2]), Number(m[1])) - Date.parse(dag + 'T00:00:00Z')) / 86400000); });
+  return !l.length || l.some(function (n) { return n >= 0 && n <= 7; });
+}
 function levend(r, nu) { return !(r.vervalt && Date.parse(r.vervalt) <= nu); }
 function telOngezien(s, nu) { let n = 0; Object.keys(s.regels).forEach(function (k) { const r = s.regels[k]; if (r && !r.gezien_op && levend(r, nu)) n++; }); return n; }
 
@@ -125,6 +132,9 @@ function meld(staat, m, nu) {
   if (telOngezien(s, nu) >= MAX_ONGEZIEN) throw fout('loket vol (' + MAX_ONGEZIEN + ' ongeziene regels)');
   const r = Object.assign({}, x, { gemaakt: iso(nu), bijgewerkt: iso(nu), versie: oud ? (oud.versie || 1) + 1 : 1, gezien_op: null });
   s.regels[k] = r;
+  // wv5334: dezelfde diensten stonden vier woensdagen achter elkaar in het ochtendbericht. Een regel van deze lijst die er met precies deze tekst al in stond, telt als
+  // verschenen (hij blijft wel in Nieuw in je Apps), behalve in de laatste week voor de eerste dienst.
+  if (oud && HERHAAL_NIET.has(k) && oud.laan === 'editie' && oud.tekst === x.tekst && s.edities.verschenen[k] === oud.versie && !binnenWeek(x.tekst, x.datum)) s.edities.verschenen[k] = r.versie;
   return { staat: s, uitkomst: 'nieuw', sleutel: k, versie: r.versie };
 }
 

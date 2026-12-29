@@ -495,3 +495,17 @@ test('wv4200 review MOET 2: twee regels gezien, nieuwste uitkomst nog eens = bli
   s2 = AN.meld(s2, AN.bezoekAanmelding(s2, 'proef', 'B verzonnen.', T0 + 1), T0 + 1).staat;
   assert.strictEqual(AN.meld(s2, AN.bezoekAanmelding(s2, 'proef', 'B verzonnen.', T0 + 2), T0 + 2).uitkomst, 'gelijk');
 });
+
+test('wv5334: dezelfde diensten staan niet elke week opnieuw in de editie; wel bij een andere tekst, in de week van de eerste dienst en bij een andere app', function () {
+  const week = function (s, app, dag, tekst) {
+    const nu = Date.parse(dag + 'T05:00:00Z'), u = AN.meld(s, { app: app, onderwerp: 'diensten', laan: 'editie', editie: 'ochtend', datum: dag, tekst: tekst }, nu);
+    const l = AN.editieRegels(u.staat, 'ochtend', dag, nu);
+    return { s: AN.editieMarkeer(u.staat, 'ochtend', dag, l, nu).staat, n: l.length, paneel: AN.lijst(u.staat, { ongezien: true }, nu).length };
+  };
+  const a = 'Verzonnen diensten: Vrijdag 8 februari 2030, Zaterdag 9 maart 2030.', b = 'Verzonnen diensten: Zaterdag 9 maart 2030.';
+  const loop = function (app, l) { let s = AN.leeg(); return l.map(function (x) { const u = week(s, app, x[0], x[1]); s = u.s; assert.strictEqual(u.paneel, 1); return u.n; }); };
+  const dagen = [['2030-01-09', a], ['2030-01-16', a], ['2030-01-23', a], ['2030-01-30', a], ['2030-02-06', a], ['2030-02-13', b], ['2030-02-20', b]];
+  assert.deepStrictEqual(loop('kalender', dagen), [1, 0, 0, 0, 1, 1, 0]);
+  assert.deepStrictEqual(loop('proef', dagen), [1, 1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(loop('kalender', [['2030-01-09', 'Verzonnen, geen datum.'], ['2030-01-16', 'Verzonnen, geen datum.']]), [1, 1]);
+});

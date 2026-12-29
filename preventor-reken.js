@@ -14,7 +14,7 @@
  */
 const SPORT_VANAF = '2026-10-21';   // pas vanaf hier zijn sport en stappen onderling te vergelijken
 const LANG_VANAF = '2025-01-01';
-const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 10, Z995 = 2.807034, Z997 = 2.967738;   // Z997: tien vragen tegelijk; Z995: tien vergelijkingen over langere tijd
+const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 10, Z995 = 2.807034, Z997 = 2.967738, Z_ADVIES = 3.5;   // Z997: tien vragen tegelijk; Z995: tien vergelijkingen over langere tijd
 const DOOR_SOCEV = ['fout_socev', 'weigering', 'herhaling'];
 const MND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 
@@ -262,7 +262,7 @@ function vraag(g, q, tot) {
     return Object.assign(uit, { stand: 'te vroeg', vanaf, tekst: 'Nog te vroeg: ' + (n < MIN_DAGEN ? n + ' van de ' + MIN_DAGEN + (q.eten ? ' hele' : '') + ' dagen' : 'de kleinste groep heeft ' + klein + ' van de ' + MIN_GROEP + ' dagen') + (vanaf ? '. Op dit tempo kan het rond ' + datum(vanaf, true) : '') + '.' });
   }
   const x = { grens: p.grens, op: r.verschil > 0 };
-  Object.assign(uit, { verschil: r.verschil, marge: r.marge });
+  Object.assign(uit, { verschil: r.verschil, marge: r.marge, grens: p.grens, sterk: vergelijk(mee, Z_ADVIES).duidelijk });   // sterk = ook goed genoeg voor een advies (preventor-advies.js, wv5334)
   if (!r.duidelijk) return Object.assign(uit, { stand: 'niets', tekst: 'Geen duidelijk verschil in ' + n + ' dagen: ' + verschilTekst(r.verschil, q) + ', ' + margeTekst(r, q) + '.' });
   let na = '';
   if (q.irritatie) {   // de controle uit het ontwerp: blijft het staan zonder de momenten die door Socev kwamen?
@@ -282,7 +282,7 @@ function overLang(g, tot) {
   const dagen = Array.from(g.d.values()).filter((d) => d.datum >= LANG_VANAF && d.datum <= tot), uit = [];
   const doe = (id, m, wanneer, punten, tekst) => {
     const r = vergelijk(punten, Z995), stand = Math.min(r.a, r.b) < MIN_GROEP || r.verschil == null ? 'te vroeg' : r.duidelijk ? 'verband' : 'niets';
-    uit.push({ id, stand, groepen: [r.a, r.b], verschil: r.verschil, marge: r.marge, tekst: stand === 'te vroeg' ? 'Te weinig dagen: ' + m.naam + ' ' + wanneer + '.'
+    uit.push({ id, stand, groepen: [r.a, r.b], verschil: r.verschil, marge: r.marge, sterk: stand === 'verband' && vergelijk(punten, Z_ADVIES).duidelijk, tekst: stand === 'te vroeg' ? 'Te weinig dagen: ' + m.naam + ' ' + wanneer + '.'
       : stand === 'niets' ? 'Geen duidelijk verschil in ' + m.naam + ' ' + wanneer + ' (' + verschilTekst(r.verschil, m) + ', ' + margeTekst(r, m) + ').' : tekst(verschilTekst(r.verschil, m), r.verschil > 0 ? m.woord[1] : m.woord[2]) + ' (' + margeTekst(r, m) + ').' });
   };
   MATEN.forEach((m) => {
@@ -335,4 +335,4 @@ function dagCijfers(rij, eten, middel) {
   if (!d.volledig && d.uren != null) uit.push(['Let op', 'de telefoon was deze dag een tijd niet te volgen']);
   return uit;
 }
-module.exports = { isAnder, overzicht, dagCijfers, vergelijk, vraag, klaarzetten, overLang, telt, tq, VRAGEN, SPORT_VANAF, Z995, Z997 };
+module.exports = { isAnder, overzicht, dagCijfers, vergelijk, vraag, klaarzetten, overLang, telt, tq, VRAGEN, SPORT_VANAF, Z995, Z997, plus, datum, nl, klok };
