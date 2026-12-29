@@ -20,7 +20,7 @@ test('werkdag: eerste en laatste punt, weg vanaf 20 minuten telt eraf, korter ni
   const p = punten('2030-01-08T20:00Z', '2030-01-10T02:00Z', [['2030-01-09T07:00Z', '2030-01-09T10:00Z', 'werk', 'A'], ['2030-01-09T10:00Z', '2030-01-09T10:10Z', 'overig'], ['2030-01-09T10:10Z', '2030-01-09T12:00Z', 'werk', 'A'],
     ['2030-01-09T12:00Z', '2030-01-09T12:40Z', 'overig'], ['2030-01-09T12:40Z', '2030-01-09T16:10Z', 'werk', 'B']]);
   const w = P.werkDag('2030-01-09', p);
-  assert.deepEqual(w, { werkdag: 1, werk_van: '08:00', werk_tot: '17:00', werk_span_uren: 9, werk_uren: 8.33, weg: [{ van: '13:00', tot: '13:40', min: 40 }], plekken: ['A', 'B'], gps_punten: 144, gps_gat_min: 10, volledig: 1 });
+  assert.deepEqual(w, { werkdag: 1, werk_van: '08:00', werk_tot: '17:00', werk_span_uren: 9, werk_uren: 8.33, uit_van: '07:50', uit_tot: '17:10', uit_uren: 9.33, weg: [{ van: '13:00', tot: '13:40', min: 40 }], plekken: ['A', 'B'], gps_punten: 144, gps_gat_min: 10, volledig: 1 });
 });
 test('minder dan een uur is geen werkdag; een dag zonder werk is nul uur, een dag zonder gps is onbekend', () => {
   const p = punten('2030-01-08T20:00Z', '2030-01-10T02:00Z', [['2030-01-09T07:00Z', '2030-01-09T07:50Z', 'werk', 'A']]);
@@ -28,8 +28,26 @@ test('minder dan een uur is geen werkdag; een dag zonder werk is nul uur, een da
   const vrij = P.werkDag('2030-01-09', punten('2030-01-08T20:00Z', '2030-01-10T02:00Z', [])); assert.equal(vrij.werk_uren, 0); assert.equal(vrij.volledig, 1);
   const leeg = P.werkDag('2030-01-20', p); assert.equal(leeg.werk_uren, null); assert.equal(leeg.volledig, 0);
 });
+test('van huis tot weer thuis (wv5353): visite en omweg tellen mee, thuis tussendoor niet, kort langs de praktijk alleen die tijd', () => {
+  const uit = (dag, stukken, gaten) => { const w = P.werkDag(dag, punten('2030-01-08T20:00Z', '2030-01-11T02:00Z', stukken, gaten)); return [w.uit_van, w.uit_tot, w.uit_uren, w.werkdag]; }, t = (u, d) => '2030-01-' + (d || '09') + 'T' + u + 'Z', D = '2030-01-09';
+  // van huis 06:50 plaatselijk, praktijk 07:20 tot 12:00, visite, praktijk 13:00 tot 16:00, omweg, thuis 18:00
+  assert.deepEqual(uit(D, [[t('06:00'), t('06:20'), 'overig'], [t('06:20'), t('11:00'), 'werk', 'A'], [t('11:00'), t('12:00'), 'overig'], [t('12:00'), t('15:00'), 'werk', 'A'], [t('15:00'), t('17:00'), 'overig']]), ['06:50', '18:00', 11.17, 1]);
+  // twee keer heen, met drie uur thuis ertussen
+  assert.deepEqual(uit(D, [[t('07:00'), t('10:00'), 'werk', 'A'], [t('13:00'), t('16:00'), 'werk', 'A']]), ['07:50', '17:00', 6.33, 1]);
+  // tien minuten langs tijdens een uitje van drie uur
+  assert.deepEqual(uit(D, [[t('10:00'), t('11:00'), 'overig'], [t('11:00'), t('11:20'), 'werk', 'A'], [t('11:20'), t('13:00'), 'overig']]), ['12:00', '12:10', 0.17, 0]);
+  // elders geslapen, ook als hij de volgende dag weer werkt: het laatste en eerste punt op de praktijk
+  const elders = [[t('07:00'), t('16:00'), 'werk', 'A'], [t('16:00'), t('08:00', '10'), 'overig'], [t('08:00', '10'), t('15:00', '10'), 'werk', 'A']];
+  assert.deepEqual([uit(D, elders), uit('2030-01-10', elders)], [['07:50', '16:50', 9, 1], ['09:00', '16:00', 7, 1]]);
+  // thuis net na middernacht: hoort bij de dag van vertrek
+  assert.deepEqual(uit(D, [[t('16:00'), t('22:30'), 'werk', 'A'], [t('22:30'), t('23:30'), 'overig']]), ['16:50', '00:30', 7.67, 1]);
+  assert.equal(uit('2030-01-10', [[t('16:00'), t('22:30'), 'werk', 'A'], [t('22:30'), t('23:30'), 'overig']])[2], 0);
+  // een gat naast het vertrek: het eerste punt buitenshuis, niet het laatste thuis
+  assert.deepEqual(uit(D, [[t('09:00'), t('15:00'), 'werk', 'A']], [[t('06:00'), t('09:00')]]).slice(0, 2), ['10:00', '16:00']);
+});
 test('over middernacht: elke dag krijgt zijn eigen deel', () => {
   const p = punten('2030-01-08T20:00Z', '2030-01-11T02:00Z', [['2030-01-09T19:00Z', '2030-01-10T02:00Z', 'werk', 'A']]);   // 20:00 tot 03:00
+  assert.deepEqual(['2030-01-09', '2030-01-10'].map((d) => { const w = P.werkDag(d, p); return [w.uit_van, w.uit_tot, w.uit_uren]; }), [['19:50', '00:00', 4.17], ['00:00', '03:00', 3]]);
   assert.equal(P.werkDag('2030-01-09', p).werk_tot, '23:50'); assert.equal(P.werkDag('2030-01-10', p).werk_van, '00:00'); assert.equal(P.werkDag('2030-01-10', p).werk_uren, 2.83);
 });
 test('zomertijd: de nacht van 23 en van 25 uur heeft geen gat en de duur is echte tijd', () => {
@@ -226,7 +244,7 @@ test('berichten uit alle gesprekken met hun kanaal; wat de app eromheen zet valt
 test('een databank van vóór stap 2 krijgt de nieuwe kolommen erbij en houdt zijn rijen', () => {
   const pad = path.join(basis, 'oud.sqlite'), { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(pad);
   d.exec("CREATE TABLE dag (datum TEXT PRIMARY KEY, werkdag INTEGER, werk_van TEXT, werk_tot TEXT, werk_span_uren REAL, werk_uren REAL, weg TEXT, plekken TEXT, gps_punten INTEGER, gps_gat_min INTEGER, volledig INTEGER, lijf TEXT, sport TEXT, werk_op TEXT, lijf_op TEXT); INSERT INTO dag (datum, werk_uren) VALUES ('2030-01-09', 8); CREATE TABLE toon (id TEXT PRIMARY KEY, tijd TEXT, datum TEXT, hoe TEXT, bericht TEXT, ervoor TEXT, stand TEXT, pogingen INTEGER, mislukt INTEGER, score INTEGER, gericht TEXT, aanleiding TEXT, citaat TEXT, model TEXT, prompt_versie INTEGER, gelezen_op TEXT, oordeel_david TEXT, oordeel_op TEXT); INSERT INTO toon (id, datum) VALUES ('x', '2030-01-09')"); d.close();
-  for (let i = 0; i < 2; i++) { const m = P.maak({ dbPad: pad }); assert.deepEqual(rij(m, 'SELECT kanaal FROM toon'), [['hoofd']]); assert.deepEqual(rij(m, 'SELECT werk_uren, rooster, afspraken FROM dag'), [[8, null, null]]); m.sluit(); }
+  for (let i = 0; i < 2; i++) { const m = P.maak({ dbPad: pad }); assert.deepEqual(rij(m, 'SELECT kanaal FROM toon'), [['hoofd']]); assert.deepEqual(rij(m, 'SELECT werk_uren, rooster, afspraken, uit_uren FROM dag'), [[8, null, null, null]]); m.sluit(); }
 });
 test('rooster: dienst, andere arts, weekend zonder rooster vrij, doordeweekse dag zonder rooster onbekend; agenda telt alleen afspraken met een tijd', async () => {
   const e = (x) => Object.assign({ kalender: 'Werk', event_id: 'e' + Math.random(), start: '2030-01-09T10:00:00+01:00', hele_dag: false, status: 'confirmed' }, x);

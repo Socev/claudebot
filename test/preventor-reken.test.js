@@ -84,9 +84,9 @@ test('de week: tegen de middelste van zijn acht weken, één uitschieter telt ni
   const doe = (uren, slaap, n, wissel) => { const g = maak(n || 63, loting(2), { eenBand: !wissel, f: (d) => { const w = Math.floor((Date.parse(d.datum) - Date.parse('2030-01-07')) / 604800000); if (d.werkdag) d.werk_uren = uren[w] / 4; d.x.slaap = slaap[w]; d.x.irr = false; d.x.sport = 0; } }); return alles(g); };
   const a = doe([40, 41, 39, 0, 42, 40, 38, 41, 20], Array(9).fill(6.5)), w = a.regels.find((r) => r.id === 'werk');
   assert.equal(w.stand, 'minder'); assert.equal(w.waarde, '20 uur'); assert.equal(w.gewoon, 40); assert.equal(w.bij, 'minder dan gewoon (40)'); assert.equal(w.weken.length, 9);
-  assert.equal(a.zin, 'De afgelopen zeven dagen was je korter op de praktijk dan gewoon (20 tegen 40 uur).');
-  assert.equal(doe(Array(9).fill(40), Array(9).fill(6.5)).zin, 'Een gewone week: 40 uur op de praktijk en 6,5 uur slaap per nacht.');
-  assert.equal(doe(Array(9).fill(40), Array(9).fill(6.5), 63, true).zin, 'De afgelopen zeven dagen: 40 uur op de praktijk en 6,5 uur slaap per nacht.');   // net een andere band: nog geen eigen gewoon
+  assert.equal(a.zin, 'De afgelopen zeven dagen was je korter van huis voor je werk dan gewoon (20 tegen 40 uur).');
+  assert.equal(doe(Array(9).fill(40), Array(9).fill(6.5)).zin, 'Een gewone week: 40 uur van huis voor je werk en 6,5 uur slaap per nacht.');
+  assert.equal(doe(Array(9).fill(40), Array(9).fill(6.5), 63, true).zin, 'De afgelopen zeven dagen: 40 uur van huis voor je werk en 6,5 uur slaap per nacht.');   // net een andere band: nog geen eigen gewoon
   assert.match(doe(Array(9).fill(40), [6.5, 6.4, 6.6, 6.5, 6.5, 6.4, 6.6, 6.5, 7.5]).zin, /sliep je langer \(7,5 tegen 6,5 uur\)\.$/);
   assert.equal(doe(Array(9).fill(40), Array(9).fill(6.5), 28).regels[0].bij, 'nog geen acht weken om mee te vergelijken');
 });
@@ -101,13 +101,15 @@ test('over langere tijd: het ingebouwde verschil voor een werkdag wordt gevonden
 test('t-grens klopt met de tabel', () => { for (const [df, t] of [[10, 3.581], [30, 3.03], [100, 2.871]]) assert.ok(Math.abs(R.tq(R.Z995, df) - t) < 0.01, df + ': ' + R.tq(R.Z995, df)); });
 test('een dag in regels: niet gemeten, niet geweest en onvolledig staan er als woord', () => {
   const c = (r) => Object.fromEntries(R.dagCijfers(Object.assign({ datum: '2030-01-07', weg: '[]', lijf: '{}', sport: '{}', volledig: 1 }, r)));
-  assert.equal(c({ werk_uren: null })['Op de praktijk'], 'niet gemeten'); assert.equal(c({ werk_uren: 0 })['Op de praktijk'], 'niet geweest'); assert.equal(c({ werk_uren: 0 })['Slaap ervoor'], 'niet gemeten');
-  assert.equal(c({ werk_uren: 8.33, werk_van: '08:00', werk_tot: '17:00' })['Op de praktijk'], '8,3 uur, 08:00 tot 17:00'); assert.match(c({ werk_uren: 8, volledig: 0 })['Let op'], /niet te volgen/); assert.deepEqual(R.dagCijfers(undefined), []);
+  assert.equal(c({ werk_uren: null })['Van huis voor werk'], 'niet gemeten'); assert.equal(c({ werk_uren: 0 })['Van huis voor werk'], 'niet op de praktijk geweest'); assert.equal(c({ werk_uren: 0 })['Slaap ervoor'], 'niet gemeten');
+  assert.equal(c({ werk_uren: 8.33, werk_van: '08:00', werk_tot: '17:00' })['Van huis voor werk'], '8,3 uur, 08:00 tot 17:00'); const u = c({ werk_uren: 8.33, werk_van: '08:00', werk_tot: '17:00', uit_uren: 10.2, uit_van: '07:20', uit_tot: '17:32' });   // wv5353
+  assert.deepEqual([u['Van huis voor werk'], u['Op de praktijk']], ['10,2 uur, 07:20 tot 17:32', '08:00 tot 17:00']);
+  assert.match(c({ werk_uren: 8, volledig: 0 })['Let op'], /niet te volgen/); assert.deepEqual(R.dagCijfers(undefined), []);
 });
 test('een week met een ontbrekende dag of ongelezen berichten krijgt geen oordeel, en zegt dat', () => {
   const g = maak(63, loting(8), { eenBand: true, f: (d) => { if (d.werkdag) d.werk_uren = 10; } }), laatste = g.dagen.filter((d) => d.werkdag).pop(), regel = (id) => alles(g).regels.find((r) => r.id === id);
   assert.equal(regel('werk').stand, 'gewoon'); laatste.werk_uren = null; laatste.sport = '{}'; laatste.volledig = 0;
-  assert.deepEqual([regel('werk').stand, regel('werk').waarde, regel('werk').bij, regel('werk').weken[8]], [null, '30 uur', 'gemeten op 6 van de 7 dagen', null]); assert.equal(regel('sport').stand, null); assert.doesNotMatch(alles(g).zin, /korter op de praktijk|sportte je minder/);
+  assert.deepEqual([regel('werk').stand, regel('werk').waarde, regel('werk').bij, regel('werk').weken[8]], [null, '30 uur', 'gemeten op 6 van de 7 dagen', null]); assert.equal(regel('sport').stand, null); assert.doesNotMatch(alles(g).zin, /korter van huis|sportte je minder/);
   g.toon.slice(-7).forEach((t) => { t.score = 0; }); g.toon[g.toon.length - 2].stand = 'wacht'; g.toon[g.toon.length - 2].score = null;
   assert.deepEqual([regel('toon').stand, regel('toon').waarde, regel('toon').bij, regel('toon').weken[8]], [null, 'niet bekend', 'nog niet alles gelezen', null]);
 });

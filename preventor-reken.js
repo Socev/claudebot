@@ -14,7 +14,8 @@
  */
 const SPORT_VANAF = '2026-10-21';   // pas vanaf hier zijn sport en stappen onderling te vergelijken
 const LANG_VANAF = '2025-01-01';
-const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 10, Z995 = 2.807034, Z997 = 2.967738, Z_ADVIES = 3.5;   // Z997: tien vragen tegelijk; Z995: tien vergelijkingen over langere tijd
+const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 12, Z995 = 2.807034, Z997 = 2.967738, Z_ADVIES = 3.5;   // Z997: tien vragen tegelijk; Z995: tien vergelijkingen over langere tijd
+// LANGE_DAG was 10 uur aanwezigheid; van huis tot huis is 12 uur ongeveer dezelfde groep dagen (14 tegen 12 van de 45, wv5353)
 const DOOR_SOCEV = ['fout_socev', 'weigering', 'herhaling'];
 const MND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 
@@ -57,7 +58,7 @@ function klaarzetten(dagen, alles, heel, voeding) {
   const d = new Map();
   dagen.forEach((r) => {
     const lijf = JSON.parse(r.lijf || '{}'), sport = JSON.parse(r.sport || '{}');
-    d.set(r.datum, { datum: r.datum, volledig: r.volledig === 1, werkdag: r.werkdag === 1, uren: r.werk_uren, van: r.werk_van, tot: r.werk_tot, weg: JSON.parse(r.weg || '[]'), rooster: r.rooster, afspraken: r.afspraken,
+    d.set(r.datum, { datum: r.datum, volledig: r.volledig === 1, werkdag: r.werkdag === 1, uren: r.uit_uren == null ? r.werk_uren : r.uit_uren, uit: r.uit_uren == null ? null : [r.uit_van, r.uit_tot], van: r.werk_van, tot: r.werk_tot, weg: JSON.parse(r.weg || '[]'), rooster: r.rooster, afspraken: r.afspraken,
       slaap: lijf.slaapduur || {}, hrv: lijf.hrv || {}, hart: lijf.rusthartslag || {}, gewicht: Object.values(lijf.gewicht || {})[0], stappen: sport.stappen == null ? null : sport.stappen, zone: sport.zoneminuten == null ? null : sport.zoneminuten,
       wat: sport.trainingsduur ? sport.trainingsduur.wat : '', sport: sport.trainingsduur ? sport.trainingsduur.min : sport.stappen == null ? null : 0 });   // stappen maar geen training = niet gesport; geen van beide = niet bekend
   });
@@ -163,7 +164,7 @@ function regelsVan(w) {
   const tegen = (m, dec, woorden) => (m.deel ? 'gemeten op ' + m.deel.dagen + ' van de 7 dagen' : m.nu == null ? 'nog te weinig gemeten' : m.gewoon == null ? 'nog geen acht weken om mee te vergelijken' : m.stand === 'gewoon' ? 'zoals gewoonlijk' : (woorden || TEGEN)[m.stand] + ' (' + nl(m.gewoon, dec) + ')');
   const tel = (m, e) => (m.deel ? nl(m.deel.som, 0) + e : m.nu == null ? 'niet bekend' : nl(m.nu, 0) + e);
   return [
-    r('werk', 'Op de praktijk', w.werk, tel(w.werk, ' uur'), tegen(w.werk, 0), [
+    r('werk', 'Van huis voor werk', w.werk, tel(w.werk, ' uur'), tegen(w.werk, 0), [
       ['Langste dag', w.langste ? nl(w.langste.uren, 1) + ' uur, ' + datum(w.langste.datum) : 'geen'], ['Dagen van ' + LANGE_DAG + ' uur of meer', naast(w.lang, 0, '')], ['Vrije dagen', String(w.vrij)],
       ...(w.kort.onvolledig ? [['Niet helemaal gemeten', meervoud(w.kort.onvolledig, 'dag', 'dagen')]] : [])]),
     r('sport', 'Sport', w.sport, tel(w.sport, ' min'), tegen(w.sport, 0), [['Dagen met training', naast(w.sportdagen, 0, '')], ['Stappen per dag', naast(w.stappen, 0, '')]]),
@@ -175,14 +176,14 @@ function regelsVan(w) {
 /* de week in één zin: eerst wat afwijkt van zijn eigen gewoon; wijkt er niets af, dan zegt hij dat */
 function zinVan(w) {
   const l = [];
-  if (w.werk.stand === 'meer' || w.werk.stand === 'minder') l.push('was je ' + (w.werk.stand === 'meer' ? 'langer' : 'korter') + ' op de praktijk dan gewoon (' + nl(w.werk.nu, 0) + ' tegen ' + nl(w.werk.gewoon, 0) + ' uur)');
+  if (w.werk.stand === 'meer' || w.werk.stand === 'minder') l.push('was je ' + (w.werk.stand === 'meer' ? 'langer' : 'korter') + ' van huis voor je werk dan gewoon (' + nl(w.werk.nu, 0) + ' tegen ' + nl(w.werk.gewoon, 0) + ' uur)');
   if (w.slaap.stand === 'meer' || w.slaap.stand === 'minder') l.push('sliep je ' + (w.slaap.stand === 'meer' ? 'langer' : 'korter') + ' (' + nl(w.slaap.nu, 1) + ' tegen ' + nl(w.slaap.gewoon, 1) + ' uur)');
   if (w.sport.stand === 'meer' || w.sport.stand === 'minder') l.push('sportte je ' + w.sport.stand + ' (' + nl(w.sport.nu, 0) + ' tegen ' + nl(w.sport.gewoon, 0) + ' minuten)');
   if (w.toon.nu != null && w.momenten) l.push('klonk er ' + meervoud(w.momenten, 'keer', 'keer') + ' irritatie door');
   const en = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' en ' + x[x.length - 1] : x[0]);
   const heel = w.werk.nu != null && w.slaap.nu != null;
   const afwijkt = [w.werk, w.slaap, w.sport].some((m) => m.stand === 'meer' || m.stand === 'minder');
-  if (!afwijkt && heel) return (w.werk.stand && w.slaap.stand ? 'Een gewone week: ' : 'De afgelopen zeven dagen: ') + nl(w.werk.nu, 0) + ' uur op de praktijk en ' + nl(w.slaap.nu, 1) + ' uur slaap per nacht' + (w.momenten ? ', met ' + meervoud(w.momenten, 'keer', 'keer') + ' irritatie.' : '.');
+  if (!afwijkt && heel) return (w.werk.stand && w.slaap.stand ? 'Een gewone week: ' : 'De afgelopen zeven dagen: ') + nl(w.werk.nu, 0) + ' uur van huis voor je werk en ' + nl(w.slaap.nu, 1) + ' uur slaap per nacht' + (w.momenten ? ', met ' + meervoud(w.momenten, 'keer', 'keer') + ' irritatie.' : '.');
   return l.length ? 'De afgelopen zeven dagen ' + en(l) + '.' : 'Er is nog te weinig gemeten om iets over deze week te zeggen.';
 }
 
@@ -191,7 +192,7 @@ function strook(g, tot) {
   const dagen = Array.from({ length: WEKEN * 7 }, (_, i) => plus(tot, i - WEKEN * 7 + 1)), w = (f) => dagen.map((x) => { const d = g.d.get(x), v = d ? f(d) : null; return v == null ? null : v; });
   const t = dagen.map((x) => toonDag(g, x)), an = dagen.map((x) => anderDag(g, x));
   return { dagen, rijen: [
-    { id: 'werk', naam: 'Op de praktijk', eenheid: 'uur', dec: 1, vorm: 'staaf', waarden: w((d) => d.uren) },
+    { id: 'werk', naam: 'Van huis voor werk', eenheid: 'uur', dec: 1, vorm: 'staaf', waarden: w((d) => d.uren) },
     { id: 'slaap', naam: 'Slaap', eenheid: 'uur', dec: 1, vorm: 'staaf', waarden: w((d) => (d.een.slaap[0] || [])[1]) },
     { id: 'hrv', naam: 'Herstel (hrv)', eenheid: 'ms', dec: 0, vorm: 'lijn', waarden: w((d) => (d.een.hrv[0] || [])[1]) },
     { id: 'sport', naam: 'Sport', eenheid: 'min', dec: 0, vorm: 'staaf', waarden: w((d) => d.sport) },
@@ -323,9 +324,13 @@ function dagCijfers(rij, eten, middel) {
   if (!rij) return fotoCijfers(eten, middel);
   const d = klaarzetten([rij], []).d.get(rij.datum), app = (o, dec, e) => Object.entries(o).map(([k, v]) => nl(v, dec) + e + (Object.keys(o).length > 1 ? ' (' + k + ')' : '')).join(', ');
   const uit = [];
-  if (d.uren == null) uit.push(['Op de praktijk', 'niet gemeten']);
-  else if (!d.uren) uit.push(['Op de praktijk', 'niet geweest']);
-  else uit.push(['Op de praktijk', nl(d.uren, 1) + ' uur, ' + d.van + ' tot ' + d.tot]);
+  if (d.uren == null) uit.push(['Van huis voor werk', 'niet gemeten']);
+  else if (!d.van) uit.push(['Van huis voor werk', 'niet op de praktijk geweest']);
+  else {
+    const [a, b] = d.uit || [d.van, d.tot];
+    uit.push(['Van huis voor werk', nl(d.uren, 1) + ' uur, ' + a + ' tot ' + b]);
+    if (a !== d.van || b !== d.tot) uit.push(['Op de praktijk', d.van + ' tot ' + d.tot]);
+  }
   if (d.weg.length) uit.push(['Tussendoor weg', d.weg.map((x) => x.van + ' tot ' + x.tot).join(', ')]);
   uit.push(['Slaap ervoor', app(d.slaap, 1, ' uur') || 'niet gemeten'], ['Herstel (hrv)', app(d.hrv, 0, ' ms') || 'niet gemeten'], ['Rusthartslag', app(d.hart, 0, '') || 'niet gemeten']);
   uit.push(['Sport', d.sport == null ? 'niet gemeten' : d.sport ? nl(d.sport, 0) + ' min' : 'geen']);

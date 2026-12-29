@@ -6,6 +6,8 @@
  * van elkaar, toon nergens, en het gesprekslog gaat maar 30 dagen terug. Dus eerst elke nacht verzamelen; duiden en het scherm zijn stap 2.
  * HOE. ronde() (nachtketenstap 'preventor', 06:55) loopt de laatste 14 volle dagen na, zodat een gemiste nacht vanzelf wordt ingehaald:
  *   werk   uit de gps van de telefoon: eerste en laatste punt op de praktijk en de keren van 20 minuten of langer weg. Aanwezigheid, geen werktijd.
+ *          Wat telt in de App is uit_uren: van vertrek van huis tot aankomst thuis (wv5353, David 29-12-2026: "Zodat visites e.d. niet in aftrek gaan, dat
+ *          voelt eerlijker; Dat is namelijk ook hoe het thuisfront het ervaart"). De aanwezigheid blijft bewaard: die bepaalt of het een werkdag is.
  *          Een gat van meer dan 60 minuten in de gps maakt de dag onvolledig (telt later niet mee in verbanden).
  *   lijf   slaap, hrv en rusthartslag per apparaat; slaap en hrv staan op de wekdatum (de nacht vóór die dag). sport: training, stappen, zoneminuten.
  *   toon   Davids getypte en ingesproken berichten uit het app-log van het hoofdkanaal, heel bewaard, daarna per dag één keer gelezen door Claude.
@@ -39,6 +41,47 @@ const dagenVan = (van, tot) => { const u = []; for (let d = van; d <= tot; d = p
 const utc = (dag, uur) => { const ms = Date.parse(dag + 'T' + uur + ':00Z'), a = ams(ms); return new Date(ms - (Date.parse(a.dag + 'T' + a.uur + ':00Z') - ms)).toISOString(); };
 const rond = (n, dec) => Math.round(n * 10 ** dec) / 10 ** dec;
 
+/* van huis tot weer thuis: elke keer dat hij van huis was en daarbij op de praktijk kwam, telt van vertrek tot aankomst. p = de punten van werkDag.
+   Was hij er korter dan een uur, dan telt alleen die tijd: even langsgaan tijdens een uitje is geen werkdag. Sliep hij elders (geen thuis die dag, met een
+   rand van RAND_UUR om middernacht), dan geldt het eerste of laatste punt op de praktijk. Was hij binnen die rand aan beide kanten van middernacht op
+   de praktijk, dan krijgt elke dag zijn deel. */
+function vanHuis(dag, p) {
+  const nul = Date.parse(utc(dag, '00:00')), eind = Date.parse(utc(plus(dag, 1), '00:00')), rand = RAND_UUR * 3600000, gat = GAT_MIN * 60000;
+  let van = null, tot = null, som = 0;
+  for (let i = 0; i < p.length; i++) {
+    if (p[i].klasse === 'thuis') continue;
+    let j = i;
+    while (j + 1 < p.length && p[j + 1].klasse !== 'thuis') j++;
+    const blok = p.slice(i, j + 1), werk = blok.filter((x) => x.klasse === 'werk'), hier = werk.filter((x) => x.dag === dag), voor = p[i - 1], na = p[j + 1];
+    i = j;
+    if (!hier.length) continue;
+    let a = hier[0].ms, b = hier[hier.length - 1].ms;
+    const doorVan = werk.some((x) => x.ms < nul && x.ms >= nul - rand) && a <= nul + rand, doorTot = werk.some((x) => x.ms >= eind && x.ms <= eind + rand) && b >= eind - rand;
+    const er = b - a - wegUit(blok.filter((x) => x.ms >= a && x.ms <= b)).reduce((n, w) => n + w.ms, 0);
+    if (er < WERKDAG_MIN * 60000 && !doorVan && !doorTot) som += er;
+    else {
+      // een gat in de gps naast het vertrek of de aankomst: dan het eerste of laatste punt buitenshuis
+      if (doorVan) a = nul; else if (voor && voor.ms >= nul - rand) a = blok[0].ms - voor.ms > gat ? blok[0].ms : voor.ms;
+      if (doorTot) b = eind; else if (na && na.ms <= eind + rand) b = na.ms - blok[blok.length - 1].ms > gat ? blok[blok.length - 1].ms : na.ms;
+      som += b - a;
+    }
+    if (van == null) van = a;
+    tot = b;
+  }
+  return van == null ? { uit_van: null, uit_tot: null, uit_uren: 0 } : { uit_van: ams(van).uur, uit_tot: ams(tot).uur, uit_uren: rond(som / 3600000, 2) };
+}
+/* de keren van WEG_MIN of langer niet op de praktijk, tussen twee punten op de praktijk */
+function wegUit(punten) {
+  const uit = [];
+  let sinds = null;
+  punten.forEach((p) => {
+    if (p.klasse !== 'werk') { if (!sinds) sinds = p; return; }
+    if (sinds && p.ms - sinds.ms >= WEG_MIN * 60000) uit.push({ van: sinds.ms, tot: p.ms, ms: p.ms - sinds.ms });
+    sinds = null;
+  });
+  return uit;
+}
+
 // ── werk: punten [{ ms, klasse, plek }] oplopend, met een rand van RAND_UUR om de periode heen ──
 function werkDag(dag, punten) {
   let gat = 0;
@@ -48,20 +91,17 @@ function werkDag(dag, punten) {
     const v = punten[i - 1];
     if (v && v.dag <= dag && p.dag >= dag) gat = Math.max(gat, (p.ms - v.ms) / 60000);
   });
-  if (!eigen.length) return { werkdag: 0, werk_van: null, werk_tot: null, werk_span_uren: null, werk_uren: null, weg: [], plekken: [], gps_punten: 0, gps_gat_min: null, volledig: 0 };
+  if (!eigen.length) return { werkdag: 0, werk_van: null, werk_tot: null, werk_span_uren: null, werk_uren: null, uit_van: null, uit_tot: null, uit_uren: null, weg: [], plekken: [], gps_punten: 0, gps_gat_min: null, volledig: 0 };
   const randen = punten[0].dag < dag && punten[punten.length - 1].dag > dag;   // geen punt ervoor of erna = een gat van onbekende lengte
-  const uit = { werkdag: 0, werk_van: null, werk_tot: null, werk_span_uren: 0, werk_uren: 0, weg: [], plekken: [], gps_punten: eigen.length, gps_gat_min: Math.round(gat), volledig: randen && gat <= GAT_MIN ? 1 : 0 };
+  const uit = { werkdag: 0, werk_van: null, werk_tot: null, werk_span_uren: 0, werk_uren: 0, uit_van: null, uit_tot: null, uit_uren: 0, weg: [], plekken: [], gps_punten: eigen.length, gps_gat_min: Math.round(gat), volledig: randen && gat <= GAT_MIN ? 1 : 0 };
   const werk = eigen.filter((p) => p.klasse === 'werk');
   if (!werk.length) return uit;
   const a = werk[0], b = werk[werk.length - 1];
-  let sinds = null, wegMin = 0;
-  eigen.filter((p) => p.ms >= a.ms && p.ms <= b.ms).forEach((p) => {
-    if (p.klasse !== 'werk') { if (!sinds) sinds = p; return; }
-    if (sinds) { const m = (p.ms - sinds.ms) / 60000; if (m >= WEG_MIN) { uit.weg.push({ van: ams(sinds.ms).uur, tot: ams(p.ms).uur, min: Math.round(m) }); wegMin += m; } sinds = null; }
-    if (p.plek && !uit.plekken.includes(p.plek)) uit.plekken.push(p.plek);
-  });
+  let wegMin = 0;
+  wegUit(eigen.filter((p) => p.ms >= a.ms && p.ms <= b.ms)).forEach((w) => { uit.weg.push({ van: ams(w.van).uur, tot: ams(w.tot).uur, min: Math.round(w.ms / 60000) }); wegMin += w.ms / 60000; });
+  werk.forEach((p) => { if (p.plek && !uit.plekken.includes(p.plek)) uit.plekken.push(p.plek); });
   const span = (b.ms - a.ms) / 60000;
-  return Object.assign(uit, { werkdag: span - wegMin >= WERKDAG_MIN ? 1 : 0, werk_van: ams(a.ms).uur, werk_tot: ams(b.ms).uur, werk_span_uren: rond(span / 60, 2), werk_uren: rond((span - wegMin) / 60, 2) });
+  return Object.assign(uit, vanHuis(dag, punten), { werkdag: span - wegMin >= WERKDAG_MIN ? 1 : 0, werk_van: ams(a.ms).uur, werk_tot: ams(b.ms).uur, werk_span_uren: rond(span / 60, 2), werk_uren: rond((span - wegMin) / 60, 2) });
 }
 
 // ── lijf en sport: rijen van de health-pod → { dag: { soort: { apparaat: waarde } } }; dezelfde apparaatindeling als lens.py ──
@@ -183,6 +223,7 @@ function maak(o) {
       CREATE TABLE IF NOT EXISTS ander_dag (bron TEXT NOT NULL, datum TEXT NOT NULL, op TEXT NOT NULL, PRIMARY KEY (bron, datum));`);
     const erbij = (tabel, kolom, soort) => { if (!d.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(tabel, kolom)) d.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + kolom + ' ' + soort); };
     erbij('toon', 'kanaal', "TEXT NOT NULL DEFAULT 'hoofd'"); erbij('dag', 'rooster', 'INTEGER'); erbij('dag', 'afspraken', 'INTEGER');   // wv5316
+    erbij('dag', 'uit_van', 'TEXT'); erbij('dag', 'uit_tot', 'TEXT'); erbij('dag', 'uit_uren', 'REAL');   // wv5353
     return (dbC = d);
   }
   const nuIso = () => new Date(nu()).toISOString();
@@ -197,11 +238,12 @@ function maak(o) {
       const punten = r.map((x) => ({ ms: Number(x.ms), klasse: x.klasse, plek: x.plek || null, dag: ams(Number(x.ms)).dag }));
       if (!punten.some((p) => p.dag >= a && p.dag <= b)) throw new Error('geen gps-punten van ' + a + ' t/m ' + b);
       samen((d) => {
-        const q = d.prepare(`INSERT INTO dag (datum, werkdag, werk_van, werk_tot, werk_span_uren, werk_uren, weg, plekken, gps_punten, gps_gat_min, volledig, werk_op) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        const q = d.prepare(`INSERT INTO dag (datum, werkdag, werk_van, werk_tot, werk_span_uren, werk_uren, weg, plekken, gps_punten, gps_gat_min, volledig, werk_op, uit_van, uit_tot, uit_uren) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT (datum) DO UPDATE SET werkdag = excluded.werkdag, werk_van = excluded.werk_van, werk_tot = excluded.werk_tot, werk_span_uren = excluded.werk_span_uren, werk_uren = excluded.werk_uren,
-          weg = excluded.weg, plekken = excluded.plekken, gps_punten = excluded.gps_punten, gps_gat_min = excluded.gps_gat_min, volledig = excluded.volledig, werk_op = excluded.werk_op
+          weg = excluded.weg, plekken = excluded.plekken, gps_punten = excluded.gps_punten, gps_gat_min = excluded.gps_gat_min, volledig = excluded.volledig, werk_op = excluded.werk_op,
+          uit_van = excluded.uit_van, uit_tot = excluded.uit_tot, uit_uren = excluded.uit_uren
           WHERE excluded.gps_punten >= coalesce(dag.gps_punten, 0)`);
-        dagenVan(a, b).forEach((dag) => { const w = werkDag(dag, punten); q.run(dag, w.werkdag, w.werk_van, w.werk_tot, w.werk_span_uren, w.werk_uren, JSON.stringify(w.weg), JSON.stringify(w.plekken), w.gps_punten, w.gps_gat_min, w.volledig, nuIso()); n++; });
+        dagenVan(a, b).forEach((dag) => { const w = werkDag(dag, punten); q.run(dag, w.werkdag, w.werk_van, w.werk_tot, w.werk_span_uren, w.werk_uren, JSON.stringify(w.weg), JSON.stringify(w.plekken), w.gps_punten, w.gps_gat_min, w.volledig, nuIso(), w.uit_van, w.uit_tot, w.uit_uren); n++; });
       });
     }
     return n;
@@ -384,6 +426,6 @@ function maak(o) {
     if (![null, 'geen', 'irritatie'].includes(wat)) return false;
     return Number(db().prepare('UPDATE toon SET oordeel_david = ?, oordeel_op = ? WHERE id = ?').run(wat, wat ? nuIso() : null, String(id)).changes) === 1;
   }
-  return { ronde, stand, dag, oordeel, ander, lees, lijf, rooster, afspraken, db, hp: o.hp, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
+  return { ronde, werk, stand, dag, oordeel, ander, lees, lijf, rooster, afspraken, db, hp: o.hp, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
 }
 module.exports = { maak, werkDag, perDag, berichtenUit, keur, porties, promptVan, SYSTEEM, MODEL };
