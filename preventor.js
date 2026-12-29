@@ -350,6 +350,6 @@ function maak(o) {
     if (![null, 'geen', 'irritatie'].includes(wat)) return false;
     return Number(db().prepare('UPDATE toon SET oordeel_david = ?, oordeel_op = ? WHERE id = ?').run(wat, wat ? nuIso() : null, String(id)).changes) === 1;
   }
-  return { ronde, stand, dag, oordeel, lijf, rooster, afspraken, db, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
+  return { ronde, stand, dag, oordeel, lijf, rooster, afspraken, db, hp: o.hp, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
 }
 module.exports = { maak, werkDag, perDag, berichtenUit, keur, porties, promptVan, SYSTEEM, MODEL };

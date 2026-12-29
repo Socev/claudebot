@@ -5025,7 +5025,7 @@ function handleApp(req, res) {
         if (route === 'GET /app/besluiten' || route === 'POST /app/besluiten/antwoord') return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3588: Besluitenpagina (reviews 19–21-11)
         if (/^GET \/app\/besluiten\/app\/[a-z0-9-]{2,30}$/.test(route)) return typeof appBesluiten === 'function' ? appBesluiten(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'besluiten');   // wv3714: rapportboek van één app (OVIS Code)
         if (route === 'GET /app/gmail/extensies' || /^POST \/app\/gmail\/(koppel|afwijs|ontkoppel)$/.test(route)) return typeof appGmailBeheer === 'function' ? appGmailBeheer(req, res, a, s, route, d) : appWeiger(res, 404, 'onbekend', 'gmail-beheer');   // wv4900: Socev in Gmail koppelen (verse vingerafdruk) en ontkoppelen
-        if (route === 'GET /app/preventor' || /^GET \/app\/preventor\/dag\/\d{4}-\d{2}-\d{2}$/.test(route) || route === 'POST /app/preventor/oordeel') return typeof appPreventor === 'function' ? appPreventor(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'preventor');   // wv5316: OVIS Preventor
+        if (route === 'GET /app/preventor' || /^GET \/app\/preventor\/dag\/\d{4}-\d{2}-\d{2}$/.test(route) || route === 'POST /app/preventor/oordeel' || /^GET \/app\/preventor\/foto(\/[a-f0-9]{12}(\/(origineel\/)?\d{1,2})?)?$/.test(route) || /^POST \/app\/preventor\/(foto|stuk|middel)$/.test(route)) return typeof appPreventor === 'function' ? appPreventor(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'preventor');   // wv5316: OVIS Preventor
         if (route === 'GET /app/drie-d' || /^GET \/app\/drie-d\/plaatje\/[a-f0-9]{10}$/.test(route) || /^GET \/app\/drie-d\/bestand\/[a-f0-9]{10}\/[a-f0-9]{16}$/.test(route) || /^POST \/app\/drie-d\/(toevoeg|bewaar|meting|weg|terug)$/.test(route)) return typeof appDrieD === 'function' ? appDrieD(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'drie-d');   // wv5296: OVIS 3D
         if (route === 'GET /app/plattegrond' || /^GET \/app\/plattegrond\/[a-z-]{2,30}$/.test(route) || /^POST \/app\/plattegrond\/(bewaar|versies|terug)$/.test(route)) return typeof appPlattegrond === 'function' ? appPlattegrond(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'plattegrond');   // wv4886: OVIS Plattegrond
         if (/^GET \/app\/verlof(\/[a-z0-9-]{2,60})?(\/20\d\d)?$/.test(route) || route === 'POST /app/verlof/a4') return typeof appVerlof === 'function' ? appVerlof(req, res, a, route, d) : appWeiger(res, 404, 'onbekend', 'verlof');   // wv5027: OVIS Verlof
@@ -6543,13 +6543,17 @@ async function harvesterClaude(systeem, prompt, schema, o) {
     // wv5214 (snel antwoord): o.stroom(tekst tot nu toe) = de tekst laten binnenlopen; de uitkomst is dan de platte tekst (veld tekst), geen JSON.
     // De prompt mag een belofte zijn: het programma start alvast terwijl de pod nog zoekt (scheelt ± 0,5 s).
     if (o && o.stroom) { args[args.indexOf('--output-format') + 1] = 'stream-json'; args.push('--verbose', '--include-partial-messages'); }
+    // wv5321: o.beelden = [{ mime, data (base64) }]: foto's mee in hetzelfde bericht (Preventor). Dat kan alleen als bericht in stream-json; de laatste regel van de
+    // uitvoer is dan hetzelfde resultaat als bij json.
+    const metBeeld = !!(o && Array.isArray(o.beelden) && o.beelden.length);
+    if (metBeeld) { args[args.indexOf('--output-format') + 1] = 'stream-json'; args.push('--input-format', 'stream-json', '--verbose'); }
     if (o && typeof o.maxUsd === 'number' && o.maxUsd > 0 && o.maxUsd <= 5) args.push('--max-budget-usd', String(o.maxUsd));   // wv4012: kostenplafond per aanroep (Ideeënboek)
     let k, uit = '', fout = '';
     try { k = metOomEerst(function () { return spawn(HARVESTER_BIN, args, { cwd: map, env: env, stdio: ['pipe', 'pipe', 'pipe'] }); }); }
     catch (e) { opruim(); return klaar({ ok: false, fout: 'claude start niet' }); }
     k.stdin.on('error', function () {});
     if (prompt && typeof prompt.then === 'function') prompt.then(function (p) { if (p == null) throw new Error('geen prompt'); k.stdin.end(p); }).catch(function () { try { k.kill('SIGKILL'); } catch (e) {} });
-    else { try { k.stdin.end(prompt); } catch (e) {} }
+    else { try { k.stdin.end(metBeeld ? JSON.stringify({ type: 'user', message: { role: 'user', content: o.beelden.map(function (x) { return { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } }; }).concat([{ type: 'text', text: prompt }]) } }) + '\n' : prompt); } catch (e) {} }
     const tm = setTimeout(function () { try { k.kill('SIGKILL'); } catch (e) {} }, (o && o.timeoutMs) || 360000);
     k.stdout.setEncoding('utf8'); k.stderr.setEncoding('utf8');
     let rest = '', loop = '';
@@ -7064,6 +7068,41 @@ const preventor = (function () {
       } }) : null;
   } catch (e) { logError('preventor', e); return null; }
 })();
+// wv5321: foto's van eten, middelen en metingen (preventor-foto.js), in dezelfde databank. Een meting gaat als regel op de opgavenpagina in de vault en dan langs de
+// importeur (healthOpgaven, dezelfde weg als "ik woog 85 kg" in het gesprek). Naar het web gaan bij een nieuw middel alleen namen van middelen.
+const PREVENTOR_OPGAVEN = path.join(VAULT, '20_Prive', 'Gezondheid', 'Opgaven gezondheid via Socev.md');
+const preventorFoto = (function () {
+  const p = path.join(__dirname, 'preventor-foto.js');
+  try {
+    if (!preventor || !fs.existsSync(p)) return null;
+    const F = require(p).maak({ map: '/opt/data/preventor', db: preventor.db, hp: preventor.hp, log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: function (e) { logError('preventor-foto', e); }, haal: fetch,
+      claude: function (systeem, prompt, schema, opt) { return harvesterClaude(systeem, prompt, schema, opt); },
+      zoek: async function (vraag, systeem) { const r = await harvesterClaude(systeem, vraag, null, { web: true, effort: 'low', timeoutMs: 180000, maxUsd: 1, davidVraag: true }); return r && r.ok ? r.data : null; },
+      klein: async function (bron, doel) {
+        const r = await smalKind('python3', ['-I', path.join(__dirname, 'preventor-foto.py'), bron, doel], '', 90000, { PATH: '/usr/bin:/bin:/usr/local/bin', LANG: 'C.UTF-8' });
+        if (r.code !== 0) throw new Error('foto niet te openen (' + (r.signaal || r.code) + ' ' + String(r.stderr).slice(0, 60) + ')');
+        return JSON.parse(r.stdout);
+      },
+      opgave: async function (rijen) {
+        const t = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Amsterdam' }).slice(0, 16).replace(' ', 'T'), stam = 'O-' + t.slice(0, 10).replace(/-/g, '') + '-' + t.slice(11).replace(':', '');
+        let ids = [], dubbel = false;
+        const gelukt = VV.wijzig(PREVENTOR_OPGAVEN, function (tekst) {
+          const begin = tekst.indexOf('```jsonl\n'), eind = tekst.indexOf('\n```', begin + 8);
+          if (begin < 0 || eind < begin) throw new Error('opgavenpagina: geen jsonl-blok');
+          let n = 1; ids = [];
+          const al = tekst.slice(begin + 9, eind).split('\n').map(function (l) { try { return JSON.parse(l); } catch (e) { return null; } });   // een herhaling na een fout: dezelfde foto, soort, waarde en voorganger staat er dan al
+          const regels = rijen.map(function (x) { const er = al.find(function (y) { return y && y.context === x.context && y.soort === x.soort && y.waarde === x.waarde && (y.vervangt || null) === (x.vervangt || null); }); if (er) { ids.push(er.id); return null; } let i = n === 1 ? stam : stam + '-' + n; while (tekst.indexOf('"' + i + '"') >= 0) i = stam + '-' + (++n); n++; ids.push(i); return JSON.stringify(Object.assign({ id: i, opgegeven: t }, x)).replace('{"id":"', '{"id": "'); }).filter(Boolean);
+          if (!regels.length) { dubbel = true; return null; }
+          return tekst.slice(0, eind) + '\n' + regels.join('\n') + tekst.slice(eind);
+        });
+        if (!gelukt && !dubbel) throw new Error('opgavenpagina niet geschreven');
+        const r = await healthOpgaven().catch(function () { return null; });   // lukt het nu niet, dan neemt de nachtimport hem mee
+        return { ids: ids, ok: !!(r && r.j && r.j.ok) };
+      } });
+    setTimeout(function () { if (rolPrimair()) F.hervat().catch(function (e) { logError('preventor-foto', e); }); }, 90000).unref();   // na een herstart: wat nog wachtte
+    return F;
+  } catch (e) { logError('preventor-foto', e); return null; }
+})();
 // ── Box-archief (wv2902, MrLean ML7/ML8, Davids Ja 11-11-2026): wekelijkse archiefstap van de machinekamer-box en Open vragen aan David;
 // waarom en regels in box-archief.js. Nachtketen-stap box-archief (in-process, eigen weekstempel in scripts-staat/box-archief/laatste.json).
 // De open/uitgestelde Voor jou-kaarten komen uit de databank: een registerrij die bij zo'n kaart hoort, blijft staan (plek 5 vergelijkt ze).
@@ -7107,7 +7146,7 @@ const { takeoutWachterRonde } = takeoutWachterDeel;
 const mailstemProfielDeel = laadDeel('mailstem-profiel', { fs, spawn, require, podMap: __dirname });
 const { mailStemProfielRonde } = mailstemProfielDeel;
 // ── nachtketen: verhuisd naar server-delen/nachtketen.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const nachtketenDeel = laadDeel('nachtketen', { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, preventor, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde, get entiteitNuMaak() { return entiteitNuMaak; }, get ghawaOchtendStap() { return ghawaOchtendStap; }, get mlWeekboek() { return mlWeekboek; }, get nu() { return nu; }, get pmaExportStap() { return pmaExportStap; }, get promedicoBotsingen() { return promedicoBotsingen; }, get rol() { return rol; }, get secondbrain() { return secondbrain; }, get tripperBoekingenStap() { return tripperBoekingenStap; }, require, podMap: __dirname });
+const nachtketenDeel = laadDeel('nachtketen', { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, preventor, preventorFoto, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde, get entiteitNuMaak() { return entiteitNuMaak; }, get ghawaOchtendStap() { return ghawaOchtendStap; }, get mlWeekboek() { return mlWeekboek; }, get nu() { return nu; }, get pmaExportStap() { return pmaExportStap; }, get promedicoBotsingen() { return promedicoBotsingen; }, get rol() { return rol; }, get secondbrain() { return secondbrain; }, get tripperBoekingenStap() { return tripperBoekingenStap; }, require, podMap: __dirname });
 const { nachtketen, nachtketenInfo } = nachtketenDeel;
 // ── inhaal-gemiste-weekrondes: verhuisd naar server-delen/inhaal-gemiste-weekrondes.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
 const inhaalGemisteWeekrondesDeel = laadDeel('inhaal-gemiste-weekrondes', { KLOKKEN_DIR, SERVER_ECHT, appSbRpc, harvester, jobs, logError, managersPoortToets, nieuwsbrief, onderhoud, ovisBoxRij, path, rolPrimair, schrijfLog, uitrolWacht, get PODKLOK_BEZIG() { return PODKLOK_BEZIG; }, get PODKLOK_N8N() { return PODKLOK_N8N; }, get nu() { return nu; }, get podKlokMeetN8n() { return podKlokMeetN8n; }, get podKlokN8nActief() { return podKlokN8nActief; }, get podKlokStart() { return podKlokStart; }, get rol() { return rol; }, require, podMap: __dirname });
@@ -8667,7 +8706,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 //   POST /smal/te-lezen        {sleutel?: t:<job>} -> de open punten van Te lezen (titel + voorleestekst), of één punt met de volle tekst (wv4852; onderweg-2bc.js teLezenSmal)
 //   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
 //   POST /smal/plattegrond     {opdracht: locaties | kamers (zoek?) | kamer (kamer) | pc (pc) | pcs (status?) | rooster (dag?, week?, kamer?), locatie?} -> Apps › Plattegrond alleen lezen (wv4887; server-delen/plattegrond.js)
-//   POST /smal/preventor       {opdracht: stand | dag (datum)} -> Apps › Preventor, alleen lezen (wv5316; server-delen/preventor.js)
+//   POST /smal/preventor       {opdracht: stand | dag (datum) | eten (datum) | middelen} -> Apps › Preventor lezen (wv5316); {opdracht: foto (job, map, bestand, tekst) | zeg (id, tekst)} -> een foto uit het gesprek (wv5321; server-delen/preventor.js)
 //   POST /smal/drie-d          {opdracht: lijst (zoek?) | model (id) | toevoeg (job, map in|out, bestand, naam, soort?, project?, bij?)} -> Apps › 3D (wv5296; server-delen/drie-d.js)
 //   POST /smal/verlof          {opdracht: stand | persoon (naam) | open, jaar?} -> Apps › Verlof alleen lezen; ronde, berichten (sinds?), a4 (dag), a4-mail (maand?) en site alleen API_SECRET (wv5027, wv5034, wv5035, wv5067; server-delen/verlof.js)
 //   POST /smal/betaal          {opdracht: stand | open | kijk | klik | typ | kies | vink | ga | terug | reken-af | stop | opgelost, beurt} -> Socev rekent af met de bunq-kaart (wv4877; server-delen/betaalkaart.js)
@@ -8883,7 +8922,7 @@ const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 const drieDDeel = laadDeel('drie-d', { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, require, podMap: __dirname });
 const { appDrieD, drieDSmal } = drieDDeel;
 // ── preventor: verhuisd naar server-delen/preventor.js (wv5316: nieuw deel, OVIS Preventor; de kern staat bij de nachtketen, zie const preventor; patroon zoals een geknipt deel). ──
-const preventorDeel = laadDeel('preventor', { appStaat, appStuur, appTeller, appWeiger, logError, preventor, require, podMap: __dirname });
+const preventorDeel = laadDeel('preventor', { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, preventor, preventorFoto, require, podMap: __dirname });
 const { appPreventor, preventorSmal } = preventorDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
 const verlofDeel = laadDeel('verlof', { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, smalCf, velden, get APP_UIT() { return APP_UIT; }, get berichtIntern() { return berichtIntern; }, get facturenSpecMailluik() { return facturenSpecMailluik; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, get ovisBoxRij() { return ovisBoxRij; }, get potVzVerstuur() { return potVzVerstuur; }, get potVzVerzenderOk() { return potVzVerzenderOk; }, require, podMap: __dirname });

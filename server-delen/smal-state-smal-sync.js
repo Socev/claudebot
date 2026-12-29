@@ -352,7 +352,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'preventor') {
     // wv5316: "hoe is mijn balans?" — dezelfde cijfers als Apps › Preventor; logica in server-delen/preventor.js. Leeslog zonder inhoud.
     if (typeof S.preventorSmal !== 'function') return { status: 404, j: { ok: false, fout: 'Preventor zit niet in deze release' } };
-    const u = S.preventorSmal(d);
+    const u = await S.preventorSmal(d);   // wv5321: een foto uit het gesprek duurt even
     schrijfLog(S.nu() + ' preventor-lees ' + velden({ opdracht: String(d.opdracht || 'stand').slice(0, 20), status: u.status, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.status, j: u.j };
   }

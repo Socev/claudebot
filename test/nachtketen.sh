@@ -484,7 +484,7 @@ const k = K.maak({ staatMap: ${JSON.stringify(echt)}, ams: () => ({ datum: '2026
     const begin = sv.indexOf('const NACHT_N8N = {'), eind = sv.indexOf('if (nachtketen && SERVER_ECHT) {');
     toets('vm: keten-blok gevonden in server.js', begin > 0 && eind > begin);
     const code = sv.slice(begin, eind) + '\n;({ nachtketen, nachtketenInfo, nachtketenTik, nachtrijPodBezig, nachtAmsVan });';
-    const roep = [];
+    const roep = []; let foto5321 = 0;
     let tijd = { datum: '2026-11-11', uur: 0, min: 50 };
     const dag = (naam) => ({ doe: async (c) => { roep.push(naam + ':' + c.ams.datum + ':' + (typeof c.opSpawn)); return { datum: c.ams.datum, exit: 0, ms: 5 }; } });
     const ns = { ovisNacht: null };
@@ -514,7 +514,8 @@ const k = K.maak({ staatMap: ${JSON.stringify(echt)}, ams: () => ({ datum: '2026
       tripperBoekingenStap: async () => ({ ok: true, detail: {} }),   // wv4334 (eigen toets: test/reis-boekingen.sh)
       appPortieOpruimStap: async (c) => { roep.push('portie:' + c.datum); return { ok: true, detail: { weg: 0 } }; },
       deadlineVerlopenStap: async (c) => { roep.push('dlverlopen:' + c.datum); return { ok: true, detail: { verplaatst: 1 } }; },   // wv4717 (03:50 ná ovis-deadlines; eigen toets: test/deadline-lijstje.sh)   // wv4506 (05:10; eigen toets: test/briefing-punten.test.js)
-      preventor: { ronde: async (c) => { roep.push('preventor:' + c.datum); return { ok: true, detail: {} }; } },   // wv5315 (06:55 ná apps-editie; eigen toets: test/preventor.test.js)
+      preventor: { ronde: async (c) => { roep.push('preventor:' + c.datum); return { ok: true, detail: {} }; } },
+      preventorFoto: { hervat: () => { foto5321++; return Promise.resolve(); } },   // wv5321: foto's en middelen die nog wachten   // wv5315 (06:55 ná apps-editie; eigen toets: test/preventor.test.js)
       mlStraatNacht: { start: async () => { roep.push('mlstraat'); return { ok: true, detail: { gestart: true } }; }, uitslag: async (c) => { roep.push('mlstraatuit:' + c.datum); return { ok: true, detail: {} }; } },   // wv5127
       loketOchtendEditie: async (c) => { roep.push('apps:' + c.datum); return { ok: true, detail: { regels: 0 } }; },   // wv3815
       appBriefingRustStap: async (c) => { roep.push('rust:' + c.datum); return { ok: true, detail: { lopend: 1 } }; },   // wv3940
@@ -604,6 +605,7 @@ const k = K.maak({ staatMap: ${JSON.stringify(echt)}, ams: () => ({ datum: '2026
     await zetT2(5, 10, 2);   // wv4506: portie-opruim
     roep.length = 0; await zetT2(6, 35, 5); await zetT2(6, 40, 4); await zetT2(6, 45, 2); await zetT2(6, 50, 3); await zetT2(6, 55, 3);
     toets('vm: tweede nacht: kalender, pma-export, gezondheid-week, ghawa-ochtend, weer-ochtend, contactringen, briefing-rust, apps-editie, preventor, daarna hartslag (46 klaar)', roep.join('|') === 'kalender:2026-11-12:function|pmaexport:2026-11-12|gezondheid:2026-11-12|ghawa:2026-11-12|weer:2026-11-12:6:40|contactringen:2026-11-12:6:40|rust:2026-11-12|apps:2026-11-12|preventor:2026-11-12|rpc:mk_hartslag_stempel:sb2_nachtketen:46:0', roep);
+    toets('vm: elke nacht krijgen foto\'s en middelen die nog wachten een kans (wv5321)', foto5321 === 2, foto5321);
     toets('vm: nachtAmsVan zet UTC om naar Nederlandse tijd (winter +1)', JSON.stringify(K2.nachtAmsVan('2026-11-11T04:00:31Z')) === '{"datum":"2026-11-11","uur":5,"min":0}');
     ctx.jobs.x = { status: 'running', chat_id: '40687' };
     toets('vm: lopende /run-beurt in 40687 = nachtrij bezig', K2.nachtrijPodBezig() === true);

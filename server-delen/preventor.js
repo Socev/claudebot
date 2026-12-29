@@ -2,17 +2,25 @@
 // server-delen/preventor.js — wv5316: OVIS Preventor (Apps › Preventor). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appStaat, appStuur, appTeller, appWeiger, logError, preventor } = S;
+  const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, preventor, preventorFoto } = S;
 // ── wv5316 (David 28-12-2026: "OVIS Preventor ... waar je inzichten geeft in hoe ik het doe"): zijn week, de dagen en wat samenhangt ──────
 // De kern (preventor.js, preventor-reken.js) heeft de databank en rekent; dit deel geeft de routes. Alleen een app-sessie (David).
 //   GET  /app/preventor               → de week, de dagstrook van 8 weken en de zes vragen
 //   GET  /app/preventor/dag/<datum>   → de cijfers en alle berichten van die dag
 //   POST /app/preventor/oordeel       { id, oordeel: 'geen' | 'irritatie' | null }   David verbetert de lezing van één bericht
+// wv5321 (David 28-12-2026: "foto's kan maken van zaken (maaltijden etc) ... die jij automatisch verwerkt"); de kern staat in preventor-foto.js:
+//   GET  /app/preventor/foto                   → de laatste veertien dagen, de telling per dag en zijn middelen
+//   GET  /app/preventor/foto/<id>              → één inzending (de telefoon vraagt hem op tot hij gelezen is)
+//   GET  /app/preventor/foto/<id>/<n>          → de foto, klein; /<id>/origineel/<n> het origineel (voor "Geef aan Socev")
+//   POST /app/preventor/foto    { beurt, n: [..], tekst, bron: 'camera' | 'gekozen', tijd }   foto's via /app/upload/<beurt>/<n>; dezelfde beurt = dezelfde inzending
+//   POST /app/preventor/stuk    { id, factor? | weg? | door? | zeg? | gebruik?, per_dag? }
+//   POST /app/preventor/middel  { id, doe: 'stop' | 'weer' | 'niet' | 'wel' | 'terug' }
 const PV_LINK = 'https://app.socev.dev/?app=preventor';
 appStaat.tellers.preventor = [];
 function appPreventor(req, res, a, route, d) {
   if (!preventor) return appWeiger(res, 404, 'Preventor zit niet in deze versie van de pod', 'preventor ontbreekt');
   if (!appTeller('preventor', 1500, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens preventor');
+  if (/^(GET|POST) \/app\/preventor\/(foto|stuk|middel)/.test(route)) return pvFoto(res, a, route, d);
   try {
     if (route === 'GET /app/preventor') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, preventor.stand())); }
     const m = /^GET \/app\/preventor\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(route);
@@ -33,11 +41,81 @@ function appPreventor(req, res, a, route, d) {
     return appWeiger(res, 503, 'Dat lukte nu niet; probeer het zo opnieuw', 'preventor fout');
   }
 }
+function pvFout(res, e) {
+  if (e && e.david) return appWeiger(res, e.status || 400, e.message, 'preventor foto');
+  logError('preventor-foto', e);
+  return appWeiger(res, 503, 'Dat lukte nu niet; probeer het zo opnieuw', 'preventor foto fout');
+}
+async function pvFoto(res, a, route, d) {
+  const F = preventorFoto;
+  if (!F) return appWeiger(res, 404, "Foto's zitten nog niet in deze versie van de pod", 'preventor-foto ontbreekt');
+  try {
+    let m;
+    if (route === 'GET /app/preventor/foto') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, F.overzicht())); }
+    if ((m = /^GET \/app\/preventor\/foto\/([a-f0-9]{12})(?:\/(origineel\/)?(\d{1,2}))?$/.exec(route))) {
+      res._app.stil = true;
+      if (!m[3]) { const u = F.een(m[1]); return u ? appStuur(res, 200, { ok: true, inzending: u }) : appWeiger(res, 404, 'deze foto ken ik niet', 'preventor foto'); }
+      const p = m[2] ? F.origineel(m[1], m[3]) : null, b = m[2] ? (p ? fs.readFileSync(p) : null) : F.beeld(m[1], m[3]);
+      return b ? appStuur(res, 200, { ok: true, mime: p ? ({ '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.heic': 'image/heic', '.avif': 'image/avif' }[path.extname(p)] || 'image/jpeg') : 'image/jpeg', data: b.toString('base64') }) : appWeiger(res, 404, 'deze foto is niet te tonen', 'preventor beeld');
+    }
+    if (route === 'POST /app/preventor/foto') {
+      const beurt = String(d && d.beurt || ''), ns = Array.isArray(d && d.n) ? d.n : [];
+      if (!/^[a-z0-9-]{8,64}$/.test(beurt) || !ns.length || ns.length > 10 || ns.some(function (n) { return !Number.isInteger(n) || n < 1; })) return appWeiger(res, 400, 'geen foto gekozen', 'preventor foto');
+      const dir = appUploadMap(a, beurt), lijst = appUploadLijst(dir), fds = [], sleutel = a.id + '|' + beurt;
+      let r = F.vanSleutel(sleutel);
+      if (!r) {
+        try {
+          for (const n of ns) {
+            if (!lijst.some(function (b) { return b.n === n; })) return appWeiger(res, 409, 'de foto kwam niet helemaal binnen', 'preventor foto upload');
+            fds.push(fs.openSync(path.join(dir, String(n)), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW));
+          }
+          r = await F.neem({ sleutel: sleutel, fds: fds, tekst: d.tekst, bron: d.bron === 'camera' ? 'camera' : 'gekozen', tijd: Number(d.tijd) || null });
+        } finally { fds.forEach(function (fd) { try { fs.closeSync(fd); } catch (e) { /* al dicht */ } }); }
+      }
+      ns.forEach(function (n) { try { fs.rmSync(path.join(dir, String(n)), { force: true }); fs.rmSync(path.join(dir, n + '.json'), { force: true }); } catch (e) { logError('preventor-foto', e); } });   // pas nu het bewaard is
+      try { fs.rmdirSync(dir); } catch (e) { /* niet leeg of al weg: de opruimronde */ }
+      F.verwerk(r.id).catch(function (e) { logError('preventor-foto', e); });
+      res._app.reden = 'preventor foto ' + ns.length;
+      return appStuur(res, 200, { ok: true, inzending: F.een(r.id) });
+    }
+    if (route === 'POST /app/preventor/stuk') {
+      const id = String(d && d.id || '');
+      const u = d.zeg !== undefined ? await F.zeg(id, d.zeg) : d.gebruik !== undefined ? F.gebruik(id, d) : F.zet(id, d);
+      res._app.reden = 'preventor stuk';
+      return appStuur(res, 200, { ok: true, stuk: u });
+    }
+    if (route === 'POST /app/preventor/middel') { F.middelDoe(d && d.id, d && d.doe); return appStuur(res, 200, { ok: true, middelen: F.overzicht().middelen }); }
+    return appWeiger(res, 404, 'onbekend', 'preventor');
+  } catch (e) { return pvFout(res, e); }
+}
+// Vanuit het gesprek: David zette een foto in het gesprek, of zegt iets over een eerdere ("halve portie"). Zelfde kern en zelfde uitkomst als in de App.
+async function preventorFotoSmal(d) {
+  const F = preventorFoto, fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_FOTO } }; };
+  if (!F) return fout(404, 'preventor-foto.js zit niet in deze release');
+  const klaar = function (i) { return { status: 200, j: { ok: true, inzending: i, telling_van_die_dag: F.dagTelling(i.datum), link: PV_FOTO,
+    let_op: 'Calorieën zijn een schatting van een foto (laag en hoog = de bandbreedte). De telling is wat er op foto\'s staat, niet alles wat hij at. Staat er een vraag, stel die in één zin. Bij een nieuw middel zonder gebruik: vraag of hij het standaard neemt en hoe vaak.' } }; };
+  try {
+    if (d.opdracht === 'eten') { const dag = String(d.datum || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return fout(400, 'datum als jjjj-mm-dd'); const o = F.overzicht(); return { status: 200, j: { ok: true, datum: dag, telling: F.dagTelling(dag), inzendingen: o.inzendingen.filter(function (i) { return i.datum === dag; }), let_op: 'Alleen wat op foto\'s staat; geen telling = onbekend, niet: niets gegeten.', link: PV_FOTO } }; }
+    if (d.opdracht === 'middelen') return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } };
+    if (d.opdracht === 'zeg') return { status: 200, j: { ok: true, stuk: await F.zeg(String(d.id || ''), d.tekst), link: PV_FOTO } };
+    if (d.opdracht === 'gebruik') return { status: 200, j: { ok: true, stuk: F.gebruik(String(d.id || ''), d), link: PV_FOTO } };
+    if (d.opdracht === 'middel') { F.middelDoe(d.id, d.doe); return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } }; }
+    const o = require('./drie-d.js').openUitBeurt(APP_IO, String(d.job || ''), 'in', d.bestand);
+    if (o.fout) return fout(400, o.fout);
+    let r;
+    try { r = await F.neem({ sleutel: 'gesprek|' + d.job + '|' + o.naam, fds: [o.fd], tekst: d.tekst, bron: 'gesprek', tijd: Date.now() }); } finally { try { fs.closeSync(o.fd); } catch (e) { /* al dicht */ } }
+    const w = F.verwerk(r.id).catch(function (e) { logError('preventor-foto', e); });
+    await Promise.race([w, new Promise(function (ja) { setTimeout(ja, 170000).unref(); })]);
+    return klaar(F.een(r.id));
+  } catch (e) { if (e && e.david) return fout(e.status || 400, e.message); logError('preventor-foto', e); return fout(503, 'dat lukte nu niet; de foto is bewaard als hij binnen was'); }
+}
+const PV_FOTO = 'https://app.socev.dev/foto';
 // POST /smal/preventor — Socev beantwoordt "hoe is mijn balans?" met dezelfde cijfers als het scherm. Alleen lezen.
 function preventorSmal(d) {
   const fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_LINK } }; };
   if (!preventor) return fout(404, 'preventor.js zit niet in deze release');
   const opdracht = String(d && d.opdracht || 'stand');
+  if (['foto', 'zeg', 'gebruik', 'middel', 'eten', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
   if (opdracht === 'dag') { const u = preventor.dag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
   if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag)');
   const u = preventor.stand();
