@@ -626,6 +626,9 @@ function machtigingVan(oms) {
   const s = m.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=.)/, '');
   return /^[A-Z0-9./+?:()\-]{2,60}$/.test(s) ? s : null;
 }
+// losse kosten die een zorgverzekeraar onder de machtiging van de premie int (eigen bijdrage of eigen risico na declaraties); ABN breekt
+// woorden met spaties, dus vergeleken zonder spaties
+function losseKosten(oms) { return /eigen(bijdrage|risico)/i.test(String(omsVeld(oms, 'Omschrijving') || '').replace(/\s+/g, '')); }
 const RECHTSVORM = new Set(['bv', 'nv', 'sarl', 'sa', 'gmbh', 'ltd', 'inc', 'bvba', 'vof', 'cv']);
 function naamNorm(t) {
   if (!t) return '';
@@ -798,15 +801,19 @@ function reeksVan(l, i) {
   // posten erna) is één afwijkende post dubbelzinnig: nieuwe prijs of losse post. Lijkt hij op de post ervoor, dan is het een
   // nieuwe stand; anders 'voorlopig': telt mee voor actief en laatste, niet voor het bedrag (Fable wv764 #2)
   const afw = new Map();
+  // wv5340: noemt de omschrijving zelf losse kosten naast een vaste post, dan is hij altijd extra, ook met een bedrag dicht bij de premie
+  const kosten = i.cluster ? [] : l.filter(function (t) { return losseKosten(t.omschrijving); });
+  if (kosten.length && l.length - kosten.length >= 2) kosten.forEach(function (t) { afw.set(t.nr, 'extra'); });
   if (!wisselend && !i.cluster) {
-    l.forEach(function (t, k) {
+    const gewoon = l.filter(function (t) { return !afw.has(t.nr); });
+    gewoon.forEach(function (t, k) {
       const b = -t.bedrag;
-      const voor = mediaan(l.slice(Math.max(0, k - 3), k).map(function (x) { return -x.bedrag; })), na = mediaan(l.slice(k + 1, k + 4).map(function (x) { return -x.bedrag; }));
+      const voor = mediaan(gewoon.slice(Math.max(0, k - 3), k).map(function (x) { return -x.bedrag; })), na = mediaan(gewoon.slice(k + 1, k + 4).map(function (x) { return -x.bedrag; }));
       const soort = function (ref) { return ref == null ? null : b < 0.5 * ref ? 'extra' : b > 1.35 * ref ? 'afrekening' : 'gewoon'; };
       const sv = soort(voor), sn = soort(na);
       let s = sv && sn ? (sv === sn ? sv : 'gewoon') : (sv || sn || 'gewoon');
       // alleen omhoog is dubbelzinnig (Natuurmonumenten 2,75 → 9,25); een veel lagere laatste post is een losse extra (eigen bijdrage)
-      if (s !== 'gewoon' && na == null) s = k > 0 && Math.abs(b + l[k - 1].bedrag) <= 0.02 * b ? 'gewoon' : s === 'afrekening' ? 'voorlopig' : 'extra';
+      if (s !== 'gewoon' && na == null) s = k > 0 && Math.abs(b + gewoon[k - 1].bedrag) <= 0.02 * b ? 'gewoon' : s === 'afrekening' ? 'voorlopig' : 'extra';
       if (s !== 'gewoon') afw.set(t.nr, s);
     });
   }
@@ -818,16 +825,28 @@ function reeksVan(l, i) {
     const g0 = [];
     for (let k = 1; k < hoofd.length; k++) g0.push(dagVerschil(hoofd[k - 1].datum, hoofd[k].datum));
     const grens = Math.min(45, Math.max(10, 0.5 * (mediaan(g0.filter(function (g) { return g >= 10; })) || 30)));
+    const gat = mediaan(g0.filter(function (g) { return g >= grens; }));
     const mdH = mediaan(hoofd.map(function (t) { return -t.bedrag; }));
     const gekozen = [];
     hoofd.forEach(function (t) {
       const p = gekozen[gekozen.length - 1];
       if (!p || dagVerschil(p.datum, t.datum) >= grens) { gekozen.push(t); return; }
       const ref = gekozen.length > 1 ? -gekozen[gekozen.length - 2].bedrag : mdH;
-      if (Math.abs(-t.bedrag - ref) < Math.abs(-p.bedrag - ref)) { gekozen[gekozen.length - 1] = t; afw.set(p.nr, 'extra'); }
+      // wv5340: wijken ze allebei af van de vorige hoofdpost (losse post én prijsstap in dezelfde maand), dan beslist de verwachte dag
+      const eerder = gekozen.length > 1 ? gekozen[gekozen.length - 2].datum : null;
+      const opDag = !wisselend && eerder && gat && !zelfdeBedrag(-t.bedrag, ref) && !zelfdeBedrag(-p.bedrag, ref);
+      const afT = opDag ? Math.abs(dagVerschil(eerder, t.datum) - gat) : 0, afP = opDag ? Math.abs(dagVerschil(eerder, p.datum) - gat) : 0;
+      if (afT !== afP ? afT < afP : Math.abs(-t.bedrag - ref) < Math.abs(-p.bedrag - ref)) { gekozen[gekozen.length - 1] = t; afw.set(p.nr, 'extra'); }
       else afw.set(t.nr, 'extra');
     });
     hoofd = gekozen;
+    // wv5340: een laatste post met een ander bedrag die ruim vóór zijn beurt komt (gat < 3/4 van het gewone) is nog geen nieuwe prijs;
+    // alleen als de posten ervoor een strak ritme hebben (een reeks die net begint of hapert, houdt zijn laatste post)
+    const n = hoofd.length;
+    const strak = n >= 5 && !!gat && [2, 3, 4].every(function (k) { return Math.abs(dagVerschil(hoofd[n - k - 1].datum, hoofd[n - k].datum) - gat) <= 0.25 * gat; });
+    if (!wisselend && strak && !zelfdeBedrag(-hoofd[n - 1].bedrag, -hoofd[n - 2].bedrag) && dagVerschil(hoofd[n - 2].datum, hoofd[n - 1].datum) < 0.75 * gat) {
+      afw.set(hoofd[n - 1].nr, 'voorlopig'); hoofd = hoofd.slice(0, -1);
+    }
   }
   if (hoofd.length < 2) return null;
   // 3. ritme (bij een cluster per maand de eerste post: twee diensten met hetzelfde bedrag geven anders een gat van 0). Een

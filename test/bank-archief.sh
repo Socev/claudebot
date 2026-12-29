@@ -528,6 +528,25 @@ const p = (id, datum, bedrag, tegen, omschr, extra) => Object.assign({ id: id, d
         .map((x, k) => ({ nr: 9000 + k, rek: 'vl', datum: x[0], bedrag: -x[1], tegenpartij: 'Voorbeeld Water', omschrijving: inc('WATER1', 'Voorbeeld Water'), categorie: 'wonen', subcategorie: 'water' }));
       rr = R(wat, '2026-11-30');
       toets('wv5179: vroege jaarafrekening water → wisselend, gemiddelde over 12 maanden, niet de afrekening als kwartaalbedrag', rr.length === 1 && rr[0].wijze === 'wisselend' && rr[0].ritme === 'kwartaal' && rr[0].bedrag === 227.48 && rr[0].per_maand === 75.83, rr);
+      // wv5340: een losse incasso achter de machtiging van een vaste premie is nooit het nieuwe maandbedrag (verzonnen verzekeraar en bedragen)
+      const los = (oms) => inc('ZORG9', 'Voorbeeld Zorg').replace('termijn', oms);
+      const pr40 = Array.from({ length: 12 }, (_, k) => [dg('2026-' + String(k + 1).padStart(2, '0'), 27), 200, 'PREMIE']);
+      const Z = (rij, ref) => R(rij.map((x, k) => ({ nr: 9100 + k, rek: 'vl', datum: x[0], bedrag: -x[1], tegenpartij: 'Voorbeeld Zorg', omschrijving: los(x[2]), categorie: 'verzekeringen' })), ref);
+      const EB = 'Uw eigen bij drage voor declaratie(s): 123';   // ABN breekt woorden
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-18', 170, EB]]), '2026-12-26');
+      toets('wv5340: eigen bijdrage dicht bij de premie, premie moet nog komen → bedrag blijft de premie', rr.length === 1 && rr[0].bedrag === 200 && rr[0].extra === 1 && rr[0].laatste === '2026-11-27', rr);
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-18', 170, EB], ['2026-12-28', 240, 'PREMIE']]), '2026-12-29');
+      toets('wv5340: daarna de echte premiestap → 240, was 200, eigen bijdrage extra', rr.length === 1 && rr[0].bedrag === 240 && rr[0].bedrag_vorig === 200 && rr[0].gewijzigd_op === '2026-12-28' && rr[0].extra === 1, rr);
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-26', 170, EB]]), '2026-12-26');
+      toets('wv5340: eigen bijdrage precies op de premiedag → bedrag blijft de premie', rr.length === 1 && rr[0].bedrag === 200, rr);
+      rr = Z([['2026-10-05', 30, EB], ['2026-11-05', 30, EB], ['2026-12-05', 30, EB]], '2026-12-26');
+      toets('wv5340: alleen eigen bijdragen, geen premie ernaast → gewone reeks (niets verdwijnt)', rr.length === 1 && rr[0].bedrag === 30, rr);
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-18', 170, 'nota']]), '2026-12-26');
+      toets('wv5340 algemeen: andere losse post ruim vóór zijn beurt → voorlopig, telt niet als prijs', rr.length === 1 && rr[0].bedrag === 200 && rr[0].laatste_afwijkend === 170 && rr[0].actief === 1, rr);
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-18', 170, 'nota'], ['2026-12-28', 240, 'PREMIE']]), '2026-12-29');
+      toets('wv5340 algemeen: losse post en prijsstap in één maand → de post op de verwachte dag is de prijs', rr.length === 1 && rr[0].bedrag === 240 && rr[0].bedrag_vorig === 200, rr);
+      rr = Z(pr40.slice(0, 11).concat([['2026-12-27', 170, 'PREMIE']]), '2026-12-28');
+      toets('wv5340 rand: echte verlaging op de gewone dag telt meteen', rr.length === 1 && rr[0].bedrag === 170 && rr[0].bedrag_vorig === 200, rr);
       const vlB = A.vasteLasten(v, { maand: '2026-06', rek: 'pr' });
       toets('vl: andere rekening dan de vaste-lastenrekening: standaard_rekening false (bank.py schrijft dan niet)', vlB.standaard_rekening === false && vlr.standaard_rekening === true, [vlB.standaard_rekening, vlr.standaard_rekening]);
       // wv5179: een tweede niet-bunq-rekening (eigenaar David, zoals sinds 4-11-2026) → zonder rekening= blijft het de gezamenlijke
