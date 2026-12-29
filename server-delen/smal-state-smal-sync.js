@@ -113,6 +113,7 @@ async function smalActie(actie, d, wie) {
   wie = wie || {};
   if (actie === 'publiceer' || actie === 'publiceer/intrekken') return smalPubliceer(actie, d, wie);   // wv4759
   if (actie === 'pc-klus' || actie === 'pc-klus/stand' || actie === 'pc-klus/stop') return smalPcKlus(actie, d, wie);   // wv4810, stop wv4815
+  if (actie === 'outlook') return smalOutlook(d, wie);   // wv5336
   if (actie === 'state') return smalStateActie(d, wie);
   if (actie === 'sync-fouten') return smalSyncFouten();
   if (actie === 'zorgdata') return smalZorgdataActie(d, wie);
@@ -543,6 +544,74 @@ async function smalPcKlus(actie, d, wie) {
   if (!j.ok) delete j.status;
   return { status: st, j: j };
 }
+// ── wv5336: /smal/outlook — Outlook op Davids werk-pc (skill outlook-bediening) ──
+// WAAROM. David 29-12-2026: "vervelend dat jij geen bijlagen kan lezen, en dat jij geen mails kan klaarzetten in Outlook namens mij".
+// opdracht zoek | lees | bijlage | concept zet een verzoek in dezelfde wachtrij als pc-klus (mk-scripts/pc-klus/pc-outlook.py); de klassieke
+// Outlook op de pc voert het onzichtbaar uit. opdracht stand haalt de uitslag op, met de bestanden als base64. Zelfde poort als pc-klus: alleen in
+// een beurt die David zelf begon, of de machinekamer; nooit een beurtpas. Concept vraagt bovendien registerrij outlook-concept (het script leest
+// hem per aanroep). VERSTUREN BESTAAT NIET, ook niet op de pc. Leeslog zonder zoekwoord, onderwerp of namen.
+const PC_OUTLOOK_SCRIPT = process.env.PC_OUTLOOK_SCRIPT || '/opt/data/mk-scripts/pc-klus/pc-outlook.py';
+const PC_OUTLOOK_REG = process.env.PC_OUTLOOK_REG || '/opt/data/pc-klus-pod/outlook';
+const PC_OUTLOOK_VELDEN = ['woorden', 'van', 'onderwerp', 'vanaf', 'tot', 'met_bijlage', 'ref', 'naam', 'vorm', 'aan', 'cc', 'bcc', 'tekst', 'html', 'handtekening', 'bijlagen', 'opnieuw'];
+const pcEnv = function () {
+  const env = { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'C.UTF-8' };
+  for (const n of ['PC_KLUS_MAP', 'PC_OUTLOOK_REG', 'PUBLICEER_REGISTER']) if (process.env[n]) env[n] = process.env[n];
+  return env;
+};
+async function smalOutlook(d, wie) {
+  if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag niet bij Outlook' } };
+  if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; Outlook kan straks weer' } };
+  if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'Outlook kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN); nooit vanuit een nachtronde, mail of rapport' } };
+  let args, invoer = '';
+  if (d.opdracht === 'stand') {
+    if (typeof d.id !== 'string' || !/^o\d{12}[0-9a-f]{4}$/.test(d.id)) return { status: 400, j: { ok: false, fout: 'id heeft de vorm o<12 cijfers><4 hex>' } };
+    args = [PC_OUTLOOK_SCRIPT, 'stand', '--haal', '--id', d.id];
+  } else if (['zoek', 'lees', 'bijlage', 'concept'].indexOf(d.opdracht) !== -1) {
+    const o = { soort: d.opdracht, door: wie.mk ? 'machinekamer' : 'socev' };
+    for (const v of PC_OUTLOOK_VELDEN) if (d[v] !== undefined) o[v] = d[v];
+    args = [PC_OUTLOOK_SCRIPT, 'zet']; invoer = JSON.stringify(o);
+  } else return { status: 400, j: { ok: false, fout: 'opdracht = zoek, lees, bijlage, concept of stand' } };
+  const r = await smalKind('python3', args, invoer, 60000, pcEnv());
+  let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
+  if (!j || typeof j !== 'object') return { status: 503, j: { ok: false, fout: 'pc-outlook.py gaf geen antwoord (code ' + r.code + ')' } };
+  if (d.opdracht !== 'stand') schrijfLog(S.nu() + ' outlook-pc ' + velden({ opdracht: d.opdracht, ok: !!j.ok, wie: wie.mk ? 'mk' : 'socev' }));
+  if (!j.ok) { const st = Number.isInteger(j.status) && j.status >= 400 && j.status < 600 ? j.status : 400; delete j.status; return { status: st, j: j }; }
+  if (Array.isArray(j.bestanden)) {
+    const map = path.join(PC_OUTLOOK_REG, String(j.id));
+    j.inhoud = j.bestanden.filter(function (p) { return path.dirname(String(p)) === map; }).map(function (p) { return { naam: path.basename(p), base64: require('fs').readFileSync(p).toString('base64') }; });
+    delete j.bestanden;
+  }
+  return { status: 200, j: j };
+}
+// Een opdracht die niemand meer ophaalde (de pc stond uit): één bericht als hij alsnog klaar of vervallen is. Zelfde regels als pcKlusTik.
+const pcOutlookStaat = { reg: null, over: false, bezig: false };
+async function pcOutlookTik(uurNu) {
+  if (pcOutlookStaat.bezig || !rolPrimair()) return 0;
+  const fs = require('fs');
+  let reg; try { reg = fs.statSync(PC_OUTLOOK_REG).mtimeMs; } catch (e) { return 0; }
+  if (!pcOutlookStaat.over && reg === pcOutlookStaat.reg) return 0;
+  pcOutlookStaat.bezig = true;
+  let gemeld = 0;
+  try {
+    const r = await smalKind('python3', [PC_OUTLOOK_SCRIPT, 'meld'], '', 30000, pcEnv());
+    let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
+    if (!j || !j.ok || !Array.isArray(j.klussen)) { pcOutlookStaat.over = true; return 0; }
+    const uur = uurNu === undefined ? Number(new Intl.DateTimeFormat('nl-NL', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date())) : uurNu;
+    const nacht = uur >= 23 || uur < 7;
+    pcOutlookStaat.over = j.open > 0;
+    for (const k of j.klussen) {
+      if (!/^o\d{12}[0-9a-f]{4}$/.test(String(k.id))) continue;
+      if (nacht) { pcOutlookStaat.over = true; continue; }
+      const b = await S.berichtIntern({ kanaal: 'hoofd', bron: 'pc-klus', klasse: 'normaal', soort: 'antwoord', tekst: String(k.tekst), sleutel: 'pc-outlook-' + k.id + '-' + k.status });
+      if (!b || b.status !== 200) { pcOutlookStaat.over = true; logError('pc-outlook-meld', new Error('bericht niet geplaatst (' + (b && b.status) + ')')); continue; }
+      const g = await smalKind('python3', [PC_OUTLOOK_SCRIPT, 'gemeld', '--id', k.id], '', 30000, pcEnv());
+      if (g.code !== 0) pcOutlookStaat.over = true;
+      gemeld++;
+    }
+    pcOutlookStaat.reg = reg;
+  } finally { pcOutlookStaat.bezig = false; }
+  return gemeld;
+}
 // wv5018: uitslag van een pc-klus van Socev naar David (hoofdkanaal), één keer per klus. Elke minuut, maar het script draait alleen als er een
 // klus open staat of het register veranderde. Een document dat openstaat (hij ziet het zelf)
 // en alles wat 's nachts (23–07) lukt: zonder seintje; niet gelukt 's nachts: wacht tot 07:00.
@@ -586,7 +655,7 @@ async function pcKlusTik(uurNu) {
   } finally { pcKlusStaat.bezig = false; }
   return gemeld;
 }
-if (SERVER_ECHT === true) setInterval(function () { pcKlusTik().catch(function (e) { logError('pc-klus-meld', e); }); }, 60000).unref();
+if (SERVER_ECHT === true) setInterval(function () { pcKlusTik().catch(function (e) { logError('pc-klus-meld', e); }); pcOutlookTik().catch(function (e) { logError('pc-outlook-meld', e); }); }, 60000).unref();
 function smalRoute(req, res) {
   const actie = reqPath(req).slice('/smal/'.length);
   res._log = { smal: actie };
@@ -607,5 +676,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalZorgdataActie, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik };
+  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalZorgdataActie, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik, smalOutlook, pcOutlookTik };
 };

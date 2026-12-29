@@ -1174,6 +1174,10 @@ jobs:
       - name: "pc-klus-route (wv4810, Socev-klus op de werk-pc)"
         if: ${{ !cancelled() }}
         run: bash test/pc-klus-route.sh
+      # wv5336: /smal/outlook (Outlook op de werk-pc) alleen in Davids eigen beurt; versturen bestaat niet; bestanden alleen uit de eigen map.
+      - name: "outlook-pc (wv5336, Outlook op de werk-pc)"
+        if: ${{ !cancelled() }}
+        run: bash test/outlook-pc.sh
 
       - uses: docker/login-action@v3
         with:
