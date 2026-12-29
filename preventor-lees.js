@@ -112,9 +112,10 @@ function keur(data, middelIds) {
 }
 
 /* voedingswaarde van een maaltijd; factor = Davids "halve portie". onbekend = onderdelen zonder waarde: het totaal is dan te laag en dat staat erbij. */
-// IJking 29-12-2026: 26 borden uit Nutrition5k (Google, CC BY 4.0; elk onderdeel gewogen), Opus 5.6: gemiddeld 16 % ernaast, 8 van de 10 borden in het echt
-// tussen 0,85 en 1,25 maal de schatting. Dat waren foto's recht van boven op een vast bord; bij een telefoon aan tafel is de schaal onzekerder, dus ruimer.
-const BAND = { laag: 0.75, hoog: 1.4 };
+// IJking 29-12-2026 via de pod zelf (wv5333): 26 borden uit Nutrition5k (Google, CC BY 4.0; elk onderdeel gewogen), twee ronden met Opus 5.6: gemiddeld 25 en 24 % ernaast,
+// mediaan 15 %, over alle borden samen 1 % verschil. Bij 83 % van de borden lag het echte getal tussen 0,6 en 1,4 maal de schatting. (De eerste ijking, met agents die
+// langer konden nadenken, gaf 16 %.) Foto's recht van boven op een vast bord; aan tafel is de schaal nog onzekerder.
+const BAND = { laag: 0.6, hoog: 1.4 };
 function reken(delen, factor) {
   const f = factor || 1, som = { kcal: 0, eiwit: 0, kh: 0, vet: 0, vezel: 0 }, onbekend = [];
   const rijen = (delen || []).map((d) => {

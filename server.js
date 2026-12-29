@@ -7114,6 +7114,10 @@ const preventorFoto = (function () {
       const map = path.join('/opt/data/mk-scripts/wv5333/proef', naam), kern = require('./preventor.js').maak({ dbPad: path.join(map, 'preventor.sqlite') });
       const notities = [];   // wat er naar het web en naar het dossier zou gaan; opvragen met opdracht 'notities'
       return (proeven[naam] = Object.assign(require(p).maak(Object.assign({}, deps, { map: map, db: kern.db,
+        claude: function (sys, prompt, schema, opt) {   // proef/instel.json { effort?, model?, erbij? }: een andere stand of een zin extra bij de leesopdracht uitproberen
+          let i = {}; try { i = JSON.parse(fs.readFileSync(path.join(map, '..', 'instel.json'), 'utf8')); } catch (e) { i = {}; }
+          return opt && opt.beelden ? harvesterClaude(sys + (i.erbij ? '\n\n' + i.erbij : ''), prompt, schema, Object.assign({}, opt, i.effort ? { effort: i.effort } : {}, i.model ? { model: i.model } : {})) : harvesterClaude(sys, prompt, schema, opt);
+        },
         hp: async function (pad) { return JSON.parse(fs.readFileSync(path.join(map, '..', 'hp.json'), 'utf8'))[pad.split('?')[0]] || { rijen: [] }; },
         zoek: async function (v, sys) { const t = Date.now(), r = await deps.zoek(v, sys); notities.push({ zoek: v, antwoord: r, ms: Date.now() - t }); return r; },
         opgave: async function (rijen) { notities.push({ opgave: rijen }); return { ids: rijen.map(function (_, i) { return 'PROEF-' + (i + 1); }), ok: true }; } })), { notities: notities }));
