@@ -306,7 +306,7 @@ function telRitMeldt(res, t, q) {
   const stand = String(q.get('stand') || ''), reden = String(q.get('reden') || ''), na = Number(q.get('na') || 0), s = Number(q.get('s') || 0), waar = String(q.get('waar') || '');
   if (telSoort(t) !== 'onderweg' || !/^(start|auto|los|terug|stop|uitval)$/.test(stand) || !/^[a-z]{1,12}$/.test(reden) || !Number.isInteger(na) || na < 0 || na > 604800 || !Number.isInteger(s) || s < 0 || s > 604800 || !/^[A-Za-z0-9 .,:<>_$()\/-]{0,300}$/.test(waar) || (waar && stand !== 'uitval')) return telWeiger(res, 400, 'onbekende ritmelding', 'rit');
   // wv5328: Onderweg 7.3 meldt na een plotseling einde waarom (soort, plek in de code, versie; geen inhoud). Verandert niets aan de rit.
-  if (stand === 'uitval' && /^(fout|native|hangt|start)$/.test(reden)) logError('onderweg-uitval', new Error(reden + (s > 60 ? ' (' + s + ' s geleden)' : '') + ': ' + waar));
+  if (stand === 'uitval' && /^(fout|native|hangt|start|stil)$/.test(reden)) logError('onderweg-uitval', new Error(reden + (s > 60 ? ' (' + s + ' s geleden)' : '') + ': ' + waar));
   if (stand === 'stop') { const gesloten = Date.now() - s * 1000; S.telRitStop(t, gesloten, gesloten - (reden === 'bluetooth' ? na * 1000 : 0)); }
   if ((stand === 'los' || stand === 'stop') && s < 60) {
     telStaat.plek[t.id] = { t: Date.now(), auto: false };
