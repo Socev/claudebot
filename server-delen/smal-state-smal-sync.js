@@ -389,7 +389,7 @@ async function smalActie(actie, d, wie) {
     if (typeof S.nuAfSmal !== 'function') return { status: 404, j: { ok: false, fout: 'afvinken zit niet in deze release' } };
     if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; probeer het straks' } };
     if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag niet afvinken' } };
-    const u = await S.nuAfSmal(d);
+    const u = await S.nuAfSmal(d, !!(wie && wie.mk));
     schrijfLog(S.nu() + ' nu-af ' + velden({ sleutel: String(d.sleutel || '').slice(0, 24), hoe: String(d.hoe || 'gedaan').slice(0, 12), status: u.status, uitkomst: u.j && u.j.uitkomst, wie: wie.mk ? 'mk' : 'socev' }));
     return u;
   }

@@ -109,6 +109,22 @@ test('MOET 1: punten uit het geldblok zijn aan te tikken maar gaan nooit mee naa
   assert.ok(!/99|Nepabonnement/.test(P.correctieTekst(m, sl, DAG)));
 });
 
+test('wv5330: actiepunten met stand, en welke dicht zijn omdat de lijstregel dicht is', function () {
+  const T = ['**Vandaag**', '• Beslis uiterlijk donderdag of jullie bij Nepzeker blijven (€ 211,40 per maand); niets doen is blijven.', '• Vraag je oom hoe het met de nepkat gaat.',
+    '', '**Goed om te weten**', '• Het nepkarton wordt opgehaald.', '', '**Later**', '• vr 4-12: Teken het nepcontract voor de fietsenstalling.'].join('\n');
+  const m = P.punten(T, DAG, { bestaat: BESTAAT }), a = P.actiePunten(m, { [m.punten[1].id]: 'gedaan' });
+  assert.deepStrictEqual(a.map(function (p) { return [p.rubriek, p.stand]; }), [['Vandaag', null], ['Vandaag', 'gedaan'], ['Later', null]]);
+  const rij = P.lijstRegelTekst({ regel: '2. Premiebrief binnen (Nepzeker, 16-11): € 211,40 per maand voor 5 personen; eigen… (deadline Privé, uiterlijk 31-12)' });
+  assert.ok(!/deadline/.test(rij) && /^Premiebrief/.test(rij));
+  const uit = function (d, o) { return P.dichtPunten(a, d, o || []).map(function (p) { return p.rubriek; }); };
+  assert.deepStrictEqual(uit([rij]), ['Vandaag']);
+  assert.deepStrictEqual(uit([rij], [rij]), [], 'een even goede open regel houdt het punt open');
+  assert.deepStrictEqual(uit(['Betaal Nepzeker € 211,40']), [], 'andere handeling');
+  assert.deepStrictEqual(uit(['Premiebrief Nepzeker € 99,00 per maand']), [], 'ander bedrag');
+  assert.deepStrictEqual(uit(['Vraag je oom hoe het met de nepkat gaat']), [], 'heeft al een stand');
+  assert.deepStrictEqual(uit(['Teken het nepcontract voor de fietsenstalling']), ['Later']);
+});
+
 test('briefing zonder bolletjes: geen punten (de app toont dan de tekst zoals altijd)', function () {
   const r = P.punten('**🌅 Ochtendbericht**\n\nRustige dag, niets bijzonders.', DAG);
   assert.strictEqual(r.punten.length, 0);

@@ -9,7 +9,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { appStaat, appStuur, logError } = S;
-  // via S.<naam> (bestaat pas later in server.js): appActiesNu, appSbRpc, appVandaag, appVandaagLaatst, appVjGroepVelden, appVjIsSocev, appVjKort, appVjPunten, appVjSplitsing, appVjTerugMs, appVjVerplaatst, appVjZichtbaar, appWeiger, appYmd, telRitNu
+  // via S.<naam> (bestaat pas later in server.js): appActiesNu, appSbRpc, appVandaag, appVandaagLaatst, appVjGroepVelden, appVjIsSocev, appVjKort, appVjPunten, appVjSplitsing, appVjTerugMs, appVjVerplaatst, appVjZichtbaar, appWeiger, appYmd, appBriefingActiePunten, telRitNu
 let NU_BLOK_MOD = null, NU_DAGBEELD = null;
 const nuBlok = function () { return NU_BLOK_MOD || (NU_BLOK_MOD = require('./nu-blok.js')); };
 const nuDagBeeld = function () { if (!NU_DAGBEELD) NU_DAGBEELD = require('./weer-ochtend.js')._intern.dagBeeld; return NU_DAGBEELD; };
@@ -108,10 +108,16 @@ async function appNuVerzamel(nu, apparaat, snel) {
     S.appVjPunten().then(function (l) { kaarten = l; }, function (e) { logError('app-nu', e); kaarten = null; fouten.push('Voor jou is nu niet te lezen'); }),
     (snel ? Promise.resolve(appStaat.nuMoment.data) : appNuMoment(vandaag)).then(function (m) { moment = m; }, function (e) { logError('app-nu', e); }),
   ]);
+  // wv5330: de actiepunten uit het ochtendbericht staan in de app ook onder Vandaag. Apart van alle: het blok, de seintjes en de rit-ronde tellen ze niet mee.
+  let briefing = [];
+  if (!snel && typeof S.appBriefingActiePunten === 'function') {
+    try { briefing = (await S.appBriefingActiePunten()).punten.filter(function (p) { return !p.stand; }).map(function (p) { return { sleutel: p.id, bron: 'briefing', titel: p.titel, entiteit: null, onder: p.rubriek, deadline: null, vraag: false, af: false }; }); }
+    catch (e) { logError('app-nu', e); fouten.push('de punten uit je briefing zijn nu niet te lezen'); }
+  }
   try { rit = S.telRitNu() || rit; } catch (e) { logError('app-nu', e); }
   const alle = appNuActies(acties).map(function (p, i) { return Object.assign(p, { volg: 1000 + i }); })
     .concat(kaarten ? appNuKaarten(kaarten, vandaag, nu, apparaat) : []);
-  return { vandaag: vandaag, alle: alle, kaarten: kaarten, moment: moment, rit: rit, fouten: fouten, klok: appNuKlok(nu), gelezen: laatst ? laatst.op : nu };
+  return { vandaag: vandaag, alle: alle, briefing: briefing, kaarten: kaarten, moment: moment, rit: rit, fouten: fouten, klok: appNuKlok(nu), gelezen: laatst ? laatst.op : nu };
 }
 // Het blok van een tijdstip (klok k) en de indeling erin
 function appNuBlok(v, k, rijdt) {
@@ -200,6 +206,7 @@ async function appNuSmal(d) {
   overig.forEach(function (p) { if (ook[p.thuisblok] !== undefined) ook[p.thuisblok]++; });
   return { status: 200, j: { ok: true, blok: r.blok, naam: r.naam, gevraagd: vraag, rijdt: v.rit.rijdt === true, vandaag: v.vandaag,
     praktijkdag: v.moment.praktijkdag, open: punten.length, punten: punten, ook: ook,
+    briefing: vraag === 'alles' ? (v.briefing || []).map(function (p) { return { sleutel: p.sleutel, titel: p.titel, kopje: p.onder }; }) : undefined,
     fouten: v.fouten, bijgewerkt: new Date(nu).toISOString() } };
 }
   return { appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId, appNuSmal };

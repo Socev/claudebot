@@ -675,6 +675,32 @@ function ldLijkt(p, r, ruim) {
   const kaal = !p.soort.size && (!r.soort.size || (p.geld && r.soort.has(0)));
   return g >= 3 && ((zelfde && q >= 0.6) || (kaal && q >= 0.8)) ? q : 0;
 }
+// wv5330 (David 29-12-2026 06:45: "Unive staat er nog steeds hoor, en bericht over Lieneke ook!"): wat in de briefing een actiepunt is (kernkop of
+// Later, net als actiesVoorWachter; geen geldregel van n8n), met zijn stand. Voor nu.py alles / nu.py af en het gesprek in de auto.
+function actiePunten(model, standen) {
+  const st = standen || {};
+  return ((model && model.punten) || []).filter(function (p) { return p && !p.niet_door && !p.gambia && (p.kern || LATER_KOP.test(String(p.rubriek || ''))); })
+    .map(function (p) { return { id: p.id, titel: plat(p.tekst).slice(0, 400), rubriek: String(p.rubriek || '').replace(/^[^\p{L}]+/u, '').slice(0, 40), stand: st[p.id] || null, punt: p }; });
+}
+// Welke open briefingpunten zijn dezelfde zaak als een regel die David vandaag op zijn lijstje afhandelde? dicht/open: teksten van lijstregels. Even streng
+// als laterDicht (ldLijkt), of hetzelfde bedrag met een eigen woord zonder dat de handeling botst; lijkt een open regel er net zo goed op, dan blijft het staan.
+function lijstRegelTekst(r) {
+  return String((r && (r.regel || r.titel)) || '').replace(/^\s*\d+\.\s*/, '').replace(/^✅\s*(?:\([^()]*\)\s*)?/u, '').replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*$/, '');
+}
+function dichtPunten(punten, dicht, open) {
+  const d = (dicht || []).map(function (t) { return ldKenmerk(t); }), o = (open || []).map(function (t) { return ldKenmerk(t); });
+  const maat = function (k, x) {
+    const s = ldLijkt(k, x, false);
+    if (s) return s;
+    return ldRaakt(k.bedrag, x.bedrag) && !ldBotst(k.soort, x.soort) && ldLijkt(k, x, true) === 1 ? 1 : 0;
+  };
+  return (punten || []).filter(function (p) {
+    if (!p || p.stand) return false;
+    const k = ldKenmerk(p.titel), q = d.reduce(function (m, x) { return Math.max(m, maat(k, x)); }, 0);
+    return q > 0 && !o.some(function (x) { return ldLijkt(k, x, true) >= q; });
+  });
+}
+function zelfdeZaak(a, b) { return actieLijkt(actieWoorden(a), actieWoorden(b)); }
 function ldDag(iso) {
   const d = new Date(iso + 'T12:00:00Z');
   return ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'][d.getUTCDay()] + ' ' + d.getUTCDate() + '-' + (d.getUTCMonth() + 1);
@@ -892,5 +918,5 @@ function klein(tekst, o) {
 }
 
 module.exports = { voorbij, STANDEN, STAND_TEKST, RUST_DAGEN, DOOR_MAX, DOOR_KOP, isKernRubriek, doorVan, metDoor, zonderDicht, laterDicht, punten, puntId, plat, vaultPad, bronVan, editieSleutel, snoei, zetStand, standenVan, correctieTekst, rustLopend, volgendeDag, correctiesVoorWachter,
-  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, alGevraagd, vraagDatum, agendaStaatAl, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiesVoorWachter, actieWoorden, actieLijkt,
+  AV_MAX, AV_GEVOELIG, dagenTot, autovragen, alGevraagd, vraagDatum, agendaStaatAl, puntBij, gesprek, gesprekKort, GESPREK_STUK_MAX, KAART_TITEL_MAX, KAART_WAAROM_MAX, kaartVanVraag, actiePunten, dichtPunten, lijstRegelTekst, zelfdeZaak, actiesVoorWachter, actieWoorden, actieLijkt,
   klein, kleinWoorden, KLEIN_LINK, KLEIN_VANDAAG_MAX, KLEIN_WETEN_MAX, KLEIN_WOORDEN_MAX };

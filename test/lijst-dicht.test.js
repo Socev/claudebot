@@ -42,7 +42,7 @@ function maak(o) {
       const st = { 'proef-dicht': 'afgerond', 'proef-open': 'open', 'proef-kaart': 'gemeld' };
       return f.filters.map(function (x) { return x.value; }).filter(function (v) { return st[v]; }).map(function (v) { return { actie_id: v, status: st[v] }; });
     },
-    appN8nZend: async function (m, p, b) { uit.patch.push(b); const id = b.filter.filters[0].value; rijen.forEach(function (r) { if (r.id === id) r.status = b.data.status; }); return []; },
+    appN8nZend: async function (m, p, b) { uit.patch.push(b); const id = b.filter.filters[0].value; rijen.forEach(function (r) { if (r.id === id) r.status = b.data.status; }); return o.tikEerder ? [] : [{ id: id }]; },
     appStaat: { vandaag: { data: 1 } }, appYmd: ymd, fs: fs, logError: function (w, e) { uit.fout.push(w + ' ' + e.message); }, rolPrimair: function () { return o.rol !== false; },
     schrijfLog: function () {}, jobs: jobs, APP_PORTIE_TABEL: 'portie', APP_PORTIE_LEES: 400, DL_LIJSTJE: DL, nu: function () { return ''; },
     appVjPunten: async function () { return o.kaarten || [{ id: 7, sleutel: 'wk-actie-x', status: 'open', soort: 'doen', titel: 'Werkt de mail op de pc inmiddels?' },
@@ -145,9 +145,53 @@ test('wv5329: na het autogesprek: alleen wat hij zelf zei gaat eraf', async func
   for (const t of [null, 'geen json', '[kapot', '[]', '[{"nr":"1"}]', '{"nr":1}']) { const b = await doe(t); assert.deepStrictEqual(b.uit, []); assert.strictEqual(b.m.uit.actie.length, 0); assert.strictEqual(b.stop, 1); }
   assert.strictEqual((await doe('[]', { nu: [] })).vraag, undefined); assert.strictEqual((await doe('[]', { rol: false })).vraag, undefined);
 });
+// wv5330: de actiepunten van het ochtendbericht (verzonnen)
+const BP = require(path.join(ROOT, 'briefing-punten.js'));
+const metBrief = function (o) {
+  const m = maak(o), stand = Object.assign({}, o.stand), P1 = 'p' + 'a'.repeat(12), P2 = 'p' + 'b'.repeat(12);
+  m.zet = []; m.P1 = P1; m.P2 = P2; m.stand = stand;
+  m.S.BP = BP;
+  m.S.appBriefingActiePunten = async function () { return { dag: V, t: new Date(Date.now() - 3600e3).toISOString(), punten: [
+    { id: P1, titel: 'Beslis of jullie bij Nepzeker blijven (€ 211,40 per maand)', rubriek: 'Vandaag' }, { id: P2, titel: 'Vraag je oom hoe het met de nepkat gaat', rubriek: 'Vandaag' }]
+    .map(function (p) { return Object.assign({ stand: stand[p.id] || null, punt: { id: p.id } }, p); }) }; };
+  m.S.appBriefingPuntRoute = 'brief'; m.uit.brief = [];
+  m.S.appBriefingPuntZet = async function (dag, punt, st, vanzelf) { m.zet.push([punt.id, st, vanzelf]); stand[punt.id] = st; return {}; };
+  m.S.appNuVerzamel = async function () { return { alle: [{ sleutel: 'a:' + V + ':30', titel: 'Vraag oom naar de nepkat', af: false }], briefing: [] }; };
+  return m;
+};
+test('wv5330: nu-af op een briefingpunt, met Davids woorden; de machinekamer alleen op een briefingpunt', async function () {
+  const T = { app: { kanaal: 'hoofd', soort: 'bericht', tekst: 'Mijn oom gesproken, met de nepkat gaat het goed' } };
+  const m = metBrief({ jobs: J(T) }), v = { sleutel: m.P2, punt: 'Vraag je oom', citaat: 'oom gesproken', beurt: 'beurt1' };
+  const u = await m.d.nuAfSmal(v);
+  assert.strictEqual(u.status, 200); assert.deepStrictEqual(m.uit.brief, [{ dag: V, id: m.P2, stand: 'gedaan' }]);
+  assert.deepStrictEqual(u.j.lijkt_ook, [{ sleutel: 'a:' + V + ':30', titel: 'Vraag oom naar de nepkat' }]);
+  assert.strictEqual((await m.d.nuAfSmal(Object.assign({}, v, { punt: 'Beslis of jullie' }))).status, 409);
+  assert.strictEqual((await m.d.nuAfSmal(Object.assign({}, v, { sleutel: 'p' + 'c'.repeat(12) }))).status, 404);
+  assert.strictEqual((await m.d.nuAfSmal(Object.assign({}, v, { citaat: 'niet gezegd' }))).status, 409);
+  m.stand[m.P2] = 'gedaan';
+  assert.strictEqual((await m.d.nuAfSmal(v)).j.uitkomst, 'al_af');
+  const k = metBrief({ log: [{ soort: 'bericht', tekst: 'oom gesproken', getypt: new Date().toISOString() }] }), z = Object.assign({}, v, { beurt: '' });
+  assert.strictEqual((await k.d.nuAfSmal(z)).status, 403, 'zonder beurt niet voor Socev');
+  assert.strictEqual((await k.d.nuAfSmal(z, true)).status, 200);
+  assert.strictEqual((await k.d.nuAfSmal(vraag({ beurt: '', citaat: 'oom gesproken' }), true)).status, 403, 'mk niet op het lijstje');
+  assert.strictEqual((await k.d.nuAfSmal(Object.assign({}, z, { citaat: 'verzonnen woorden' }), true)).status, 409);
+});
+test('wv5330: een afgehandelde lijstregel sluit het gelijke briefingpunt, na de Terug-tijd en alleen van na het bericht', async function () {
+  const rij = function (min, x) { return Object.assign({ id: 30, datum: '2020-01-01', positie: 2, bron: 'deadline', sleutel: sl('e'), titel: 'Premiebrief', regel: '2. Premiebrief (Nepzeker, 16-11): € 211,40 per maand (deadline Privé)', status: 'afgehandeld', keuze: 'gedaan', getikt_op: new Date(Date.now() - min * 60e3).toISOString() }, x || {}); };
+  const ronde = async function (r, o) { const m = metBrief(Object.assign({ rijen: [r] }, o || {})); await m.d.lijstDichtRonde(); assert.deepStrictEqual(m.uit.fout, []); return m; };
+  const g = await ronde(rij(10));
+  assert.deepStrictEqual(g.zet, [[g.P1, 'gedaan', true]]);
+  assert.strictEqual((await ronde(rij(1))).zet.length, 0, 'Terug kan nog');
+  assert.strictEqual((await ronde(rij(90))).zet.length, 0, 'van vóór het ochtendbericht');
+  assert.strictEqual((await ronde(rij(10, { keuze: 'later' }))).zet.length, 0);
+  const dicht = rij(0, { datum: V, sleutel: sl('a'), hard: '2099-12-31', titel: 'Polissen voor volgend jaar nakijken', status: 'open', keuze: null, getikt_op: null });
+  assert.deepStrictEqual((await ronde(dicht)).zet.length, 1, 'register dicht');
+  assert.strictEqual((await ronde(Object.assign({}, dicht, { status: 'open' }), { tikEerder: true })).zet.length, 0, 'zijn tik was eerder');
+  assert.strictEqual((await ronde(rij(10), { stand: { ['p' + 'a'.repeat(12)]: 'later' } })).zet.length, 0, 'eigen tik van David gaat voor');
+});
 test('bedrading in server.js, smalActie en na de beurt', function () {
   const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'), sm = fs.readFileSync(path.join(ROOT, 'server-delen/smal-state-smal-sync.js'), 'utf8');
   assert.ok(/'nu-af': 60/.test(srv) && !/SMAL_ALLEEN_PAS = new Set\([^)]*'nu-af'/.test(srv) && /get nuAfSmal\(\) \{ return nuAfSmal; \}/.test(srv));
-  assert.ok(/S\.nuAfSmal\(d\)/.test(sm) && !/citaat|punt/.test(sm.slice(sm.indexOf("' nu-af '"), sm.indexOf("if (actie === 'te-lezen')"))));
+  assert.ok(/S\.nuAfSmal\(d, !!\(wie && wie\.mk\)\)/.test(sm) && !/citaat|punt/.test(sm.slice(sm.indexOf("' nu-af '"), sm.indexOf("if (actie === 'te-lezen')"))));
   assert.ok(/lijstDichtStil\('beurt'\)/.test(fs.readFileSync(path.join(ROOT, 'server-delen/gesprek-fase3.js'), 'utf8')));
 });

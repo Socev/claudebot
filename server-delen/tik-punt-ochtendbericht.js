@@ -155,11 +155,23 @@ async function appBriefingPuntRoute(req, res, a, d) {
   res._app.reden = 'briefingpunt ' + (stand || 'open') + (r.morgen === false ? ' (rij voor morgen mislukt)' : '');
   appStuur(res, 200, { ok: true, id: id, stand: stand, standen: r.standen, morgen: r.morgen });
 }
+// wv5330: de actiepunten van het ochtendbericht van vandaag, met stand (nu.py alles, nu.py af, het gesprek in de auto en lijst-dicht.js).
+// { dag, t, punten: [{ id, titel, rubriek, stand, punt }] }; geen bericht van vandaag = punten leeg. Gooit bij een leesfout.
+async function appBriefingActiePunten() {
+  const vandaag = S.appYmd(Date.now()), b = BP ? await appBriefingLaad() : null;
+  if (!b || b.dag !== vandaag || !b.p) return { dag: vandaag, t: null, punten: [] };
+  return { dag: b.dag, t: b.t, punten: BP.actiePunten(b.p, BP.standenVan(appBriefingPuntenLees(), BP.editieSleutel('briefing', b.dag))) };
+}
 // wv4016: de kern van een tik onder een briefingpunt, ook voor "gedaan"/"klopt niet" uit Onderweg (telBijVoor); in één keten
-async function appBriefingPuntZet(dag, punt, stand) {
+async function appBriefingPuntZet(dag, punt, stand, vanzelf) {
   const sl = BP.editieSleutel('briefing', dag);
   const deze = appBriefingPuntKeten.then(async function () {
     const m = BP.snoei(appBriefingPuntenLees(), Date.now(), 14);
+    if (vanzelf) {   // wv5330: de pod sluit een punt hooguit één keer; zet David het terug op Open, dan blijft het open. Zijn eigen tik gaat altijd voor.
+      const e = m.edities[sl] = m.edities[sl] || { punten: {} };
+      if ((e.punten || {})[punt.id] || (e.vanzelf || []).indexOf(punt.id) >= 0) return { standen: BP.standenVan(m, sl), morgen: null, niets: true };
+      e.vanzelf = (e.vanzelf || []).concat(punt.id);
+    }
     const oud = BP.zetStand(m, sl, punt, stand, Date.now());
     const telt = function (x) { return x === 'gedaan' || x === 'klopt_niet' || x === 'laat_rusten' || (x === 'later' && !!punt.kern); };   // wv4158: Later op een kernpunt schuift door
     const raakt = oud !== stand && (telt(oud) || telt(stand));
@@ -171,5 +183,5 @@ async function appBriefingPuntZet(dag, punt, stand) {
   appBriefingPuntKeten = deze.catch(function () {});
   return deze;
 }
-  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingDichtVersie, appBriefingLaterSchoon, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
+  return { APP_BRIEFING_PUNT_ID, APP_BRIEFING_PUNT_PER_UUR, BP, appBriefingActiePunten, appBriefingDichtVersie, appBriefingLaterSchoon, appBriefingPuntRoute, appBriefingPuntZet, appBriefingPuntenLees, appBriefingPuntenVan, appBriefingPuntenVoor, appBriefingRustStap, appBriefingVaultBestaat, appPortieOpruimStap };
 };
