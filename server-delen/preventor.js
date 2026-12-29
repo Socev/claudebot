@@ -12,7 +12,8 @@ module.exports = function maak(S) {
 //   GET  /app/preventor/foto                   → de laatste veertien dagen, de telling per dag en zijn middelen
 //   GET  /app/preventor/foto/<id>              → één inzending (de telefoon vraagt hem op tot hij gelezen is)
 //   GET  /app/preventor/foto/<id>/<n>          → de foto, klein; /<id>/origineel/<n> het origineel (voor "Geef aan Socev")
-//   POST /app/preventor/foto    { beurt, n: [..], tekst, bron: 'camera' | 'gekozen', tijd }   foto's via /app/upload/<beurt>/<n>; dezelfde beurt = dezelfde inzending
+//   POST /app/preventor/foto    { beurt, n: [..], tekst, bron: 'camera' | 'gekozen', tijd }   foto's via /app/upload/<beurt>/<n>; dezelfde beurt = dezelfde inzending; n mag leeg zijn als er tekst is (wv5347)
+//   POST /app/preventor/foto/terug { beurt }   "toch naar Brain" of "toch naar Analyseer" (wv5347)
 //   POST /app/preventor/stuk    { id, factor? | weg? | door? | zeg? | gebruik?, per_dag? }
 //   POST /app/preventor/foto/dag { datum, alles: true | false | null }   "dit was alles vandaag" (wv5333)
 // wv5334 ("ongevraagd afentoe adviezen geven"); de kern staat in preventor-advies.js, de nachtstap roept preventorNacht aan:
@@ -101,7 +102,7 @@ async function pvFoto(res, a, route, d) {
     }
     if (route === 'POST /app/preventor/foto') {
       const beurt = String(d && d.beurt || ''), ns = Array.isArray(d && d.n) ? d.n : [];
-      if (!/^[a-z0-9-]{8,64}$/.test(beurt) || !ns.length || ns.length > 10 || ns.some(function (n) { return !Number.isInteger(n) || n < 1; })) return appWeiger(res, 400, 'geen foto gekozen', 'preventor foto');
+      if (!/^[a-z0-9-]{8,64}$/.test(beurt) || (!ns.length && !String(d.tekst || '').trim()) || ns.length > 10 || ns.some(function (n) { return !Number.isInteger(n) || n < 1; })) return appWeiger(res, 400, 'geen foto gekozen', 'preventor foto');
       const dir = appUploadMap(a, beurt), lijst = appUploadLijst(dir), fds = [], sleutel = a.id + '|' + beurt;
       let r = F.vanSleutel(sleutel);
       if (!r) {
@@ -110,7 +111,7 @@ async function pvFoto(res, a, route, d) {
             if (!lijst.some(function (b) { return b.n === n; })) return appWeiger(res, 409, 'de foto kwam niet helemaal binnen', 'preventor foto upload');
             fds.push(fs.openSync(path.join(dir, String(n)), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW));
           }
-          r = await F.neem({ sleutel: sleutel, fds: fds, tekst: d.tekst, bron: d.bron === 'camera' ? 'camera' : 'gekozen', tijd: Number(d.tijd) || null });
+          r = await F.neem({ sleutel: sleutel, fds: fds, tekst: d.tekst, bron: !ns.length ? 'tekst' : d.bron === 'camera' ? 'camera' : 'gekozen', tijd: Number(d.tijd) || null });
         } finally { fds.forEach(function (fd) { try { fs.closeSync(fd); } catch (e) { /* al dicht */ } }); }
       }
       ns.forEach(function (n) { try { fs.rmSync(path.join(dir, String(n)), { force: true }); fs.rmSync(path.join(dir, n + '.json'), { force: true }); } catch (e) { logError('preventor-foto', e); } });   // pas nu het bewaard is
@@ -119,6 +120,7 @@ async function pvFoto(res, a, route, d) {
       res._app.reden = 'preventor foto ' + ns.length;
       return appStuur(res, 200, { ok: true, inzending: F.een(r.id) });
     }
+    if (route === 'POST /app/preventor/foto/terug') { const al = F.terug(a.id + '|' + String(d && d.beurt || '')); res._app.reden = 'preventor foto terug'; return appStuur(res, 200, { ok: true, terug: al }); }
     if (route === 'POST /app/preventor/stuk') {
       const id = String(d && d.id || '');
       const u = d.zeg !== undefined ? await F.zeg(id, d.zeg) : d.gebruik !== undefined ? F.gebruik(id, d) : F.zet(id, d);

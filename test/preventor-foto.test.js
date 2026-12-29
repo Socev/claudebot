@@ -169,3 +169,11 @@ test('het inzicht: een gemiddelde alleen over hele dagen, met hoeveel dat er zij
   const d = kern.dag('2030-01-09', s.f.perDag(), s.f.dagFotos('2030-01-09')), c = Object.fromEntries(d.cijfers); assert.equal(d.fotos.inzendingen.length, 1); assert.match(c["Eten op je foto's"], /^ongeveer .* kcal \(.* tot .*\), \d+ g eiwit$/); assert.equal(c['Hele dag'], 'nee, te weinig eetmomenten op foto'); assert.equal(kern.dag('2030-01-05', s.f.perDag(), s.f.dagFotos('2030-01-05')).fotos, null);
   kern.sluit(); s.sluit();
 });
+test('alleen tekst (wv5347): geen foto nodig, het model rekent met zijn woorden; leeg blijft een nette fout', async () => {
+  const s = opzet(), i = await s.lees([], eten([{ naam: 'kaas', code: KAAS[0], gram: 40 }]), { bron: 'tekst', tekst: 'boterham met twee plakken kaas' }); assert.equal(i.stukken[0].soort, 'eten'); assert.deepEqual(i.beelden, []); assert.match(s.vragen[0].p, /Er is geen foto; David beschrijft/); assert.match(s.vragen[0].p, /twee plakken kaas/);
+  await assert.rejects(s.neem([], { tekst: ' ' }), /zeg wat het was/); s.sluit();
+});
+test('toch naar een andere plek (wv5347): telt nergens meer mee, ook niet als hij nog gelezen wordt', async () => {
+  const s = opzet(); await s.lees([FOTO], eten([{ naam: 'kaas', code: KAAS[0], gram: 100 }]), { sleutel: 'a|weg-een' }); assert.ok(s.f.dagTelling('2030-01-09')); assert.equal(s.f.terug('a|weg-een'), true); assert.equal(s.f.dagTelling('2030-01-09'), null); assert.equal(s.f.overzicht().inzendingen.length, 0); assert.equal(s.f.dagFotos('2030-01-09').inzendingen.length, 0);
+  const r = await s.neem([FOTO], { sleutel: 'a|weg-twee' }); s.antwoord = () => { s.f.terug('a|weg-twee'); return eten([{ naam: 'kaas', code: KAAS[0], gram: 100 }]); }; await s.f.verwerk(r.id); assert.equal(s.f.een(r.id).stukken.length, 0); assert.equal(s.f.dagTelling('2030-01-09'), null); assert.equal(s.f.terug('a|onbekend'), false); s.sluit();
+});

@@ -1,0 +1,95 @@
+{
+ "profiel": "invoer",
+ "versie": 1,
+ "omschrijving": "Eén stuk dat David met OVIS Invoer (app.socev.dev/invoer, keuze Brain) van zijn telefoon stuurde: foto's van papier als één foto of pdf met bladzijden, losse bestanden en zijn eigen woorden (wv5347). Alleen intern aan te leveren door invoer.js. hoofdtekst = zijn woorden en wat een model per bladzijde las (gelezen true), of alleen zijn woorden (gelezen false: de router leest de bijlage zelf). De router geeft alleen de kennislens (of geen/vragen/systeem), nooit facturen, keten of deadlines, en vraagt vooraf niets (Even nakijken).",
+ "bronnen": [
+  "web:david"
+ ],
+ "bron_id": {
+  "vorm": "^[0-9a-f]{24}$",
+  "uitleg": "24 hex van sha256('invoer|' + nummer van de invoer): dezelfde inzending nog eens = dubbel"
+ },
+ "herzienbaar": false,
+ "alleen_intern": true,
+ "meta": {
+  "onderwerp": {
+   "type": "tekst",
+   "min": 1,
+   "max": 300,
+   "verplicht": true
+  },
+  "ingestuurd_op": {
+   "type": "tijd",
+   "verplicht": true
+  },
+  "invoer": {
+   "type": "tekst",
+   "vorm": "^[0-9a-f]{12}$",
+   "verplicht": true
+  },
+  "bladzijden": {
+   "type": "geheel",
+   "min": 0,
+   "verplicht": true
+  },
+  "gelezen": {
+   "type": "ja/nee",
+   "verplicht": true
+  },
+  "met_document": {
+   "type": "ja/nee",
+   "verplicht": true
+  }
+ },
+ "onderdelen": {
+  "hoofdtekst": {
+   "min": 1,
+   "max": 1,
+   "mime": [
+    "text/markdown"
+   ],
+   "max_mb": 1
+  },
+  "bijlage": {
+   "min": 0,
+   "max": 39,
+   "mime": [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+    "text/markdown",
+    "text/plain",
+    "text/csv",
+    "text/html",
+    "message/rfc822",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.presentation",
+    "application/msword",
+    "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint"
+   ],
+   "max_mb": 25
+  }
+ },
+ "archief": {
+  "schrijf_rol": "hoofdtekst",
+  "map": "_INBOX",
+  "naam": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}_invoer_[a-z0-9-]{1,80}\\.md$"
+ },
+ "privacy": {
+  "access_context": "strikt_prive"
+ },
+ "origineel": "pod",
+ "lezers": [
+  "intake-router.js (kennislens → raw_input van de entiteit, foto's en bestanden als bijlage)",
+  "second-brain-verwerk-raw-input"
+ ]
+}

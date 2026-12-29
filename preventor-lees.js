@@ -62,7 +62,7 @@ ${LIJST}`;
 /* wat er voor deze foto bij komt: Davids regel, wat hij eerder verbeterde (zijn vaste ontbijt) en zijn vaste middelen; bij herlezen de vorige uitkomst en zijn woorden */
 function promptVan(o) {
   const r = [];
-  r.push(!o.aantal ? 'De foto zelf is niet te openen; ga af op wat David zegt.' : o.aantal > 1 ? 'Er zijn ' + o.aantal + ' foto\'s.' : 'Er is één foto.');
+  r.push(o.zonder ? 'Er is geen foto; David beschrijft het zelf. Schat de hoeveelheden uit zijn woorden.' : !o.aantal ? 'De foto zelf is niet te openen; ga af op wat David zegt.' : o.aantal > 1 ? 'Er zijn ' + o.aantal + ' foto\'s.' : 'Er is één foto.');
   if (o.tijd) r.push('Genomen: ' + o.tijd + '.');
   if (o.tekst) r.push('David schreef erbij: ' + JSON.stringify(o.tekst));
   if (o.eerder && o.eerder.length) r.push('Zo heeft David eerdere maaltijden verbeterd. Herken je op de foto dezelfde maaltijd, neem dan zijn onderdelen en hoeveelheden over:\n' + o.eerder.map((e) => '- ' + JSON.stringify(e)).join('\n'));

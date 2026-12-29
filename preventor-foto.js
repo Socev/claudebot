@@ -55,6 +55,8 @@ function maak(o) {
         sinds TEXT NOT NULL, tot TEXT, stuk TEXT, toets TEXT, toets_stand TEXT NOT NULL DEFAULT 'wacht', toets_op TEXT);
       CREATE TABLE IF NOT EXISTS middel_dag (datum TEXT NOT NULL, middel INTEGER NOT NULL, wat TEXT NOT NULL CHECK (wat IN ('niet', 'wel')), op TEXT NOT NULL, PRIMARY KEY (datum, middel));
       CREATE TABLE IF NOT EXISTS eet_dag (datum TEXT PRIMARY KEY, alles INTEGER NOT NULL CHECK (alles IN (0, 1)), op TEXT NOT NULL);`);
+    // wv5347: teruggenomen ("toch naar Brain") = telt nergens mee en staat niet op het scherm; de foto zelf blijft bewaard
+    if (!d.prepare('PRAGMA table_info(inzending)').all().some((k) => k.name === 'terug')) d.exec('ALTER TABLE inzending ADD COLUMN terug INTEGER NOT NULL DEFAULT 0');
     klaarDb = d;
     return d;
   }
@@ -63,11 +65,11 @@ function maak(o) {
   const id = () => crypto.randomBytes(6).toString('hex');
 
   // ── bewaren ──
-  /* i: { sleutel, tijd (ms of null), bron: 'camera' | 'gekozen' | 'gesprek', tekst, fds: [fd] }. Zelfde sleutel = dezelfde inzending (een herhaalde poging). */
+  /* i: { sleutel, tijd (ms of null), bron: 'camera' | 'gekozen' | 'gesprek' | 'tekst', tekst, fds: [fd] }. Alleen tekst mag ook (wv5347). Zelfde sleutel = dezelfde inzending (een herhaalde poging). */
   async function neem(i) {
     const al = i.sleutel && db().prepare('SELECT id FROM inzending WHERE sleutel = ?').get(i.sleutel);
     if (al) return { id: al.id, al: true };
-    if (!i.fds.length || i.fds.length > MAX_BEELDEN) throw foutVan('Stuur een tot tien foto\'s tegelijk.');
+    if ((!i.fds.length && !String(i.tekst || '').trim()) || i.fds.length > MAX_BEELDEN) throw foutVan('Stuur een tot tien foto\'s tegelijk, of zeg wat het was.');
     const mijn = id(), map = path.join(FOTO, ams(nu()).dag.slice(0, 7)), beelden = [];
     fs.mkdirSync(map, { recursive: true, mode: 0o700 });
     try {
@@ -112,8 +114,8 @@ function maak(o) {
   }
   async function vraagModel(inz, extra) {
     const b = beelden(inz.id), kwijt = db().prepare('SELECT count(*) AS n FROM beeld WHERE inzending = ? AND klein IS NULL').get(inz.id).n;
-    if (!b.length && !(extra && extra.zin)) return { stukken: [{ soort: 'anders', titel: 'Foto', vraag: 'Deze foto kan ik niet openen. Wat staat erop?', keuzes: [], gegevens: { tekst: null } }] };
-    const m = vaste(), vraag = () => o.claude(L.SYSTEEM, L.promptVan(Object.assign({ aantal: b.length, tijd: ams(Date.parse(inz.tijd)).dag + ' ' + ams(Date.parse(inz.tijd)).uur, tekst: inz.tekst, eerder: eerder(), middelen: m }, extra)), null,
+    if (!b.length && kwijt && !(extra && extra.zin)) return { stukken: [{ soort: 'anders', titel: 'Foto', vraag: 'Deze foto kan ik niet openen. Wat staat erop?', keuzes: [], gegevens: { tekst: null } }] };
+    const m = vaste(), vraag = () => o.claude(L.SYSTEEM, L.promptVan(Object.assign({ aantal: b.length, zonder: !b.length && !kwijt, tijd: ams(Date.parse(inz.tijd)).dag + ' ' + ams(Date.parse(inz.tijd)).uur, tekst: inz.tekst, eerder: eerder(), middelen: m }, extra)), null,
       { model: MODEL, effort: 'medium', timeoutMs: 150000, beelden: b, davidVraag: true });
     const los = (st) => st.flatMap((x) => x.gegevens.delen || []).filter((x) => x.code == null && !x.etiket).length;
     let beste = null;
@@ -148,7 +150,7 @@ function maak(o) {
   }
   async function leesInzending(inzId) {
     const inz = db().prepare('SELECT * FROM inzending WHERE id = ?').get(inzId);
-    if (!inz || inz.stand === 'klaar') return;
+    if (!inz || inz.stand === 'klaar' || inz.terug) return;
     let r;
     try { r = await vraagModel(inz); } catch (e) {
       const n = inz.pogingen + 1, min = WACHT_MIN[Math.min(n, WACHT_MIN.length) - 1];
@@ -159,6 +161,7 @@ function maak(o) {
       return;
     }
     const ids = samen((d) => {
+      if (d.prepare('SELECT terug FROM inzending WHERE id = ?').get(inzId).terug) return [];   // tijdens het lezen teruggenomen
       d.prepare("UPDATE inzending SET stand = 'klaar', pogingen = pogingen + 1, fout = NULL, volgende = NULL, model = ?, prompt_versie = ?, ruw = ?, verbruik = ?, gelezen_op = ? WHERE id = ?").run(MODEL, L.PROMPT_VERSIE, JSON.stringify(r.ruw || null), JSON.stringify(r.verbruik || null), nuIso(), inzId);
       return r.stukken.map((s) => zetStuk(d, inz, vulStuk(s)));
     });
@@ -169,7 +172,7 @@ function maak(o) {
   function hervat() {
     db().prepare('SELECT id FROM stuk WHERE meten > 0 AND weg = 0').all().forEach((x) => { meting(x.id); });
     db().prepare('SELECT id FROM stuk WHERE wacht_zin IS NOT NULL').all().forEach((x) => { if (!zegRij.has(x.id)) verbeter(x.id, 0); });
-    db().prepare("SELECT id FROM inzending WHERE stand = 'wacht' ORDER BY binnen").all().forEach((x) => { verwerk(x.id).catch(fout); });
+    db().prepare("SELECT id FROM inzending WHERE stand = 'wacht' AND terug = 0 ORDER BY binnen").all().forEach((x) => { verwerk(x.id).catch(fout); });
     db().prepare("SELECT id FROM middel WHERE toets_stand = 'wacht' AND tot IS NULL").all().forEach((x) => { rij = rij.then(() => toets(x.id)).catch(fout); });
     return rij;
   }
@@ -220,6 +223,13 @@ function maak(o) {
     if (wat.door === true && s.soort === 'anders') db().prepare("UPDATE stuk SET vraag = NULL, keuzes = '[]', gegevens = ?, versie = versie + 1, bijgewerkt = ? WHERE id = ?").run(JSON.stringify({ tekst: 'Doorgegeven aan Socev.' }), nuIso(), s.id);   // hij gaf de foto aan het gesprek
     if (wat.weg !== undefined) { db().prepare('UPDATE stuk SET weg = ?, bijgewerkt = ? WHERE id = ?').run(wat.weg ? 1 : 0, nuIso(), s.id); if (!wat.weg) meting(s.id); }
     return stukVoor(haalStuk(i));
+  }
+  /* wv5347: deze foto hoorde hier niet. Alles eruit wat er al van gemaakt was; een lezing die nog loopt wordt niets. */
+  function terug(sleutel) {
+    const i = vanSleutel(sleutel);
+    if (!i) return false;
+    samen((d) => { d.prepare('UPDATE inzending SET terug = 1 WHERE id = ?').run(i.id); d.prepare('UPDATE stuk SET weg = 1, meten = 0, bijgewerkt = ? WHERE inzending = ?').run(nuIso(), i.id); });
+    return true;
   }
   /* Davids zin ("halve portie, en het was volle melk"), of een getikt antwoord op de vraag: het model leest de foto opnieuw met zijn woorden erbij. Zijn woorden staan
      eerst op schijf (wacht_zin); valt het model uit, dan komt de verbetering vanzelf later. Tikte hij intussen iets anders, dan opnieuw met de nieuwste stand. */
@@ -381,7 +391,7 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
   /* wat er op één dag op de foto's staat. Nooit "gegeten", tenzij de dag heel is (regel in preventor-voeding.js). Rauwe getallen: voor het rekenen over dagen. */
   function eetdag(datum) {
     const l = db().prepare("SELECT s.tijd, s.gegevens, s.factor, i.bron = 'camera' OR EXISTS (SELECT 1 FROM beeld b WHERE b.inzending = i.id AND b.genomen IS NOT NULL) AS zeker FROM stuk s JOIN inzending i ON i.id = s.inzending WHERE s.datum = ? AND s.soort = 'eten' AND s.weg = 0").all(datum);
-    const a = db().prepare('SELECT alles FROM eet_dag WHERE datum = ?').get(datum), wacht = db().prepare("SELECT count(*) AS n FROM inzending WHERE datum = ? AND stand = 'wacht'").get(datum).n;
+    const a = db().prepare('SELECT alles FROM eet_dag WHERE datum = ?').get(datum), wacht = db().prepare("SELECT count(*) AS n FROM inzending WHERE datum = ? AND stand = 'wacht' AND terug = 0").get(datum).n;
     const min = (iso) => { const t = ams(Date.parse(iso)); return Number(t.uur.slice(0, 2)) * 60 + Number(t.uur.slice(3)) + (t.dag > datum ? 1440 : 0); };
     return V.eetdag(l.map((x) => ({ min: min(x.tijd), zeker: x.zeker === 1, delen: JSON.parse(x.gegevens).delen, factor: x.factor })), a ? a.alles : null, wacht);
   }
@@ -408,10 +418,10 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
     return eten.size || middel.size ? { eten, middel, middelen: m.map((x) => ({ id: x.id, naam: x.naam, gebruik: x.gebruik, sinds: x.sinds, tot: x.tot })) } : null;
   }
   /* de foto's van één dag, met wat eruit kwam */
-  const dagFotos = (datum) => ({ telling: dagTelling(datum), inzendingen: db().prepare('SELECT * FROM inzending WHERE datum = ? ORDER BY tijd').all(datum).map(inzendingVoor) });
+  const dagFotos = (datum) => ({ telling: dagTelling(datum), inzendingen: db().prepare('SELECT * FROM inzending WHERE datum = ? AND terug = 0 ORDER BY tijd').all(datum).map(inzendingVoor) });
   function overzicht() {
     const vandaag = dagVan(nu()), van = V.plus(vandaag, -TERUGKIJK);
-    const l = db().prepare("SELECT * FROM inzending WHERE datum >= ? OR stand = 'wacht' OR binnen >= ? ORDER BY tijd DESC LIMIT 200").all(van, new Date(nu() - 86400000).toISOString()).map(inzendingVoor), dagen = {};
+    const l = db().prepare("SELECT * FROM inzending WHERE terug = 0 AND (datum >= ? OR stand = 'wacht' OR binnen >= ?) ORDER BY tijd DESC LIMIT 200").all(van, new Date(nu() - 86400000).toISOString()).map(inzendingVoor), dagen = {};
     l.forEach((i) => { if (!(i.datum in dagen)) dagen[i.datum] = dagTelling(i.datum); });
     return { vandaag, telling: dagen, inzendingen: l, middelen: db().prepare("SELECT * FROM middel WHERE gebruik <> 'eenmalig' ORDER BY tot IS NOT NULL, gebruik = 'soms', naam").all().map(middelVoor), bron: L.NEVO.bron };
   }
@@ -422,6 +432,6 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
   /* het origineel, voor doorgeven aan het gesprek; pad alleen uit de databank */
   function origineel(i, n) { const b = db().prepare('SELECT bestand FROM beeld WHERE inzending = ? AND n = ?').get(String(i), Number(n)); return b ? path.join(FOTO, b.bestand) : null; }
   const vanSleutel = (s) => { const r = db().prepare('SELECT id FROM inzending WHERE sleutel = ?').get(s); return r ? { id: r.id, al: true } : null; };
-  return { neem, vanSleutel, verwerk, hervat, zet, zeg, gebruik, middelDoe, een, overzicht, dagTelling, heleDag, perDag, dagFotos, beeld, origineel, toets, wacht: async () => { await meetRij; await Promise.all(zegRij.values()); await rij; }, db };
+  return { neem, terug, vanSleutel, verwerk, hervat, zet, zeg, gebruik, middelDoe, een, overzicht, dagTelling, heleDag, perDag, dagFotos, beeld, origineel, toets, wacht: async () => { await meetRij; await Promise.all(zegRij.values()); await rij; }, db };
 }
 module.exports = { maak, ext, vanAms, MODEL, MAX_BEELDEN };

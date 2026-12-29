@@ -1186,7 +1186,9 @@ function maak(o) {
     // wv3299: een blad uit OVIS Tabula (Stuur naar de Second Brain), alleen vanuit tabula-loket.js (opdracht opgehaald bij tabula.socev.dev)
     tabula: { id: 'intern-tabula', route: 'tabula', profielen: ['tabula@1'], bronnen: ['app:tabula'], lezen: [], intern: true },
     // wv3962: een los bestand uit raw_input van een entiteit met een map-ingang, alleen vanuit map-ingang.js (pod-tik)
-    map: { id: 'intern-map', route: 'map', profielen: ['map@1'], bronnen: ['vault:tolgaarde'], lezen: [], intern: true } };
+    map: { id: 'intern-map', route: 'map', profielen: ['map@1'], bronnen: ['vault:tolgaarde'], lezen: [], intern: true },
+    // wv5347: foto's, bestanden en tekst van Davids telefoon (OVIS Invoer, keuze Brain), alleen vanuit invoer.js (POST /app/invoer, Davids app-sessie)
+    invoer: { id: 'intern-invoer', route: 'invoer', profielen: ['invoer@1'], bronnen: ['web:david'], lezen: [], intern: true } };
   function nepReq(method, headers, buf) {
     const h = {};
     const r = { method, url: '/intake/intern', headers, complete: true, resume() {}, on(ev, f) {
