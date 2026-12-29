@@ -43,6 +43,12 @@ const PRIJS_DATUM = '2026-10-30';
 const UITSCHRIJF_MODEL = 'gpt-transcribe', UITSCHRIJF_USD_MIN = 0.0045, UITSCHRIJF_MAX_S = 190, UITSCHRIJF_MAX_BYTES = 6 * 1024 * 1024;
 const STEM_MODEL = 'gpt-4o-mini-tts', STEM_USD_MIN = 0.015;
 const VOORRANG_MAAL = 2, PRAAT_PER_UUR = 500;   // voorrang ("Fast"): dubbel tarief, developers.openai.com/api/docs/pricing 27-12-2026
+/*
+ * wv5363 (29-12-2026): geluid laten beluisteren via vraag({ geluid: { data (Buffer), mime, seconden } }). Alleen gpt-6.3-astra neemt geluid aan in de
+ * Responses API (developers.openai.com/api/docs/guides/audio-understanding, gelezen 29-12-2026): ± 600 tokens per minuut, dubbel gerekend = 1.200.
+ */
+const GELUID_MODELLEN = ['gpt-6.3-astra'], GELUID_MAX_S = 60, GELUID_MAX_BYTES = 12 * 1024 * 1024, GELUID_TOK_MIN = 1200;
+const GELUID_MIME = ['audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/webm', 'audio/ogg'];
 const PRIJZEN = {
   // wv2078: gelezen 31-10-2026 op developers.openai.com/api/docs/pricing (Standard en Batch, korte én lange context > 272k; schrijven = 12h write)
   'gpt-6.1-terra': { in: 1, cache: 0.05, schrijf: 2.5, uit: 5, b_in: 0.5, b_cache: 0.025, b_schrijf: 1.25, b_uit: 2.5, datum: '2026-10-31',
@@ -491,6 +497,9 @@ function maak(o) {
     if (!i.aan) return weiger(afnemer, model, 'uit');
     if (!PRIJZEN[model]) return weiger(afnemer, kort(model, 40), 'model');
     if (typeof v.invoer !== 'string' || !v.invoer) return { ok: false, status: 'invoer' };
+    const gel = v.geluid == null ? null : v.geluid;
+    if (gel && (GELUID_MODELLEN.indexOf(model) < 0 || !isObj(gel) || !Buffer.isBuffer(gel.data) || !gel.data.length || gel.data.length > GELUID_MAX_BYTES
+      || GELUID_MIME.indexOf(gel.mime) < 0 || !(gel.seconden > 0 && gel.seconden <= GELUID_MAX_S))) return { ok: false, status: 'geluid' };
     let instr = typeof v.instructies === 'string' ? v.instructies : '';
     let gemaskeerd = 0;
     // groottegrens ook vóór het maskeren (Fable-review wv3405 MOET 2: het masker draait synchroon in het serverproces)
@@ -505,7 +514,8 @@ function maak(o) {
     const t0 = nu();
     tel.uur = tel.uur.filter(function (x) { return t0 - x < 3600000; });
     if (tel.uur.length >= i.per_uur) return weiger(afnemer, model, 'uurgrens');
-    const sch = schatting(model, tekens, maxUit, false);
+    const gelUsd = gel ? rond(Math.ceil(gel.seconden / 60 * GELUID_TOK_MIN) * PRIJZEN[model].in / 1e6) : 0;
+    const sch = rond(schatting(model, tekens, maxUit, false) + gelUsd);
     const g = grensWeigering(sch);
     if (g) return weiger(afnemer, model, g);
     // Reserveren meteen na de controle, zonder await ertussen (review wv2055 MOET 2); vrijgeven in finally
@@ -514,7 +524,8 @@ function maak(o) {
     try {
     const sl = await sleutel();
     if (!sl) return weiger(afnemer, model, 'geen_sleutel');
-    const body = { model: model, input: v.invoer, max_output_tokens: maxUit, store: false };
+    const body = { model: model, input: gel ? [{ role: 'user', content: [{ type: 'input_audio', audio_url: 'data:' + gel.mime + ';base64,' + gel.data.toString('base64') }, { type: 'input_text', text: v.invoer }] }] : v.invoer,
+      max_output_tokens: maxUit, store: false };
     if (instr) body.instructions = instr;
     if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].indexOf(v.effort) >= 0) body.reasoning = { effort: v.effort };
     if (isObj(v.schema)) body.text = { format: { type: 'json_schema', name: 'antwoord', strict: true, schema: v.schema } };

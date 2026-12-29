@@ -2,7 +2,7 @@
 // server-delen/monteur.js — wv5350: OVIS Monteur (Apps › Monteur en de Carbagerun-stand van Onderweg). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { SERVER_ECHT, appSha, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, appWhisper, fs, harvesterClaude, logError, nu, path, schrijfLog, telStuur, telWeiger } = S;
+  const { SERVER_ECHT, appSha, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, appWhisper, fs, harvesterClaude, logError, nu, openaiHulp, path, schrijfLog, telStuur, telWeiger } = S;
 // ── wv5350 (David 29-12-2026, plan Carbagerun v5): de kern staat in monteur.js, alles over de auto op /opt/data/monteur (openbare repo) ──
 //   GET  /app/monteur                      → kaarten, stappenplannen, bronnen en de laatste dertig beurten
 //   GET  /app/monteur/zoek/<woorden>       → pagina's uit het handboek (zonder model)
@@ -16,6 +16,7 @@ const monteur = (function () {
   const p = path.join(__dirname, 'monteur.js');
   try {
     return SERVER_ECHT && fs.existsSync(p) ? require(p).maak({ map: MT_MAP, claude: function (s, v, schema, o) { return harvesterClaude(s, v, schema, o); }, whisper: function (wav, hint) { return appWhisper(wav, hint); },
+      luister: openaiHulp ? function (v) { return openaiHulp.vraag(Object.assign({ afnemer: 'monteur-geluid', model: 'gpt-6.3-astra', effort: 'medium', max_uit: 8000 }, v)); } : null,   // wv5363
       log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: logError }) : null;
   } catch (e) { logError('monteur', e); return null; }
 })();

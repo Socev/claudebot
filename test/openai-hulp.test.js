@@ -173,6 +173,17 @@ test('gestructureerde uitvoer: schema mee, json terug', async function () {
   n.srv.close(); t.h.sluit();
 });
 
+test('wv5363: geluid gaat als input_audio mee, alleen bij het model dat luistert en binnen de grenzen; de poort leest de tekst', async function () {
+  const n = await nepApi(); const t = nieuw(n.url, { aan: true }), g = { data: Buffer.from('RIFFnep'), mime: 'audio/wav', seconden: 10 }, v = { afnemer: 'proef', model: 'gpt-6.3-astra', invoer: 'wat hoor je', geluid: g };
+  n.antwoord = { id: 'r', status: 'completed', model: 'gpt-6.3-astra', output: [{ type: 'message', content: [{ type: 'output_text', text: 'tik' }] }], usage: { input_tokens: 243, output_tokens: 33 } };
+  const r = await t.h.vraag(v); assert.strictEqual(r.tekst, 'tik'); assert.ok(Math.abs(r.usd - (243 * 8 + 33 * 40) / 1e6) < 1e-6);
+  const c = JSON.parse(n.verzoeken[0].body).input[0].content; assert.strictEqual(c[0].type, 'input_audio'); assert.strictEqual(c[0].audio_url, 'data:audio/wav;base64,' + g.data.toString('base64')); assert.strictEqual(c[1].text, 'wat hoor je');
+  for (const fout of [{ model: 'gpt-5-nano' }, { geluid: { data: 'tekst', mime: 'audio/wav', seconden: 1 } }, { geluid: Object.assign({}, g, { seconden: 61 }) }, { geluid: Object.assign({}, g, { seconden: NaN }) }, { geluid: Object.assign({}, g, { mime: 'text/html' }) }, { geluid: {} }])
+    assert.strictEqual((await t.h.vraag(Object.assign({}, v, fout))).status, 'geluid');
+  assert.strictEqual((await t.h.vraag(Object.assign({}, v, { invoer: PATIENT }))).status, 'poort');
+  assert.strictEqual(n.verzoeken.length, 1); n.srv.close(); t.h.sluit();
+});
+
 // wv2078: grens = maandtempo van de jaarcyclus. Cyclus okt–nov (2 maanden), tegoed $ 16 → $ 8 per maand; grens_usd telt niet meer.
 const OKT = { aan: true, tegoed_usd: 16, cyclus_start: '2026-10-01', cyclus_eind: '2026-12-01', grens_usd: 1000 };
 const klok = function (iso) { const k = { t: Date.parse(iso) }; k.nu = function () { return k.t; }; return k; };

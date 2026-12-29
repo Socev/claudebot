@@ -8937,7 +8937,7 @@ const { appDrieD, drieDSmal } = drieDDeel;
 const preventorDeel = laadDeel('preventor', { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, harvesterClaude, logError, loketMeld, nu, path, preventor, preventorFoto, schrijfLog, require, podMap: __dirname });
 const { appPreventor, preventorSmal, preventorNacht } = preventorDeel;
 // ── monteur: verhuisd naar server-delen/monteur.js (wv5350: nieuw deel, OVIS Monteur; patroon zoals een geknipt deel). ──
-const monteurDeel = laadDeel('monteur', { SERVER_ECHT, appSha, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, appWhisper, fs, harvesterClaude, logError, nu, path, schrijfLog, telStuur, telWeiger, require, podMap: __dirname });
+const monteurDeel = laadDeel('monteur', { SERVER_ECHT, appSha, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, appWhisper, fs, harvesterClaude, logError, nu, openaiHulp, path, schrijfLog, telStuur, telWeiger, require, podMap: __dirname });
 const { appMonteur, telMonteur, monteurSmal, monteurInfo } = monteurDeel;
 // ── invoer: verhuisd naar server-delen/invoer.js (wv5347: nieuw deel, OVIS Invoer, foto's en tekst van de telefoon naar de Brain; patroon zoals een geknipt deel). ──
 const invoerDeel = laadDeel('invoer', { SERVER_ECHT, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, harvesterClaude, intake, intakeLiveBron, intakeRouterHaal, logError, nu, path, schrijfLog, serverPad, serverProefDeel, smalKind, require, podMap: __dirname });

@@ -63,3 +63,20 @@ test('een stille opname: dat staat in de vraag en er gaat geen plaatje mee; proe
   const r = await t.m.vraag({ geluid: Buffer.from('x'), proef: true }); assert.equal(t.ber[1].o.beelden.length, 0); assert.match(t.ber[1].p, /opname stil is/); assert.doesNotMatch(t.ber[1].p, /spectrum/);
   assert.equal(r.bijlage, undefined); assert.equal(t.m.gesprek().length, 0); assert.equal(fs.existsSync(path.join(t.map, 'bijlage')), false); t.weg();
 });
+
+// ── wv5363: het luisterverslag ──
+const wavSh = { sh: async (c, a) => ({ code: 0, uit: a.includes('s16le') ? Buffer.alloc(48000 * 2, 40) : Buffer.alloc(0), fout: '' }) };
+const VERSLAG = { kenmerken: { tikken: 8, kloppen: 99, piepen: 'x' }, hoort: 'Een harde tik.', opname: 'motor', afwijkend: 'ja', zeker: 60, oorzaken: [{ wat: 'kleppen', kans: 70, waarom: 'tik', controle: 'olie peilen' }, null] };
+test('geluid: het oor luistert mee, het verslag staat in de vraag en op geluid alleen is niets zeker', async () => {
+  let v = null; const t = opzet((n) => n === 1 ? ok({ zoek: ['wheel nut'] }) : ok({ nu: ['Ik hoor een tik.'], zeker: 'zeker', bronnen: ['kaart:banden'] }), Object.assign({ luister: async (x) => { v = x; return { ok: true, json: VERSLAG }; } }, wavSh));
+  const r = await t.m.vraag({ geluid: Buffer.from('x') });
+  assert.equal(v.geluid.mime, 'audio/wav'); assert.equal(v.geluid.data.readUInt32LE(24), 24000); assert.ok(v.geluid.seconden > 0 && v.geluid.seconden <= 30); assert.match(v.invoer, /EJ20J/); assert.ok(v.schema.required.includes('oorzaken'));
+  assert.match(t.ber[1].p, /LUISTERVERSLAG: Een harde tik\./); assert.match(t.ber[1].p, /tikken 8, kloppen 10, piepen 0/); assert.match(t.ber[1].p, /1\. kleppen \(70%\)/); assert.equal(r.geluid.oor.hoort, 'Een harde tik.'); assert.equal(r.antwoord.zeker, 'waarschijnlijk'); assert.ok(r.antwoord.twijfel); t.weg();
+});
+test('geluid: valt het oor weg, dan gaat het antwoord door op de meting en wordt de fout gemeld; stilte gaat er niet heen', async () => {
+  for (const luister of [async () => ({ ok: false, status: 'grens' }), async () => { throw new Error('weg'); }, async () => ({ ok: true, json: null }), null]) {
+    const t = opzet((n) => n === 1 ? ok({ zoek: [] }) : ok({ nu: ['x'], zeker: 'onzeker' }), Object.assign({ luister }, wavSh)), r = await t.m.vraag({ geluid: Buffer.from('x') });
+    assert.equal(r.antwoord.nu[0], 'x'); assert.equal(r.geluid.oor, null); assert.match(t.ber[1].p, /geen luisterverslag/); assert.equal(t.fouten.length, luister ? 1 : 0); t.weg();
+  }
+  let n = 0; const s = opzet(() => ok({ nu: ['x'] }), { luister: async () => { n++; }, sh: async () => ({ code: 0, uit: Buffer.alloc(64000), fout: '' }) }); await s.m.vraag({ geluid: Buffer.from('x') }); assert.equal(n, 0); s.weg();
+});
