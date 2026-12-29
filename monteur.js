@@ -297,7 +297,7 @@ function maak(o) {
   }
   /* een uitsnede uit het handboek (platen-maak.py); alleen een naam die bij de kaarten hoort */
   function plaat(id) { const p = kaarten().platen || {}; if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(p, id)) return null; try { return fs.readFileSync(pad('platen', id + '.webp')); } catch (e) { return null; } }
-  function stand() { const k = kaarten(); return { kort: k.kort, bijgewerkt: k.bijgewerkt, versie: k.versie, bronnen: k.bronnen, kaarten: k.kaarten, stappen: k.stappen, zekeringen: k.zekeringen, platen: k.platen, tegels: k.tegels, opzoeken: k.opzoeken }; }
+  function stand() { const k = kaarten(); return { kort: k.kort, bijgewerkt: k.bijgewerkt, versie: k.versie, bronnen: k.bronnen, kaarten: k.kaarten, stappen: k.stappen, zekeringen: k.zekeringen, platen: k.platen, punten: k.punten, tegels: k.tegels, opzoeken: k.opzoeken }; }
   function info() { try { const n = boek().prepare('SELECT count(*) n FROM pagina').get().n; return { paginas: n, kaarten: kaarten().kaarten.length }; } catch (e) { return { fout: 'handboek of kaarten ontbreken' }; } }
   return { vraag, zoek, zoekPaginas, beeld, plaat, paginaTekst, stand, gesprek, info, keur, terugval, planVan, meetGeluid, rijVan };
 }
