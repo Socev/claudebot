@@ -1,0 +1,47 @@
+{
+  "id": "monteur",
+  "naam": "Monteur",
+  "opmerking": "wv5350 (David 29-12-2026): OVIS Monteur. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
+  "code_apps": {
+    "groep": "app",
+    "wat": "De garageman van The Flock voor de Carbagerun-auto: vraag met stem, tekst, foto of geluid; antwoord uit het werkplaatshandboek met de pagina erbij; opzoekkaarten en stappenplannen",
+    "waar": "app › Apps (tab monteur) en de Carbagerun-stand van Onderweg; data pod `/opt/data/monteur` (handboek.sqlite, kaarten.json, pdf/, extra/); kaarten maken: `/opt/data/mk-scripts/wv5350/kaarten-maak.py`, index: `index-maak.py`",
+    "adressen": [],
+    "inlog": false,
+    "repos": [
+      "socev-app",
+      "claudebot",
+      "Onderweg"
+    ],
+    "pages": [],
+    "workers": [],
+    "code": "`monteur.js`, `server-delen/monteur.js`; app `src/Monteur.tsx`; Onderweg `MonteurScherm.kt`",
+    "voorvoegsels": [
+      "monteur",
+      "ovis-monteur",
+      "carbagerun-2-monteur"
+    ],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "monteur"
+  },
+  "app_ids": true,
+  "release": [
+    "monteur.js"
+  ],
+  "uitleg_release": {
+    "monteur.js": "wv5350: OVIS Monteur (vraag, handboek doorzoeken, opzoekkaarten); ontbreekt hij, dan geven /app/monteur en /tel/uit?lijst=monteur 404 en heeft Onderweg nog zijn eigen kopie van de kaarten."
+  },
+  "vj_groep": "onderhoud",
+  "app": {
+    "tegel": "monteur",
+    "plek": "apps",
+    "kort": "Monteur",
+    "uitleg": "De garageman van de kudde, voor de paarse Subaru. Vraag iets met je stem, tekst, een foto of een geluid; hij zegt eerst wat je nu doet en laat de pagina uit het handboek zien. Ook banden, olie, zekeringen, lampen en wat er aan de auto gedaan is.",
+    "icoon": [
+      "M14.7 6.3a4 4 0 0 0-5.2 5.2L4 17v3h3l5.5-5.5a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.5-.6-.6-2.5z"
+    ],
+    "skill": "monteur",
+    "skill_groep": "Dag en privé"
+  }
+}

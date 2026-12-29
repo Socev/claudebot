@@ -45,6 +45,7 @@ const MODULE = {
   verlof: 'personeel',
   'drie-d': 'onderhoud',
   preventor: 'onderhoud',
+  monteur: 'onderhoud',
 };
 
 function herkomstVan(p) { return p && p.herkomst && typeof p.herkomst === 'object' && !Array.isArray(p.herkomst) ? p.herkomst : {}; }

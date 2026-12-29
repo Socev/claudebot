@@ -162,6 +162,7 @@ APP_GLIJD_ROUTES.add('POST /app/zoek-snel/uitzoeken');   // wv3821: de tik op "Z
 ['dossier', 'ververs', 'beelden', 'aanroepen', 'woz-lees', 'woz-bewaar', 'woz-bezwaar', 'gezien', 'kelder-pdf', 'project-concept'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/vastgoed/' + r); });   // wv3085: OVIS Vastgoed = David die werkt; wv3102: + WOZ-beschikking
 ['bewaar', 'terug'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/plattegrond/' + r); });   // wv4886: Plattegrond bewerken = David die werkt
 ['oordeel', 'foto', 'stuk', 'middel'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/preventor/' + r); });   // wv5316: de toonlezing verbeteren = David die werkt
+APP_GLIJD_ROUTES.add('POST /app/monteur/vraag');   // wv5350: een vraag aan de Monteur = David die werkt
 ['toevoeg', 'bewaar', 'weg', 'terug'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/drie-d/' + r); });   // wv5296: 3D-modellen bijwerken = David die werkt (meting niet: die komt vanzelf)
 ['model', 'a4'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/cijfer-meester/' + r); });   // wv5029: rekenen = David die werkt
 ['regel', 'status', 'cao', 'a4'].forEach(function (r) { APP_GLIJD_ROUTES.add('POST /app/verlof/' + r); });   // wv5027: Verlof bijwerken = David die werkt

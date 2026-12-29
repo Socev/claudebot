@@ -39,6 +39,7 @@ function handleTel(req, res) {
       res._tel.voorAuth = false; res._tel.apparaat = t.id;
       telStaat.soort[t.id] = telSoort(t);   // wv3700
       if (route === 'POST /tel/uit' && /^\/tel\/uit\?lijst=route$/.test(String(req.url || ''))) return telRoute(req, res, t);   // wv5318: eigen teller, zodat een rit nooit de vragen opmaakt
+      if (route === 'POST /tel/uit' && /^\/tel\/uit\?lijst=monteur$/.test(String(req.url || ''))) return typeof S.telMonteur === 'function' ? S.telMonteur(req, res, t) : weg(404, 'onbekend', 'monteur');   // wv5350: eigen teller en eigen grens
       if (!appTeller('tel-alles', TEL_VERZOEKEN_PER_UUR, 3600000)) return weg(429, 'te veel verzoeken', 'grens alles');
       if (route === 'POST /tel/beurt') return telBeurt(req, res, t);
       if (route === 'POST /tel/uit') return telLocatie(req, res, t);   // wv5311
