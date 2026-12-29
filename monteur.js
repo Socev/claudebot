@@ -54,6 +54,7 @@ twijfel = één zin waarom het niet zeker is (leeg bij zeker).`;
 const NOOD = [['oliedruk', /oliekan|olielamp|oliedruk[^.?]{0,30}(brandt|lamp|laag|weg|valt)/],
   ['heet', /(meter|naald|temperatuur|motor|auto|hij|subaru)[^.?]{0,40}\b(rood|rode|heet|kookt|kokend)|\bkookt\b|oververhit|stoom/],
   ['rem', /\brem(men|pedaal)?\b[^.?]{0,40}(slap|zakt|spons|weg\b|doe[nt] het niet|werk(t|en) niet|pakt niet|pakken niet)|remt niet/]];
+const STIL = 8;   // gemiddelde uitslag (van 32768) waaronder een opname niets bevat; zachte ruis van een telefoon zit rond 30
 const kort = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, n);
 /* FTS-vraag: alleen woorden, elk tussen aanhalingstekens, zodat een zoekwoord de zoektaal niet openbreekt */
 function ftsVan(z) { const w = String(z || '').toLowerCase().match(/[a-z0-9]{2,30}/g) || []; return w.slice(0, 8).map((x) => '"' + x + '"').join(' '); }
@@ -184,7 +185,7 @@ function maak(o) {
     const ruw = w.uit.subarray(0, w.uit.length & ~1), pcm = new Int16Array(ruw.length / 2); for (let i = 0; i < pcm.length; i++) pcm[i] = ruw.readInt16LE(i * 2);
     const s = await ff(['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', 'pipe:0', '-lavfi', 'showspectrumpic=s=900x420:legend=1:scale=log', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'], ruw, 30000);
     const r = ritme(pcm, 16000);
-    return { wav: ruw, sec: Math.round(pcm.length / 1600) / 10, ritme: r, beeld: s.code === 0 && s.uit.length > 1000 ? { mime: 'image/png', data: s.uit.toString('base64') } : null };
+    return { wav: ruw, sec: Math.round(pcm.length / 1600) / 10, ritme: r, stil: r.luid < STIL, beeld: r.luid >= STIL && s.code === 0 && s.uit.length > 1000 ? { mime: 'image/png', data: s.uit.toString('base64') } : null };
   }
   function wavVan(pcm) { const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40); return Buffer.concat([h, pcm]); }
   /* een foto wordt hooguit 1568 px breed en verliest zijn plaatsgegevens (ffmpeg schrijft geen EXIF mee) */
@@ -194,7 +195,7 @@ function maak(o) {
     return { mime: 'image/jpeg', data: r.uit.toString('base64') };
   }
 
-  /* v: { tekst, spraak (Buffer: zijn stem), geluid (Buffer: de auto), fotos [Buffer], waar: 'app' | 'auto' } */
+  /* v: { tekst, spraak (Buffer: zijn stem), geluid (Buffer: de auto), fotos [Buffer], waar: 'app' | 'auto', proef: true = niets bewaren en los van het gesprek } */
   async function vraag(v) {
     const t0 = nu(); let tekst = kort(v.tekst, MAX_TEKST), geluid = null;
     if (v.spraak) {
@@ -209,7 +210,7 @@ function maak(o) {
     if (!tekst && !beelden.length && !geluid) { const e = new Error('Wat is er aan de hand?'); e.david = true; throw e; }
     const vraagTekst = tekst || (nFoto ? 'Wat zie je op deze foto, en is het erg?' : 'Wat is dit voor geluid?');
     // alleen het gesprek van de laatste zes uur telt mee: een vraag van gisteren gaat over iets anders
-    const eerder = gesprek(8).filter((r) => t0 - Date.parse(r.tijd) < 6 * 3600000).slice(-4);
+    const eerder = v.proef ? [] : gesprek(8).filter((r) => t0 - Date.parse(r.tijd) < 6 * 3600000).slice(-4);
     const eerderTekst = eerder.map((r) => 'DAVID: ' + r.vraag + '\nMONTEUR: ' + [r.antwoord.stop].concat(r.antwoord.nu, r.antwoord.weer).filter(Boolean).join(' ')).join('\n\n');
     let woorden = woordenVan(vraagTekst + ' ' + (eerder.length && vraagTekst.length < 60 ? eerder[eerder.length - 1].vraag : ''));
     const z = await o.claude(ZOEK_SYSTEEM, '<gegeven>\n' + (eerderTekst ? 'GESPREK ERVOOR\n' + eerderTekst + '\n\n' : '') + 'VRAAG\n' + vraagTekst + '\n</gegeven>' + (nFoto ? '\nBij de vraag zit een foto; zoek op wat erop staat.' : ''), null,
@@ -218,7 +219,7 @@ function maak(o) {
     const pag = zoekPaginas(woorden, PAGINAS), t1 = nu();
     const blok = pag.map(function (p, i) { const r = paginaTekst(p.id); return '[' + (i + 1) + '] ' + p.bron + ' · ' + path.basename(p.bestand) + ' · pagina ' + p.pagina + (r.ocr ? ' (scan)' : '') + '\n' + r.tekst.slice(0, PAGINA_TEKENS); }).join('\n\n');
     const prompt = '<gegeven>\nNAGEKEKEN KAARTEN\n' + kaartTekst() + '\n\nPAGINA\'S UIT DE HANDBOEKEN\n' + (blok || '(niets gevonden)') + (eerderTekst ? '\n\nHET GESPREK ERVOOR\n' + eerderTekst : '')
-      + (geluid ? '\n\nOPNAME VAN DE AUTO: ' + geluid.sec + ' seconden; ' + (geluid.ritme.per_seconde ? 'regelmaat ' + String(geluid.ritme.per_seconde).replace('.', ',') + ' keer per seconde (sterkte ' + geluid.ritme.sterkte + ' van 1)' : 'geen duidelijke regelmaat') + '. Het laatste plaatje is het spectrum.' : '')
+      + (geluid && geluid.stil ? '\n\nOPNAME VAN DE AUTO: ' + geluid.sec + ' seconden, maar er staat zo goed als geen geluid op. Zeg dat de opname stil is en hoe hij hem opnieuw maakt; trek er niets uit.' : geluid ? '\n\nOPNAME VAN DE AUTO: ' + geluid.sec + ' seconden; ' + (geluid.ritme.per_seconde ? 'regelmaat ' + String(geluid.ritme.per_seconde).replace('.', ',') + ' keer per seconde (sterkte ' + geluid.ritme.sterkte + ' van 1)' : 'geen duidelijke regelmaat') + '. ' + (geluid.beeld ? 'Het laatste plaatje is het spectrum.' : 'Er is geen plaatje bij.') : '')
       + '\n</gegeven>\n\nVRAAG VAN DAVID' + (v.waar === 'auto' ? ' (hij zit in of bij de auto, scherm op het dashboard: extra kort)' : '') + ':\n' + vraagTekst;
     let ant = null, fout = '', a = null;
     for (let i = 0; i < 2 && !ant; i++) {
@@ -229,9 +230,9 @@ function maak(o) {
     if (!ant) { ant = terugval(vraagTekst); if (o.fout) o.fout('monteur', new Error('model: ' + (fout || 'antwoord zonder stappen'))); }
     const rij = { id: Math.floor(t0).toString(36), tijd: new Date(t0).toISOString(), waar: v.waar || 'app', vraag: vraagTekst, fotos: nFoto, geluid: geluid ? { sec: geluid.sec, per_seconde: geluid.ritme.per_seconde } : null, antwoord: ant };
     // wat hij aanleverde blijft volledig bewaard, ook als het antwoord uit de terugval kwam
-    const los = [['spraak', v.spraak], ['geluid', v.geluid]].concat((v.fotos || []).slice(0, 4).map((f, i) => ['foto' + (i + 1), f])).filter((x) => x[1]);
+    const los = v.proef ? [] : [['spraak', v.spraak], ['geluid', v.geluid]].concat((v.fotos || []).slice(0, 4).map((f, i) => ['foto' + (i + 1), f])).filter((x) => x[1]);
     if (los.length) { fs.mkdirSync(pad('bijlage'), { recursive: true, mode: 0o700 }); rij.bijlage = los.map((x) => { const n = rij.id + '-' + x[0]; fs.writeFileSync(pad('bijlage', n), x[1], { mode: 0o600 }); return n; }); }
-    bewaar(rij);
+    if (!v.proef) bewaar(rij);   // proef = de toets van de machinekamer
     if (o.log) o.log('monteur vraag ' + rij.waar + ' foto ' + nFoto + ' geluid ' + (geluid ? 1 : 0) + ' paginas ' + pag.length + ' zoek ' + (t1 - t0) + ' ms totaal ' + (nu() - t0) + ' ms' + (ant.terugval ? ' TERUGVAL' : ' ' + ant.zeker));
     return rij;
   }

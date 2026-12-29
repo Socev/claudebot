@@ -9,7 +9,7 @@ module.exports = function maak(S) {
 //   GET  /app/monteur/pagina/<nr>          → de pagina als plaatje
 //   POST /app/monteur/vraag { tekst, beurt?, foto: [n], spraak: n, geluid: n }   bestanden via /app/upload/<beurt>/<n>
 //   POST /tel/uit?lijst=monteur            { doe: 'stand' | 'vraag' | 'pagina', tekst, foto: [base64], spraak: base64, geluid: base64, id }   Onderweg
-//   POST /smal/monteur                     { opdracht: 'vraag' | 'zoek' | 'kaarten', tekst }   Socev en de toets
+//   POST /smal/monteur                     { opdracht: 'vraag' | 'zoek' | 'kaarten', tekst }   Socev en de toets (de machinekamer ook foto, spraak, geluid, waar en proef)
 const MT_MAP = '/opt/data/monteur', MT_BODY = 14 * 1024 * 1024, MT_DEEL = 9 * 1024 * 1024, MT_UUR = 60;
 appStaat.tellers.monteur = []; appStaat.tellers['monteur-vraag'] = [];
 const monteur = (function () {
@@ -26,6 +26,12 @@ async function mtVraag(v) {
   if (!appTeller('monteur-vraag', MT_UUR, 3600000)) { const e = new Error('Rustig aan, dat waren er veel dit uur. De kaarten doen het wel.'); e.david = true; e.status = 429; throw e; }
   if (mtBezig >= 2) { const e = new Error('Ik ben nog met je vorige vraag bezig.'); e.david = true; e.status = 429; throw e; }
   mtBezig++; try { return await monteur.vraag(v); } finally { mtBezig--; }
+}
+/* een bijlage als base64 in het verzoek zelf (Onderweg, en de toets van de machinekamer) */
+function mtDeel(x) {
+  if (x == null || x === '') return null;
+  if (typeof x !== 'string' || x.length > MT_DEEL * 4 / 3 || !/^[A-Za-z0-9+/=\s]+$/.test(x)) { const e = new Error('Dat bestand kon ik niet lezen.'); e.david = true; throw e; }
+  return Buffer.from(x, 'base64');
 }
 function mtFout(e) { return e && e.david ? { st: e.status || 400, t: e.message } : (logError('monteur', e), { st: 503, t: 'Dat lukte nu niet. Kijk bij de kaarten en stappenplannen, of probeer het zo nog eens.' }); }
 async function appMonteur(req, res, a, route, d) {
@@ -71,24 +77,26 @@ function telMonteur(req, res, t) {
     (async function () {
       let d = null; try { d = JSON.parse(Buffer.concat(st).toString('utf8') || '{}'); } catch (e) { d = null; }
       if (!d || typeof d !== 'object' || Array.isArray(d)) return telWeiger(res, 400, 'dat bericht kon ik niet lezen', 'monteur json');
-      const deel = function (x) { if (x == null || x === '') return null; if (typeof x !== 'string' || x.length > MT_DEEL * 4 / 3 || !/^[A-Za-z0-9+/=\s]+$/.test(x)) { const e = new Error('Dat bestand kon ik niet lezen.'); e.david = true; throw e; } return Buffer.from(x, 'base64'); };
       res._tel.reden = 'monteur ' + String(d.doe || '').replace(/[^a-z]/g, '').slice(0, 10);
       if (d.doe === 'stand') return telStuur(res, 200, Object.assign({ ok: true }, monteur.stand()));
       if (d.doe === 'pagina') { const b = await monteur.beeld(d.id); return b ? telStuur(res, 200, { ok: true, data: b.toString('base64') }) : telWeiger(res, 404, 'die pagina ken ik niet', 'monteur pagina'); }
       if (d.doe === 'vraag') {
-        const r = await mtVraag({ tekst: d.tekst, waar: 'auto', fotos: (Array.isArray(d.foto) ? d.foto.slice(0, 3) : []).map(deel).filter(Boolean), spraak: deel(d.spraak), geluid: deel(d.geluid) });
+        const r = await mtVraag({ tekst: d.tekst, waar: 'auto', fotos: (Array.isArray(d.foto) ? d.foto.slice(0, 3) : []).map(mtDeel).filter(Boolean), spraak: mtDeel(d.spraak), geluid: mtDeel(d.geluid) });
         return telStuur(res, 200, { ok: true, beurt: r });
       }
       return telWeiger(res, 400, 'onbekend', 'monteur doe');
     })().catch(function (e) { const f = mtFout(e); if (!res.headersSent) telWeiger(res, f.st, f.t, 'monteur fout'); });
   });
 }
-async function monteurSmal(d) {
+async function monteurSmal(d, wie) {
   if (!monteur) return { status: 404, j: { ok: false, fout: 'monteur zit niet in deze release' } };
   const w = String(d && d.opdracht || '');
   try {
     if (w === 'kaarten') return { status: 200, j: Object.assign({ ok: true }, monteur.stand()) };
     if (w === 'zoek') return { status: 200, j: { ok: true, paginas: monteur.zoek(d.tekst) } };
+    // alleen de machinekamer: foto, stem en geluid als base64 (zelfde weg als Onderweg), en proef: true = niet in Davids gesprek zetten (wv5355)
+    if (w === 'vraag' && wie && wie.mk) return { status: 200, j: { ok: true, beurt: await mtVraag({ tekst: d.tekst, waar: d.waar === 'auto' ? 'auto' : 'socev', proef: d.proef === true,
+      fotos: (Array.isArray(d.foto) ? d.foto.slice(0, 3) : []).map(mtDeel).filter(Boolean), spraak: mtDeel(d.spraak), geluid: mtDeel(d.geluid) }) } };
     if (w === 'vraag') return { status: 200, j: { ok: true, beurt: await mtVraag({ tekst: d.tekst, waar: 'socev' }) } };
     return { status: 400, j: { ok: false, fout: 'opdracht: vraag, zoek of kaarten' } };
   } catch (e) { const f = mtFout(e); return { status: f.st, j: { ok: false, fout: f.t } }; }

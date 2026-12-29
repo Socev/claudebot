@@ -20,3 +20,8 @@ test('App: een bestand dat niet binnenkwam geeft 409, een rare naam 400; de fout
   const d = deel(kern), r = { _app: {} }; await d.appMonteur({}, r, {}, 'POST /app/monteur/vraag', { beurt: 'abcdefgh-1', foto: [1] }); assert.equal(r.st, 409); await d.appMonteur({}, r, {}, 'POST /app/monteur/vraag', { beurt: '../..', foto: [1] }); assert.equal(r.st, 400);
   const k = deel(Object.assign({}, kern, { vraag: async () => { throw new Error('ENOENT /geheim'); } })), q = { _app: {} }; await k.appMonteur({}, q, {}, 'POST /app/monteur/vraag', { tekst: 'x' }); assert.equal(q.st, 503); assert.doesNotMatch(q.j.fout, /geheim/);
 });
+test('/smal/monteur: bijlagen en proef alleen voor de machinekamer', async () => {
+  const d = deel(kern), b = { opdracht: 'vraag', tekst: 'x', foto: [Buffer.from('aa').toString('base64')], geluid: Buffer.from('cc').toString('base64'), waar: 'auto', proef: true };
+  const m = (await d.monteurSmal(b, { mk: true })).j.beurt.v; assert.equal(m.fotos[0].toString(), 'aa'); assert.equal(m.geluid.toString(), 'cc'); assert.equal(m.proef, true); assert.equal(m.waar, 'auto');
+  const s = (await d.monteurSmal(b, { mk: false })).j.beurt.v; assert.equal(s.fotos, undefined); assert.equal(s.proef, undefined); assert.equal(s.waar, 'socev'); assert.equal((await d.monteurSmal({ opdracht: 'vraag', foto: ['%%'] }, { mk: true })).status, 400);
+});

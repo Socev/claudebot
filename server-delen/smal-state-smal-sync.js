@@ -353,7 +353,7 @@ async function smalActie(actie, d, wie) {
   if (actie === 'monteur') {
     // wv5350: "hoeveel olie gaat er in de Subaru?" uit een gesprek; dezelfde kern als Apps › Monteur (server-delen/monteur.js). Leeslog zonder de vraag.
     if (typeof S.monteurSmal !== 'function') return { status: 404, j: { ok: false, fout: 'Monteur zit niet in deze release' } };
-    const u = await S.monteurSmal(d);
+    const u = await S.monteurSmal(d, { mk: wie.mk === true });
     schrijfLog(S.nu() + ' monteur-lees ' + velden({ opdracht: String(d.opdracht || '').slice(0, 20), status: u.status, wie: wie.mk ? 'mk' : 'socev' }));
     return { status: u.status, j: u.j };
   }

@@ -58,3 +58,8 @@ test('foto en opname blijven bewaard, ook als het model wegvalt', async () => {
   const t = opzet(() => ({ ok: false, fout: 'weg' }), { sh: async () => ({ code: 0, uit: Buffer.alloc(20000), fout: '' }) }); const r = await t.m.vraag({ tekst: 'x', fotos: [Buffer.from('foto')], geluid: Buffer.from('tik') });
   assert.equal(r.bijlage.length, 2); assert.equal(fs.readFileSync(path.join(t.map, 'bijlage', r.bijlage[1]), 'utf8'), 'foto'); t.weg();
 });
+test('een stille opname: dat staat in de vraag en er gaat geen plaatje mee; proef = niets bewaard', async () => {
+  const t = opzet((n) => n === 1 ? ok({ zoek: ['wheel nut'] }) : ok({ nu: ['Stil.'], zeker: 'onzeker', bronnen: [] }), { sh: async (c, a) => ({ code: 0, uit: a.join(' ').includes('showspectrumpic') ? Buffer.alloc(2000, 1) : Buffer.alloc(64000), fout: '' }) });
+  const r = await t.m.vraag({ geluid: Buffer.from('x'), proef: true }); assert.equal(t.ber[1].o.beelden.length, 0); assert.match(t.ber[1].p, /opname stil is/); assert.doesNotMatch(t.ber[1].p, /spectrum/);
+  assert.equal(r.bijlage, undefined); assert.equal(t.m.gesprek().length, 0); assert.equal(fs.existsSync(path.join(t.map, 'bijlage')), false); t.weg();
+});
