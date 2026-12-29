@@ -47,7 +47,8 @@ function maak(o) {
     schrijfLog: function () {}, jobs: jobs, APP_PORTIE_TABEL: 'portie', APP_PORTIE_LEES: 400, DL_LIJSTJE: DL, nu: function () { return ''; },
     appVjPunten: async function () { return o.kaarten || [{ id: 7, sleutel: 'wk-actie-x', status: 'open', soort: 'doen', titel: 'Werkt de mail op de pc inmiddels?' },
       { id: 8, sleutel: 'b', status: 'open', soort: 'besluit', titel: 'Mag dit gebouwd worden?' }]; },
-    appVjZichtbaar: function () { return o.zicht !== false; }, telDoenKaart: function (p) { return p.soort === 'doen' ? { id: p.id, gevoelig: p.id === 9 } : null; },
+    appVjZichtbaar: function () { return o.zicht !== false; }, telDoenKaart: function (p) { return p.soort === 'doen' && p.status === 'open' ? { id: p.id, gevoelig: !!p.reden, reden: p.reden || null } : null; },
+    appNuVerzamel: async function () { return { alle: o.nu || [] }; }, claudeWarm: o.warm,
     appLogLees: async function () { return o.log || []; }, doorgeefEigenTekst: function (x) { return x && (x.soort === 'bericht' || x.soort === 'tel' || x.soort === 'anders') ? x.tekst : null; },
     appActieRoute: 'actie', appVoorJouKeuze: 'keuze', appAudit: function (x) { uit.audit.push(x); },
     telViaApp: async function (r, a) { uit[r].push(a[2]); return { status: 200, j: { ok: true, uitkomst: 'ok' }, reden: '' }; },
@@ -119,6 +120,30 @@ test('nu-af: "nog niet" in dezelfde zin en geld zonder naam (Codex MOET 1 en 3)'
   const g = { sleutel: 'a:' + V + ':20', punt: 'Betaal de Kantoor' };
   assert.strictEqual(await st('dat is al betaald', Object.assign({ citaat: 'al betaald' }, g)), 409);
   assert.strictEqual(await st('kantoorwinkel is al betaald', Object.assign({ citaat: 'al betaald' }, g)), 200);
+});
+test('wv5329: een gewone herinnering met een woord als versturen mag; met een klus, register, sleutel of voorwaarde niet', async function () {
+  const st = async function (x, tekst) { const p = Object.assign({ id: 30, status: 'open', soort: 'doen', titel: 'Papier vanavond aan de straat', reden: 'versturen', herkomst: { module: 'kalender' } }, x);
+    const m = maak({ kaarten: [p], jobs: J({ app: { kanaal: 'hoofd', soort: 'bericht', tekst: tekst || 'de papierbak heb ik aan de weg gezet' } }) });
+    const u = await m.d.nuAfSmal({ sleutel: 'k:30', punt: 'Papier vanavond', citaat: tekst ? 'is betaald' : 'aan de weg gezet', beurt: 'beurt1' }); return [u.status, m.uit.keuze.map(function (k) { return k.van; }).join()]; };
+  assert.deepStrictEqual(await st({}), [200, 'open']);
+  assert.deepStrictEqual(await st({ status: 'later' }), [200, 'later']);
+  for (const x of [{ herkomst: { wv: [1] } }, { herkomst: { register: 'x' } }, { herkomst: { grondwet: true } }, { herkomst: { handeling: 'versturen' } }, { voorwaarde: { veld: 'sleutel' } }, { doel: 'x' }, { reden: 'sleutels' }, { reden: 'grondwet' }, { reden: 'onleesbaar' }, { soort: 'besluit' }]) assert.deepStrictEqual(await st(x), [409, ''], JSON.stringify(x));
+  assert.deepStrictEqual(await st({ herkomst: { wv: [1] }, reden: null }), [200, 'open'], 'niet gevoelig met klus: zoals voorheen');
+});
+test('wv5329: woorden uit een autogesprek tellen als citaat, die van Socev niet', async function () {
+  const log = [{ soort: 'tel', tekst: '[AUTO] Gesprek in de auto, 1 minuut', t: new Date().toISOString(), snel: { soort: 'gesprek', laag: 'partner' }, antwoord: '**Jij:** De collega heb ik gebeld.\n\n**Socev:** Dan is het rooster rond.\n\n**Van je lijst gehaald:** Iets anders' }];
+  const st = async function (c) { return (await maak({ jobs: J(), log: log }).d.nuAfSmal(vraag({ citaat: c }))).status; };
+  assert.strictEqual(await st('heb ik gebeld'), 200); assert.strictEqual(await st('het rooster rond'), 409); assert.strictEqual(await st('iets anders'), 409);
+});
+test('wv5329: na het autogesprek: alleen wat hij zelf zei gaat eraf', async function () {
+  const nu = [{ sleutel: 'a:' + V + ':3', bron: 'actie', titel: 'Bel de collega over het rooster' }, { sleutel: 'a:' + V + ':4', bron: 'actie', titel: 'Kies een handgreep' }, { sleutel: 'k:8', bron: 'kaart', vraag: true, titel: 'Mag dit gebouwd worden?' }, { sleutel: 'k:7', bron: 'kaart', titel: 'Werkt de mail op de pc inmiddels?' }];
+  const R = [{ wie: 'David', t: 'De collega heb ik' }, { wie: 'David', t: 'gisteren gebeld.' }, { wie: 'Socev', t: 'En de handgreep is besteld?' }, { wie: 'David', t: 'De handgreep kies ik nog niet.' }];
+  const doe = async function (tekst, x) { const g = { stop: 0 }; const m = maak(Object.assign({ nu: nu, warm: async function () { return { zeg: async function (v) { g.vraag = v; return { ok: tekst !== null, tekst: tekst || '', fout: 'stuk' }; }, stop: function () { g.stop++; } }; } }, x || {})); g.uit = await m.d.afstreepGesprek(R, 'app1'); g.m = m; return g; };
+  const a = await doe('Hier: [{"nr":1,"hoe":"gedaan","citaat":"De collega heb ik gisteren gebeld"},{"nr":2,"hoe":"gedaan","citaat":"handgreep is besteld"},{"nr":2,"hoe":"gedaan","citaat":"De handgreep kies ik"},{"nr":99,"hoe":"gedaan","citaat":"x"}]');
+  assert.deepStrictEqual(a.uit, ['Bel de collega over het rooster']); assert.deepStrictEqual(a.m.uit.actie, [{ datum: V, positie: 3, keuze: 'gedaan' }]); assert.strictEqual(a.stop, 1);
+  assert.ok(!/gebouwd worden/.test(a.vraag) && /David: De collega heb ik gisteren gebeld\./.test(a.vraag)); assert.match(a.m.uit.audit[0].reden, /na het gesprek in de auto/);
+  for (const t of [null, 'geen json', '[kapot', '[]', '[{"nr":"1"}]', '{"nr":1}']) { const b = await doe(t); assert.deepStrictEqual(b.uit, []); assert.strictEqual(b.m.uit.actie.length, 0); assert.strictEqual(b.stop, 1); }
+  assert.strictEqual((await doe('[]', { nu: [] })).vraag, undefined); assert.strictEqual((await doe('[]', { rol: false })).vraag, undefined);
 });
 test('bedrading in server.js, smalActie en na de beurt', function () {
   const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'), sm = fs.readFileSync(path.join(ROOT, 'server-delen/smal-state-smal-sync.js'), 'utf8');

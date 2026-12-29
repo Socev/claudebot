@@ -3,7 +3,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { SERVER_ECHT, appAccessOk, appRolOk, appSleutelMasker, appTeller, appYmd, crypto, fs, jobs, logError, path, reqPath, telApparaat, telAudit, telBeurtStart, telConfig, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, autoPartner, autoPartnerAan, autoPartnerInfo, TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
+  // via S.<naam> (verandert of bestaat pas later in server.js): afstreepGesprek, routeAntwoord, autoPartner, autoPartnerAan, autoPartnerInfo, TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
 // ── wv5216 (David 26-12-2026 ± 16:50) ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // ROUTE. Websocket op GET /tel/uit?lijst=praat: de tunnel en Access laten op dit adres alleen de bestaande /tel-paden door, en controleren de sleutels zoals bij elk ander
 // verzoek. Alleen Onderweg (6.9 of nieuwer), één gesprek tegelijk per telefoon. Binair = geluid (IMA ADPCM, 24 kHz mono, ws-klein.js), tekst = stand:
@@ -47,14 +47,27 @@ function schrijf(t, raw) {
 
 // ── na afloop: het hele gesprek als één bericht in de app, en mee naar het hoofdgesprek ──
 function verslag(regels) { const l = []; regels.forEach(function (x) { const v = l[l.length - 1]; if (v && v.wie === x.wie) v.t = v.t.trim() + ' ' + x.t; else l.push({ wie: x.wie, t: String(x.t) }); }); return l.map(function (x) { return '**' + (x.wie === 'David' ? 'Jij' : 'Socev') + ':** ' + String(x.t).trim(); }).join('\n\n'); }
+// wv5329 (David 29-12: "wat kan er afgestreept"): eerst gaan de punten die hij in het gesprek afhandelde van zijn lijst (lijst-dicht.js afstreepGesprek, hooguit ± een halve
+// minuut); wat eraf ging staat onder het gesprek. Intussen ligt het gesprek in een eigen bestand, zodat een nieuw gesprek of een herstart het niet kwijtmaakt.
+const boekt = new Set(), boekPad = function (b) { return NU_PAD + '.boek-' + Number(b.begin); };
 function boek(b) {
-  const weg = function () { try { fs.rmSync(NU_PAD, { force: true }); } catch (e) { logError('tel-praat-nu', e); } };
-  if (!b || !Array.isArray(b.regels) || !b.regels.some(function (x) { return x.wie === 'David'; }) || typeof S.snelBeurt !== 'function') return weg();
-  const min = Math.max(1, Math.round((b.eind - b.begin) / 60000)), t = verslag(b.regels);
-  try { S.snelBeurt({ id: b.app_apparaat }, 'hoofd', { tekst: '[AUTO] Gesprek in de auto, ' + min + (min === 1 ? ' minuut' : ' minuten'), ontvangen: b.begin, soort: 'tel', tel: b.id }, { tekst: t, kaal: t.replace(/\*\*/g, ''), soort: 'gesprek', laag: 'partner', bron: 'hardop in de auto', ms: 0 }); weg(); } catch (e) { logError('tel-praat-boek', e); }
+  const rm = function (p) { try { fs.rmSync(p, { force: true }); } catch (e) { logError('tel-praat-nu', e); } };
+  const rmNu = function () { let n = null; try { n = JSON.parse(fs.readFileSync(NU_PAD, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return; } if (!n || !b || n.begin === b.begin) rm(NU_PAD); };   // er kan al een nieuwer gesprek in staan (Codex MOET 1)
+  if (!b || !Array.isArray(b.regels) || !b.regels.some(function (x) { return x.wie === 'David'; }) || typeof S.snelBeurt !== 'function') return rmNu();
+  const pad = boekPad(b); if (boekt.has(pad)) return;
+  const zet = function (af) {
+    const min = Math.max(1, Math.round((b.eind - b.begin) / 60000)), t = verslag(b.regels) + (af && af.length ? '\n\n**Van je lijst gehaald:** ' + af.join('; ') : '');
+    try { S.snelBeurt({ id: b.app_apparaat }, 'hoofd', { tekst: '[AUTO] Gesprek in de auto, ' + min + (min === 1 ? ' minuut' : ' minuten'), ontvangen: b.begin, soort: 'tel', tel: b.id }, { tekst: t, kaal: t.replace(/\*\*/g, ''), soort: 'gesprek', laag: 'partner', bron: 'hardop in de auto', ms: 0 }); return true; } catch (e) { logError('tel-praat-boek', e); return false; }
+  };
+  if (typeof S.afstreepGesprek !== 'function') { if (zet([])) rmNu(); return; }
+  try { fs.writeFileSync(pad + '.tmp', JSON.stringify(b), { mode: 0o600 }); fs.renameSync(pad + '.tmp', pad); } catch (e) { logError('tel-praat-nu', e); if (zet([])) rmNu(); return; }
+  boekt.add(pad); rmNu();
+  return Promise.resolve().then(function () { return S.afstreepGesprek(b.regels, b.app_apparaat); }).catch(function (e) { logError('tel-praat-afstreep', e); return []; }).then(function (af) { if (zet(af)) rm(pad); boekt.delete(pad); });
 }
 function bewaarNu(b) { try { fs.writeFileSync(NU_PAD + '.tmp', JSON.stringify(b), { mode: 0o600 }); fs.renameSync(NU_PAD + '.tmp', NU_PAD); } catch (e) { logError('tel-praat-nu', e); } }
-function herstelNu() { try { if (Object.keys(staat.open).length || !fs.existsSync(NU_PAD)) return; boek(JSON.parse(fs.readFileSync(NU_PAD, 'utf8'))); } catch (e) { logError('tel-praat-nu', e); } }   // een herstart midden in een gesprek: 45 s later, of zodra hij een nieuw gesprek opent
+function herstelNu() {
+  try { fs.readdirSync(path.dirname(NU_PAD)).filter(function (n) { return n.indexOf(path.basename(NU_PAD) + '.boek-') === 0 && /-\d+$/.test(n); }).forEach(function (n) { const p = path.join(path.dirname(NU_PAD), n); if (!boekt.has(p)) boek(JSON.parse(fs.readFileSync(p, 'utf8'))); }); } catch (e) { logError('tel-praat-nu', e); }
+  try { if (Object.keys(staat.open).length || !fs.existsSync(NU_PAD)) return; boek(JSON.parse(fs.readFileSync(NU_PAD, 'utf8'))); } catch (e) { logError('tel-praat-nu', e); } }   // een herstart midden in een gesprek: 45 s later, of zodra hij een nieuw gesprek opent
 if (typeof SERVER_ECHT !== 'undefined' && SERVER_ECHT) setTimeout(herstelNu, 45000).unref();
 
 // ── het gesprek zelf ──
