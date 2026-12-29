@@ -7059,6 +7059,9 @@ const preventor = (function () {
     return SERVER_ECHT && fs.existsSync(p) ? require(p).maak({ dbPad: '/opt/data/preventor/preventor.sqlite', get logMap() { return APP_LOG_DIR; }, sql: eindjesSql,
       agenda: function (van, tot) { return appAgendaApi({ actie: 'agenda', start: van, end: tot, herkomst: 'pod:preventor' }, { timeoutMs: 60000 }); },
       claude: function (systeem, prompt, schema, opt) { return harvesterClaude(systeem, prompt, schema, opt); },
+      ander: { vault: VAULT, mail: function (velden) { return appAgendaApi(Object.assign({ herkomst: 'pod:preventor' }, velden), { timeoutMs: 60000 }); },   // wv5327: zijn eigen woorden aan anderen (preventor-ander.js)
+        lees: function (pad) { return VV().lees(pad, 'utf8', { max: 8388608 }); }, register: function () { return VV().lees(path.join(VAULT, '01_Ontwikkeling', '0b-werkmap', 'conceptregister.jsonl'), 'utf8', { max: 33554432 }); },
+        teksten: function () { const d = new (require('node:sqlite').DatabaseSync)(path.join(CONCEPT_LEER_DIR, 'concepten.sqlite'), { readOnly: true }); try { return d.prepare('SELECT tekst FROM concept').all().map(function (x) { return x.tekst; }); } finally { d.close(); } } },
       log: function (r) { schrijfLog(nu() + ' ' + r); },
       hp: async function (pad) {
         const env = {}; OVIS_HP_ENV.forEach(function (k) { if (process.env[k] != null) env[k] = process.env[k]; });

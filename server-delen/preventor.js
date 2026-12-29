@@ -5,7 +5,7 @@ module.exports = function maak(S) {
   const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, preventor, preventorFoto } = S;
 // ── wv5316 (David 28-12-2026: "OVIS Preventor ... waar je inzichten geeft in hoe ik het doe"): zijn week, de dagen en wat samenhangt ──────
 // De kern (preventor.js, preventor-reken.js) heeft de databank en rekent; dit deel geeft de routes. Alleen een app-sessie (David).
-//   GET  /app/preventor               → de week, de dagstrook van 8 weken en de zes vragen
+//   GET  /app/preventor               → de week, de dagstrook van 8 weken en de zeven vragen
 //   GET  /app/preventor/dag/<datum>   → de cijfers en alle berichten van die dag
 //   POST /app/preventor/oordeel       { id, oordeel: 'geen' | 'irritatie' | null }   David verbetert de lezing van één bericht
 // wv5321 (David 28-12-2026: "foto's kan maken van zaken (maaltijden etc) ... die jij automatisch verwerkt"); de kern staat in preventor-foto.js:
@@ -125,7 +125,7 @@ function preventorSmal(d) {
     hangt_samen: { volledige_dagen: u.samen.dagen, gevonden: u.samen.gevonden, vragen: u.samen.vragen.map(function (v) { return { vraag: v.vraag, antwoord: v.tekst }; }) },
     over_langere_tijd: { vanaf: u.samen.lang.vanaf, dagen: u.samen.lang.dagen, roosterdagen: u.samen.lang.werkdagen, uitkomsten: u.samen.lang.lijst.map(function (l) { return l.tekst; }) },
     toonlezing: u.toon,
-    let_op: 'Op de praktijk = aanwezigheid volgens zijn telefoon, thuiswerk telt niet mee. Irritatie = een lezing door een model die David zelf kan verbeteren. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde.', link: PV_LINK } };
+    let_op: 'Op de praktijk = aanwezigheid volgens zijn telefoon, thuiswerk telt niet mee. Irritatie = een lezing door een model die David zelf kan verbeteren; naar Socev en naar anderen (zijn eigen mail en WhatsApp) staan apart, tel ze niet op. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde.', link: PV_LINK } };
 }
 // ── einde OVIS Preventor ──
   return { appPreventor, preventorSmal };

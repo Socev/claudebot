@@ -16,18 +16,20 @@ function maak(n, r, o) {
   }
   return { dagen, toon, tot: dagen[n - 1].datum };
 }
-const alles = (g) => R.overzicht(g.dagen, g.toon, g.tot);
+/* de toon naar anderen erbij: een eigen loting, dus zonder verband met de rest; f(datum, irritatie naar Socev) → irritatie naar anderen */
+const metAnder = (g, f) => { const irr = new Map(g.toon.map((t) => [t.datum, t.score >= 2])); g.ander = g.dagen.map((d) => ({ datum: d.datum, kanaal: 'ander:whatsapp', stand: 'gelezen', score: f(d.datum, irr.get(d.datum)) ? 2 : 0, gericht: 'ander', aanleiding: 'derde' })); return g; };
+const alles = (g) => R.overzicht(g.dagen, g.toon.concat(g.ander || []), g.tot);
 
-test('ruis: in 1000 ronden zonder verband toont hooguit 6 % er minstens één (zes vragen, en apart de vergelijking over langere tijd)', () => {
+test('ruis: in 3000 ronden zonder verband toont hooguit 6 % er minstens één (zeven vragen, en apart de vergelijking over langere tijd)', () => {
   let vragen = 0, lang = 0, gesteld = 0;
-  for (let i = 0; i < 1000; i++) {
-    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), u = alles(g).samen;
+  for (let i = 0; i < 3000; i++) {
+    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), r2 = loting(99000 + i), kans = 0.12 + 0.3 * r2.u(), u = alles(metAnder(g, () => r2.u() < kans)).samen;
     if (u.vragen.some((v) => v.stand === 'verband')) vragen++;
     if (u.lang.gevonden.length) lang++;
     if (u.vragen.every((v) => v.stand !== 'te vroeg')) gesteld++;
   }
-  console.log('ruis: vragen ' + vragen / 10 + ' %, langere tijd ' + lang / 10 + ' %, alle zes te beantwoorden in ' + gesteld / 10 + ' %');
-  assert.ok(gesteld > 900, 'de proef stelt de vragen echt: ' + gesteld); assert.ok(vragen <= 60, String(vragen)); assert.ok(lang <= 60, String(lang));
+  console.log('ruis: vragen ' + (vragen / 30).toFixed(1) + ' %, langere tijd ' + (lang / 30).toFixed(1) + ' %, alle zeven te beantwoorden in ' + (gesteld / 30).toFixed(1) + ' %');
+  assert.ok(gesteld > 2700, 'de proef stelt de vragen echt: ' + gesteld); assert.ok(vragen <= 180, String(vragen)); assert.ok(lang <= 180, String(lang));
 });
 test('een ingebouwd verband wordt gevonden, met de goede richting; de andere vragen blijven stil', () => {
   const g = maak(200, loting(1), { f: (d, v) => { if (v && v.werk_uren > 8) d.x.slaap -= 1.5; } }), v = Object.fromEntries(alles(g).samen.vragen.map((x) => [x.id, x]));
@@ -39,6 +41,18 @@ test('irritatie: het verband staat er met de controle zonder wat door Socev kwam
   assert.match(doe(true).tekst, /^Werkdagen met irritatie duurden gemiddeld 2,\d uur langer.*Dat blijft zo zonder de irritatie die door Socev kwam\.$/);
   const g = maak(260, loting(7), { f: (d, v, r) => { if (d.werkdag) { d.x.irr = r.u() < 0.5; if (d.x.irr) d.werk_uren += 2.5; } } }); g.toon.forEach((t) => { if (t.aanleiding === 'moe') t.aanleiding = 'fout_socev'; });
   assert.match(alles(g).samen.vragen.find((x) => x.id === 'werk-irritatie').tekst, /zijn er te weinig dagen om dit te zeggen\.$/);
+});
+test('naar anderen: staat apart, telt nergens op bij de toon naar Socev, en de zevende vraag vindt een ingebouwd verband', () => {
+  const kaal = alles(maak(200, loting(21))), g = metAnder(maak(200, loting(21)), (d, irr) => (irr ? Number(d.slice(8)) % 5 > 0 : Number(d.slice(8)) % 5 === 0)), u = alles(g);
+  const v = u.samen.vragen.find((x) => x.id === 'socev-ander'); assert.equal(v.stand, 'verband'); assert.match(v.tekst, /^Op dagen met irritatie naar Socev is er vaker ook irritatie naar anderen: \d\d procentpunt verschil met dagen zonder \(marge \d\d procentpunt, 200 dagen\)\./);
+  const rij = (x, id) => x.strook.rijen.find((r) => r.id === id); assert.deepEqual(rij(u, 'toon').waarden, rij(kaal, 'toon').waarden); assert.equal(rij(u, 'ander').naam, 'Naar anderen'); assert.deepEqual(rij(kaal, 'ander').waarden, Array(56).fill(null));
+  const zonder = (x) => x.samen.vragen.filter((y) => y.id !== 'socev-ander'); assert.deepEqual(zonder(u), zonder(kaal)); assert.equal(u.zin, kaal.zin); assert.equal(u.regels[3].waarde, kaal.regels[3].waarde); assert.equal(u.toon.gelezen, kaal.toon.gelezen);
+  assert.match(u.regels[3].details.find((x) => x[0] === 'Naar anderen')[1], /^\d keer in 7 berichten$/); assert.ok(!kaal.regels[3].details.some((x) => x[0] === 'Naar anderen'));
+});
+test('naar anderen: weinig irritatie is te vroeg, ook na 200 dagen; een dag waarvan mail of WhatsApp ontbreekt is niet bekend', () => {
+  const g = metAnder(maak(200, loting(22)), (d) => d.slice(8) === '10'), v = alles(g).samen.vragen.find((x) => x.id === 'socev-ander');   // één dag per maand
+  assert.equal(v.stand, 'te vroeg'); assert.match(v.tekst, /de kleinste groep heeft [67] van de 15 dagen\. Op dit tempo kan het rond /); assert.equal(v.verschil, undefined);
+  const heel = new Set(g.dagen.map((d) => d.datum).filter((d) => d !== g.tot)), w = R.overzicht(g.dagen, g.toon.concat(g.ander), g.tot, heel).strook.rijen.find((r) => r.id === 'ander').waarden; assert.equal(w[55], null); assert.equal(w[54], 0);
 });
 test('drempels: 59 dagen is te vroeg, en een groep van 14 ook; dan staat er een datum en geen voorlopig cijfer', () => {
   const v = (n, o) => alles(maak(n, loting(3), o)).samen.vragen;
@@ -81,7 +95,7 @@ test('over langere tijd: het ingebouwde verschil voor een werkdag wordt gevonden
   const g = maak(300, loting(6)); g.dagen.forEach((d) => { d.volledig = null; d.werkdag = null; d.werk_uren = null; });
   const u = alles(g).samen; assert.deepEqual(u.lang.gevonden.length, 1); assert.match(u.lang.gevonden[0], /^In de nacht voor een werkdag slaap je 0,\d uur korter dan voor een vrije dag \(marge 0,\d uur\)\.$/); assert.equal(u.dagen, 0);
 });
-test('t-grens klopt met de tabel', () => { for (const [df, t] of [[10, 3.169], [30, 2.75], [100, 2.626]]) assert.ok(Math.abs(R.tq(R.Z99, df) - t) < 0.01, df + ': ' + R.tq(R.Z99, df)); });
+test('t-grens klopt met de tabel', () => { for (const [df, t] of [[10, 3.581], [30, 3.03], [100, 2.871]]) assert.ok(Math.abs(R.tq(R.Z995, df) - t) < 0.01, df + ': ' + R.tq(R.Z995, df)); });
 test('een dag in regels: niet gemeten, niet geweest en onvolledig staan er als woord', () => {
   const c = (r) => Object.fromEntries(R.dagCijfers(Object.assign({ datum: '2030-01-07', weg: '[]', lijf: '{}', sport: '{}', volledig: 1 }, r)));
   assert.equal(c({ werk_uren: null })['Op de praktijk'], 'niet gemeten'); assert.equal(c({ werk_uren: 0 })['Op de praktijk'], 'niet geweest'); assert.equal(c({ werk_uren: 0 })['Slaap ervoor'], 'niet gemeten');
