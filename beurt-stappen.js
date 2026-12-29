@@ -40,7 +40,7 @@ const SKILL = {
 // Scripts in een Bash-aanroep (bestandsnaam zonder pad → stap). De eerste die in de opdracht voorkomt, telt.
 const SCRIPT = {
   'bank.py': 'kijkt bij de bank', 'bank-lezer.js': 'kijkt bij de bank', 'facturen.py': 'zoekt in de facturen',
-  'hp.py': 'kijkt in je gezondheidsdossier', 'lens.py': 'kijkt in je gezondheidsdossier', 'opgaven.py': 'kijkt in je gezondheidsdossier',
+  'hp.py': 'kijkt in je gezondheidsdossier', 'balans.py': 'kijkt in Preventor', 'opgaven.py': 'kijkt in je gezondheidsdossier',
   'clinpgx.py': 'kijkt in je gezondheidsdossier', 'nza.py': 'zoekt in het NZa-dossier', 'zd.py': 'zoekt sectorcijfers op',
   'stemvoorbeeld.py': 'kijkt hoe jij zulke mails schrijft', 'volg.py': 'zet een mailconcept klaar', 'beleggen.py': 'kijkt naar je beleggingen',
   'woordenlijst.py': 'zoekt breed in alle kanalen', 'voorlees.py': 'maakt een audiobericht', 'generate_factuur.js': 'maakt een factuur',

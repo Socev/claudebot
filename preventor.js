@@ -13,10 +13,13 @@
  * en leest een volgende nacht wat bleef liggen uit deze databank, niet uit het log. Davids eigen oordeel (oordeel_david) raakt de nacht nooit aan.
  * Een bron die faalt of niets geeft, wist nooit wat er al stond. Berichtinhoud is gegeven: het model heeft geen gereedschap, zijn antwoord moet aan
  * een vaste vorm voldoen en het citaat moet letterlijk in het bericht staan, anders telt de lezing niet.
- * Uit: leg een bestand 'uit' in de map van de databank. Geen bericht, kaart of scherm in deze stap; een fout meldt de nachtketen (box-rij).
- * Geen netwerk en geen proces hier: o = { dbPad, logPad, sql(q), hp(pad), claude(systeem, prompt, schema, opt), nu?, log? }.
+ * Uit: leg een bestand 'uit' in de map van de databank. Geen bericht, kaart of seintje; een fout meldt de nachtketen (box-rij).
+ * Stap 2 (wv5316): het scherm (Apps › Preventor) en het gesprek lezen via stand() en dag(); David verbetert de toonlezing met oordeel(). Het rekenen
+ * staat in preventor-reken.js. Sindsdien ook: berichten uit de machinekamer en de gesprekken per App (kolom kanaal), en per dag het artsenrooster en
+ * het aantal afspraken in zijn agenda (alleen het aantal, geen titels), zodat de lenzen van health-pod hier in opgaan.
+ * Geen netwerk en geen proces hier: o = { dbPad, logMap, sql(q), hp(pad), agenda(van, tot), claude(systeem, prompt, schema, opt), nu?, log? }.
  */
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), reken = require('./preventor-reken.js');
 
 const TERUG = 14, WEG_MIN = 20, GAT_MIN = 60, WERKDAG_MIN = 60, RAND_UUR = 3;
 const MODEL = 'claude-sonnet-5-6', PROMPT_VERSIE = 2, POGINGEN = 3, PROMPT_TEKENS = 60000, BERICHT_TEKENS = 8000, ERVOOR_TEKENS = 400, MODEL_TIJD_MS = 12 * 60000;
@@ -76,6 +79,8 @@ function perDag(soort, rijen, doel) {
 }
 
 // ── toon: Davids berichten uit het log; ervoor = het antwoord van Socev waar hij op reageerde (alleen als context voor de aanleiding) ──
+// wat de app zelf om een bericht heen zet (knop De Engineer: het scherm waar hij was) is niet van David
+const zonderAppTekst = (s) => s.replace(/^\[via Engineer-knop[^\]\n]*\]\n/, '').replace(/\n\nContext \(automatisch meegestuurd\):\n[\s\S]*$/, '');
 function berichtenUit(tekst) {
   let kapot = 0;
   const rijen = [];
@@ -85,7 +90,7 @@ function berichtenUit(tekst) {
   const uit = [];
   let vorige = null;
   rijen.map((x) => ({ x, ms: Date.parse(x.getypt || x.t) })).filter((r) => Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms).forEach(({ x, ms }) => {
-    const gesproken = x.soort === 'tel', bericht = typeof x.tekst === 'string' ? (gesproken ? x.tekst.replace(/^\[AUTO\]\s*/, '') : x.tekst) : '';
+    const gesproken = x.soort === 'tel', bericht = typeof x.tekst === 'string' ? (gesproken ? x.tekst.replace(/^\[AUTO\]\s*/, '') : zonderAppTekst(x.tekst)) : '';
     const vanDavid = ['bericht', 'tel', 'rij-verloren'].includes(x.soort) && !(x.snel && x.snel.soort === 'gesprek');   // 'gesprek' = een regel van de pod over een gesprek in de auto
     if (vanDavid && x.job_id && bericht.trim()) {
       const a = ams(ms), ervoor = antwoord[x.antwoord_op] || (vorige && ms - vorige.ms < 12 * 3600000 ? vorige.tekst : '');
@@ -169,6 +174,8 @@ function maak(o) {
         stand TEXT NOT NULL DEFAULT 'wacht' CHECK (stand IN ('wacht', 'gelezen', 'niet gelezen')), pogingen INTEGER NOT NULL DEFAULT 0, mislukt INTEGER NOT NULL DEFAULT 0,
         score INTEGER, gericht TEXT, aanleiding TEXT, citaat TEXT, model TEXT, prompt_versie INTEGER, gelezen_op TEXT, oordeel_david TEXT, oordeel_op TEXT);
       CREATE INDEX IF NOT EXISTS toon_datum ON toon (datum);`);
+    const erbij = (tabel, kolom, soort) => { if (!d.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(tabel, kolom)) d.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + kolom + ' ' + soort); };
+    erbij('toon', 'kanaal', "TEXT NOT NULL DEFAULT 'hoofd'"); erbij('dag', 'rooster', 'INTEGER'); erbij('dag', 'afspraken', 'INTEGER');   // wv5316
     return (dbC = d);
   }
   const nuIso = () => new Date(nu()).toISOString();
@@ -223,14 +230,54 @@ function maak(o) {
     return dagenVan(van, tot).filter((dag) => l[dag] || s[dag]).length;
   }
 
-  /* Alle berichten t/m tot die nog in het log staan, ongelezen in de databank; wat er al staat blijft zoals het is. */
+  /* rooster: 1 = David staat op het artsenrooster van Tolgaarde, 0 = niet; een doordeweekse dag zonder enige arts erop is niet bekend (feestdag, gat). */
+  async function rooster(van, tot) {
+    let n = 0;
+    for (let a = van; a <= tot; a = plus(a, 62)) {
+      const b = plus(a, 61) < tot ? plus(a, 61) : tot;
+      const r = await o.sql("select x->>'begin_datum' as datum, bool_or(x->>'titel' ~ '^DS( |$)') as ds from (select public.sb_kalender_tijdlijn('" + a + "', '" + b + "') as x) t where x->>'feed' = 'rooster-tg-artsen' and x->>'status' = 'actief' group by 1");
+      const ds = new Map(r.map((x) => [x.datum, x.ds === true]));
+      if (!dagenVan(a, b).some((d) => ds.has(d))) { if (dagenVan(a, b).length < 7) continue; throw new Error('geen rooster van ' + a + ' t/m ' + b); }
+      samen((d) => {
+        const q = d.prepare('INSERT INTO dag (datum, rooster) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET rooster = excluded.rooster');
+        dagenVan(a, b).forEach((dag) => { const weekend = [0, 6].includes(new Date(dag + 'T12:00:00Z').getUTCDay()), w = ds.has(dag) ? Number(ds.get(dag)) : weekend ? 0 : null; if (w != null) { q.run(dag, w); n++; } });
+      });
+    }
+    return n;
+  }
+  /* afspraken met een tijd in zijn eigen en zijn Werk-agenda: alleen het aantal per dag */
+  async function afspraken(van, tot) {
+    let n = 0;
+    for (let a = van; a <= tot; a = plus(a, 100)) {
+      const b = plus(a, 99) < tot ? plus(a, 99) : tot, j = await o.agenda(a, plus(b, 1)), tel = {}, gezien = new Set();
+      if (!j || j.fout || j.fouten || !Array.isArray(j.events)) throw new Error('agenda niet te lezen van ' + a + ' t/m ' + b);
+      j.events.forEach((e) => {
+        const dag = String(e.start).slice(0, 10), k = e.kalender + '|' + e.event_id;
+        if (!['David', 'Werk'].includes(e.kalender) || e.hele_dag || e.status === 'cancelled' || gezien.has(k)) return;
+        gezien.add(k); tel[dag] = (tel[dag] || 0) + 1;
+      });
+      samen((d) => { const q = d.prepare('INSERT INTO dag (datum, afspraken) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET afspraken = excluded.afspraken'); dagenVan(a, b).forEach((dag) => { q.run(dag, tel[dag] || 0); n++; }); });
+    }
+    return n;
+  }
+
+  /* Alle berichten t/m tot die nog in de logs staan (elk gesprek in de app een eigen bestand), ongelezen in de databank; wat er al staat blijft zoals
+     het is. Een log dat niet te lezen is, houdt de andere niet tegen maar wordt wel gemeld. */
   function bewaar(tot) {
-    const r = berichtenUit(fs.readFileSync(o.logPad, 'utf8'));
-    const nieuw = samen((d) => {
-      const q = d.prepare('INSERT OR IGNORE INTO toon (id, tijd, datum, hoe, bericht, ervoor) VALUES (?,?,?,?,?,?)');
-      return r.berichten.filter((b) => b.datum <= tot).reduce((n, b) => n + Number(q.run(b.id, b.tijd, b.datum, b.hoe, b.bericht, b.ervoor).changes), 0);
+    const uit = { nieuw: 0, kapot: 0 }, stuk = [], logs = fs.readdirSync(o.logMap).filter((f) => f.endsWith('.jsonl')).sort();
+    if (!logs.includes('hoofd.jsonl')) stuk.push('hoofd');
+    logs.forEach((f) => {
+      const kanaal = f.slice(0, -6);
+      let r;
+      try { r = berichtenUit(fs.readFileSync(path.join(o.logMap, f), 'utf8')); } catch (e) { stuk.push(kanaal); return; }
+      uit.kapot += r.kapot;
+      uit.nieuw += samen((d) => {
+        const q = d.prepare('INSERT OR IGNORE INTO toon (id, tijd, datum, hoe, bericht, ervoor, kanaal) VALUES (?,?,?,?,?,?,?)');
+        return r.berichten.filter((b) => b.datum <= tot).reduce((n, b) => n + Number(q.run(b.id, b.tijd, b.datum, b.hoe, b.bericht, b.ervoor, kanaal).changes), 0);
+      });
     });
-    return { nieuw, kapot: r.kapot };
+    if (stuk.length) throw new Error('log niet te lezen: ' + stuk.join(', '));
+    return uit;
   }
   /* Leest wat wacht, oudste dag eerst, tot de tijd op is. Een mislukte aanroep telt alleen als poging van die berichten als een andere aanroep wel
      lukte: anders lag het aan het model, niet aan de inhoud. Na twee mislukte achter elkaar stopt de ronde; een dag die eerder mislukte komt de
@@ -269,12 +316,40 @@ function maak(o) {
     await doe('berichten', () => bewaar(tot));   // eerst: dit is het enige dat verdwijnt
     await doe('werk', () => werk(van, tot));
     await doe('lijf', () => lijf(van, tot));
+    await doe('rooster', () => rooster(van, tot));
+    await doe('afspraken', () => afspraken(van, tot));
     await doe('toon', () => lees(tot));
     if (detail.toon && detail.toon.fout) fouten.push('toon: ' + detail.toon.fout);
     detail.wacht = db().prepare("SELECT count(*) AS n FROM toon WHERE stand = 'wacht'").get().n;
     log('preventor ' + JSON.stringify(detail) + (fouten.length ? ' fouten=' + fouten.length : ''));
     return fouten.length ? { ok: false, reden: 'preventor: ' + fouten.join('; '), detail } : { ok: true, detail };
   }
-  return { ronde, db, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
+
+  // ── lezen en verbeteren (wv5316): voor de app en het gesprek ──
+  const gisteren = () => plus(ams(nu()).dag, -1);
+  /* tot = de laatste dag waarvan zowel de telefoon als het horloge is opgehaald; valt de nachtstap stil, dan blijft de laatste stand staan, met datum */
+  function stand() {
+    const dagen = db().prepare('SELECT * FROM dag ORDER BY datum').all(), toon = db().prepare('SELECT datum, kanaal, stand, score, gericht, aanleiding, oordeel_david FROM toon').all();
+    const laatste = dagen.filter((d) => d.werk_op && d.lijf_op && d.datum <= gisteren()).pop();
+    if (!laatste) return { leeg: true };
+    const u = reken.overzicht(dagen, toon, laatste.datum);
+    u.achter = laatste.datum < plus(gisteren(), -1);   // na de nacht hoort gisteren erbij te staan; 's nachts en vroeg in de ochtend nog niet
+    u.uit = fs.existsSync(path.join(map, 'uit'));
+    return u;
+  }
+  function dag(datum) {
+    if (!DAG_RE.test(String(datum))) return null;
+    const rij = db().prepare('SELECT * FROM dag WHERE datum = ?').get(datum);
+    const l = db().prepare('SELECT id, tijd, hoe, kanaal, bericht, stand, score, gericht, aanleiding, citaat, oordeel_david FROM toon WHERE datum = ? ORDER BY tijd, id').all(datum);
+    if (!rij && !l.length) return null;
+    return { datum, cijfers: reken.dagCijfers(rij), berichten: l.map((b) => ({ id: b.id, tijd: ams(Date.parse(b.tijd)).uur, hoe: b.hoe, kanaal: b.kanaal, bericht: b.bericht, gelezen: b.stand === 'gelezen', score: b.score || 0, telt: reken.telt(b),
+      gericht: b.gericht, aanleiding: b.aanleiding, citaat: b.citaat, oordeel: b.oordeel_david })) };
+  }
+  /* Davids oordeel over één bericht: 'geen' (klopt niet), 'irritatie' (gemist) of null (weer zoals gelezen). De lezing zelf blijft staan, voor de ijking. */
+  function oordeel(id, wat) {
+    if (![null, 'geen', 'irritatie'].includes(wat)) return false;
+    return Number(db().prepare('UPDATE toon SET oordeel_david = ?, oordeel_op = ? WHERE id = ?').run(wat, wat ? nuIso() : null, String(id)).changes) === 1;
+  }
+  return { ronde, stand, dag, oordeel, lijf, rooster, afspraken, db, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
 }
 module.exports = { maak, werkDag, perDag, berichtenUit, keur, porties, promptVan, SYSTEEM, MODEL };

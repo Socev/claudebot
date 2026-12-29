@@ -89,11 +89,11 @@ test('keuring: vaste vorm, citaat letterlijk, dubbel nummer telt niet', () => {
 // ── de hele ronde ──
 let teller = 0;
 function opzet(io) {
-  const map = path.join(basis, 'm' + (++teller)), logPad = path.join(basis, 'log' + teller + '.jsonl');
-  fs.writeFileSync(logPad, LOG);
+  const map = path.join(basis, 'm' + (++teller)), logMap = path.join(basis, 'log' + teller), logPad = path.join(logMap, 'hoofd.jsonl');
+  fs.mkdirSync(logMap); fs.writeFileSync(logPad, LOG);
   const p = punten('2029-12-20T00:00Z', '2030-01-13T12:00Z', [['2030-01-09T07:00Z', '2030-01-09T16:10Z', 'werk', 'A']]);
-  const o = Object.assign({ dbPad: path.join(map, 'preventor.sqlite'), logPad, vragen: [],
-    sql: async () => p.map((x) => ({ ms: String(x.ms), klasse: x.klasse, plek: x.plek })),
+  const o = Object.assign({ dbPad: path.join(map, 'preventor.sqlite'), logMap, logPad, vragen: [], agenda: async () => ({ events: [] }),
+    sql: async (q) => (/kalender_tijdlijn/.test(q || '') ? [{ datum: '2030-01-09', ds: true }, { datum: '2030-01-10', ds: false }] : p).map((x) => (x.datum ? x : { ms: String(x.ms), klasse: x.klasse, plek: x.plek })),
     hp: async (pad) => ({ reeksen: [{ reeks: /slaapduur/.test(pad) ? [{ id: 1, tijdstip: '2030-01-09', waarde: 7, context: 'Google · Fitbit Air' }] : [] }] }),
     claude: async (s, prompt) => { o.vragen.push(prompt); return { ok: true, data: { oordelen: JSON.parse(prompt.slice(prompt.indexOf('\n'))).map((b) => (/gisteren ook al/.test(b.bericht) ? { nr: b.nr, score: 2, gericht: 'socev', aanleiding: 'herhaling', citaat: 'lees je wel?' } : { nr: b.nr, score: 0 })) } }; }
   }, io);
@@ -103,7 +103,7 @@ const rij = (m, q) => m.db().prepare(q).all().map((x) => Object.values(x));
 
 test('ronde: 14 dagen, alles bewaard en gelezen; nog een keer verandert niets en vraagt het model niets; het hele bericht staat erin', async () => {
   const { o, map, m } = opzet(), r = await m.ronde({ datum: '2030-01-11' });
-  assert.equal(r.ok, true, r.reden); assert.deepEqual(r.detail, { berichten: { nieuw: 4, kapot: 1 }, werk: 14, lijf: 1, toon: { gelezen: 4, aanroepen: 2, afgekeurd: 0, fout: null }, wacht: 0 });
+  assert.equal(r.ok, true, r.reden); assert.deepEqual(r.detail, { berichten: { nieuw: 4, kapot: 1 }, werk: 14, lijf: 1, rooster: 6, afspraken: 14, toon: { gelezen: 4, aanroepen: 2, afgekeurd: 0, fout: null }, wacht: 0 });
   assert.deepEqual(rij(m, 'SELECT min(datum), max(datum), count(*), sum(volledig), sum(werkdag) FROM dag'), [['2029-12-28', '2030-01-10', 14, 14, 1]]);
   assert.deepEqual(rij(m, "SELECT werk_span_uren, lijf FROM dag WHERE datum = '2030-01-09'"), [[9, '{"slaapduur":{"Fitbit Air":7}}']]);
   assert.deepEqual(rij(m, 'SELECT bericht, score, citaat, model FROM toon WHERE score > 0'), [['Dit vroeg ik gisteren ook al, lees  je wel?', 2, 'lees je wel?', P.MODEL]]);
@@ -133,11 +133,11 @@ test('een bron die faalt of niets geeft, wist niets en houdt de rest niet op', a
   s.o.sql = async () => []; s.o.hp = async () => { throw new Error('POD NIET BEREIKBAAR'); }; fs.unlinkSync(s.o.logPad);
   const r = await s.m.ronde({ datum: '2030-01-11' }); assert.equal(r.ok, false); assert.match(r.reden, /berichten: .*werk: geen gps-punten.*lijf: POD NIET BEREIKBAAR/);
   assert.deepEqual(rij(s.m, "SELECT werk_uren, lijf FROM dag WHERE datum = '2030-01-09'"), [[9, '{"slaapduur":{"Fitbit Air":7}}']]);
-  s.o.hp = async () => ({ reeksen: [] }); assert.match((await s.m.ronde({ datum: '2030-01-11' })).reden, /geen enkele meting/); s.m.sluit();
+  s.o.hp = async () => ({ reeksen: [] }); assert.match((await s.m.ronde({ datum: '2030-01-11' })).reden, /geen enkele meting.*rooster: geen rooster/); s.m.sluit();
 });
 test('een bron die maar een deel geeft, vult aan en wist de rest niet', async () => {
   const s = opzet({ hp: async (pad) => ({ reeksen: [{ reeks: /slaapduur|hrv/.test(pad) ? [{ id: 1, tijdstip: '2030-01-09', waarde: 7, context: 'Google · Fitbit Air' }] : [] }] }) }); await s.m.ronde({ datum: '2030-01-11' });
-  const heel = await s.o.sql(); s.o.sql = async () => heel.filter((p) => dagVan(Number(p.ms)) !== '2030-01-09');
+  const heel = await s.o.sql(); s.o.sql = async (q) => (/kalender_tijdlijn/.test(q) ? [{ datum: '2030-01-09', ds: true }] : heel).filter((p) => p.datum || dagVan(Number(p.ms)) !== '2030-01-09');
   s.o.hp = async (pad) => ({ reeksen: [{ reeks: /slaapduur/.test(pad) ? [{ id: 9, tijdstip: '2030-01-09', waarde: 6, context: 'Google · Google Pixel Watch 4' }] : [] }] });
   assert.equal((await s.m.ronde({ datum: '2030-01-11' })).ok, true);
   assert.deepEqual(rij(s.m, "SELECT werk_uren, lijf FROM dag WHERE datum = '2030-01-09'"), [[9, '{"slaapduur":{"Fitbit Air":7,"Pixel Watch 4":6},"hrv":{"Fitbit Air":7}}']]); s.m.sluit();
@@ -155,4 +155,37 @@ test('een ingekort antwoord van de health-pod wordt in stukken opnieuw gevraagd'
 test('schakelaar: met het bestand uit gebeurt er niets', async () => {
   const s = opzet(); fs.mkdirSync(s.map); fs.writeFileSync(path.join(s.map, 'uit'), '');
   assert.deepEqual(await s.m.ronde({ datum: '2030-01-11' }), { ok: true, al_gedaan: true, detail: { schakelaar: 'uit' } }); assert.equal(fs.existsSync(s.o.dbPad), false);
+});
+
+// ── stap 2 (wv5316): alle gesprekken, rooster en agenda, lezen en verbeteren ──
+test('berichten uit alle gesprekken met hun kanaal; wat de app eromheen zet valt eraf; een onleesbaar log houdt de rest niet tegen maar wordt gemeld', async () => {
+  const s = opzet(); fs.writeFileSync(path.join(s.o.logMap, 'machinekamer.jsonl'), regel('k1', '2030-01-09T11:00:00Z', 'Waarom staat die lijst er nog?') + '\n' + regel('k2', '2030-01-09T11:01:00Z', 'ja', { soort: 'knop' }) + '\n');
+  fs.writeFileSync(path.join(s.o.logMap, 'code-proef.jsonl'), regel('k3', '2030-01-09T12:00:00Z', '[via Engineer-knop · Apps › Proef]\nDeze knop is grijs.\n\nContext (automatisch meegestuurd):\n- Scherm: Proef') + '\n'); fs.mkdirSync(path.join(s.o.logMap, 'stuk.jsonl'));
+  const r = await s.m.ronde({ datum: '2030-01-11' }); assert.equal(r.ok, false); assert.match(r.reden, /^preventor: berichten: log niet te lezen: stuk$/);
+  assert.deepEqual(rij(s.m, "SELECT id, kanaal, bericht FROM toon WHERE id LIKE 'k%' ORDER BY id"), [['k1', 'machinekamer', 'Waarom staat die lijst er nog?'], ['k3', 'code-proef', 'Deze knop is grijs.']]);
+  assert.equal(rij(s.m, "SELECT count(*) FROM toon WHERE kanaal = 'hoofd'")[0][0], 4); s.m.sluit();
+});
+test('een databank van vóór stap 2 krijgt de nieuwe kolommen erbij en houdt zijn rijen', () => {
+  const pad = path.join(basis, 'oud.sqlite'), { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(pad);
+  d.exec("CREATE TABLE dag (datum TEXT PRIMARY KEY, werkdag INTEGER, werk_van TEXT, werk_tot TEXT, werk_span_uren REAL, werk_uren REAL, weg TEXT, plekken TEXT, gps_punten INTEGER, gps_gat_min INTEGER, volledig INTEGER, lijf TEXT, sport TEXT, werk_op TEXT, lijf_op TEXT); INSERT INTO dag (datum, werk_uren) VALUES ('2030-01-09', 8); CREATE TABLE toon (id TEXT PRIMARY KEY, tijd TEXT, datum TEXT, hoe TEXT, bericht TEXT, ervoor TEXT, stand TEXT, pogingen INTEGER, mislukt INTEGER, score INTEGER, gericht TEXT, aanleiding TEXT, citaat TEXT, model TEXT, prompt_versie INTEGER, gelezen_op TEXT, oordeel_david TEXT, oordeel_op TEXT); INSERT INTO toon (id, datum) VALUES ('x', '2030-01-09')"); d.close();
+  for (let i = 0; i < 2; i++) { const m = P.maak({ dbPad: pad }); assert.deepEqual(rij(m, 'SELECT kanaal FROM toon'), [['hoofd']]); assert.deepEqual(rij(m, 'SELECT werk_uren, rooster, afspraken FROM dag'), [[8, null, null]]); m.sluit(); }
+});
+test('rooster: dienst, andere arts, weekend zonder rooster vrij, doordeweekse dag zonder rooster onbekend; agenda telt alleen afspraken met een tijd', async () => {
+  const e = (x) => Object.assign({ kalender: 'Werk', event_id: 'e' + Math.random(), start: '2030-01-09T10:00:00+01:00', hele_dag: false, status: 'confirmed' }, x);
+  const s = opzet({ agenda: async () => ({ events: [e({ event_id: 'd' }), e({ event_id: 'd' }), e({ kalender: 'David' }), e({ kalender: 'Gezin' }), e({ hele_dag: true }), e({ status: 'cancelled' })] }) }); await s.m.ronde({ datum: '2030-01-11' });
+  assert.deepEqual(rij(s.m, "SELECT datum, rooster, afspraken FROM dag WHERE datum IN ('2030-01-05', '2030-01-08', '2030-01-09', '2030-01-10') ORDER BY datum"), [['2030-01-05', 0, 0], ['2030-01-08', null, 0], ['2030-01-09', 1, 2], ['2030-01-10', 0, 0]]);
+  s.o.agenda = async () => ({ fout: 'x' }); assert.match((await s.m.ronde({ datum: '2030-01-11' })).reden, /agenda niet te lezen/); assert.equal(rij(s.m, "SELECT afspraken FROM dag WHERE datum = '2030-01-09'")[0][0], 2); s.m.sluit();
+});
+test('Davids oordeel gaat boven de lezing, kan terug, en de nacht raakt het niet aan', async () => {
+  const s = opzet({ nu: () => Date.parse('2030-01-11T08:00:00Z') }); await s.m.ronde({ datum: '2030-01-11' });
+  const telt = () => s.m.dag('2030-01-09').berichten.map((b) => b.telt); assert.deepEqual(telt(), [0, 2, 0]);
+  assert.equal(s.m.oordeel('a2', 'geen'), true); assert.equal(s.m.oordeel('a1', 'irritatie'), true); await s.m.ronde({ datum: '2030-01-11' }); assert.deepEqual(telt(), [2, 0, 0]);
+  assert.equal(s.m.stand().strook.rijen.find((r) => r.id === 'toon').waarden.slice(-2)[0], 1);
+  assert.equal(s.m.oordeel('a2', null), true); assert.deepEqual(rij(s.m, "SELECT score, oordeel_david, oordeel_op FROM toon WHERE id = 'a2'"), [[2, null, null]]);
+  assert.equal(s.m.oordeel('bestaat-niet', 'geen'), false); assert.equal(s.m.oordeel('a2', 'x'), false); assert.equal(s.m.dag('2031-01-01'), null); assert.equal(s.m.dag("x' OR 1"), null); s.m.sluit();
+});
+test('stand: leeg zonder gegevens, en valt de nacht stil dan blijft de laatste dag staan met een melding', async () => {
+  let nu = Date.parse('2030-01-11T08:00:00Z'); const s = opzet({ nu: () => nu }); assert.deepEqual(s.m.stand(), { leeg: true });
+  await s.m.ronde({ datum: '2030-01-11' }); let u = s.m.stand(); assert.deepEqual([u.tot, u.achter, u.uit], ['2030-01-10', false, false]);
+  nu += 3 * 86400000; u = s.m.stand(); assert.deepEqual([u.tot, u.achter], ['2030-01-10', true]); s.m.sluit();
 });

@@ -1,0 +1,34 @@
+{
+  "id": "preventor",
+  "naam": "Preventor",
+  "opmerking": "wv5316 (David 28-12-2026): OVIS Preventor. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
+  "code_apps": {
+    "groep": "app",
+    "wat": "Balans tussen werk en lijf: de afgelopen week tegen zijn eigen acht weken, dagstrook met werk, slaap, herstel, sport en irritatie, en wat samenhangt",
+    "waar": "app › Apps (tab preventor); data pod `/opt/data/preventor/preventor.sqlite`, elke nacht gevuld (nachtketenstap preventor)",
+    "adressen": [],
+    "inlog": false,
+    "repos": ["socev-app", "claudebot"],
+    "pages": [],
+    "workers": [],
+    "code": "`preventor.js`, `preventor-reken.js`, `server-delen/preventor.js`; app `src/Preventor.tsx`",
+    "voorvoegsels": ["preventor", "ovis-preventor"],
+    "register": [],
+    "vraagt_ja": "",
+    "scherm": "preventor"
+  },
+  "app_ids": true,
+  "release": ["preventor.js", "preventor-reken.js"],
+  "uitleg_release": {
+    "preventor.js": "wv5315: nachtketenstap preventor (06:55) en de databank; ontbreekt hij, dan niet_in_release en geeft /app/preventor 404.",
+    "preventor-reken.js": "wv5316: het rekenen achter Apps › Preventor; preventor.js laadt hem, ontbreekt hij, dan valt de hele Preventor weg (de rest van de pod werkt)."
+  },
+  "vj_groep": "onderhoud",
+  "app": {
+    "tegel": "preventor",
+    "plek": "apps",
+    "kort": "Preventor",
+    "uitleg": "Hoe het met je balans gaat: je week op de praktijk, slaap, herstel, sport en irritatie naast je eigen gewone week. Tik op een dag voor de cijfers en je berichten van die dag.",
+    "icoon": ["M12 20s-7-4.3-7-9.6A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7 3.4C19 15.7 12 20 12 20z", "M5.5 12.5h3l1.5-3 2.5 5 1.5-2h4.5"]
+  }
+}
