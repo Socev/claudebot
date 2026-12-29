@@ -1122,6 +1122,14 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8r stop: rit dicht, eind = het moment dat de auto wegviel', rm.status === 200 && H.telRitNu().rijdt === false && H.telRitLaad().ritten.length === 3 && Math.abs(Date.now() - 61000 - H.telRitLaad().ritten[2].eind) < 2000, H.telRitLaad());
     rm = await tel('GET', '/tel/uit?lijst=rit&stand=weg&reden=x', { sleutel: OW2 });
     toets('8r onbekende ritmelding: 400', rm.status === 400, rm.status);
+    // wv5328: plotseling gestopt; de rit blijft zoals hij was
+    { const voor = JSON.stringify(H.telRitLaad());
+      rm = await tel('GET', '/tel/uit?lijst=rit&stand=uitval&reden=fout&na=0&s=120&waar=' + encodeURIComponent('IllegalStateException op SocevMotor.praatStart:527 < Praat.start:51 v27'), { sleutel: OW2 });
+      toets('8r uitval: aangenomen, rit ongewijzigd', rm.status === 200 && JSON.stringify(H.telRitLaad()) === voor, rm.status);
+      rm = await tel('GET', '/tel/uit?lijst=rit&stand=uitval&reden=fout&na=0&s=0&waar=' + encodeURIComponent('a\nb'), { sleutel: OW2 });
+      toets('8r uitval met rommel: 400', rm.status === 400, rm.status);
+      rm = await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=knop&na=0&s=0&waar=x', { sleutel: OW2 });
+      toets('8r plek alleen bij uitval: 400', rm.status === 400, rm.status); }
     rm = await tel('GET', '/tel/uit?lijst=rit&stand=stop&reden=knop', { sleutel: TK3 });
     toets('8r ritmelding van Tasker: 400', rm.status === 400, rm.status);
     await tel('GET', '/tel/uit?plek=Auto', { sleutel: OW2 });

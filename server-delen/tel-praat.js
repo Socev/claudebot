@@ -73,7 +73,7 @@ if (typeof SERVER_ECHT !== 'undefined' && SERVER_ECHT) setTimeout(herstelNu, 450
 // ── het gesprek zelf ──
 function gesprek(ws, t, req) {
   herstelNu();
-  const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0, dichtReden = '';
+  const inpak = WK.maakInpak(), items = {}; let stand = '', regelT = 0, dichtReden = '', door = '';
   const zeg = function (x) { ws.tekst(JSON.stringify(x)); };
   const item = function (id) { return telRij().find(function (y) { return y.id === id; }); };
   const los = function (v) { const x = v.job && item(v.job); if (x) { x.gespeeld = true; telRijBewaar(); } };   // hij wil dit niet meer horen; het antwoord staat in de app
@@ -119,7 +119,7 @@ function gesprek(ws, t, req) {
       const i = info, duw = function (l, x) { if (x) { l.push(x); if (l.length > 50) l.shift(); } }; dagSec(); staat.n++; staat.sec += i.sec; staat.dagSec += i.sec; staat.reden[reden] = (staat.reden[reden] || 0) + 1; duw(staat.eerste, i.eerste); duw(staat.antwoord, i.antwoord);
       Object.keys(i.tel).forEach(function (k) { staat.tel[k] = (staat.tel[k] || 0) + i.tel[k]; });
       if (na) naKlaar(na);
-      telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, s: i.sec, reden: 'gesprek ' + reden + ' · ' + i.vragen + ' vragen · eerste ' + i.eerste + ' ms · antwoord ' + i.antwoord + ' ms · ' + Object.keys(i.tel).filter(function (k) { return i.tel[k]; }).map(function (k) { return k + ' ' + i.tel[k]; }).join(' ') });
+      telAudit({ route: '/tel/uit', m: 'WS', status: 101, apparaat: t.id, s: i.sec, reden: 'gesprek ' + reden + (door && door !== 'knop' ? ' door ' + door : '') + ' · ' + i.vragen + ' vragen · eerste ' + i.eerste + ' ms · antwoord ' + i.antwoord + ' ms · ' + Object.keys(i.tel).filter(function (k) { return i.tel[k]; }).map(function (k) { return k + ' ' + i.tel[k]; }).join(' ') });
     } });
   // Wat bleef liggen toen de lijn wegviel (ook wat nog loopt): nu hij zelf weer een gesprek opent mag het, met zijn vraag erbij. Alleen van het laatste half uur,
   // hooguit twee. Pas geboekt als hij het ook zei (gezegd → los); valt de lijn weer weg, dan blijft het bewaard.
@@ -128,6 +128,7 @@ function gesprek(ws, t, req) {
     nogOpen.slice().forEach(function (x) { if (x.soort === 'bezig') return; nogOpen.splice(nogOpen.indexOf(x), 1); if (x.soort === 'antwoord' && !x.gespeeld) g.breng('Je vroeg daarnet nog: ' + String(x.vraagtekst || '').replace(/[.?!\s]*$/, '?') + ' ' + x.spreek, x.id); });
   }, 1200);
   regelT = setInterval(function () { if (g.dicht) return clearInterval(regelT); const ap = telApparaat(req); if (telUit() || !telPraatAan() || !ap.t || ap.t.id !== t.id) g.stop('uit'); }, 2000);   // ook als de telefoon intussen is ontkoppeld if (regelT.unref) regelT.unref();
+  g.doorWat = function (w) { if (!door && /^(knop|melding|geluid|rit)$/.test(String(w || ''))) door = String(w); };   // wv5328: tik op Klaar, of nam iets anders het geluid over (Onderweg 7.3)
   return g;
 }
 
@@ -150,7 +151,7 @@ function telPraatUpgrade(req, sock, head) {
     const hd = WK.handdruk(req); if (!hd) return weg(400, 'geen websocket', 'handdruk');
     if (sock.destroyed) return;
     sock.write(hd); telStaat.hartslag[t.id] = Date.now(); let g = null;
-    const ws = WK.open(sock, head, { data: function (b) { const p = WK.uitpak(b); if (p && g) { telStaat.hartslag[t.id] = Date.now(); g.in(p); } }, tekst: function (s) { let j = null; try { j = JSON.parse(s); } catch (e) { return; } if (j && j.stop && g) g.stop('knop'); }, dicht: function () { if (g) g.stop('lijn weg'); } });
+    const ws = WK.open(sock, head, { data: function (b) { const p = WK.uitpak(b); if (p && g) { telStaat.hartslag[t.id] = Date.now(); g.in(p); } }, tekst: function (s) { let j = null; try { j = JSON.parse(s); } catch (e) { return; } if (j && j.stop && g) { if (g.doorWat) g.doorWat(j.door); g.stop('knop'); } }, dicht: function () { if (g) g.stop('lijn weg'); } });
     if (S.telSnelstemWarm) S.telSnelstemWarm();
     try { g = gesprek(ws, t, req); } catch (e) { ws.sluit(1011); throw e; }
     if (!g.dicht) staat.open[t.id] = g;
