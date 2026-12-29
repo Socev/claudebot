@@ -360,6 +360,9 @@ else
       case "$b" in   # wv2273: een .py-bestand (shopper-proactief.py) krijgt de Python-syntaxcontrole
         (*.py) python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$TMP/$b" || fout "$b van $KORT komt de syntaxcontrole niet door" ;;
         (*.json) node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$TMP/$b" || fout "$b van $KORT is geen geldige JSON" ;;   # wv3143
+        (*.gz)   # wv5324: node --check op een .gz (wegen-nl.json.gz) faalt altijd en hield elke uitrol tegen
+          gzip -t < "$TMP/$b" || fout "$b van $KORT is geen heel gzip-bestand"
+          case "$b" in (*.json.gz) node -e 'JSON.parse(require("zlib").gunzipSync(require("fs").readFileSync(process.argv[1])).toString("utf8"))' "$TMP/$b" || fout "$b van $KORT bevat geen geldige JSON" ;; esac ;;
         (*) node --check "$TMP/$b" || fout "$b van $KORT komt de syntaxcontrole niet door" ;;
       esac
     fi

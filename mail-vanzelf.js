@@ -81,6 +81,8 @@ const SCHRIJFT = {
   nswuHzGv7uV50iQo: ['Concept weghalen', 'Concept terugzetten', 'Label maken', 'Label zetten'],                                             // Socev-lint in Gmail (privé), wv5087
   dAsuhO7DTzGWDcnC: ['Concept weghalen', 'Concept terugzetten', 'Label maken', 'Label zetten'],                                             // Socev-lint in Gmail (Doktersmaten), wv5087
   JD0yNxPq79jXk25J: ['Wijzig gesprek'],                                                                                              // lees-luik: mail_wijzig, alleen met een pas van de pod (route dicht sinds wv5044)
+  vIam5PuZGIBw4NB2: ['Versturen'],                                                                                                    // Mail versturen op Davids knop (privé), registerrij mail-versturen-knop (wv5324)
+  nrYeTkSHiGqN160t: ['Versturen'],                                                                                                    // Mail versturen op Davids knop (Doktersmaten), zelfde rij
 };
 const GMAIL_STANDAARD = { message: 'send', draft: 'create', thread: 'getAll', label: 'getAll' };
 const GMAIL_LEEST = new Set(['get', 'getAll']);
