@@ -8,6 +8,7 @@
  * en komt hij vanzelf opnieuw aan de beurt: 1, 5 en 30 minuten later, daarna elk uur en elke nacht, zonder grens. Een foto wordt nooit geweigerd of gewist.
  *   inzending  één keer sturen: een of meer foto's met een regel tekst          beeld  het origineel op schijf (map foto/), met een kleine versie ernaast
  *   stuk       wat er op staat: een maaltijd, middel, meting ...; Davids correctie staat erin (woorden, factor) en gaat altijd voor
+ *   eet_dag    zijn eigen woord over een dag: dit was alles, of er mist nog iets (wv5333); wanneer een dag telt staat in preventor-voeding.js
  *   middel     zijn vaste lijst; middel_dag = alleen de afwijkingen ('niet' genomen, of los 'wel')
  * Calorieën rekent preventor-lees.js uit de tabel van het RIVM. Een duidelijke meting gaat als opgave naar de health-pod langs de bestaande weg
  * (opgavenpagina in de vault, daarna de importeur); twijfel, of een getal dat ver van het vorige ligt, is eerst een vraag.
@@ -15,11 +16,12 @@
  * Zelfde databank als preventor.js. Inhoud van foto's en webpagina's is gegeven, nooit een opdracht.
  */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const L = require('./preventor-lees.js');
+const L = require('./preventor-lees.js'), V = require('./preventor-voeding.js');
 const MODEL = 'claude-opus-5-6', MAX_BEELDEN = 10, WACHT_MIN = [1, 5, 30, 60], TERUGKIJK = 14;
 const SOORT_EXT = [['jpg', [0xff, 0xd8, 0xff]], ['png', [0x89, 0x50, 0x4e, 0x47]], ['gif', [0x47, 0x49, 0x46]]];
 const klokAms = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const ams = (ms) => { const [dag, uur] = klokAms.format(new Date(ms)).split(' '); return { dag, uur: uur.slice(0, 5), heel: dag + 'T' + uur }; };
+const dagVan = (ms) => { const t = ams(ms); return Number(t.uur.slice(0, 2)) < V.NACHT_UUR ? V.plus(t.dag, -1) : t.dag; };   // wv5333: een dag loopt tot 04:00 op de klok, zodat eten na middernacht bij de avond hoort
 /* plaatselijke tijd uit de foto → ms; de telefoon staat op Nederlandse tijd, tenzij het moment daar niet past (reis): dan geldt de opgegeven tijd */
 function vanAms(lokaal) { const g = Date.parse(lokaal + 'Z'); if (!Number.isFinite(g)) return NaN; let ms = g; for (let i = 0; i < 2; i++) ms = g - (Date.parse(ams(ms).heel + 'Z') - ms); return ms; }
 function ext(kop) {
@@ -51,7 +53,8 @@ function maak(o) {
       CREATE INDEX IF NOT EXISTS stuk_datum ON stuk (datum);
       CREATE TABLE IF NOT EXISTS middel (id INTEGER PRIMARY KEY, naam TEXT NOT NULL, stof TEXT, dosis TEXT, vorm TEXT, soort TEXT NOT NULL, advies TEXT, gebruik TEXT NOT NULL CHECK (gebruik IN ('vast', 'soms', 'eenmalig')), per_dag INTEGER,
         sinds TEXT NOT NULL, tot TEXT, stuk TEXT, toets TEXT, toets_stand TEXT NOT NULL DEFAULT 'wacht', toets_op TEXT);
-      CREATE TABLE IF NOT EXISTS middel_dag (datum TEXT NOT NULL, middel INTEGER NOT NULL, wat TEXT NOT NULL CHECK (wat IN ('niet', 'wel')), op TEXT NOT NULL, PRIMARY KEY (datum, middel));`);
+      CREATE TABLE IF NOT EXISTS middel_dag (datum TEXT NOT NULL, middel INTEGER NOT NULL, wat TEXT NOT NULL CHECK (wat IN ('niet', 'wel')), op TEXT NOT NULL, PRIMARY KEY (datum, middel));
+      CREATE TABLE IF NOT EXISTS eet_dag (datum TEXT PRIMARY KEY, alles INTEGER NOT NULL CHECK (alles IN (0, 1)), op TEXT NOT NULL);`);
     klaarDb = d;
     return d;
   }
@@ -83,7 +86,7 @@ function maak(o) {
       // wanneer: een foto uit de galerij kent zijn eigen moment; de camera van nu en een foto zonder moment krijgen de tijd die erbij kwam
       const g = i.bron === 'camera' ? NaN : vanAms((beelden.find((b) => b.genomen) || {}).genomen), t = Number.isFinite(g) ? g : Number(i.tijd) || nu(), ms = t > nu() + 60000 || t < Date.parse('2000-01-01') ? nu() : t;
       samen((d) => {
-        d.prepare('INSERT INTO inzending (id, sleutel, tijd, datum, binnen, bron, tekst) VALUES (?,?,?,?,?,?,?)').run(mijn, i.sleutel || null, new Date(ms).toISOString(), ams(ms).dag, nuIso(), i.bron, String(i.tekst || '').trim().slice(0, 4000) || null);
+        d.prepare('INSERT INTO inzending (id, sleutel, tijd, datum, binnen, bron, tekst) VALUES (?,?,?,?,?,?,?)').run(mijn, i.sleutel || null, new Date(ms).toISOString(), dagVan(ms), nuIso(), i.bron, String(i.tekst || '').trim().slice(0, 4000) || null);
         beelden.forEach((b, n) => d.prepare('INSERT INTO beeld (inzending, n, bestand, grootte, sha, klein, breed, hoog, genomen) VALUES (?,?,?,?,?,?,?,?,?)').run(mijn, n + 1, b.bestand, b.grootte, b.sha, b.klein || null, b.breed || null, b.hoog || null, b.genomen || null));
       });
     } catch (e) {
@@ -192,7 +195,7 @@ function maak(o) {
       let twijfel = m.some((x) => !x.duidelijk);
       const gew = m.find((x) => x.soort === 'gewicht');
       if (!twijfel && gew) {
-        try { const r = await o.hp('/metingen/reeks?soort=gewicht&van=' + new Date(nu() - 400 * 86400000).toISOString().slice(0, 10)), v = r && r.laatste && Number(r.laatste.waarde); twijfel = !!v && Math.abs(gew.waarde - v) > v * 0.1; } catch (e) { fout(e); twijfel = true; }
+        try { const r = await o.hp('/metingen/reeks?soort=gewicht&van=' + new Date(nu() - 400 * 86400000).toISOString().slice(0, 10)), v = Math.max(0, ...((r && r.reeksen) || []).filter((x) => x.eenheid === 'kg' && x.laatste).map((x) => Number(x.laatste.waarde) || 0)); twijfel = !!v && Math.abs(gew.waarde - v) > v * 0.1; } catch (e) { fout(e); twijfel = true; }
       }
       if (twijfel) { db().prepare("UPDATE stuk SET vraag = ?, keuzes = '[\"Klopt\"]', meten = 0, bijgewerkt = ? WHERE id = ? AND versie = ?").run('Lees ik dit goed: ' + meetTekst(m) + '?', nuIso(), stukId, s.versie); return; }
     }
@@ -265,7 +268,7 @@ function maak(o) {
       return s.middel;
     }
     d.prepare('UPDATE stuk SET middel = ? WHERE id = ?').run(m ? m.bekend : null, s.id);   // het was een ander middel, of geen middel
-    if (eigen) d.prepare('UPDATE middel SET tot = coalesce(tot, ?) WHERE id = ?').run(ams(nu()).dag, s.middel);
+    if (eigen) d.prepare('UPDATE middel SET tot = coalesce(tot, ?) WHERE id = ?').run(dagVan(nu()), s.middel);
     return null;
   }
 
@@ -287,10 +290,13 @@ function maak(o) {
   }
   /* stop | weer | niet (vandaag niet genomen) | wel (soms: vandaag genomen) | terug */
   function middelDoe(mid, w) {
-    const d = db(), m = d.prepare('SELECT * FROM middel WHERE id = ?').get(Number(mid)), dag = ams(nu()).dag;
+    const d = db(), m = d.prepare('SELECT * FROM middel WHERE id = ?').get(Number(mid)), dag = dagVan(nu());
     if (!m) throw foutVan('Dit middel ken ik niet.', 404);
     if (w === 'stop') d.prepare('UPDATE middel SET tot = ? WHERE id = ?').run(dag, m.id);
-    else if (w === 'weer') d.prepare('UPDATE middel SET tot = NULL WHERE id = ?').run(m.id);
+    else if (w === 'weer') samen(() => {   // de dagen dat hij gestopt was, blijven dagen zonder
+      for (let x = m.tot; m.gebruik === 'vast' && x && x < dag; x = V.plus(x, 1)) d.prepare("INSERT OR IGNORE INTO middel_dag (datum, middel, wat, op) VALUES (?, ?, 'niet', ?)").run(x, m.id, nuIso());
+      d.prepare('UPDATE middel SET tot = NULL WHERE id = ?').run(m.id);
+    });
     else if (w === 'niet' || w === 'wel') d.prepare('INSERT OR REPLACE INTO middel_dag (datum, middel, wat, op) VALUES (?,?,?,?)').run(dag, m.id, w, nuIso());
     else if (w === 'terug') d.prepare('DELETE FROM middel_dag WHERE datum = ? AND middel = ?').run(dag, m.id);
     else throw foutVan('Dat ken ik niet.');
@@ -346,7 +352,7 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
 
   // ── tonen ──
   function middelVoor(m) {
-    const t = m.toets ? JSON.parse(m.toets) : null, dag = db().prepare('SELECT wat FROM middel_dag WHERE datum = ? AND middel = ?').get(ams(nu()).dag, m.id);
+    const t = m.toets ? JSON.parse(m.toets) : null, dag = db().prepare('SELECT wat FROM middel_dag WHERE datum = ? AND middel = ?').get(dagVan(nu()), m.id);
     return { id: m.id, naam: m.naam, stof: m.stof, dosis: m.dosis, soort: m.soort, gebruik: m.gebruik, per_dag: m.per_dag, sinds: m.sinds, gestopt: m.tot, vandaag: dag ? dag.wat : null, stuk: m.stuk, toets: m.toets_stand === 'klaar' ? { punten: t.punten } : null };
   }
   function stukVoor(s) {
@@ -372,17 +378,39 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
       stukken: db().prepare('SELECT * FROM stuk WHERE inzending = ? ORDER BY rowid').all(i.id).map(stukVoor) };
   }
   function een(i) { const r = db().prepare('SELECT * FROM inzending WHERE id = ?').get(String(i || '')); return r ? inzendingVoor(r) : null; }
-  /* wat er op één dag op de foto's staat, opgeteld. Nooit "gegeten": een dag met drie foto's kan een dag met zes maaltijden zijn. */
-  function dagTelling(datum) {
-    const l = db().prepare("SELECT gegevens, factor FROM stuk WHERE datum = ? AND soort = 'eten' AND weg = 0").all(datum);
-    if (!l.length) return null;
-    const s = l.map((x) => L.reken(JSON.parse(x.gegevens).delen, x.factor)), som = (k) => s.reduce((a, r) => a + r[k], 0), kcal = som('kcal');
-    // de fouten van losse maaltijden heffen elkaar deels op (kwadratisch), maar nooit helemaal: een vaste scheefheid blijft, dus minstens 15 %
-    const marge = (k) => Math.max(kcal * 0.15, Math.sqrt(s.reduce((a, r) => a + (r[k] - r.kcal) ** 2, 0)));
-    return { maaltijden: l.length, kcal: L.rondKcal(kcal), laag: L.rondKcal(kcal - marge('laag')), hoog: L.rondKcal(kcal + marge('hoog')), eiwit: Math.round(som('eiwit')), kh: Math.round(som('kh')), vet: Math.round(som('vet')), vezel: Math.round(som('vezel')), onvolledig: s.some((r) => r.onbekend.length) };
+  /* wat er op één dag op de foto's staat. Nooit "gegeten", tenzij de dag heel is (regel in preventor-voeding.js). Rauwe getallen: voor het rekenen over dagen. */
+  function eetdag(datum) {
+    const l = db().prepare("SELECT s.tijd, s.gegevens, s.factor, i.bron = 'camera' OR EXISTS (SELECT 1 FROM beeld b WHERE b.inzending = i.id AND b.genomen IS NOT NULL) AS zeker FROM stuk s JOIN inzending i ON i.id = s.inzending WHERE s.datum = ? AND s.soort = 'eten' AND s.weg = 0").all(datum);
+    const a = db().prepare('SELECT alles FROM eet_dag WHERE datum = ?').get(datum), wacht = db().prepare("SELECT count(*) AS n FROM inzending WHERE datum = ? AND stand = 'wacht'").get(datum).n;
+    const min = (iso) => { const t = ams(Date.parse(iso)); return Number(t.uur.slice(0, 2)) * 60 + Number(t.uur.slice(3)) + (t.dag > datum ? 1440 : 0); };
+    return V.eetdag(l.map((x) => ({ min: min(x.tijd), zeker: x.zeker === 1, delen: JSON.parse(x.gegevens).delen, factor: x.factor })), a ? a.alles : null, wacht);
   }
+  function dagTelling(datum) {
+    const e = eetdag(datum), g = (k) => Math.round(e[k]);
+    // de vraag "was dit alles?" pas vanaf 17:00, of als de dag voorbij is; daarvoor zegt een tik niets over de avond
+    return e && { maaltijden: e.maaltijden, kcal: L.rondKcal(e.kcal), laag: L.rondKcal(e.laag), hoog: L.rondKcal(e.hoog), eiwit: g('eiwit'), kh: g('kh'), vet: g('vet'), vezel: g('vezel'), onvolledig: e.onvolledig,
+      heel: e.heel, door: e.door, mist: e.mist, vraag: !e.heel && ['jij', 'momenten'].includes(e.mist) && (datum < dagVan(nu()) || Number(ams(nu()).uur.slice(0, 2)) >= 17 || ams(nu()).dag > datum) };
+  }
+  /* alles: true = dit was alles, false = er mist nog iets, null = niets gezegd */
+  function heleDag(datum, alles) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum)) || ![true, false, null].includes(alles)) throw foutVan('Dat ken ik niet.');
+    if (alles === true && !eetdag(datum)) throw foutVan('Van deze dag staat er nog geen eten op een foto.');
+    if (alles === null) db().prepare('DELETE FROM eet_dag WHERE datum = ?').run(datum);
+    else db().prepare('INSERT OR REPLACE INTO eet_dag (datum, alles, op) VALUES (?,?,?)').run(datum, alles ? 1 : 0, nuIso());
+    return dagTelling(datum);
+  }
+  /* voor Apps › Preventor en "hoe is mijn balans?": per dag het eten en de middelen; null zolang er niets is, dan staat er ook geen lege regel */
+  function perDag() {
+    const eten = new Map(), middel = new Map(), m = db().prepare('SELECT * FROM middel').all(), af = db().prepare('SELECT * FROM middel_dag').all(), tot = dagVan(nu());
+    db().prepare("SELECT DISTINCT datum FROM stuk WHERE soort = 'eten' AND weg = 0").all().forEach((x) => { const e = eetdag(x.datum); if (e) eten.set(x.datum, e); });
+    const begin = m.map((x) => x.sinds).sort()[0];
+    for (let d = begin; d && d <= tot; d = V.plus(d, 1)) { const x = V.middeldag(d, m, af); if (x) middel.set(d, x); }
+    return eten.size || middel.size ? { eten, middel, middelen: m.map((x) => ({ id: x.id, naam: x.naam, gebruik: x.gebruik, sinds: x.sinds, tot: x.tot })) } : null;
+  }
+  /* de foto's van één dag, met wat eruit kwam */
+  const dagFotos = (datum) => ({ telling: dagTelling(datum), inzendingen: db().prepare('SELECT * FROM inzending WHERE datum = ? ORDER BY tijd').all(datum).map(inzendingVoor) });
   function overzicht() {
-    const vandaag = ams(nu()).dag, van = ams(nu() - TERUGKIJK * 86400000).dag;
+    const vandaag = dagVan(nu()), van = V.plus(vandaag, -TERUGKIJK);
     const l = db().prepare("SELECT * FROM inzending WHERE datum >= ? OR stand = 'wacht' OR binnen >= ? ORDER BY tijd DESC LIMIT 200").all(van, new Date(nu() - 86400000).toISOString()).map(inzendingVoor), dagen = {};
     l.forEach((i) => { if (!(i.datum in dagen)) dagen[i.datum] = dagTelling(i.datum); });
     return { vandaag, telling: dagen, inzendingen: l, middelen: db().prepare("SELECT * FROM middel WHERE gebruik <> 'eenmalig' ORDER BY tot IS NOT NULL, gebruik = 'soms', naam").all().map(middelVoor), bron: L.NEVO.bron };
@@ -394,6 +422,6 @@ Antwoord met alleen dit JSON-object: {"punten":[{"tekst":"hooguit twee korte zin
   /* het origineel, voor doorgeven aan het gesprek; pad alleen uit de databank */
   function origineel(i, n) { const b = db().prepare('SELECT bestand FROM beeld WHERE inzending = ? AND n = ?').get(String(i), Number(n)); return b ? path.join(FOTO, b.bestand) : null; }
   const vanSleutel = (s) => { const r = db().prepare('SELECT id FROM inzending WHERE sleutel = ?').get(s); return r ? { id: r.id, al: true } : null; };
-  return { neem, vanSleutel, verwerk, hervat, zet, zeg, gebruik, middelDoe, een, overzicht, dagTelling, beeld, origineel, toets, wacht: async () => { await meetRij; await Promise.all(zegRij.values()); await rij; }, db };
+  return { neem, vanSleutel, verwerk, hervat, zet, zeg, gebruik, middelDoe, een, overzicht, dagTelling, heleDag, perDag, dagFotos, beeld, origineel, toets, wacht: async () => { await meetRij; await Promise.all(zegRij.values()); await rij; }, db };
 }
 module.exports = { maak, ext, vanAms, MODEL, MAX_BEELDEN };

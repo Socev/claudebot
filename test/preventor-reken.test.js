@@ -18,17 +18,20 @@ function maak(n, r, o) {
 }
 /* de toon naar anderen erbij: een eigen loting, dus zonder verband met de rest; f(datum, irritatie naar Socev) → irritatie naar anderen */
 const metAnder = (g, f) => { const irr = new Map(g.toon.map((t) => [t.datum, t.score >= 2])); g.ander = g.dagen.map((d) => ({ datum: d.datum, kanaal: 'ander:whatsapp', stand: 'gelezen', score: f(d.datum, irr.get(d.datum)) ? 2 : 0, gericht: 'ander', aanleiding: 'derde' })); return g; };
-const alles = (g) => R.overzicht(g.dagen, g.toon.concat(g.ander || []), g.tot);
+const alles = (g) => R.overzicht(g.dagen, g.toon.concat(g.ander || []), g.tot, undefined, g.voeding);
+/* eten en één vast middel erbij, met een eigen loting; f past een dag aan. heel = 0,8 van de dagen */
+const metEten = (g, r, f) => { const eten = new Map(), middel = new Map(); g.dagen.forEach((d, i) => { const heel = r.u() < 0.8, kcal = 2100 + 350 * r.n(), e = { kcal, laag: kcal * 0.8, hoog: kcal * 1.3, eiwit: 90 + 15 * r.n(), heel, mist: heel ? null : 'momenten', laatste: heel ? 1200 + 60 * r.n() : null }; if (f) f(e, d, g.dagen[i - 1], g.dagen[i + 1]);
+  eten.set(d.datum, e); middel.set(d.datum, { gepland: 1, genomen: 1, lijst: [{ id: 1, naam: 'Vitamine Q', wat: 'ja' }] }); }); g.voeding = { eten, middel, middelen: [] }; return g; };
 
-test('ruis: in 3000 ronden zonder verband toont hooguit 6 % er minstens één (zeven vragen, en apart de vergelijking over langere tijd)', () => {
+test('ruis: in 3000 ronden zonder verband toont hooguit 6 % er minstens één (tien vragen, en apart de vergelijking over langere tijd)', () => {
   let vragen = 0, lang = 0, gesteld = 0;
   for (let i = 0; i < 3000; i++) {
-    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), r2 = loting(99000 + i), kans = 0.12 + 0.3 * r2.u(), u = alles(metAnder(g, () => r2.u() < kans)).samen;
+    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), r2 = loting(99000 + i), kans = 0.12 + 0.3 * r2.u(), u = alles(metEten(metAnder(g, () => r2.u() < kans), loting(777000 + i))).samen; assert.equal(u.vragen.length, 10);
     if (u.vragen.some((v) => v.stand === 'verband')) vragen++;
     if (u.lang.gevonden.length) lang++;
     if (u.vragen.every((v) => v.stand !== 'te vroeg')) gesteld++;
   }
-  console.log('ruis: vragen ' + (vragen / 30).toFixed(1) + ' %, langere tijd ' + (lang / 30).toFixed(1) + ' %, alle zeven te beantwoorden in ' + (gesteld / 30).toFixed(1) + ' %');
+  console.log('ruis: vragen ' + (vragen / 30).toFixed(1) + ' %, langere tijd ' + (lang / 30).toFixed(1) + ' %, alle tien te beantwoorden in ' + (gesteld / 30).toFixed(1) + ' %');
   assert.ok(gesteld > 2700, 'de proef stelt de vragen echt: ' + gesteld); assert.ok(vragen <= 180, String(vragen)); assert.ok(lang <= 180, String(lang));
 });
 test('een ingebouwd verband wordt gevonden, met de goede richting; de andere vragen blijven stil', () => {
@@ -107,4 +110,18 @@ test('een week met een ontbrekende dag of ongelezen berichten krijgt geen oordee
   assert.deepEqual([regel('werk').stand, regel('werk').waarde, regel('werk').bij, regel('werk').weken[8]], [null, '30 uur', 'gemeten op 6 van de 7 dagen', null]); assert.equal(regel('sport').stand, null); assert.doesNotMatch(alles(g).zin, /korter op de praktijk|sportte je minder/);
   g.toon.slice(-7).forEach((t) => { t.score = 0; }); g.toon[g.toon.length - 2].stand = 'wacht'; g.toon[g.toon.length - 2].score = null;
   assert.deepEqual([regel('toon').stand, regel('toon').waarde, regel('toon').bij, regel('toon').weken[8]], [null, 'niet bekend', 'nog niet alles gelezen', null]);
+});
+
+// ── wv5333: eten en middelen ──
+test('eten: ingebouwde verbanden worden gevonden, en alleen hele dagen tellen mee', () => {
+  const vind = (f, o) => { const g = metEten(maak(260, loting(31), Object.assign({ eenBand: true }, o)), loting(32), f); return Object.fromEntries(alles(g).samen.vragen.filter((v) => v.stand === 'verband').map((v) => [v.id, v.tekst])); };
+  const a = vind((e, d, v, n) => { if (n && e.heel) { const x = JSON.parse(n.lijf); x.slaapduur['Band B'] -= e.laatste > 1200 ? 1.2 : 0; n.lijf = JSON.stringify(x); } }); assert.match(a['laat-slaap'], /^Als je laatste eten om \d\d:\d\d of later was, slaap je gemiddeld 1,\d uur korter dan als je eerder klaar was \(marge 0,\d uur, \d+ dagen\)\.$/);
+  const b = vind((e, d) => { if (JSON.parse(d.lijf).slaapduur['Band B'] < 6.4) e.kcal += 500; }); assert.match(b['slaap-eten'], /^Na een korte nacht eet je gemiddeld \d\d0 kcal meer dan na een langere \(marge \d{2,3} kcal/);
+  const half = metEten(maak(260, loting(31), { eenBand: true }), loting(32), (e) => { e.heel = false; e.laatste = null; }), u = alles(half); assert.ok(u.samen.vragen.filter((v) => /laat|eten/.test(v.id)).every((v) => v.stand === 'te vroeg' && v.dagen === 0)); assert.equal(u.regels.find((r) => r.id === 'voeding').waarde, 'niet bekend'); assert.equal(u.regels.find((r) => r.id === 'voeding').bij, "foto's van 7 dagen, nog geen hele dag");
+  assert.ok(u.strook.rijen.find((r) => r.id === 'voeding').waarden.every((x) => x === null));
+});
+test('eten naast zijn eigen acht weken; middelen: elke dag, gemist en los', () => {
+  const g = metEten(maak(63, loting(41)), loting(42), (e, d) => { e.heel = true; e.mist = null; e.kcal = d.datum > '2030-03-03' ? 2600 : 2000; }), r = (id) => alles(g).regels.find((x) => x.id === id); assert.deepEqual([r('voeding').stand, r('voeding').waarde, r('voeding').bij], ['meer', '2.600 kcal', 'per dag, over 7 hele dagen, meer dan gewoon (2.000)']);
+  assert.deepEqual([r('middel').waarde, r('middel').bij, r('middel').details], ['elke dag', '1 vast middel', [['Vitamine Q', 'elke dag']]]);
+  g.voeding.middel.set(g.tot, { gepland: 1, genomen: 1, lijst: [{ id: 1, naam: 'Vitamine Q', wat: 'niet' }, { id: 2, naam: 'Pijnstiller', wat: 'los' }] }); assert.deepEqual([r('middel').waarde, r('middel').details], ['1 keer niet', [['Vitamine Q', '6 van de 7 dagen'], ['Pijnstiller', '1 keer']]]);
 });

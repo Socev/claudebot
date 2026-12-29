@@ -77,9 +77,10 @@ test('model weg: de foto blijft staan, komt vanzelf terug en ook na een herstart
   const w = await s.neem([FOTO]); await s.f.hervat(); assert.equal(s.f.een(w.id).stand, 'klaar');
   let k = 0; const j = await s.lees([FOTO], () => eten([{ naam: 'kaas', code: k++ ? KAAS[0] : 999999, gram: 10 }])); assert.equal(k, 2); assert.deepEqual(j.stukken[0].eten.onbekend, []); s.sluit();
 });
+const VORIG = (w) => ({ gevonden: 1, reeksen: [{ soort: 'gewicht', eenheid: 'kg', laatste: { tijdstip: '2029-12-01', waarde: w, eenheid: 'kg' }, reeks: [] }] });   // de echte antwoordvorm van de health-pod (wv5333)
 const WEEG = (w, duidelijk) => ({ stukken: [{ soort: 'meting', titel: 'Weegschaal', metingen: [{ soort: 'gewicht', waarde: w, duidelijk: duidelijk !== false }] }] });
 test('meting: duidelijk en aannemelijk gaat meteen het dossier in, met het getal in de woorden; twijfel of een sprong is eerst een vraag', async () => {
-  const s = opzet(); s.hp['/metingen/reeks'] = { laatste: { waarde: 80 } };
+  const s = opzet(); s.hp['/metingen/reeks'] = VORIG(80);
   const i = await s.lees([FOTO], WEEG(81.4)); assert.equal(i.stukken[0].dossier, 'ja'); assert.equal(s.opgaven.length, 1); const o = s.opgaven[0];
   assert.deepEqual([o.soort, o.waarde, o.eenheid, o.tijdstip], ['gewicht', 81.4, 'kg', '2030-01-09T12:30']); assert.match(o.woorden, /Gewicht 81,4 kg/);
   const j = (await s.lees([FOTO], WEEG(61))).stukken[0]; assert.match(j.vraag, /61 kg/); assert.equal(j.dossier, null); assert.equal(s.opgaven.length, 1);
@@ -114,7 +115,7 @@ test('tegelijk: een portie tijdens het verbeteren gaat niet verloren, het model 
 });
 test('meting: lukt schrijven niet, dan blijft hij wachten; na de herkansing één keer, ook met een verbetering erachteraan', async () => {
   let stuk = true; const op = []; const s = opzet({ opgave: async (r) => { await new Promise((j) => setTimeout(j, 20)); if (stuk) throw new Error('vault dicht'); r.forEach((x) => op.push(x)); return { ids: r.map((x) => 'O-' + x.waarde), ok: true }; } });
-  s.hp['/metingen/reeks'] = { laatste: { waarde: 80 } }; const i = await s.lees([FOTO], WEEG(81)), id = i.stukken[0].id; assert.equal(i.stukken[0].dossier, null); assert.equal(op.length, 0);
+  s.hp['/metingen/reeks'] = VORIG(80); const i = await s.lees([FOTO], WEEG(81)), id = i.stukken[0].id; assert.equal(i.stukken[0].dossier, null); assert.equal(op.length, 0);
   stuk = false; s.f.hervat(); s.antwoord = WEEG(80.5); await s.f.zeg(id, 'het was 80,5'); await s.f.wacht(); s.f.hervat(); await s.f.wacht();
   assert.deepEqual(op.map((o) => [o.waarde, o.vervangt]), [[81, undefined], [80.5, 'O-81']]); assert.equal(s.f.een(i.id).stukken[0].dossier, 'ja'); s.sluit();
 });
@@ -125,4 +126,46 @@ test('middel verbeterd: de lijst volgt en wordt opnieuw nagekeken; was het geen 
 });
 test('een van twee foto\'s gaat niet open: de rest wordt gelezen en over die ene komt een vraag', async () => {
   const s = opzet(), x = path.join(basis, 'y.heic'); fs.writeFileSync(x, 'geen foto'); const i = await s.lees([FOTO, x], eten([{ naam: 'kaas', code: KAAS[0], gram: 5 }])); assert.deepEqual(i.stukken.map((q) => q.soort), ['eten', 'anders']); assert.match(i.stukken[1].vraag, /niet openen/); s.sluit();
+});
+
+// ── wv5333: welke dag telt mee ──
+const V = require('../preventor-voeding.js'), R = require('../preventor-reken.js');
+const hap = (uur, gram, x) => Object.assign({ min: uur * 60, zeker: true, factor: 1, delen: [{ naam: 'kaas', code: KAAS[0], gram, etiket: null }] }, x);
+test('hele dag: vanzelf bij drie eetmomenten van ochtend tot avond; anders onbekend, en zijn eigen woord gaat voor', () => {
+  const drie = [hap(8, 100), hap(12.5, 100), hap(19, 200)], d = (l, a, w) => V.eetdag(l, a === undefined ? null : a, w || 0);
+  assert.equal(V.eetdag([], 1, 0), null, 'geen foto = onbekend, ook na een tik'); assert.deepEqual([d(drie).heel, d(drie).door, d(drie).laatste, d(drie).momenten], [true, 'vanzelf', 19 * 60, 3]);
+  assert.deepEqual([d(drie.slice(0, 2)).heel, d(drie.slice(0, 2)).mist], [false, 'momenten']); assert.equal(d(drie.slice(0, 2)).laatste, null); assert.deepEqual([d(drie.slice(0, 2), 1).heel, d(drie.slice(0, 2), 1).door], [true, 'jij']);
+  assert.equal(d(drie, 0).mist, 'jij'); assert.equal(d(drie, 1, 1).mist, 'lezen'); assert.equal(d([hap(8, 100), hap(8.5, 100), hap(19, 100)]).momenten, 2, 'twee foto\'s van één ontbijt');
+  assert.equal(d([hap(8, 100), hap(12, 100), hap(16, 100)]).heel, false, 'het avondeten ontbreekt'); assert.equal(d([hap(13, 100), hap(16, 100), hap(19, 100)]).heel, false); assert.equal(d([hap(8, 100), hap(12, 100), hap(19, 1)]).heel, false, 'een kop thee is geen eetmoment');
+  const zonder = [drie[0], drie[1], hap(19, 200, { zeker: false })]; assert.equal(d(zonder).heel, false, 'tijd onbekend'); assert.deepEqual([d(zonder, 1).heel, d(zonder, 1).laatste], [true, null]);
+  assert.equal(d(drie.concat([hap(20, 5, { delen: [{ naam: 'iets', code: null, gram: 5 }] })]), 1).mist, 'waarde');
+  const e = d(drie); assert.ok(Math.abs(e.kcal - 4 * KAAS[4]) < 1e-9); assert.ok(e.laag < e.kcal && e.hoog > e.kcal && e.kcal - e.laag >= e.kcal * 0.15 - 1e-9);
+});
+test('dit was alles: pas vanaf 17:00 gevraagd, terug te draaien, en alleen als er eten op een foto staat', async () => {
+  const s = opzet(), dag = '2030-01-09'; assert.throws(() => s.f.heleDag(dag, true), /nog geen eten/); assert.throws(() => s.f.heleDag('gisteren', true), /ken ik niet/); assert.throws(() => s.f.heleDag(dag, 1), /ken ik niet/);
+  await s.lees([FOTO], eten([{ naam: 'kaas', code: KAAS[0], gram: 100 }])); assert.deepEqual([s.f.dagTelling(dag).heel, s.f.dagTelling(dag).vraag], [false, false]);
+  s.nu = Date.parse('2030-01-09T16:30:00Z'); assert.equal(s.f.dagTelling(dag).vraag, true); const t = s.f.heleDag(dag, true); assert.deepEqual([t.heel, t.door, t.vraag], [true, 'jij', false]);
+  assert.equal(s.f.heleDag(dag, false).mist, 'jij'); assert.equal(s.f.heleDag(dag, null).mist, 'momenten'); await s.neem([FOTO]); s.f.heleDag(dag, true); assert.equal(s.f.dagTelling(dag).mist, 'lezen'); s.sluit();
+});
+test('na middernacht hoort bij de avond ervoor, tot 04:00; ook voor "vandaag niet"', async () => {
+  const s = opzet(); s.nu = Date.parse('2030-01-09T23:30:00Z'); const i = await s.lees([FOTO], eten([{ naam: 'kaas', code: KAAS[0], gram: 100 }])); assert.deepEqual([i.datum, i.tijd], ['2030-01-09', '00:30']); assert.equal(s.f.overzicht().vandaag, '2030-01-09');
+  s.f.heleDag('2030-01-09', true); assert.equal(s.f.perDag().eten.get('2030-01-09').laatste, 24 * 60 + 30); s.nu = Date.parse('2030-01-10T03:30:00Z'); assert.equal((await s.lees([FOTO], eten([{ naam: 'kaas', code: KAAS[0], gram: 100 }]))).datum, '2030-01-10'); s.sluit();
+});
+test('de daggrens is 04:00 op de klok, ook in de nacht van de zomer- en wintertijd', async () => {
+  const s = opzet(); for (const [t, d] of [['2030-03-31T01:59:00Z', '30'], ['2030-03-31T02:01:00Z', '31'], ['2030-10-27T02:59:00Z', '26'], ['2030-10-27T03:01:00Z', '27']]) { s.nu = Date.parse(t); assert.equal(s.f.overzicht().vandaag.slice(8), d, t); } s.sluit();
+});
+test('middelen per dag: vast telt elke dag tenzij niet genomen; stoppen en weer beginnen laat de tussendagen leeg; nog niets = null', async () => {
+  const s = opzet(); assert.equal(s.f.perDag(), null); s.zoek = { feiten: [] }; const st = (await s.lees([FOTO], POT())).stukken[0]; s.f.gebruik(st.id, { gebruik: 'vast' }); await s.f.wacht(); const id = s.f.overzicht().middelen[0].id, op = (d) => { s.nu = Date.parse(d + 'T11:00:00Z'); };
+  op('2030-01-11'); s.f.middelDoe(id, 'niet'); op('2030-01-12'); s.f.middelDoe(id, 'stop'); op('2030-01-14'); s.f.middelDoe(id, 'weer'); op('2030-01-15');
+  assert.deepEqual(Array.from(s.f.perDag().middel).map(([d, m]) => [d.slice(8), m.gepland, m.genomen]), [['09', 1, 1], ['10', 1, 1], ['11', 1, 0], ['12', 1, 0], ['13', 1, 0], ['14', 1, 1], ['15', 1, 1]]); s.sluit();
+});
+test('het inzicht: een gemiddelde alleen over hele dagen, met hoeveel dat er zijn; de dag toont zijn foto\'s; zonder foto\'s staat er niets van', async () => {
+  const s = opzet(), kern = P.maak({ dbPad: path.join(s.map, 'preventor.sqlite'), nu: () => s.nu }), q = kern.db().prepare("INSERT INTO dag (datum, werkdag, werk_uren, volledig, weg, lijf, sport, werk_op, lijf_op) VALUES (?, 0, 0, 1, '[]', '{\"slaapduur\":{\"B\":7},\"gewicht\":{\"kg\":80.5}}', '{}', 'x', 'x')");
+  for (let i = 1; i < 10; i++) q.run('2030-01-0' + i); assert.equal(kern.stand(s.f.perDag()).regels.length, 4); assert.equal(kern.stand(null).strook.rijen.length, 6); assert.equal(kern.stand(null).samen.vragen.length, 7);
+  for (const [d, u, g] of [['08', '07', 100], ['08', '11', 100], ['08', '18', 100], ['09', '11', 100]]) { s.nu = Date.parse(`2030-01-${d}T${u}:00:00Z`); await s.lees([FOTO], eten([{ naam: 'kaas', code: KAAS[0], gram: g }])); }
+  s.nu = Date.parse('2030-01-10T09:00:00Z'); const u = kern.stand(s.f.perDag()), r = u.regels.find((x) => x.id === 'voeding'), rij = u.strook.rijen.find((x) => x.id === 'voeding'); assert.equal(r.waarde, L.nl(L.rondKcal(3 * KAAS[4])) + ' kcal'); assert.equal(r.bij, 'per dag, over 1 hele dag'); assert.equal(r.stand, null);
+  assert.deepEqual(Object.fromEntries(r.details)['Hele dagen'], '1 van de 7'); assert.equal(Object.fromEntries(r.details)['Laatste eten'], 'gemiddeld 19:00'); assert.match(Object.fromEntries(r.details)['Laatste gewicht'], /^80,5 kg, 9 januari 2030$/); assert.equal(rij.waarden.at(-1), null); assert.equal(rij.licht.at(-1), 1); assert.ok(rij.waarden.at(-2) > 0);
+  assert.equal(u.samen.vragen.length, 10); assert.match(u.samen.vragen[7].tekst, /^Nog te vroeg: 1 van de 60 hele dagen/); assert.deepEqual(u.voeding, { vanaf: '2030-01-08', foto_dagen: 2, hele_dagen: 1 });
+  const d = kern.dag('2030-01-09', s.f.perDag(), s.f.dagFotos('2030-01-09')), c = Object.fromEntries(d.cijfers); assert.equal(d.fotos.inzendingen.length, 1); assert.match(c["Eten op je foto's"], /^ongeveer .* kcal \(.* tot .*\), \d+ g eiwit$/); assert.equal(c['Hele dag'], 'nee, te weinig eetmomenten op foto'); assert.equal(kern.dag('2030-01-05', s.f.perDag(), s.f.dagFotos('2030-01-05')).fotos, null);
+  kern.sluit(); s.sluit();
 });

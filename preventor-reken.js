@@ -2,16 +2,19 @@
 /**
  * preventor-reken.js — OVIS Preventor stap 2: het rekenen achter het scherm en het gesprek (wv5316; ontwerp in de vault, zie preventor.js).
  * WAAROM. David wil zien hoe het met zijn balans gaat, zonder dat toeval een patroon wordt. Daarom vaste code zonder model: de afgelopen zeven dagen
- * tegen zijn eigen acht weken ervoor, en zeven vooraf vastgelegde vragen met drempels: 60 volledige dagen, 15 dagen per groep en een marge van 99,5 %
- * (99 % gaf met zeven vragen te vaak toeval: 8 % van 4000 ronden, wv5327).
+ * tegen zijn eigen acht weken ervoor, en tien vooraf vastgelegde vragen met drempels: 60 volledige dagen, 15 dagen per groep en een marge van 99,7 %
+ * (99 % gaf met zeven vragen te vaak toeval: 8 % van 4000 ronden, wv5327; met tien vragen is 99,5 % te krap, wv5333).
  * Vergeleken wordt altijd binnen één apparaat en binnen dezelfde soort dag (werkdag met werkdag). Nooit "komt door", altijd "gaat samen met".
  * De twee vroegere lenzen van de skill health-pod (rooster en agenda naast het lijf, sinds 2025) staan hier ook, zodat er één antwoord is.
  * Zuiver rekenen: geen bestand, geen netwerk, geen klok. dagen = rijen van tabel dag, toon = rijen van tabel toon (preventor.js).
  * Stap 3 (wv5327): toon naar anderen (kanaal 'ander:…') staat overal apart van de toon naar Socev, met één zevende vraag: vallen ze op dezelfde dag?
+ * Foto's (wv5333): eten en middelen als regel, strookrij en drie vragen (laat eten → slaap, laat eten → hrv, korte nacht → meer eten), vastgelegd op 29-12-2026
+ * vóór de eerste foto. Alleen hele dagen tellen (preventor-voeding.js); een dag zonder of met te weinig foto's is onbekend, geen dag met weinig eten. Eiwit tegen
+ * gewicht is bewust geen vraag: hij weegt zich te weinig, en gewicht van dag tot dag hangt aan zichzelf. Zolang er geen foto is, staat er niets van op het scherm.
  */
 const SPORT_VANAF = '2026-10-21';   // pas vanaf hier zijn sport en stappen onderling te vergelijken
 const LANG_VANAF = '2025-01-01';
-const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 10, Z995 = 2.807034;   // Z995: zeven vragen, en tien vergelijkingen over langere tijd, tegelijk
+const WEKEN = 8, MIN_DAGEN = 60, MIN_GROEP = 15, MIN_VAK = 5, LANGE_DAG = 10, Z995 = 2.807034, Z997 = 2.967738;   // Z997: tien vragen tegelijk; Z995: tien vergelijkingen over langere tijd
 const DOOR_SOCEV = ['fout_socev', 'weigering', 'herhaling'];
 const MND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 
@@ -49,13 +52,13 @@ function vergelijk(punten, z) {
 const telt = (t) => (t.oordeel_david === 'geen' ? 0 : t.oordeel_david === 'irritatie' ? Math.max(2, t.score || 0) : t.score || 0);   // Davids oordeel gaat boven de lezing
 const doorSocev = (t) => DOOR_SOCEV.includes(t.aanleiding) && t.gericht === 'socev';
 const isAnder = (x) => String(x.kanaal || '').startsWith('ander:');
-function klaarzetten(dagen, alles, heel) {
+function klaarzetten(dagen, alles, heel, voeding) {
   const toon = alles.filter((x) => !isAnder(x)), a = new Map();
   const d = new Map();
   dagen.forEach((r) => {
     const lijf = JSON.parse(r.lijf || '{}'), sport = JSON.parse(r.sport || '{}');
     d.set(r.datum, { datum: r.datum, volledig: r.volledig === 1, werkdag: r.werkdag === 1, uren: r.werk_uren, van: r.werk_van, tot: r.werk_tot, weg: JSON.parse(r.weg || '[]'), rooster: r.rooster, afspraken: r.afspraken,
-      slaap: lijf.slaapduur || {}, hrv: lijf.hrv || {}, hart: lijf.rusthartslag || {}, stappen: sport.stappen == null ? null : sport.stappen, zone: sport.zoneminuten == null ? null : sport.zoneminuten,
+      slaap: lijf.slaapduur || {}, hrv: lijf.hrv || {}, hart: lijf.rusthartslag || {}, gewicht: Object.values(lijf.gewicht || {})[0], stappen: sport.stappen == null ? null : sport.stappen, zone: sport.zoneminuten == null ? null : sport.zoneminuten,
       wat: sport.trainingsduur ? sport.trainingsduur.wat : '', sport: sport.trainingsduur ? sport.trainingsduur.min : sport.stappen == null ? null : 0 });   // stappen maar geen training = niet gesport; geen van beide = niet bekend
   });
   // één meting per dag, van het apparaat met de meeste dagen: twee horloges op één dag zijn geen twee dagen
@@ -63,7 +66,7 @@ function klaarzetten(dagen, alles, heel) {
   const t = new Map(), begin = toon.filter((x) => (x.kanaal || 'hoofd') === 'hoofd').reduce((m, x) => (!m || x.datum < m ? x.datum : m), null);
   toon.forEach((x) => { if (!t.has(x.datum)) t.set(x.datum, []); t.get(x.datum).push(x); });
   alles.filter(isAnder).forEach((x) => { if (!a.has(x.datum)) a.set(x.datum, []); a.get(x.datum).push(x); });
-  return { d, t, begin, a, heel };   // begin = vanaf hier is het hele gesprek bewaard; losse oudere berichten zeggen niets over een dag
+  return { d, t, begin, a, heel, eten: (voeding && voeding.eten) || new Map(), middel: (voeding && voeding.middel) || new Map(), middelen: (voeding && voeding.middelen) || [] };   // begin = vanaf hier is het hele gesprek bewaard; losse oudere berichten zeggen niets over een dag
 }
 /* irritatie op een dag: null = niet bekend (geen berichten, of nog niet alles gelezen) */
 function toonDag(g, dag) {
@@ -78,6 +81,9 @@ function anderDag(g, dag) {
   if (!l || (g.heel && !g.heel.has(dag)) || l.some((x) => x.stand !== 'gelezen' && !x.oordeel_david)) return null;
   return { berichten: l.length, momenten: l.filter((x) => telt(x) >= 2).length, licht: l.filter((x) => telt(x) === 1).length };
 }
+const heleDag = (g, dag) => { const e = g.eten.get(dag); return e && e.heel ? e : null; };   // null = niet bekend
+const klok = (min) => { const m = Math.round(min) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const kcalRond = (v) => (Math.abs(v) < 1000 ? Math.round(v / 10) * 10 : Math.round(v / 50) * 50);   // zoals rondKcal in preventor-lees.js
 /* het apparaat met de meeste metingen in de periode: een week vergelijken over twee apparaten heen zegt niets */
 function hoofdapparaat(g, soort, van, tot) {
   const n = {};
@@ -124,6 +130,29 @@ function week(g, tot) {
   uit.vrij = dezeWeek.filter((d) => d.volledig && !d.werkdag).length;
   uit.kort = { werk: dezeWeek.filter((d) => d.uren != null).length, onvolledig: dezeWeek.filter((d) => !d.volledig).length };
   uit.app = app;
+  uit.eten = weeg(kaal(reeks((d, x) => (heleDag(g, x) || {}).kcal, 4), gem), 150);
+  uit.eiwit = weeg(kaal(reeks((d, x) => (heleDag(g, x) || {}).eiwit, 4), gem), 10);
+  uit.hele = blok(0).map((x) => heleDag(g, x)).filter(Boolean); uit.fotodagen = blok(0).filter((x) => g.eten.has(x)).length;
+  uit.trouw = weeg(kaal(reeks((d, x) => { const m = g.middel.get(x); return m && m.gepland ? 100 * m.lijst.filter((y) => y.wat === 'ja').length / m.gepland : null; }, 1), gem), 1);
+  uit.middel = blok(0).map((x) => g.middel.get(x)).filter(Boolean);
+  uit.gewicht = Array.from(g.d.values()).filter((d) => d.gewicht != null && d.datum <= tot).sort((a, b) => (a.datum < b.datum ? 1 : -1))[0] || null;
+  return uit;
+}
+
+/* eten en middelen: twee regels die er pas staan als er iets op een foto stond. Een gemiddelde gaat alleen over hele dagen, en hoeveel dat er zijn staat er altijd bij. */
+function fotoRegels(w, g) {
+  const uit = [], tien = (x) => (x == null ? null : Math.round(x * 100) / 100), n = w.hele.length, r = (id, naam, waarde, bij, m, details) => uit.push({ id, naam, waarde, stand: m.stand, bij, weken: m.weken.map(tien), gewoon: tien(m.gewoon), details });
+  const gem1 = (k) => gem(w.hele.map((e) => e[k])), laatste = w.hele.map((e) => e.laatste).filter((x) => x != null), gewoon = (m, tekst) => (m.stand ? ' (gewoon ' + tekst + ')' : '');
+  if (g.eten.size) r('voeding', 'Eten', n ? nl(kcalRond(gem1('kcal')), 0) + ' kcal' : 'niet bekend', n ? 'per dag, over ' + meervoud(n, 'hele dag', 'hele dagen') + (w.eten.stand ? ', ' + (w.eten.stand === 'gewoon' ? 'zoals gewoonlijk' : w.eten.stand + ' dan gewoon (' + nl(kcalRond(w.eten.gewoon), 0) + ')') : '') : w.fotodagen ? "foto's van " + meervoud(w.fotodagen, 'dag', 'dagen') + ', nog geen hele dag' : "geen foto's deze week", w.eten, [
+    ...(n ? [['Ligt tussen', nl(kcalRond(gem1('laag')), 0) + ' en ' + nl(kcalRond(gem1('hoog')), 0) + ' kcal'], ['Eiwit per dag', nl(gem1('eiwit'), 0) + ' g' + gewoon(w.eiwit, w.eiwit.gewoon == null ? '' : nl(w.eiwit.gewoon, 0))]] : []),
+    ...(laatste.length ? [['Laatste eten', 'gemiddeld ' + klok(gem(laatste))]] : []), ['Hele dagen', n + ' van de 7'], ...(w.gewicht ? [['Laatste gewicht', nl(w.gewicht.gewicht, 1) + ' kg, ' + datum(w.gewicht.datum, true)]] : [])]);
+  if (g.middel.size && w.middel.length) {
+    const per = new Map();
+    w.middel.forEach((d) => d.lijst.forEach((m) => { const x = per.get(m.id) || { naam: m.naam, ja: 0, niet: 0, los: 0 }; x[m.wat]++; per.set(m.id, x); }));
+    const l = Array.from(per.values()), vast = l.filter((x) => x.ja + x.niet), niet = som(l.map((x) => x.niet)), los = som(l.map((x) => x.los));
+    r('middel', 'Middelen', vast.length ? (niet ? niet + ' keer niet' : 'elke dag') : los ? los + ' keer' : 'niets', vast.length ? meervoud(vast.length, 'vast middel', 'vaste middelen') : 'alleen als je het nodig hebt', w.trouw,
+      l.length ? l.map((x) => { const dagen = x.ja + x.niet; return [x.naam, dagen ? (x.niet ? x.ja + ' van de ' + dagen + ' dagen' : dagen === 7 ? 'elke dag' : 'elke dag, sinds ' + meervoud(dagen, 'dag', 'dagen')) : meervoud(x.los, 'keer', 'keer')]; }) : [['Genomen', 'niets gemeld']]);
+  }
   return uit;
 }
 
@@ -168,10 +197,13 @@ function strook(g, tot) {
     { id: 'sport', naam: 'Sport', eenheid: 'min', dec: 0, vorm: 'staaf', waarden: w((d) => d.sport) },
     { id: 'toon', naam: 'Irritatie', eenheid: 'keer', dec: 0, vorm: 'stip', waarden: t.map((x) => (x ? x.momenten : null)), licht: t.map((x) => (x ? x.licht : null)), vanaf: g.begin },
     { id: 'ander', naam: 'Naar anderen', eenheid: 'keer', dec: 0, vorm: 'stip', waarden: an.map((x) => (x ? x.momenten : null)), licht: an.map((x) => (x ? x.licht : null)) },
+    // licht = er zijn foto's, maar geen hele dag: dan staat er geen getal
+    ...(g.eten.size ? [{ id: 'voeding', naam: 'Eten', eenheid: 'kcal', dec: 0, vorm: 'staaf', waarden: dagen.map((x) => { const e = heleDag(g, x); return e ? kcalRond(e.kcal) : null; }), licht: dagen.map((x) => (g.eten.has(x) && !heleDag(g, x) ? 1 : null)) }] : []),
+    ...(g.middel.size ? [{ id: 'middel', naam: 'Middelen', eenheid: 'genomen', dec: 0, vorm: 'staaf', waarden: dagen.map((x) => (g.middel.has(x) ? g.middel.get(x).genomen : null)) }] : []),
   ] };
 }
 
-// ── zeven vaste vragen ──
+// ── tien vaste vragen ──
 const soort = (d) => (d.werkdag ? 'werkdag' : 'vrij');
 function vraagPunten(g, id, zonderSocev) {
   const uit = [];   // elke rij: een dag waarvan alles bekend is wat deze vraag nodig heeft; groep null = telt als dag, maar valt buiten de vergelijking
@@ -181,6 +213,16 @@ function vraagPunten(g, id, zonderSocev) {
     const grens = mediaan(dagen.filter((d) => d.werkdag).map((d) => d.uren).concat(dagen.some((d) => d.werkdag) ? [] : [0]));   // zijn eigen helft: langere tegen kortere werkdagen
     dagen.forEach((d) => { const m = g.d.get(plus(d.datum, 1)); if (!m || !m.volledig) return; m.een[id === 'werk-slaap' ? 'slaap' : 'hrv'].forEach(([app, w]) => uit.push({ dag: d.datum, groep: d.werkdag ? d.uren >= grens : null, vak: app + '|' + soort(m), w })); });
     return { punten: uit, grens };
+  }
+  if (id === 'laat-slaap' || id === 'laat-hrv') {   // zijn eigen helft: later of eerder klaar met eten; alleen hele dagen met een bekende tijd
+    const met = dagen.map((d) => [d, heleDag(g, d.datum)]).filter(([, e]) => e && e.laatste != null), grens = met.length ? mediaan(met.map(([, e]) => e.laatste)) : 0;
+    met.forEach(([d, e]) => { const m = g.d.get(plus(d.datum, 1)); if (!m || !m.volledig) return; m.een[id === 'laat-slaap' ? 'slaap' : 'hrv'].forEach(([app, w]) => uit.push({ dag: d.datum, groep: e.laatste >= grens, vak: app + '|' + soort(m), w })); });
+    return { punten: uit, grens };
+  }
+  if (id === 'slaap-eten') {   // kort = onder zijn eigen middelste nacht, per apparaat
+    const met = dagen.flatMap((d) => { const e = heleDag(g, d.datum); return e ? d.een.slaap.map(([app, w]) => ({ d, app, slaap: w, kcal: e.kcal })) : []; }), grens = {};
+    met.forEach((x) => { grens[x.app] = grens[x.app] || mediaan(met.filter((y) => y.app === x.app).map((y) => y.slaap)); uit.push({ dag: x.d.datum, groep: x.slaap < grens[x.app], vak: x.app + '|' + soort(x.d), w: x.kcal }); });
+    return { punten: uit };
   }
   dagen.forEach((d) => {
     if (id === 'sport-slaap') { const m = g.d.get(plus(d.datum, 1)); if (d.datum < SPORT_VANAF || d.sport == null || !m || !m.volledig) return; m.een.slaap.forEach(([app, w]) => uit.push({ dag: d.datum, groep: d.sport > 0, vak: app + '|' + soort(d) + '|' + soort(m), w })); return; }
@@ -201,11 +243,14 @@ const VRAGEN = [
   { id: 'sport-slaap', vraag: 'Slaap je anders na een dag met sport?', eenheid: 'uur', dec: 1, zeg: (v, x) => 'Na een dag met sport slaap je gemiddeld ' + v + (x.op ? ' langer' : ' korter') + ' dan na een dag zonder' },
   { id: 'sport-irritatie', vraag: 'Is er minder irritatie de dag na sport?', eenheid: 'minuten', dec: 0, irritatie: true, zeg: (v, x) => 'De dag voor een dag met irritatie sportte je gemiddeld ' + v + (x.op ? ' meer' : ' minder') + ' dan voor een dag zonder' },
   { id: 'socev-ander', vraag: 'Gaat irritatie naar Socev samen met irritatie naar anderen, op dezelfde dag?', eenheid: 'procentpunt', dec: 0, irritatie: true, aandeel: true, zeg: (v, x) => 'Op dagen met irritatie naar Socev is er ' + (x.op ? 'vaker' : 'minder vaak') + ' ook irritatie naar anderen: ' + v + ' verschil met dagen zonder' },
+  { id: 'laat-slaap', vraag: 'Slaap je anders als je laat eet?', eenheid: 'uur', dec: 1, eten: true, zeg: (v, x) => 'Als je laatste eten om ' + klok(x.grens) + ' of later was, slaap je gemiddeld ' + v + (x.op ? ' langer' : ' korter') + ' dan als je eerder klaar was' },
+  { id: 'laat-hrv', vraag: 'Is je herstel in de nacht anders als je laat eet?', eenheid: 'ms', dec: 0, eten: true, zeg: (v, x) => 'Als je laatste eten om ' + klok(x.grens) + ' of later was, is je hrv gemiddeld ' + v + (x.op ? ' hoger' : ' lager') + ' dan als je eerder klaar was' },
+  { id: 'slaap-eten', vraag: 'Eet je meer na een korte nacht?', eenheid: 'kcal', dec: 0, eten: true, zeg: (v, x) => 'Na een korte nacht eet je gemiddeld ' + v + (x.op ? ' meer' : ' minder') + ' dan na een langere' },
 ];
-const af = (v, q) => (q.id === 'stappen' ? nl(Math.round(v / 100) * 100, 0) : nl(v, q.dec)) + ' ' + q.eenheid;   // stappen op honderdtallen: nauwkeuriger is het niet
+const af = (v, q) => (q.id === 'stappen' ? nl(Math.round(v / 100) * 100, 0) : q.eenheid === 'kcal' ? nl(kcalRond(v), 0) : nl(v, q.dec)) + ' ' + q.eenheid;   // stappen op honderdtallen: nauwkeuriger is het niet
 const verschilTekst = (v, q) => af(Math.abs(v), q), margeTekst = (r, q) => 'marge ' + af(r.marge, q);
 function vraag(g, q, tot) {
-  const p = vraagPunten(g, q.id), mee = p.punten.filter((x) => x.groep != null), n = new Set(p.punten.map((x) => x.dag)).size, r = vergelijk(mee, Z995);
+  const p = vraagPunten(g, q.id), mee = p.punten.filter((x) => x.groep != null), n = new Set(p.punten.map((x) => x.dag)).size, r = vergelijk(mee, Z997);
   // aandeel: de uitkomst is zelf ja of nee; dan moeten er ook van allebei genoeg zijn, anders beslissen een paar dagen
   const ja = q.aandeel ? mee.filter((x) => x.w > 0).length : 0, kant = q.aandeel ? [ja, mee.length - ja] : [];
   const klein = Math.min(r.a, r.b, ...kant), uit = { id: q.id, vraag: q.vraag, dagen: n, groepen: [r.a, r.b] };
@@ -214,14 +259,14 @@ function vraag(g, q, tot) {
     const eerste = p.punten.length ? p.punten[0].dag : null, duur = eerste ? Math.max(1, Math.round((Date.parse(tot) - Date.parse(eerste)) / 86400000) + 1) : 0;
     const ruw = Math.min(mee.filter((x) => x.groep).length, mee.filter((x) => !x.groep).length, ...kant), nodig = duur ? Math.max((MIN_DAGEN - n) / (n / duur), ruw ? (MIN_GROEP - klein) / (ruw / duur) : Infinity) : Infinity;
     const vanaf = Number.isFinite(nodig) && nodig < 730 ? plus(tot, Math.max(1, Math.ceil(nodig))) : null;
-    return Object.assign(uit, { stand: 'te vroeg', vanaf, tekst: 'Nog te vroeg: ' + (n < MIN_DAGEN ? n + ' van de ' + MIN_DAGEN + ' dagen' : 'de kleinste groep heeft ' + klein + ' van de ' + MIN_GROEP + ' dagen') + (vanaf ? '. Op dit tempo kan het rond ' + datum(vanaf, true) : '') + '.' });
+    return Object.assign(uit, { stand: 'te vroeg', vanaf, tekst: 'Nog te vroeg: ' + (n < MIN_DAGEN ? n + ' van de ' + MIN_DAGEN + (q.eten ? ' hele' : '') + ' dagen' : 'de kleinste groep heeft ' + klein + ' van de ' + MIN_GROEP + ' dagen') + (vanaf ? '. Op dit tempo kan het rond ' + datum(vanaf, true) : '') + '.' });
   }
   const x = { grens: p.grens, op: r.verschil > 0 };
   Object.assign(uit, { verschil: r.verschil, marge: r.marge });
   if (!r.duidelijk) return Object.assign(uit, { stand: 'niets', tekst: 'Geen duidelijk verschil in ' + n + ' dagen: ' + verschilTekst(r.verschil, q) + ', ' + margeTekst(r, q) + '.' });
   let na = '';
   if (q.irritatie) {   // de controle uit het ontwerp: blijft het staan zonder de momenten die door Socev kwamen?
-    const z = vergelijk(vraagPunten(g, q.id, true).punten.filter((y) => y.groep != null), Z995);
+    const z = vergelijk(vraagPunten(g, q.id, true).punten.filter((y) => y.groep != null), Z997);
     na = Math.min(z.a, z.b) < MIN_GROEP ? ' Zonder de irritatie die door Socev kwam, zijn er te weinig dagen om dit te zeggen.' : z.duidelijk && z.verschil > 0 === x.op ? ' Dat blijft zo zonder de irritatie die door Socev kwam.' : ' Zonder de irritatie die door Socev kwam, is het verschil er niet.';
   }
   return Object.assign(uit, { stand: 'verband', tekst: q.zeg(verschilTekst(r.verschil, q), x) + ' (' + margeTekst(r, q) + ', ' + n + ' dagen).' + na });
@@ -257,16 +302,25 @@ function overLang(g, tot) {
 }
 
 /* alles voor het scherm en het gesprek; tot = de laatste volle dag */
-function overzicht(dagen, toon, tot, heel) {
-  const g = klaarzetten(dagen.filter((d) => d.datum <= tot), toon.filter((t) => t.datum <= tot), heel), w = week(g, tot), vragen = VRAGEN.map((q) => vraag(g, q, tot));
+function overzicht(dagen, toon, tot, heel, voeding) {
+  const tm = (m) => new Map(Array.from(m || []).filter(([d]) => d <= tot));
+  const g = klaarzetten(dagen.filter((d) => d.datum <= tot), toon.filter((t) => t.datum <= tot), heel, voeding && { eten: tm(voeding.eten), middel: tm(voeding.middel), middelen: voeding.middelen }), w = week(g, tot), vragen = VRAGEN.filter((q) => !q.eten || g.eten.size).map((q) => vraag(g, q, tot));
   const volledig = Array.from(g.d.values()).filter((d) => d.volledig).length, lang = overLang(g, tot);
-  return { van: plus(tot, -6), tot, zin: zinVan(w), regels: regelsVan(w), strook: strook(g, tot),
+  return { van: plus(tot, -6), tot, zin: zinVan(w), regels: regelsVan(w).concat(fotoRegels(w, g)), strook: strook(g, tot),
     samen: { dagen: volledig, gevonden: vragen.filter((v) => v.stand === 'verband').map((v) => v.tekst), vragen, lang: Object.assign(lang, { gevonden: lang.lijst.filter((l) => l.stand === 'verband').map((l) => l.tekst) }) },
-    toon: { vanaf: g.begin, ander_vanaf: Array.from(g.a.keys()).filter((x) => anderDag(g, x)).sort()[0] || null, gelezen: toon.filter((t) => !isAnder(t) && t.stand === 'gelezen').length, verbeterd: toon.filter((t) => !isAnder(t) && t.oordeel_david).length } };
+    toon: { vanaf: g.begin, ander_vanaf: Array.from(g.a.keys()).filter((x) => anderDag(g, x)).sort()[0] || null, gelezen: toon.filter((t) => !isAnder(t) && t.stand === 'gelezen').length, verbeterd: toon.filter((t) => !isAnder(t) && t.oordeel_david).length },
+    voeding: g.eten.size ? { vanaf: Array.from(g.eten.keys()).sort()[0], foto_dagen: g.eten.size, hele_dagen: Array.from(g.eten.values()).filter((e) => e.heel).length } : null };
 }
 /* één dag: de cijfers als regels; de berichten zet preventor.js erbij */
-function dagCijfers(rij) {
-  if (!rij) return [];
+const MIST = { lezen: 'nee, nog niet alles is gelezen', waarde: 'nee, van een deel is geen waarde bekend', jij: 'nee, er mist nog iets', momenten: 'nee, te weinig eetmomenten op foto' };
+function fotoCijfers(eten, middel) {
+  const uit = [];
+  if (eten) uit.push(["Eten op je foto's", 'ongeveer ' + nl(kcalRond(eten.kcal), 0) + ' kcal (' + nl(kcalRond(eten.laag), 0) + ' tot ' + nl(kcalRond(eten.hoog), 0) + '), ' + nl(eten.eiwit, 0) + ' g eiwit'], ['Hele dag', eten.heel ? 'ja, telt mee' : MIST[eten.mist]]);
+  if (middel && middel.lijst.length) uit.push(['Middelen', middel.lijst.map((m) => m.naam + (m.wat === 'niet' ? ' (niet genomen)' : '')).join(', ')]);
+  return uit;
+}
+function dagCijfers(rij, eten, middel) {
+  if (!rij) return fotoCijfers(eten, middel);
   const d = klaarzetten([rij], []).d.get(rij.datum), app = (o, dec, e) => Object.entries(o).map(([k, v]) => nl(v, dec) + e + (Object.keys(o).length > 1 ? ' (' + k + ')' : '')).join(', ');
   const uit = [];
   if (d.uren == null) uit.push(['Op de praktijk', 'niet gemeten']);
@@ -276,7 +330,9 @@ function dagCijfers(rij) {
   uit.push(['Slaap ervoor', app(d.slaap, 1, ' uur') || 'niet gemeten'], ['Herstel (hrv)', app(d.hrv, 0, ' ms') || 'niet gemeten'], ['Rusthartslag', app(d.hart, 0, '') || 'niet gemeten']);
   uit.push(['Sport', d.sport == null ? 'niet gemeten' : d.sport ? nl(d.sport, 0) + ' min' : 'geen']);
   if (d.stappen != null) uit.push(['Stappen', nl(d.stappen, 0)]);
+  if (d.gewicht != null) uit.push(['Gewicht', nl(d.gewicht, 1) + ' kg']);
+  uit.push(...fotoCijfers(eten, middel));
   if (!d.volledig && d.uren != null) uit.push(['Let op', 'de telefoon was deze dag een tijd niet te volgen']);
   return uit;
 }
-module.exports = { isAnder, overzicht, dagCijfers, vergelijk, vraag, klaarzetten, overLang, telt, tq, VRAGEN, SPORT_VANAF, Z995 };
+module.exports = { isAnder, overzicht, dagCijfers, vergelijk, vraag, klaarzetten, overLang, telt, tq, VRAGEN, SPORT_VANAF, Z995, Z997 };

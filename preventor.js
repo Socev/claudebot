@@ -27,7 +27,7 @@ const TERUG = 14, WEG_MIN = 20, GAT_MIN = 60, WERKDAG_MIN = 60, RAND_UUR = 3;
 const MODEL = 'claude-sonnet-5-6', PROMPT_VERSIE = 2, POGINGEN = 3, PROMPT_TEKENS = 60000, BERICHT_TEKENS = 8000, ERVOOR_TEKENS = 400, MODEL_TIJD_MS = 12 * 60000, MAIL_TIJD_MS = 4 * 60000;
 const GERICHT = ['socev', 'ander', 'situatie'];
 const AANLEIDING = ['fout_socev', 'weigering', 'herhaling', 'derde', 'moe', 'onbekend'];
-const LIJF = ['slaapduur', 'hrv', 'rusthartslag'], SPORT = ['trainingsduur', 'stappen', 'zoneminuten'];
+const LIJF = ['slaapduur', 'hrv', 'rusthartslag', 'gewicht'], SPORT = ['trainingsduur', 'stappen', 'zoneminuten'];
 const DAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // ── datums: dag = 'jjjj-mm-dd' in Nederlandse tijd ──
@@ -74,6 +74,7 @@ function apparaat(ctx) {
 function perDag(soort, rijen, doel) {
   rijen.slice().sort((a, b) => (a.id || 0) - (b.id || 0)).forEach((r) => {   // de laatst vastgelegde waarde van een dag geldt
     const ctx = String(r.context || ''), dag = String(r.tijdstip || '').slice(0, 10), w = r.waarde == null ? NaN : Number(r.waarde);
+    if (soort === 'gewicht') { if (DAG_RE.test(dag) && Number.isFinite(w) && r.eenheid === 'kg') (doel[dag] = doel[dag] || {}).gewicht = { kg: w }; return; }   // wv5333: van elke bron, ook wat hij zelf opgaf of een foto van de weegschaal
     if (!ctx.startsWith('Google') || !DAG_RE.test(dag) || !Number.isFinite(w)) return;
     const d = doel[dag] = doel[dag] || {};
     if (soort === 'trainingsduur') d[soort] = { min: w, wat: ctx.replace('Google · ', '') };
@@ -359,22 +360,23 @@ function maak(o) {
   // ── lezen en verbeteren (wv5316): voor de app en het gesprek ──
   const gisteren = () => plus(ams(nu()).dag, -1);
   /* tot = de laatste dag waarvan zowel de telefoon als het horloge is opgehaald; valt de nachtstap stil, dan blijft de laatste stand staan, met datum */
-  function stand() {
+  function stand(voeding) {   // voeding = preventor-foto.js perDag(): eten en middelen per dag, of null
     const dagen = db().prepare('SELECT * FROM dag ORDER BY datum').all(), toon = db().prepare('SELECT datum, kanaal, stand, score, gericht, aanleiding, oordeel_david FROM toon').all();
     const laatste = dagen.filter((d) => d.werk_op && d.lijf_op && d.datum <= gisteren()).pop();
     if (!laatste) return { leeg: true };
     const heel = new Set(db().prepare('SELECT datum FROM ander_dag GROUP BY datum HAVING count(*) = 2').all().map((x) => x.datum));
-    const u = reken.overzicht(dagen, toon, laatste.datum, heel);
+    const u = reken.overzicht(dagen, toon, laatste.datum, heel, voeding);
     u.achter = laatste.datum < plus(gisteren(), -1);   // na de nacht hoort gisteren erbij te staan; 's nachts en vroeg in de ochtend nog niet
     u.uit = fs.existsSync(path.join(map, 'uit'));
     return u;
   }
-  function dag(datum) {
+  function dag(datum, voeding, fotos) {   // fotos = preventor-foto.js dagFotos(datum)
     if (!DAG_RE.test(String(datum))) return null;
     const rij = db().prepare('SELECT * FROM dag WHERE datum = ?').get(datum);
     const l = db().prepare('SELECT id, tijd, hoe, kanaal, bericht, stand, score, gericht, aanleiding, citaat, oordeel_david FROM toon WHERE datum = ? ORDER BY tijd, id').all(datum);
-    if (!rij && !l.length) return null;
-    return { datum, cijfers: reken.dagCijfers(rij), berichten: l.map((b) => ({ id: b.id, tijd: ams(Date.parse(b.tijd)).uur, hoe: b.hoe, kanaal: b.kanaal, bericht: b.bericht, gelezen: b.stand === 'gelezen', score: b.score || 0, telt: reken.telt(b),
+    const f = fotos && fotos.inzendingen.length ? fotos : null, e = voeding && voeding.eten.get(datum), m = voeding && voeding.middel.get(datum);
+    if (!rij && !l.length && !f && !e && !m) return null;
+    return { datum, cijfers: reken.dagCijfers(rij, e, m), fotos: f, berichten: l.map((b) => ({ id: b.id, tijd: ams(Date.parse(b.tijd)).uur, hoe: b.hoe, kanaal: b.kanaal, bericht: b.bericht, gelezen: b.stand === 'gelezen', score: b.score || 0, telt: reken.telt(b),
       gericht: b.gericht, aanleiding: b.aanleiding, citaat: b.citaat, oordeel: b.oordeel_david })) };
   }
   /* Davids oordeel over één bericht: 'geen' (klopt niet), 'irritatie' (gemist) of null (weer zoals gelezen). De lezing zelf blijft staan, voor de ijking. */

@@ -14,6 +14,7 @@ module.exports = function maak(S) {
 //   GET  /app/preventor/foto/<id>/<n>          → de foto, klein; /<id>/origineel/<n> het origineel (voor "Geef aan Socev")
 //   POST /app/preventor/foto    { beurt, n: [..], tekst, bron: 'camera' | 'gekozen', tijd }   foto's via /app/upload/<beurt>/<n>; dezelfde beurt = dezelfde inzending
 //   POST /app/preventor/stuk    { id, factor? | weg? | door? | zeg? | gebruik?, per_dag? }
+//   POST /app/preventor/foto/dag { datum, alles: true | false | null }   "dit was alles vandaag" (wv5333)
 //   POST /app/preventor/middel  { id, doe: 'stop' | 'weer' | 'niet' | 'wel' | 'terug' }
 const PV_LINK = 'https://app.socev.dev/?app=preventor';
 appStaat.tellers.preventor = [];
@@ -22,10 +23,10 @@ function appPreventor(req, res, a, route, d) {
   if (!appTeller('preventor', 1500, 3600000)) return appWeiger(res, 429, 'te vaak dit uur', 'grens preventor');
   if (/^(GET|POST) \/app\/preventor\/(foto|stuk|middel)/.test(route)) return pvFoto(res, a, route, d);
   try {
-    if (route === 'GET /app/preventor') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, preventor.stand())); }
+    if (route === 'GET /app/preventor') { res._app.stil = true; return appStuur(res, 200, Object.assign({ ok: true }, preventor.stand(pvVoeding()))); }
     const m = /^GET \/app\/preventor\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(route);
     if (m) {
-      const u = preventor.dag(m[1]);
+      const u = pvDag(m[1]);
       res._app.stil = true;
       return u ? appStuur(res, 200, Object.assign({ ok: true }, u)) : appWeiger(res, 404, 'van deze dag is niets bewaard', 'preventor dag');
     }
@@ -40,6 +41,13 @@ function appPreventor(req, res, a, route, d) {
     logError('preventor', e);
     return appWeiger(res, 503, 'Dat lukte nu niet; probeer het zo opnieuw', 'preventor fout');
   }
+}
+// wv5333: eten en middelen horen bij het inzicht; faalt dat deel, dan blijft de rest van het scherm staan
+function pvVoeding() { try { return preventorFoto ? preventorFoto.perDag() : null; } catch (e) { logError('preventor-voeding', e); return null; } }
+function pvDag(datum) {
+  let f = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(datum))) try { f = preventorFoto ? preventorFoto.dagFotos(datum) : null; } catch (e) { logError('preventor-voeding', e); }
+  return preventor.dag(datum, pvVoeding(), f);
 }
 function pvFout(res, e) {
   if (e && e.david) return appWeiger(res, e.status || 400, e.message, 'preventor foto');
@@ -84,6 +92,7 @@ async function pvFoto(res, a, route, d) {
       res._app.reden = 'preventor stuk';
       return appStuur(res, 200, { ok: true, stuk: u });
     }
+    if (route === 'POST /app/preventor/foto/dag') { const t = F.heleDag(d && d.datum, d && d.alles); res._app.reden = 'preventor hele dag'; return appStuur(res, 200, { ok: true, telling: t }); }
     if (route === 'POST /app/preventor/middel') { F.middelDoe(d && d.id, d && d.doe); return appStuur(res, 200, { ok: true, middelen: F.overzicht().middelen }); }
     return appWeiger(res, 404, 'onbekend', 'preventor');
   } catch (e) { return pvFout(res, e); }
@@ -96,8 +105,9 @@ async function preventorFotoSmal(d) {
     let_op: 'Calorieën zijn een schatting van een foto (laag en hoog = de bandbreedte). De telling is wat er op foto\'s staat, niet alles wat hij at. Staat er een vraag, stel die in één zin. Bij een nieuw middel zonder gebruik: vraag of hij het standaard neemt en hoe vaak.' } }; };
   try {
     if (d.proef && d.opdracht === 'notities') return { status: 200, j: { ok: true, notities: F.notities } };
-    if (d.opdracht === 'eten') { const dag = String(d.datum || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return fout(400, 'datum als jjjj-mm-dd'); const o = F.overzicht(); return { status: 200, j: { ok: true, datum: dag, telling: F.dagTelling(dag), inzendingen: o.inzendingen.filter(function (i) { return i.datum === dag; }), let_op: 'Alleen wat op foto\'s staat; geen telling = onbekend, niet: niets gegeten.', link: PV_FOTO } }; }
+    if (d.opdracht === 'eten') { const dag = String(d.datum || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return fout(400, 'datum als jjjj-mm-dd'); const o = F.overzicht(); return { status: 200, j: { ok: true, datum: dag, telling: F.dagTelling(dag), inzendingen: o.inzendingen.filter(function (i) { return i.datum === dag; }), let_op: 'Alleen wat op foto\'s staat; geen telling = onbekend, niet: niets gegeten. heel = de dag is compleet; anders is het totaal te laag en zegt het niets over hoeveel hij at.', link: PV_FOTO } }; }
     if (d.opdracht === 'middelen') return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } };
+    if (d.opdracht === 'alles') return { status: 200, j: { ok: true, datum: d.datum, telling: F.heleDag(String(d.datum || ''), d.alles === undefined ? true : d.alles), link: PV_FOTO } };
     if (d.opdracht === 'zeg') return { status: 200, j: { ok: true, stuk: await F.zeg(String(d.id || ''), d.tekst), link: PV_FOTO } };
     if (d.opdracht === 'gebruik') return { status: 200, j: { ok: true, stuk: F.gebruik(String(d.id || ''), d), link: PV_FOTO } };
     if (d.opdracht === 'middel') { F.middelDoe(d.id, d.doe); return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } }; }
@@ -116,17 +126,17 @@ function preventorSmal(d) {
   const fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_LINK } }; };
   if (!preventor) return fout(404, 'preventor.js zit niet in deze release');
   const opdracht = String(d && d.opdracht || 'stand');
-  if (d.proef || ['foto', 'zeg', 'gebruik', 'middel', 'eten', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
-  if (opdracht === 'dag') { const u = preventor.dag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
+  if (d.proef || ['foto', 'zeg', 'gebruik', 'middel', 'eten', 'alles', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
+  if (opdracht === 'dag') { const u = pvDag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
   if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag)');
-  const u = preventor.stand();
+  const u = preventor.stand(pvVoeding());
   if (u.leeg) return fout(404, 'er is nog niets verzameld');
   const regels = u.regels.map(function (r) { return { naam: r.naam, waarde: r.waarde, tegen_zijn_acht_weken: r.bij, details: r.details.map(function (x) { return x.join(': '); }) }; });
   return { status: 200, j: { ok: true, opdracht: opdracht, van: u.van, tot: u.tot, loopt_achter: u.achter || undefined, uitgezet: u.uit || undefined, zin: u.zin, regels: regels,
     hangt_samen: { volledige_dagen: u.samen.dagen, gevonden: u.samen.gevonden, vragen: u.samen.vragen.map(function (v) { return { vraag: v.vraag, antwoord: v.tekst }; }) },
     over_langere_tijd: { vanaf: u.samen.lang.vanaf, dagen: u.samen.lang.dagen, roosterdagen: u.samen.lang.werkdagen, uitkomsten: u.samen.lang.lijst.map(function (l) { return l.tekst; }) },
-    toonlezing: u.toon,
-    let_op: 'Op de praktijk = aanwezigheid volgens zijn telefoon, thuiswerk telt niet mee. Irritatie = een lezing door een model die David zelf kan verbeteren; naar Socev en naar anderen (zijn eigen mail en WhatsApp) staan apart, tel ze niet op. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde.', link: PV_LINK } };
+    toonlezing: u.toon, eten_op_fotos: u.voeding || undefined,
+    let_op: 'Op de praktijk = aanwezigheid volgens zijn telefoon, thuiswerk telt niet mee. Irritatie = een lezing door een model die David zelf kan verbeteren; naar Socev en naar anderen (zijn eigen mail en WhatsApp) staan apart, tel ze niet op. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde. Eten komt van foto\'s en is een schatting; alleen hele dagen tellen. Een dag zonder of met weinig foto\'s is onbekend: nooit zeggen dat hij toen weinig at, en geen tekort of gemiddelde noemen dat hier niet staat.', link: PV_LINK } };
 }
 // ── einde OVIS Preventor ──
   return { appPreventor, preventorSmal };

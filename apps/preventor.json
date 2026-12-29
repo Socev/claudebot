@@ -4,27 +4,28 @@
   "opmerking": "wv5316 (David 28-12-2026): OVIS Preventor. Wijzig dit kaartje, niet code-apps.js/app-vast.js/uitrol.sh/vj-groep.js en niet modules.ts/Icoon.tsx/ringkaart.ts. Daarna: node tools/apps-manifest.js --schrijf (pod) en node scripts/apps-kaartjes.mjs --schrijf (socev-app).",
   "code_apps": {
     "groep": "app",
-    "wat": "Balans tussen werk en lijf: de afgelopen week tegen zijn eigen acht weken, dagstrook met werk, slaap, herstel, sport en irritatie, en wat samenhangt",
+    "wat": "Balans tussen werk en lijf: de afgelopen week tegen zijn eigen acht weken, dagstrook met werk, slaap, herstel, sport, irritatie, eten en middelen, en wat samenhangt",
     "waar": "app › Apps (tab preventor); data pod `/opt/data/preventor/preventor.sqlite`, elke nacht gevuld (nachtketenstap preventor), foto's in `/opt/data/preventor/foto`; foto maken op app.socev.dev/foto",
     "adressen": [],
     "inlog": false,
     "repos": ["socev-app", "claudebot"],
     "pages": [],
     "workers": [],
-    "code": "`preventor.js`, `preventor-reken.js`, `preventor-ander.js`, `preventor-foto.js`, `preventor-lees.js`, `server-delen/preventor.js`; app `src/Preventor.tsx`, `src/foto/`",
+    "code": "`preventor.js`, `preventor-reken.js`, `preventor-ander.js`, `preventor-foto.js`, `preventor-lees.js`, `preventor-voeding.js`, `server-delen/preventor.js`; app `src/Preventor.tsx`, `src/foto/`",
     "voorvoegsels": ["preventor", "ovis-preventor"],
     "register": [],
     "vraagt_ja": "",
     "scherm": "preventor"
   },
   "app_ids": true,
-  "release": ["preventor.js", "preventor-ander.js", "preventor-reken.js", "preventor-lees.js", "preventor-foto.js", "preventor-foto.py", "nevo.json"],
+  "release": ["preventor.js", "preventor-ander.js", "preventor-reken.js", "preventor-lees.js", "preventor-voeding.js", "preventor-foto.js", "preventor-foto.py", "nevo.json"],
   "uitleg_release": {
     "preventor.js": "wv5315: nachtketenstap preventor (06:55) en de databank; ontbreekt hij, dan niet_in_release en geeft /app/preventor 404.",
     "preventor-reken.js": "wv5316: het rekenen achter Apps › Preventor; preventor.js laadt hem, ontbreekt hij, dan valt de hele Preventor weg (de rest van de pod werkt).",
     "preventor-ander.js": "wv5327: Davids eigen woorden aan anderen (verzonden mail, WhatsApp-dumps) voor de toon; preventor.js laadt hem.",
     "preventor-foto.js": "wv5321: foto's van eten, middelen en metingen (app.socev.dev/foto); ontbreekt hij, dan geven de fotoroutes 404 en bewaart de telefoon de foto's.",
     "preventor-lees.js": "wv5321: opdracht voor het model, controle van het antwoord en rekenen met voedingswaarden; preventor-foto.js laadt hem.",
+    "preventor-voeding.js": "wv5333: welke dag met foto's compleet is en de middelen per dag; preventor-foto.js laadt hem.",
     "preventor-foto.py": "wv5321: foto verkleinen en het moment van de opname lezen (Pillow uit het image); ontbreekt hij, dan wordt een foto bewaard maar niet gelezen.",
     "nevo.json": "wv5321: voedingswaarden van het RIVM (NEVO-online 2025/9.0, CC BY 4.0); preventor-lees.js laadt hem."
   },
@@ -33,7 +34,7 @@
     "tegel": "preventor",
     "plek": "apps",
     "kort": "Preventor",
-    "uitleg": "Hoe het met je balans gaat: je week op de praktijk, slaap, herstel, sport en irritatie naast je eigen gewone week. Tik op een dag voor de cijfers en je berichten van die dag.",
+    "uitleg": "Hoe het met je balans gaat: je week op de praktijk, slaap, herstel, sport en irritatie naast je eigen gewone week, en je eten en middelen zodra je daar foto's van maakt. Tik op een dag voor de cijfers, foto's en berichten van die dag.",
     "icoon": ["M12 20s-7-4.3-7-9.6A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7 3.4C19 15.7 12 20 12 20z", "M5.5 12.5h3l1.5-3 2.5 5 1.5-2h4.5"]
   }
 }
