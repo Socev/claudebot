@@ -90,7 +90,7 @@ async function pvFoto(res, a, route, d) {
 }
 // Vanuit het gesprek: David zette een foto in het gesprek, of zegt iets over een eerdere ("halve portie"). Zelfde kern en zelfde uitkomst als in de App.
 async function preventorFotoSmal(d) {
-  const F = preventorFoto, fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_FOTO } }; };
+  const F = d.proef && preventorFoto ? preventorFoto.proef(String(d.proef)) : preventorFoto, fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_FOTO } }; };
   if (!F) return fout(404, 'preventor-foto.js zit niet in deze release');
   const klaar = function (i) { return { status: 200, j: { ok: true, inzending: i, telling_van_die_dag: F.dagTelling(i.datum), link: PV_FOTO,
     let_op: 'Calorieën zijn een schatting van een foto (laag en hoog = de bandbreedte). De telling is wat er op foto\'s staat, niet alles wat hij at. Staat er een vraag, stel die in één zin. Bij een nieuw middel zonder gebruik: vraag of hij het standaard neemt en hoe vaak.' } }; };

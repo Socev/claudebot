@@ -7078,7 +7078,7 @@ const preventorFoto = (function () {
   const p = path.join(__dirname, 'preventor-foto.js');
   try {
     if (!preventor || !fs.existsSync(p)) return null;
-    const F = require(p).maak({ map: '/opt/data/preventor', db: preventor.db, hp: preventor.hp, log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: function (e) { logError('preventor-foto', e); }, haal: fetch,
+    const deps = { map: '/opt/data/preventor', db: preventor.db, hp: preventor.hp, log: function (r) { schrijfLog(nu() + ' ' + r); }, fout: function (e) { logError('preventor-foto', e); }, haal: fetch,
       claude: function (systeem, prompt, schema, opt) { return harvesterClaude(systeem, prompt, schema, opt); },
       zoek: async function (vraag, systeem) { const r = await harvesterClaude(systeem, vraag, null, { web: true, effort: 'low', timeoutMs: 180000, maxUsd: 1, davidVraag: true }); return r && r.ok ? r.data : null; },
       klein: async function (bron, doel) {
@@ -7101,7 +7101,19 @@ const preventorFoto = (function () {
         if (!gelukt && !dubbel) throw new Error('opgavenpagina niet geschreven');
         const r = await healthOpgaven().catch(function () { return null; });   // lukt het nu niet, dan neemt de nachtimport hem mee
         return { ids: ids, ok: !!(r && r.j && r.j.ok) };
-      } });
+      } }, F = require(p).maak(deps), proeven = {};
+    // wv5333, TIJDELIJK: dezelfde pijplijn met een wegwerpdatabank, om het lezen van foto's via de echte weg te ijken. Alleen de machinekamer (server-delen/smal-state-smal-sync.js).
+    // Schrijft nooit in Davids databank of dossier; hp = verzonnen gegevens uit de map van de proef.
+    F.proef = function (naam) {
+      if (!/^[a-z0-9]{1,12}$/.test(naam)) throw new Error('proefnaam');
+      if (proeven[naam]) return proeven[naam];
+      const map = path.join('/opt/data/mk-scripts/wv5333/proef', naam), kern = require('./preventor.js').maak({ dbPad: path.join(map, 'preventor.sqlite') });
+      const noteer = function (f, x) { fs.appendFileSync(path.join(map, f), JSON.stringify(x) + '\n', { mode: 0o600 }); };
+      return (proeven[naam] = require(p).maak(Object.assign({}, deps, { map: map, db: kern.db,
+        hp: async function (pad) { return JSON.parse(fs.readFileSync(path.join(map, '..', 'hp.json'), 'utf8'))[pad.split('?')[0]] || { rijen: [] }; },
+        zoek: async function (v, sys) { const t = Date.now(), r = await deps.zoek(v, sys); noteer('zoek.jsonl', { vraag: v, antwoord: r, ms: Date.now() - t }); return r; },
+        opgave: async function (rijen) { noteer('opgave.jsonl', rijen); return { ids: rijen.map(function (_, i) { return 'PROEF-' + (i + 1); }), ok: true }; } })));
+    };
     setTimeout(function () { if (rolPrimair()) F.hervat().catch(function (e) { logError('preventor-foto', e); }); }, 90000).unref();   // na een herstart: wat nog wachtte
     return F;
   } catch (e) { logError('preventor-foto', e); return null; }
