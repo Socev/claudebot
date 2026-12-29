@@ -1124,7 +1124,7 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8r onbekende ritmelding: 400', rm.status === 400, rm.status);
     // wv5328: plotseling gestopt; de rit blijft zoals hij was
     { const voor = JSON.stringify(H.telRitLaad());
-      rm = await tel('GET', '/tel/uit?lijst=rit&stand=uitval&reden=fout&na=0&s=120&waar=' + encodeURIComponent('IllegalStateException op SocevMotor.praatStart:527 < Praat.start:51 v27'), { sleutel: OW2 });
+      rm = await tel('GET', '/tel/uit?lijst=rit&stand=uitval&reden=fout&na=0&s=120&waar=' + encodeURIComponent('v27 IllegalStateException op SocevMotor.praatStart:527 < Praat.start:51'), { sleutel: OW2 });
       toets('8r uitval: aangenomen, rit ongewijzigd', rm.status === 200 && JSON.stringify(H.telRitLaad()) === voor, rm.status);
       rm = await tel('GET', '/tel/uit?lijst=rit&stand=uitval&reden=fout&na=0&s=0&waar=' + encodeURIComponent('a\nb'), { sleutel: OW2 });
       toets('8r uitval met rommel: 400', rm.status === 400, rm.status);
