@@ -821,6 +821,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test test/gmail-opdracht-kring.test.js
       # wv4723 (systeemreview C2): Terugdraaien per regel onder Socev besloot zelf (+ de Stop-route van A2, wv4697).
+      - name: "losse vragen ingeklapt (wv5337)"
+        if: ${{ !cancelled() }}
+        run: node --test test/losse-klap.test.js
       - name: "besloot zelf: Stop en Terugdraaien (wv4697 A2, wv4723 C2)"
         if: ${{ !cancelled() }}
         run: node --test test/kaarten-a2.test.js test/terugdraaien-c2.test.js

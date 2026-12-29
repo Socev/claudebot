@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_ANTWOORD_OP_KANALEN, APP_ANTWOORD_OP_MS, APP_KANALEN, APP_KNOP_RIJ_MAX, APP_KNOP_WACHT_MELD_MS, APP_RIJ_GETYPT_MAX, CODE_APPS, DEFAULT_WS, appKlok, appKnopInRij, appLogLees, appMagBeurt, appOntmasker, appRijAan, appStaat, appStartBeurt, appStartFout, appStuur, appUitvoer, appVastJaDicht, appVersOk, appVraagKnoppenVeld, appVraagUit, appVraagVan, appVragen, appVragenSchrijf, appWeiger, beurtStappen, beurtStroom, codeIdVanKanaal, crypto, jobs, logError, nu, schrijfLog, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_CHATLOG_NIET, APP_JOB_RE, DOORBOUW_KNOP, VOORPOST, appAgendaKnoppen, appAgendaVorm, appBewaardVan, appChatLogVoor, appGezienDoor, appNietGezien, appOpenUitslag, appOpenVoor, appReacties, appVjSluitGekoppeld, appYmd, doorbouwLuikKan, doorbouwVraagVeld, doorgeefHerken, doorgeefKnop, doorgeefZelf, doorgeefZelfKan, klusArchief, klusArchiefAan, voorpostUitslagVeld
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_CHATLOG_NIET, APP_JOB_RE, DOORBOUW_KNOP, VOORPOST, appAgendaKnoppen, appAgendaVorm, appBewaardVan, appChatLogVoor, appGezienDoor, appKlapVoor, appNietGezien, appOpenUitslag, appOpenVoor, appReacties, appVjSluitGekoppeld, appYmd, doorbouwLuikKan, doorbouwVraagVeld, doorgeefHerken, doorgeefKnop, doorgeefZelf, doorgeefZelfKan, klusArchief, klusArchiefAan, voorpostUitslagVeld
 // ── wv4698 (A3, systeemreview: "in het gesprek zit geen knop om een lopend antwoord te stoppen"): David stopt een lopende app-beurt ──
 // POST /app/beurt/stop {kanaal, job_id}: alleen een app-beurt van dat kanaal die nu loopt; dezelfde stopingang als de noodknop (wv3083:
 // procesgroep SIGTERM, daarna SIGKILL). Het antwoord wordt "Je stopte dit antwoord na N min." Een beurt in de rij heeft al Haal terug (wv628).
@@ -344,6 +344,7 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   try { vragen = appVragen(); } catch (e) {}
   let reacties = null;   // wv304: onleesbaar = geen duimpjes tonen (reacties: false), de geschiedenis zelf gaat door
   try { reacties = S.appReacties(); } catch (e) { logError('app-reacties', e); }
+  const klap = typeof S.appKlapVoor === 'function' ? S.appKlapVoor(kanaal) : null;   // wv5337: wat David zelf open hield of inklapte
   const agendaKnoppen = S.appAgendaKnoppen(), agNu = Date.now();   // wv315: kapot = leeg (gelogd); nooit de nonce naar de app
   items = items.map(function (x) {
     const bRij = x.vraag_hash && vragen[x.job_id + ':' + x.vraag_hash];
@@ -366,6 +367,7 @@ async function appGeschiedenis(req, res, reg, a, pad) {
       agenda: agendaKnoppen[x.job_id] && agendaKnoppen[x.job_id].kanaal === kanaal ? S.appAgendaVorm(agendaKnoppen[x.job_id], agNu) : undefined,
       open: x.open && typeof S.appOpenVoor === 'function' ? S.appOpenVoor(x.open, x.apparaat, a, false) : undefined,   // wv1712: alleen het typende apparaat, uit de geschiedenis nooit een wissel
       voorpost: x.voorpost && x.voorpost.tekst && !x.voorpost.geparkeerd ? { soort: x.voorpost.soort, tekst: x.voorpost.tekst, bronnen: x.voorpost.bronnen || undefined } : undefined,   // wv4199
+      klap: klap && klap[kanaal + ':' + x.job_id] ? { s: klap[kanaal + ':' + x.job_id].s, stuk: klap[kanaal + ':' + x.job_id].stuk } : undefined,   // wv5337
       snel: x.snel ? true : undefined,   // wv5214: meteen uit de registers beantwoord (de app zet er "Zoek verder" onder)
       archief: kaAan && x.archief === true ? true : undefined };   // wv4698
   });
@@ -375,6 +377,7 @@ async function appGeschiedenis(req, res, reg, a, pad) {
   // wv628: wat deze pod kent (de app zet de Stuur-knop alleen open en toont Antwoord hierop als het er staat; oude pod = oud gedrag)
   if (appRijAan(kanaal)) { uit.rij_getypt = true; uit.rij_max = APP_RIJ_GETYPT_MAX; }
   if (APP_ANTWOORD_OP_KANALEN[kanaal]) { uit.antwoord_op = true; uit.antwoord_op_ms = APP_ANTWOORD_OP_MS; }   // wv2964: ook hoofd; wv3607: grens mee
+  if (klap) uit.losse_vragen = true;   // wv5337: de app klapt losse vragen in (ontbreekt het: alles voluit)
   if (kanaal === 'hoofd') uit.over = true;   // wv4235 (L51): de app mag het label "Over: …" tonen (oude pod = geen label)
   if (anker) { uit.anker = anker; uit.meer_nieuw = meerNieuw; }
   if (archiefTel) uit.archief = archiefTel;   // wv4698: {vandaag, sinds_7d, laatst}; oude pod = geen veld = geen regel in de app

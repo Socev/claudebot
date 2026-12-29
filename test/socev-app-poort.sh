@@ -6570,6 +6570,15 @@ async function bewijs(o) {
         fs.appendFileSync(path.join(LOGDIR, 'hoofd.jsonl'), JSON.stringify({ t: new Date().toISOString(), job_id: idTg, soort: 'telegram', tekst: 'hoi', antwoord: 'Antwoord via Telegram.', ok: true, bestanden: [] }) + '\n');
         r = await vraag('POST', '/app/reactie', { kanaal: 'hoofd', job_id: idTg, duim: 'up' }, { pot: P.jar });
         toets('23b 👍 op een "via Telegram"-beurt -> eigen rij, outputsoort hoofd/telegram', r.status === 200 && vbl().length === 2 && vbl()[1].referentie === 'app:hoofd:' + idTg && vbl()[1].outputsoort === 'hoofd/telegram', JSON.stringify(vbl()[1]));
+        // wv5337: losse vragen — David houdt er een open of klapt een stukje in; de geschiedenis van het hoofdgesprek geeft het terug
+        r = await vraag('POST', '/app/klap', { kanaal: 'hoofd', jobs: [idTg], stand: 'dicht' }, { pot: zonderSessie });
+        toets('23c klap zonder sessie -> 401', r.status === 401, JSON.stringify(r.j));
+        r = await vraag('POST', '/app/klap', { kanaal: 'hoofd', jobs: [idTg], stand: 'dicht' }, { pot: P.jar });
+        const gK = await vraag('GET', '/app/geschiedenis/hoofd', undefined, { pot: P.jar }), kIt = (gK.j.items || []).find((x) => x.job_id === idTg);
+        toets('23c klap: bewaard en terug in de geschiedenis van hoofd', r.status === 200 && gK.j.losse_vragen === true && kIt && kIt.klap && kIt.klap.s === 'dicht' && kIt.klap.stuk === idTg, JSON.stringify([r.j, kIt]));
+        r = await vraag('POST', '/app/klap', { kanaal: 'machinekamer', jobs: [idT], stand: 'dicht' }, { pot: P.jar });
+        const gM = await vraag('GET', '/app/geschiedenis/machinekamer', undefined, { pot: P.jar });
+        toets('23c klap alleen in het hoofdgesprek', r.status === 400 && gM.j.losse_vragen === undefined, JSON.stringify(r.j));
         // mislukte beurt (ok false) heeft geen Socev-antwoord om te beoordelen
         const idF = crypto.randomBytes(8).toString('hex');
         fs.appendFileSync(path.join(LOGDIR, 'hoofd.jsonl'), JSON.stringify({ t: new Date().toISOString(), job_id: idF, soort: 'bericht', tekst: 'x', antwoord: '', ok: false, fout: 'kapot', bestanden: [] }) + '\n');
