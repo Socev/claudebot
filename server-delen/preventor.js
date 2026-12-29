@@ -134,12 +134,11 @@ async function pvFoto(res, a, route, d) {
 }
 // Vanuit het gesprek: David zette een foto in het gesprek, of zegt iets over een eerdere ("halve portie"). Zelfde kern en zelfde uitkomst als in de App.
 async function preventorFotoSmal(d) {
-  const F = d.proef && preventorFoto ? preventorFoto.proef(String(d.proef)) : preventorFoto, fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_FOTO } }; };
+  const F = preventorFoto, fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_FOTO } }; };
   if (!F) return fout(404, 'preventor-foto.js zit niet in deze release');
   const klaar = function (i) { return { status: 200, j: { ok: true, inzending: i, telling_van_die_dag: F.dagTelling(i.datum), link: PV_FOTO,
     let_op: 'Calorieën zijn een schatting van een foto (laag en hoog = de bandbreedte). De telling is wat er op foto\'s staat, niet alles wat hij at. Staat er een vraag, stel die in één zin. Bij een nieuw middel zonder gebruik: vraag of hij het standaard neemt en hoe vaak.' } }; };
   try {
-    if (d.proef && d.opdracht === 'notities') return { status: 200, j: { ok: true, notities: F.notities } };
     if (d.opdracht === 'eten') { const dag = String(d.datum || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return fout(400, 'datum als jjjj-mm-dd'); const o = F.overzicht(); return { status: 200, j: { ok: true, datum: dag, telling: F.dagTelling(dag), inzendingen: o.inzendingen.filter(function (i) { return i.datum === dag; }), let_op: 'Alleen wat op foto\'s staat; geen telling = onbekend, niet: niets gegeten. heel = de dag is compleet; anders is het totaal te laag en zegt het niets over hoeveel hij at.', link: PV_FOTO } }; }
     if (d.opdracht === 'middelen') return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } };
     if (d.opdracht === 'alles') return { status: 200, j: { ok: true, datum: d.datum, telling: F.heleDag(String(d.datum || ''), d.alles === undefined ? true : d.alles), link: PV_FOTO } };
@@ -161,7 +160,7 @@ function preventorSmal(d) {
   const fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_LINK } }; };
   if (!preventor) return fout(404, 'preventor.js zit niet in deze release');
   const opdracht = String(d && d.opdracht || 'stand');
-  if (d.proef || ['foto', 'zeg', 'gebruik', 'middel', 'eten', 'alles', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
+  if (['foto', 'zeg', 'gebruik', 'middel', 'eten', 'alles', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
   if (opdracht === 'dag') { const u = pvDag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
   if (opdracht === 'advies') { const zin = pvAntwoord(d.id, d.doe === 'terug' ? null : String(d.doe || '-')); return zin ? { status: 200, j: { ok: true, zin: zin, link: PV_LINK } } : fout(400, 'dat advies of antwoord ken ik niet (doe, niet, later, terug)'); }
   if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag, advies)');

@@ -115,6 +115,8 @@ function keur(data, middelIds) {
 // IJking 29-12-2026 via de pod zelf (wv5333): 26 borden uit Nutrition5k (Google, CC BY 4.0; elk onderdeel gewogen), twee ronden met Opus 5.6: gemiddeld 25 en 24 % ernaast,
 // mediaan 15 %, over alle borden samen 1 % verschil. Bij 83 % van de borden lag het echte getal tussen 0,6 en 1,4 maal de schatting. (De eerste ijking, met agents die
 // langer konden nadenken, gaf 16 %.) Foto's recht van boven op een vast bord; aan tafel is de schaal nog onzekerder.
+// Geprobeerd en niet overgenomen (29-12-2026, wv5346, zelfde borden): meer denkruimte (effort high) 23 %; eerst een schatting laten opschrijven gaf vaak een antwoord dat
+// geen JSON was; allebei samen 18 en 21 % per bord, maar 10 % te laag over alle borden, dus een dagtotaal werd niet beter, en 16 seconden in plaats van 4.
 const BAND = { laag: 0.6, hoog: 1.4 };
 function reken(delen, factor) {
   const f = factor || 1, som = { kcal: 0, eiwit: 0, kh: 0, vet: 0, vezel: 0 }, onbekend = [];
