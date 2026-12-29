@@ -508,7 +508,7 @@ function maak(io) {
       deadline: amsDag(nu() + VERVANG_MS), spoed: 'David vroeg net om een nieuwe versie van dit mailconcept',
       titel: ('Concept «' + ond + '» — oude verwijderen en vervangen?').slice(0, 90),
       waarom: 'Je vroeg om een nieuwe versie, maar in deze Gmail-draad staat nog mijn vorige concept. Dat is nog precies zoals ik het maakte (jij hebt er niets aan veranderd). ' +
-        'Met Ja verwijder ik dat oude concept en zet ik de nieuwe versie in dezelfde draad. Versturen doe je zelf.',
+        'Met Ja verwijder ik dat oude concept en zet ik de nieuwe versie in dezelfde draad. Versturen doe jij, in de app of in Gmail.',
       stappen: ['Begin van de nieuwe versie: ' + plat(bericht).slice(0, 220) + (plat(bericht).length > 220 ? ' …' : ''),
         bl.lijst.length ? 'Bijlage: ' + bl.lijst.map(function (x) { return x.naam; }).join(', ').slice(0, 300) : 'Zonder bijlage.',
         'Ja (met vingerafdruk): oud concept weg, nieuw concept erin.', 'Nee: niets verandert; de nieuwe tekst staat in de chat.'],

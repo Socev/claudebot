@@ -227,6 +227,7 @@ async function uitkomst(v, inhoud, io) {
     let ok = false;
     try { ok = !!io.conceptNa(v.draad, v.gestart_iso, v.postvak || 'prive'); } catch (e) { ok = false; }
     if (ok) zet('Conceptantwoord staat klaar in ' + (v.postvak === 'doktersmaten' ? 'Doktersmaten' : 'Gmail') + ' (niet verstuurd): ' + mailLink(v.postvak, v.draad));
+    if (ok) zet('Versturen kan hier met Bekijk en verstuur (met je vingerafdruk; de kaart gaat dan vanzelf dicht), of in Gmail.');   // wv5319: de knop hangt aan de link hierboven
   } else if (v.soort === 'aanvraag') {
     const url = httpsUrl(j.link && j.link.url);
     if (url) {

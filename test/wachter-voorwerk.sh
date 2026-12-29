@@ -155,7 +155,7 @@ async function afloopVan(W, A, i, inhoud) { const s = W.starts[i]; W.agents[s.jo
   W.concepten.abcdef0123456789 = true;
   await afloopVan(W, A, 0, { lukte: true });
   vw = W.staat.voorwerk['correspondentie|abcdef0123456789'];
-  t('bericht: concept in het register = link naar de draad', vw.status === 'klaar' && /Conceptantwoord staat klaar in Gmail \(niet verstuurd\): https:\/\/app\.socev\.dev\/mail#map=alle&draad=abcdef0123456789$/.test(vw.regels[0]), vw);
+  t('bericht: concept in het register = link naar de draad', vw.status === 'klaar' && /Conceptantwoord staat klaar in Gmail \(niet verstuurd\): https:\/\/app\.socev\.dev\/mail#map=alle&draad=abcdef0123456789$/.test(vw.regels[0]) && /Bekijk en verstuur/.test(vw.regels[1]) && vw.regels.length === 2, vw);
   W.klok = '06:53';
   await A.kaartStap();
   const kb = Object.keys(W.kaarten).map(function (k) { return W.kaarten[k]; })[0];
