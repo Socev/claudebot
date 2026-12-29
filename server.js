@@ -7108,11 +7108,11 @@ const preventorFoto = (function () {
       if (!/^[a-z0-9]{1,12}$/.test(naam)) throw new Error('proefnaam');
       if (proeven[naam]) return proeven[naam];
       const map = path.join('/opt/data/mk-scripts/wv5333/proef', naam), kern = require('./preventor.js').maak({ dbPad: path.join(map, 'preventor.sqlite') });
-      const noteer = function (f, x) { fs.appendFileSync(path.join(map, f), JSON.stringify(x) + '\n', { mode: 0o600 }); };
-      return (proeven[naam] = require(p).maak(Object.assign({}, deps, { map: map, db: kern.db,
+      const notities = [];   // wat er naar het web en naar het dossier zou gaan; opvragen met opdracht 'notities'
+      return (proeven[naam] = Object.assign(require(p).maak(Object.assign({}, deps, { map: map, db: kern.db,
         hp: async function (pad) { return JSON.parse(fs.readFileSync(path.join(map, '..', 'hp.json'), 'utf8'))[pad.split('?')[0]] || { rijen: [] }; },
-        zoek: async function (v, sys) { const t = Date.now(), r = await deps.zoek(v, sys); noteer('zoek.jsonl', { vraag: v, antwoord: r, ms: Date.now() - t }); return r; },
-        opgave: async function (rijen) { noteer('opgave.jsonl', rijen); return { ids: rijen.map(function (_, i) { return 'PROEF-' + (i + 1); }), ok: true }; } })));
+        zoek: async function (v, sys) { const t = Date.now(), r = await deps.zoek(v, sys); notities.push({ zoek: v, antwoord: r, ms: Date.now() - t }); return r; },
+        opgave: async function (rijen) { notities.push({ opgave: rijen }); return { ids: rijen.map(function (_, i) { return 'PROEF-' + (i + 1); }), ok: true }; } })), { notities: notities }));
     };
     setTimeout(function () { if (rolPrimair()) F.hervat().catch(function (e) { logError('preventor-foto', e); }); }, 90000).unref();   // na een herstart: wat nog wachtte
     return F;

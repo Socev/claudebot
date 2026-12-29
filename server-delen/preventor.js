@@ -95,6 +95,7 @@ async function preventorFotoSmal(d) {
   const klaar = function (i) { return { status: 200, j: { ok: true, inzending: i, telling_van_die_dag: F.dagTelling(i.datum), link: PV_FOTO,
     let_op: 'Calorieën zijn een schatting van een foto (laag en hoog = de bandbreedte). De telling is wat er op foto\'s staat, niet alles wat hij at. Staat er een vraag, stel die in één zin. Bij een nieuw middel zonder gebruik: vraag of hij het standaard neemt en hoe vaak.' } }; };
   try {
+    if (d.proef && d.opdracht === 'notities') return { status: 200, j: { ok: true, notities: F.notities } };
     if (d.opdracht === 'eten') { const dag = String(d.datum || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return fout(400, 'datum als jjjj-mm-dd'); const o = F.overzicht(); return { status: 200, j: { ok: true, datum: dag, telling: F.dagTelling(dag), inzendingen: o.inzendingen.filter(function (i) { return i.datum === dag; }), let_op: 'Alleen wat op foto\'s staat; geen telling = onbekend, niet: niets gegeten.', link: PV_FOTO } }; }
     if (d.opdracht === 'middelen') return { status: 200, j: { ok: true, middelen: F.overzicht().middelen, link: PV_FOTO } };
     if (d.opdracht === 'zeg') return { status: 200, j: { ok: true, stuk: await F.zeg(String(d.id || ''), d.tekst), link: PV_FOTO } };
@@ -115,7 +116,7 @@ function preventorSmal(d) {
   const fout = function (status, f) { return { status: status, j: { ok: false, fout: f, link: PV_LINK } }; };
   if (!preventor) return fout(404, 'preventor.js zit niet in deze release');
   const opdracht = String(d && d.opdracht || 'stand');
-  if (['foto', 'zeg', 'gebruik', 'middel', 'eten', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
+  if (d.proef || ['foto', 'zeg', 'gebruik', 'middel', 'eten', 'middelen'].includes(opdracht)) return preventorFotoSmal(d);   // wv5321: een belofte
   if (opdracht === 'dag') { const u = preventor.dag(d.datum); return u ? { status: 200, j: Object.assign({ ok: true, opdracht: opdracht }, u, { link: PV_LINK }) } : fout(404, 'van deze dag is niets bewaard (datum als jjjj-mm-dd)'); }
   if (opdracht !== 'stand') return fout(400, 'onbekende opdracht (stand, dag)');
   const u = preventor.stand();
