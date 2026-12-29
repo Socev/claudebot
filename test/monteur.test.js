@@ -35,6 +35,10 @@ test('model weg: het vaste stappenplan met de stopregel, en de fout wordt gemeld
   assert.equal(r.antwoord.stop, 'Stop nu.'); assert.equal(r.antwoord.plan, 'heet'); assert.equal(r.antwoord.terugval, true); assert.equal(t.fouten.length, 1);
   const r2 = await t.m.vraag({ tekst: 'iets heel anders' }); assert.equal(r2.antwoord.zeker, 'onzeker'); t.weg();
 });
+test('zonder model: een lekkende band is een band, een andere lekkage niet', () => {
+  const t = opzet(() => null), f = path.join(t.map, 'kaarten.json'), k = JSON.parse(fs.readFileSync(f, 'utf8')); k.stappen.push({ id: 'band', titel: 'Band', stappen: [] }, { id: 'lek', titel: 'Lek', stappen: [] }); fs.writeFileSync(f, JSON.stringify(k)); fs.utimesSync(f, 2e9, 2e9);
+  for (const [v, id] of [['mijn band lekt', 'band'], ['lekke band', 'band'], ['er lekt iets groens', 'lek'], ['lek in de radiateur', 'lek']]) assert.equal(t.m.planVan(v).id, id, v); t.weg();
+});
 test('zoekwoorden kunnen de zoektaal niet openbreken; Nederlands vindt Engels', () => {
   const t = opzet(() => null); assert.equal(M.ftsVan('wheel" OR titel:* NEAR(' ), '"wheel" "or" "titel" "near"'); assert.deepEqual(t.m.zoek('" * ('), []);
   assert.ok(t.m.zoek('hoe vast zit het wiel').some((x) => x.id === 1)); assert.equal(t.m.paginaTekst("1' or 1=1"), null); t.weg();
@@ -53,6 +57,11 @@ test('nood krijgt altijd de vaste stopregel; een gewone vraag niet; motorblok 20
   const t = opzet(() => null), P = t.m.zoekPaginas(['valve clearance']), me = P.findIndex((x) => x.id === 3) + 1, k = (v) => t.m.keur({ nu: ['x'], zeker: 'onzeker', stop: '' }, [], v).stop;
   assert.equal(k('de meter staat in het rood'), 'Stop nu.'); assert.equal(k('hij kookt'), 'Stop nu.'); assert.equal(k('bij welke temperatuur gaat de thermostaat open'), ''); assert.equal(k('hoe dik moeten de remblokken zijn'), '');
   assert.equal(t.m.keur({ nu: ['x'], zeker: 'zeker', bronnen: [me, 'kaart:banden'] }, P).zeker, 'onzeker'); t.weg();
+});
+test('platen: alleen een naam die bij de kaarten hoort, nooit een pad', () => {
+  const t = opzet(() => null), k = JSON.parse(fs.readFileSync(path.join(t.map, 'kaarten.json'), 'utf8')); fs.mkdirSync(path.join(t.map, 'platen')); fs.writeFileSync(path.join(t.map, 'platen', 'krik.webp'), 'plaat'); fs.writeFileSync(path.join(t.map, 'platen', 'geheim.webp'), 'x');
+  assert.equal(t.m.plaat('krik'), null); fs.writeFileSync(path.join(t.map, 'kaarten.json'), JSON.stringify(Object.assign(k, { platen: { krik: 'Krik', weg: 'Weg' } }))); fs.utimesSync(path.join(t.map, 'kaarten.json'), 2e9, 2e9);
+  assert.equal(String(t.m.plaat('krik')), 'plaat'); for (const x of ['geheim', 'weg', '../kaarten', 'constructor', '__proto__', null, { a: 1 }]) assert.equal(t.m.plaat(x), null); assert.equal(t.m.stand().platen.krik, 'Krik'); t.weg();
 });
 test('foto en opname blijven bewaard, ook als het model wegvalt', async () => {
   const t = opzet(() => ({ ok: false, fout: 'weg' }), { sh: async () => ({ code: 0, uit: Buffer.alloc(20000), fout: '' }) }); const r = await t.m.vraag({ tekst: 'x', fotos: [Buffer.from('foto')], geluid: Buffer.from('tik') });

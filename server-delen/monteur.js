@@ -7,8 +7,9 @@ module.exports = function maak(S) {
 //   GET  /app/monteur                      → kaarten, stappenplannen, bronnen en de laatste dertig beurten
 //   GET  /app/monteur/zoek/<woorden>       → pagina's uit het handboek (zonder model)
 //   GET  /app/monteur/pagina/<nr>          → de pagina als plaatje
+//   GET  /app/monteur/plaat/<id>           → een uitsnede uit het handboek met Nederlandse woorden (wv5362)
 //   POST /app/monteur/vraag { tekst, beurt?, foto: [n], spraak: n, geluid: n }   bestanden via /app/upload/<beurt>/<n>
-//   POST /tel/uit?lijst=monteur            { doe: 'stand' | 'vraag' | 'pagina', tekst, foto: [base64], spraak: base64, geluid: base64, id }   Onderweg
+//   POST /tel/uit?lijst=monteur            { doe: 'stand' | 'vraag' | 'pagina' | 'plaat', tekst, foto: [base64], spraak: base64, geluid: base64, id }   Onderweg
 //   POST /smal/monteur                     { opdracht: 'vraag' | 'zoek' | 'kaarten', tekst }   Socev en de toets (de machinekamer ook foto, spraak, geluid, waar en proef)
 const MT_MAP = '/opt/data/monteur', MT_BODY = 14 * 1024 * 1024, MT_DEEL = 9 * 1024 * 1024, MT_UUR = 60;
 appStaat.tellers.monteur = []; appStaat.tellers['monteur-vraag'] = [];
@@ -46,6 +47,10 @@ async function appMonteur(req, res, a, route, d) {
       const b = await monteur.beeld(m[1]), r = monteur.paginaTekst(m[1]); res._app.stil = true;
       return b ? appStuur(res, 200, { ok: true, pagina: monteur.rijVan(r), mime: 'image/png', data: b.toString('base64') }) : appWeiger(res, 404, 'die pagina ken ik niet', 'monteur pagina');
     }
+    if ((m = /^GET \/app\/monteur\/plaat\/([a-z-]{2,30})$/.exec(route))) {
+      const b = monteur.plaat(m[1]); res._app.stil = true;
+      return b ? appStuur(res, 200, { ok: true, mime: 'image/webp', data: b.toString('base64') }) : appWeiger(res, 404, 'die plaat ken ik niet', 'monteur plaat');
+    }
     if (route === 'POST /app/monteur/vraag') {
       const beurt = String(d && d.beurt || ''), foto = Array.isArray(d && d.foto) ? d.foto.slice(0, 4) : [], een = function (n) { return n == null ? null : n; };
       const alle = foto.concat([een(d.spraak), een(d.geluid)].filter(function (n) { return n !== null; }));
@@ -81,6 +86,7 @@ function telMonteur(req, res, t) {
       res._tel.reden = 'monteur ' + String(d.doe || '').replace(/[^a-z]/g, '').slice(0, 10);
       if (d.doe === 'stand') return telStuur(res, 200, Object.assign({ ok: true }, monteur.stand()));
       if (d.doe === 'pagina') { const b = await monteur.beeld(d.id); return b ? telStuur(res, 200, { ok: true, data: b.toString('base64') }) : telWeiger(res, 404, 'die pagina ken ik niet', 'monteur pagina'); }
+      if (d.doe === 'plaat') { const b = monteur.plaat(d.id); return b ? telStuur(res, 200, { ok: true, data: b.toString('base64') }) : telWeiger(res, 404, 'die plaat ken ik niet', 'monteur plaat'); }
       if (d.doe === 'vraag') {
         const r = await mtVraag({ tekst: d.tekst, waar: 'auto', fotos: (Array.isArray(d.foto) ? d.foto.slice(0, 3) : []).map(mtDeel).filter(Boolean), spraak: mtDeel(d.spraak), geluid: mtDeel(d.geluid) });
         return telStuur(res, 200, { ok: true, beurt: r });

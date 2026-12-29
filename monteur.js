@@ -36,14 +36,15 @@ ZO ANTWOORD JE
 - Bij rem, stuur, brandstoflucht, brand, oliedruk en oververhitting: liever te vroeg stoppen dan te laat. Onder een auto alleen op bokken.
 
 DE AUTO EN DE BRONNEN
-- Zijn auto is de EUROPESE Forester 2.0 zonder turbo uit maart 1998, handbak met hoge en lage giering, 122 pk. Het motortype is nog niet bevestigd (hoogstwaarschijnlijk EJ20J).
+- Zijn auto is de EUROPESE Forester 2.0 zonder turbo uit maart 1998, 122 pk, handbak met hoge en lage giering. Motor EJ20J en bak TY753XR1AA staan vast (typeplaatje).
 - Bronnen, van best naar minst passend: kaarten (nagekeken, met per waarde hoe zeker), eu2001 (Europees Forester-handboek 2001: zelfde auto en bak, nieuwer motorblok), gen1997 (Impreza 1997-1998: zelfde vroege 2.0-familie; tekst uit een scan, let op leesfouten in cijfers), om1998 (Amerikaans instructieboekje, juiste jaar), us1999 (Davids eigen handboek: Amerikaanse 2,5 liter ZONDER lage giering).
 - Een motorwaarde of bakwaarde uit us1999 geldt NIET voor zijn auto. Gebruik hem hooguit om te laten zien dat die anders is. Staat iets er voor TURBO, AT (automaat) of RHD: niet voor hem.
-- zeker: "zeker" als het uit een kaart met zeker komt of twee passende bronnen het eens zijn. "waarschijnlijk" bij één passende fabrieksbron. "onzeker" als de bronnen verschillen, de waarde van het motortype afhangt, alleen us1999 of het dossier het zegt, of niets het zegt.
+- zeker: "zeker" als het uit een kaart met zeker komt of twee passende bronnen het eens zijn. "waarschijnlijk" bij één passende fabrieksbron. "onzeker" als de bronnen verschillen, alleen us1999 het zegt, of niets het zegt.
 - Waarden van het motorblok zelf (kop, kleppen, krukas, compressie, brandstofdruk, distributie) uit eu2001 of us1999 zijn altijd "onzeker": ons blok is een ander type. Noem ze gerust, maar begin met dat je het niet zeker weet.
 - Is het onzeker of staat het er niet: zeg dat met zoveel woorden in nu, bijvoorbeeld "Dat weet ik niet zeker voor de 2.0", zeg wat je wel weet en hoe hij erachter komt (sticker, plaatje, oude onderdeel, garage). Druk in bar reken je uit de kPa (100 kPa = 1 bar), niet uit kg/cm2. Verzin NOOIT een getal, onderdeelnummer of paginanummer. Algemene vakkennis mag, maar noem die dan zo en zet zeker niet op "zeker".
 - bronnen: alleen de nummers [n] van pagina's hieronder die je echt gebruikte, en kaarten als "kaart:<id>".
-- Aan onderhoud dat alleen in het dossier staat hang je geen conclusie dat het gedaan is.
+- Onderhoud met bron "volgens David" is zijn eigen opgave: neem het gewoon over. Geeft een bon of sticker een andere datum, noem dan die.
+- Gaat het om een zekering: noem kast, nummer, ampere en kleur (10 rood, 15 blauw, 20 geel) en zet de kaart zekeringen-binnen of zekeringen-motor bij bronnen; daar staat hij op de tekening aangewezen.
 - Een foto: zeg wat je ziet en wat je niet kunt zien. Een geluid: zie GELUID.
 GELUID (alleen als er een opname van de auto bij zit)
 - Je krijgt een meting, een plaatje (tijd van links naar rechts, laag naar hoog van onder naar boven) en meestal een LUISTERVERSLAG van een model dat de opname echt hoorde. Ga op het verslag af; de meting is steun.
@@ -133,13 +134,13 @@ function maak(o) {
 
   function kaartTekst() {
     const k = kaarten();
-    return k.kaarten.map((c) => 'KAART ' + c.id + ' (' + c.titel + ')' + (c.noot ? ' — ' + c.noot : '') + '\n' + c.regels.map((r) => '- ' + r.wat + ': ' + r.waarde + ' [' + r.zeker + ']' + (r.uitleg ? ' ' + r.uitleg : '')
+    return k.kaarten.map((c) => 'KAART ' + c.id + ' (' + c.titel + ')' + (c.noot ? ' — ' + c.noot : '') + '\n' + c.regels.map((r) => '- ' + r.wat + ': ' + r.waarde + (r.soort ? ', ' + r.soort : '') + (r.waar ? ' (' + r.waar + ')' : '') + ' [' + r.zeker + ']' + (r.uitleg ? ' ' + r.uitleg : '')
       + (r.bron.length ? ' (bron: ' + r.bron.map((b) => (k.bronnen[b.b].kort || b.b) + (b.p ? ' p' + b.p : '')).join(', ') + ')' : '')).join('\n')).join('\n\n')
       + '\n\nVASTE STAPPENPLANNEN\n' + k.stappen.map((p) => p.id + ': ' + p.titel + (p.stop ? ' — ' + p.stop : '') + '\n' + p.stappen.map((s, i) => (i + 1) + '. ' + s.t).join('\n')).join('\n\n');
   }
   /* het stappenplan dat bij de vraag past, voor de terugval zonder model */
   function planVan(t) {
-    const s = String(t || '').toLowerCase(), r = [['oliedruk', /oliekan|oliedruk|olielamp/], ['heet', /heet|kook|temperatuur|stoom/], ['laden', /accul(amp|icht)|laad|dynamo/], ['start-niet', /start/], ['rem', /\brem/], ['motorlampje', /motorlamp|check engine|lampje/], ['slepen', /sle[ep]p?/], ['band', /band|lek/]];
+    const s = String(t || '').toLowerCase(), r = [['oliedruk', /oliekan|oliedruk|olielamp/], ['heet', /heet|kook|temperatuur|stoom/], ['laden', /accul(amp|icht)|laad|dynamo/], ['start-niet', /start/], ['rem', /\brem/], ['motorlampje', /motorlamp|check engine|lampje/], ['slepen', /sle[ep]p?/], ['band', /\bband|\blekke\b/], ['lek', /lek|druppel|plas\b/]];
     const g = r.find((x) => x[1].test(s)); return g ? kaarten().stappen.find((p) => p.id === g[0]) || null : null;
   }
   function noodPlan(t) { const s = String(t || '').toLowerCase(), g = NOOD.find((x) => x[1].test(s)); return g ? kaarten().stappen.find((p) => p.id === g[0]) || null : null; }
@@ -294,8 +295,10 @@ function maak(o) {
     try { fs.mkdirSync(pad('cache'), { recursive: true, mode: 0o700 }); fs.writeFileSync(c, g.uit, { mode: 0o600 }); } catch (e) { /* zonder cache ook goed */ }
     return g.uit;
   }
-  function stand() { const k = kaarten(); return { kort: k.kort, bijgewerkt: k.bijgewerkt, versie: k.versie, bronnen: k.bronnen, kaarten: k.kaarten, stappen: k.stappen }; }
+  /* een uitsnede uit het handboek (platen-maak.py); alleen een naam die bij de kaarten hoort */
+  function plaat(id) { const p = kaarten().platen || {}; if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(p, id)) return null; try { return fs.readFileSync(pad('platen', id + '.webp')); } catch (e) { return null; } }
+  function stand() { const k = kaarten(); return { kort: k.kort, bijgewerkt: k.bijgewerkt, versie: k.versie, bronnen: k.bronnen, kaarten: k.kaarten, stappen: k.stappen, zekeringen: k.zekeringen, platen: k.platen, tegels: k.tegels, opzoeken: k.opzoeken }; }
   function info() { try { const n = boek().prepare('SELECT count(*) n FROM pagina').get().n; return { paginas: n, kaarten: kaarten().kaarten.length }; } catch (e) { return { fout: 'handboek of kaarten ontbreken' }; } }
-  return { vraag, zoek, zoekPaginas, beeld, paginaTekst, stand, gesprek, info, keur, terugval, planVan, meetGeluid, rijVan };
+  return { vraag, zoek, zoekPaginas, beeld, plaat, paginaTekst, stand, gesprek, info, keur, terugval, planVan, meetGeluid, rijVan };
 }
 module.exports = { maak, ftsVan, woordenVan };

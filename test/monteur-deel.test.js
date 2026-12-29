@@ -6,12 +6,16 @@ function deel(kern) {
     appUploadMap: () => '/bestaat/niet', appUploadLijst: () => [], fs: { existsSync: () => true, constants: fs.constants }, path, logError: () => {}, nu: () => '', schrijfLog: () => {}, harvesterClaude: () => {}, appWhisper: () => {}, podMap: '/x', require: () => ({ maak: () => kern }) };
   return require('../server-delen/monteur.js')(S);
 }
-const kern = { vraag: async (v) => ({ v, antwoord: { zeker: 'zeker' } }), stand: () => ({ versie: 3 }), zoek: (t) => [t], beeld: async (id) => (id === 5 ? Buffer.from('png') : null), info: () => ({ paginas: 1 }), gesprek: () => [], paginaTekst: () => ({}), rijVan: () => ({}) };
+const kern = { vraag: async (v) => ({ v, antwoord: { zeker: 'zeker' } }), stand: () => ({ versie: 3 }), zoek: (t) => [t], beeld: async (id) => (id === 5 ? Buffer.from('png') : null), plaat: (id) => (id === 'krik' ? Buffer.from('webp') : null), info: () => ({ paginas: 1 }), gesprek: () => [], paginaTekst: () => ({}), rijVan: () => ({}) };
 function tel(d, body) { return new Promise((klaar) => { const q = new EventEmitter(); q.destroy = () => {}; q.resume = () => {}; const r = { _tel: {}, klaar: () => klaar(r) }; d.telMonteur(q, r, {}); (Array.isArray(body) ? body : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]).forEach((c) => q.emit('data', c)); q.emit('end'); }); }
 test('Onderweg: stand, vraag met foto en stem, pagina', async () => {
   const d = deel(kern); assert.equal((await tel(d, { doe: 'stand' })).j.versie, 3);
   const r = await tel(d, { doe: 'vraag', tekst: 'x', foto: [Buffer.from('aa').toString('base64')], spraak: Buffer.from('bb').toString('base64') });
   assert.equal(r.j.beurt.v.fotos[0].toString(), 'aa'); assert.equal(r.j.beurt.v.spraak.toString(), 'bb'); assert.equal(r.j.beurt.v.waar, 'auto'); assert.equal((await tel(d, { doe: 'pagina', id: 5 })).st, 200); assert.equal((await tel(d, { doe: 'pagina', id: '../x' })).st, 404);
+});
+test('plaat uit het handboek: Onderweg en App', async () => {
+  const d = deel(kern), r = { _app: {} }; assert.equal((await tel(d, { doe: 'plaat', id: 'krik' })).j.data, Buffer.from('webp').toString('base64')); assert.equal((await tel(d, { doe: 'plaat', id: '../kaarten' })).st, 404);
+  await d.appMonteur({}, r, {}, 'GET /app/monteur/plaat/krik'); assert.equal(r.j.mime, 'image/webp'); await d.appMonteur({}, r, {}, 'GET /app/monteur/plaat/onbekend'); assert.equal(r.st, 404); await d.appMonteur({}, r, {}, 'GET /app/monteur/plaat/..%2Fkaarten'); assert.equal(r.st, 404);
 });
 test('Onderweg: te groot, geen json, geen base64, onbekend', async () => {
   const d = deel(kern); assert.equal((await tel(d, [Buffer.alloc(8e6), Buffer.alloc(8e6)])).st, 413); assert.equal((await tel(d, 'nee')).st, 400); assert.equal((await tel(d, { doe: 'vraag', foto: ['%%'] })).st, 400); assert.equal((await tel(d, { doe: 'wis' })).st, 400);
