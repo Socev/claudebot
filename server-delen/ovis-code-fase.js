@@ -128,7 +128,7 @@ async function appBestanden(req, res) {
 const APP_MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   md: 'text/markdown', txt: 'text/plain', csv: 'text/csv', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', html: 'text/html', ics: 'text/calendar', zip: 'application/zip', mp3: 'audio/mpeg',
+  gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', html: 'text/html', ics: 'text/calendar', zip: 'application/zip', apk: 'application/vnd.android.package-archive', mp3: 'audio/mpeg',
   ogg: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', mp4: 'video/mp4' };   // flac: muziek uit Studio (wv736)
 async function appBestand(req, res, rest) {
   const m0 = /^([a-f0-9]{16})\/(\d{1,3})(?:\/([1-9]\d?)\/([1-9]\d?))?$/.exec(rest);

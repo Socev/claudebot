@@ -13,6 +13,7 @@
 // een gewisseld pod-geheim maakt hem onleesbaar = de kaart zegt "verlopen". Een oude /tmp-kopie wordt eenmalig overgenomen en gewist.
 // De link komt nooit in een log, een antwoord van de ingang of de databank; alleen in het detailantwoord van een open kaart aan de app.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { isReleaseBestand } = require('./bestandslink.js');   // wv5358
 
 const MAX_MS = 7 * 24 * 3600 * 1000;
 const MAX_N = 50;
@@ -97,6 +98,7 @@ function maak(o) {
     if (!p || !Number.isInteger(p.id) || p.id < 1 || !SLEUTEL_RE.test(String(p.sleutel || ''))) return { ok: false, fout: 'geen open kaart' };
     if (['open', 'later'].indexOf(p.status) < 0) return { ok: false, fout: 'kaart niet open' };
     if (typeof url !== 'string' || !URL_RE.test(url)) return { ok: false, fout: 'link: alleen https, zonder spaties of aanhalingstekens, hooguit 2000 tekens' };
+    if (isReleaseBestand(url)) return { ok: false, fout: 'link: een bestand op GitHub opent niet op Davids telefoon; zet het bestand in OUTDIR en gebruik https://app.socev.dev/?app=bestanden&bestand=<job>/<n>' };   // wv5358
     const t = String(tekst == null ? '' : tekst).replace(/\s+/g, ' ').trim();
     if (t.length < 2 || t.length > 60) return { ok: false, fout: 'knoptekst: 2 tot 60 tekens' };
     if (!sleutel) return { ok: false, fout: 'geen sleutel op de pod om de link te bewaren' };

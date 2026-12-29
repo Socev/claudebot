@@ -1168,6 +1168,10 @@ jobs:
       - name: "groot bestand in Werkbestanden (wv5228)"
         if: ${{ !cancelled() }}
         run: bash test/werkbestanden-groot.sh
+      # wv5358: een GitHub-link naar een release-bestand wordt in een rapport, bericht of kaartknop het bestand in de app.
+      - name: "geen GitHub-link naar een bestand (wv5358)"
+        if: ${{ !cancelled() }}
+        run: bash test/bestandslink.sh
       # wv886 (Fable wv715 #5): /agent uit een [AUTO]-beurt via de loper koppelt alleen het proces dat de marker draagt
       # (loper socket-eigenaar), niet elke andere socev-sessie die tegelijk loopt.
       - name: "tel-koppeling via de loper (wv886)"

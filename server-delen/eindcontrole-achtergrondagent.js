@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { INACT_MS, IO, JOBOUT_DIR, collectFiles, eindLevendeLoper, fs, logError, path, projectDirFor, rolPrimair, runBrein, saveAgents, schrijfLog, sendReport, socevProjectDirFor, transcriptLees } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, appBewaarAgent, appOpenKnip, rolEerste
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, agentsReg, appBewaarAgent, appOpenKnip, rolEerste
 // ── Eindcontrole achtergrondagent (4-10-2026, akkoord David: "2. Ja") ────────
 // WAAROM. Op 3-10 22:10 kreeg David van agent bea9ff33b533f9e8 als eindrapport alleen
 // "Waiting for the F5 round to finish." Gemeten in het transcript: de CLI blokkeerde
@@ -48,6 +48,7 @@ const AGENT_EINDREGEL = '[Systeem, eindregel: eindig je beurt nooit met een wach
   'Begin je eindrapport met één regel "Uitkomst: …": één zin in gewone taal over wat er nu af of anders is, of wat je vond; lukte het niet, zeg dat in die zin. ' +
   // wv5055 (David 24-12-2026: OVIS Code moet zeggen "wat de wijzigingen zijn"): de regel die hij in OVIS Code onder Veranderd leest (code-nu.js)
   'Merkt David er iets van in een app of op een scherm, zet dan op de regel eronder "Merkbaar: …": hooguit 90 tekens over wat hij nu anders ziet of kan, zonder klusnummer, versienummer of vakwoord. ' +
+  'Een bestand voor David (ook een APK) zet je in de uitvoermap en noem je bij naam; nooit een GitHub-link, die opent niet op zijn telefoon. ' +   // wv5358
   // wv4175 (besluitenpagina nr 375 = 3C75): de app maakt van deze slotregel een merkje in Te lezen (te-lezen.js slotregel); Mislukt en Probeer het staan bovenaan
   'Eindig je eindrapport met één regel "Voor David: …" met precies één van: "Niets doen", "Probeer het: <App › plek, met de link als die er is>", "Wacht: <waarop, bv. uitrol of zijn kaart>" of "Mislukt: <wat>".]';
 
@@ -197,6 +198,14 @@ function eindHervatPrompt(taken, procs, wachtzin, gewachtMs) {
     'in het eindformaat van de opdracht. Rond af en geef je eindrapport. Eindig niet met een wachtzin.]';
 }
 
+// wv5358 (David 29-12-2026: "nooit een GitHub-link"): de fout die de klus terugkrijgt als het bestand achter zo'n link ontbreekt
+function eindBestandPrompt(namen, outdir, jobId) {
+  return '[Systeem, eindcontrole van de pod: FOUT in je eindrapport. Je geeft David een GitHub-link naar ' + namen.join(', ') + ', maar dat bestand staat niet in je uitvoermap. ' +
+    'De repo is privé en de link opent niet op zijn telefoon.\nZet het bestand zelf, onder precies die naam, in ' + outdir + ' en geef daarna je volledige eindrapport opnieuw, in hetzelfde formaat. ' +
+    'De pod maakt van de link dan het bestand in de app. Is het bestand niet voor David bedoeld, laat de link dan weg. Zette je zo\'n link ook op een kaart, gebruik daar ' +
+    'https://app.socev.dev/?app=bestanden&bestand=' + jobId + '/<n> (n = volgnummer in de uitvoermap, een enkel bestand = 1). Doe verder niets opnieuw.]';
+}
+
 // Voorlopig resultaat op schijf zolang de eindcontrole loopt: herstart de container intussen,
 // dan stuurt de pod het bij het opstarten alsnog (met LET OP) in plaats van het weg te gooien.
 function eindVoorlopigPad(jobId) { return path.join(JOBOUT_DIR, jobId + '.voorlopig.txt'); }
@@ -223,7 +232,7 @@ async function eindcontrole(jobId, keuze, r, outdir, cwd, runOpts, t0, maxMs, en
     const l = eindLevendeProcessen(jobId).concat(runOpts.loper ? await eindLevendeLoper(jobId) : []);
     return l.filter(function (p) { return !bekend[p.pid]; });
   }
-  let wachtBudget = INACT_MS;
+  let wachtBudget = INACT_MS, linkGevraagd = false;
   try {
     for (let ronde = 0; ; ronde++) {
       if (!r || !r.ok) return r;   // fouten en afbrekingen houden hun eigen melding
@@ -232,6 +241,19 @@ async function eindcontrole(jobId, keuze, r, outdir, cwd, runOpts, t0, maxMs, en
       let procs = await nieuwe();
       if (procs.length) { await eindSlaap(EIND_BEZINK_MS); procs = await nieuwe(); }
       if (!taken.length && !procs.length && !wachtzin) {
+        // wv5358: het rapport wijst naar een bestand op GitHub dat niet in de uitvoer zit → één keer terug naar de klus
+        const mist = !linkGevraagd && !entry.intern_stil && typeof S.appBestandLinks === 'function' ? S.appBestandLinks(r.output, jobId, outdir).ontbreekt : [];
+        if (mist.length && ronde < EIND_RONDES_MAX && r.session_id && !r.fallback_van && t0 + maxMs - Date.now() >= EIND_HERVAT_MIN_MS) {
+          linkGevraagd = true;
+          schrijfLog(JSON.stringify({ t: new Date().toISOString(), soort: 'eindcontrole', job_id: jobId, ronde: ronde, bestand_ontbreekt: mist.length }));
+          eindBewaarVoorlopig(jobId, r.output, entry);
+          entry.eindcontrole = 'hervat (bestand ontbreekt)'; saveAgents();
+          const r3 = await runBrein(keuze.runtime, eindBestandPrompt(mist, outdir, jobId), r.session_id, outdir, cwd, keuze.model, Object.assign({}, runOpts, { maxMs: t0 + maxMs - Date.now() }));
+          if (!r3 || !r3.ok || !String(r3.output || '').trim()) return r;
+          r3.eindcontrole_rondes = ronde + 1;
+          r = r3;
+          continue;
+        }
         if (ronde > 0) { entry.eindcontrole = 'hervat ' + ronde + 'x, afgerond'; saveAgents(); }
         return r;
       }
@@ -294,6 +316,7 @@ function naHerstartTussenstand() {
     a.eindcontrole = 'tussenstand gemeld na herstart';
     saveAgents();
     if (typeof S.appOpenKnip === 'function') tekst = S.appOpenKnip(tekst, '');   // wv1712 (Fable diff #3): ook de tussenstand zonder [OPEN …]
+    if (typeof S.appBestandLinks === 'function') tekst = S.appBestandLinks(tekst, id, path.join(IO, id, 'out')).tekst;   // wv5358
     const output = EIND_LET_OP_HERSTART + '\n\nWat de agent als laatste schreef:\n' + (tekst.trim() || '(geen tekst)');
     sendReport(a, { ok: true, tussenstand: true, files: files, output: output });
     // wv364: dezelfde bestanden ook in de tab Bestanden (na collectFiles: appBewaar verplaatst ze), dan pas de jobmap weg.

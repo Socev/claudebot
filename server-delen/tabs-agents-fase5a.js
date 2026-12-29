@@ -257,6 +257,18 @@ function appBewaarNoot(outdir, agent) {
     return { groot: groot, tekst: regels.join('\n') };
   } catch (e) { logError('app-bewaar-noot', e); return { groot: [], tekst: '' }; }
 }
+// wv5358: een GitHub-link naar een release-bestand wordt het bestand in de app (bestandslink.js). outdir = de uitvoermap van een klus die nog
+// niet bewaard is (zelfde plan en dus hetzelfde nummer als appBewaar straks geeft); zonder outdir de bewaarde klus zelf. Gooit nooit.
+function appBestandLinks(tekst, jobId, outdir) {
+  try {
+    if (typeof tekst !== 'string' || !/github\.com\/Socev\//i.test(tekst)) return { tekst: tekst, ontbreekt: [] };
+    let lijst = [];
+    const job = APP_JOB_RE.test(String(jobId || '')) ? String(jobId) : null;
+    if (job && outdir) { if (appUitmapEcht(outdir)) lijst = appBewaarPlan(appBewaarKandidaten(outdir), appStaat.bestandenTotaal || 0).mee.map(function (k, i) { return { n: i + 1, naam: k.naam }; }); }
+    else if (job) { const m = appBewaardVan(job); lijst = (m && m.bestanden) || []; }
+    return require(path.join(__dirname, 'bestandslink.js')).vervang(tekst, job, lijst);
+  } catch (e) { logError('app-bestandslink', e); return { tekst: tekst, ontbreekt: [] }; }
+}
 // Aangeroepen in de finally van processJob/processAgent, vóór io/<job> wordt gewist. Synchroon (rename is direct).
 function appBewaar(jobId, outdir, meta) {
   try {
@@ -509,5 +521,5 @@ async function appWerkvoorraad() {
   return d;
 }
 const APP_AGENTS_RECENT_MS = 48 * 3600 * 1000, APP_AGENTS_RECENT_MIN = 30, APP_AGENTS_RECENT_MAX = 300;   // wv3607
-  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
+  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandLinks, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
 };

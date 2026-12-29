@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { FG_MAX_MS, IO, KILL_GRACE_MS, SERVER_ECHT, fs, groepSignaal, jobs, logError, path, rolPrimair, schrijfLog, socevPad, transcriptBeurtVerloop, transcriptLees, transcriptLeesAsync, weesEindtekst } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_BESTANDEN_DIR, APP_BEURT_LOPEND, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_SPIEGEL_ANTWOORD_MAX, appBewaar, appKnopRijZet, appLogLees, appLogSchrijf, appLopendLees, appLopendWeg, appLopendZet, appProcStat, appStartBeurt, appVraagLeeg
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, APP_BESTANDEN_DIR, APP_BEURT_LOPEND, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_SPIEGEL_ANTWOORD_MAX, appBewaar, appKnopRijZet, appLogLees, appLogSchrijf, appLopendLees, appLopendWeg, appLopendZet, appProcStat, appStartBeurt, appVraagLeeg
 // ── wv716: verloren app-antwoord na een herstart (ontwerp wv703 C, Fable-review C1–C11) ──────────────────────────────────
 // Per rij in beurt-lopend.json zonder jobs[id] (dus van een vorig proces), alleen als primair:
 //   1 staat de job al in het app-log van het kanaal: uit het register, verder niets (C11: per id één keer lezen);
@@ -155,7 +155,7 @@ async function appVerlorenAfronden(id, x) {
   }
   let antwoord, fout;
   if (ok) {
-    let t = e.tekst;
+    let t = typeof S.appBestandLinks === 'function' ? S.appBestandLinks(e.tekst, id).tekst : e.tekst;   // wv5358
     if (t.length > S.APP_SPIEGEL_ANTWOORD_MAX) t = t.slice(0, S.APP_SPIEGEL_ANTWOORD_MAX) + ' …';   // C10
     antwoord = APP_VERLOREN_KOP + (Array.from(t.matchAll(/^[^\S\n]*[*_]*VRAAG AAN DAVID:[*_]*[^\S\n]*(.*)$/gm)).some(function (m) { return !S.appVraagLeeg(m[1]); }) ? ' _(de knoppen onder de vraag vervallen; typ je antwoord)_' : '') + '\n\n' + t;
   } else {

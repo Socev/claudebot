@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { denkstand, CODE_APPS, CODE_IDS, DEFAULT_WS, GEREEDSCHAP_LEZEN_MAX_UIT, IO, MANAGER_POORT_SESSIES, SECRET, WORKSPACES, basisOmgeving, collectFiles, fs, jobEindLog, jobs, logError, loperInvoermap, loperJobmap, loperVoorRun, managersPoortBox, managersPoortToets, path, projectDirFor, runMetFallback, saveSessions, schrijfLog, sessieProefOverdracht, sessieResetOp, sessieSleutel, sessionKey, spillIfLarge, transcriptMeterBewezen } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appBewaarNoot, appInvoerBewaar, appInvoerRegel, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, APP_KANAAL_VAN_CHAT, BEURTPAS_BESTAND, MANAGERS_MOD, MANAGER_POD_RONDE, MK_ENV_WEG, SESSIE_ROUTES, appBeurtLabel, appBewaar, appBewaarNoot, appInvoerBewaar, appInvoerRegel, appLopendSpawn, appOpenNaRun, appUniekeNaam, beurtpasVoor, chatSessions, cijfermeesterBot, doorgeefDirectNaRun, mkNoodTekst, podRondeDraai, runIsMk, socevSmalOpts, weekinhaal
 // ── Werklessen op context (19-9-2026, akkoord David: "Ja dat mag") ──────────
 // WAAROM DIT HIER STAAT. CLAUDE.md liet elke sessie `00_Systeem/Werklessen.md`
 // integraal meelezen: 49,6 KB met 67 lessen, waarvan er per taak een handvol van
@@ -310,6 +310,7 @@ async function processJob(jobId, prompt, explicitSession, files, chatId, ws, keu
     if (!lezen && j.app && S.APP_KANAAL_VAN_CHAT[chatId]) {
       const noot = S.appBewaarNoot(outdir, false);
       noot.groot.forEach(function (g) { r.files.push({ name: g.naam, size: g.grootte, groot: true }); });
+      if (typeof S.appBestandLinks === 'function') r.output = S.appBestandLinks(r.output, jobId, outdir).tekst;   // wv5358
       if (noot.tekst && r.ok !== false && typeof r.output === 'string' && r.output.trim()) r.output = r.output.replace(/\s+$/, '') + '\n\n' + noot.tekst;
     }
     if (lezen) {

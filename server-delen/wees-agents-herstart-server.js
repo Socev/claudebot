@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rapportRonde, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, agentsReg, appBewaarAgent, appGesneuveldRonde, appOpenKnip, appVerlorenRonde, klusDagRonde, wkVoorwerkAfloop, zoekUitAfloop
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, APP_OPEN_LEEG, agentsReg, appBewaarAgent, appGesneuveldRonde, appOpenKnip, appVerlorenRonde, klusDagRonde, wkVoorwerkAfloop, zoekUitAfloop
 // ── wv211: wees-agents na een herstart van server.js (8-10-2026) ─────────────
 // WAAROM. Een uitrol (of crash) stopt alleen server.js; agents draaien detached in een eigen procesgroep en leven door
 // (gemeten 8-10 17:24: wv200 pid 487959 werkte nog 20 min af). Vroeger zette de opstart ze blind op
@@ -166,6 +166,7 @@ function weesAfleveren(id) {
   const outdir = path.join(IO, id, 'out');
   // Volgorde (Fable K2): bestanden verzamelen vóór appBewaar (die verplaatst ze uit out/), de jobmap als laatste weg.
   let files = []; try { files = collectFiles(outdir); } catch (err) { logError('wees-bestanden', err); }
+  if (typeof S.appBestandLinks === 'function') b.output = S.appBestandLinks(b.output, id, outdir).tekst;   // wv5358
   const r = { ok: !b.fout, error: b.fout || '', output: b.output, files: files, workspace: a.workspace, runtime: a.runtime, wees: true };
   // Register vóór het rapport: nooit twee keer (een herstart hiertussen verliest dit ene rapport, zoals bij elke agent).
   delete a.wees_rapport_wacht; a.rapport = '-';

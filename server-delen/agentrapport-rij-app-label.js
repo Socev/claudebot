@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, appBriefingDichtVersie, appBriefingLaterSchoon, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, appBriefingDichtVersie, appBriefingLaterSchoon, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
 // ── wv3316 (OVIS Code fase 3, bouwplan § 5d.4): een agentrapport van een rij met app-label landt in het app-gesprek ──
 // Alleen bron agentrapport in kanaal machinekamer met een agent_job uit het agentregister waarvan het label bij precies één app uit het
 // register past (code-apps.js appVanAgentLabel; geen of twee treffers = machinekamer). Een rapport met een VRAAG AAN DAVID blijft in de
@@ -84,6 +84,7 @@ async function berichtNieuw(res, d) {
     if (!homeyV || ag.soort !== 'uitvoeren') return berichtStuur(res, 400, { ok: false, fout: 'bron homey alleen voor een lampflow-voorstel van de pod' });
   }
   let tekst = typeof S.appOpenKnip === 'function' ? S.appOpenKnip(d.tekst.replace(/\r\n?/g, '\n')) : d.tekst.replace(/\r\n?/g, '\n');   // wv1712: een bericht stuurt nooit de weergave
+  if (typeof S.appBestandLinks === 'function') tekst = S.appBestandLinks(tekst, d.agent_job).tekst;   // wv5358: nooit een GitHub-link naar een bestand
   if (!tekst.trim()) return berichtStuur(res, 400, { ok: false, fout: 'geen tekst' });
   // wv4016: het verborgen vragenblok van de ochtendbriefing (```socev-autovragen) staat nooit in de app; bij de briefing in het hoofdkanaal
   // worden de vragen Voor jou-besluitkaarten (briefingAutovragenZet, ná het schrijven van het bericht). Een kapot blok gaat er ook uit.
