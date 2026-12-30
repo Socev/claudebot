@@ -44,6 +44,13 @@ test('na 9 dagen weg; de lijst voor Socev heeft alleen wat hij miste', () => {
   const s = opzet(); s.m.klaar(B, ['Twee.'], s.nu); assert.deepEqual(s.m.lijst(3600000).map((x) => x.id), [B]);
   s.nu += 10 * 86400000; s.m.klaar('c'.repeat(16), ['Drie.'], s.nu); assert.equal(s.m.stand(A), null);
 });
+test('een kort antwoord dat nooit klonk of stil bleef is niet gehoord, ondanks de speling', () => {
+  for (const [q, st] of [['m=-&stil=0&vol=', 'niet'], ['m=0.0/2.0&stil=0&vol=', 'niet'], ['m=2.0/2.0&stil=2.0&vol=0', 'stil'], ['m=2.0/2.0&stil=0.0&vol=50', 'gehoord'], ['m=0.6/0.6&stil=0.0&vol=50', 'gehoord']]) { const s = opzet(); s.m.klaar(B, ['Ja, dat klopt.'], s.nu + 1); s.m.meet(B, Q(q)); assert.equal(s.m.stand(B).stand, st, q); }
+});
+test('staat onleesbaar: niets overschrijven, later weer lezen', () => {
+  const s = opzet(), was = s.schijf; let stuk = true, m = G.maak({ lees: () => { if (stuk) throw new Error('stuk'); return JSON.parse(s.schijf); }, schrijf: (o) => { s.schijf = JSON.stringify(o); }, nu: () => s.nu, fout: () => {} });
+  assert.throws(() => m.klaar(B, ['x'], 0)); assert.equal(s.schijf, was); stuk = false; m.klaar(B, ['x'], 0); assert.equal(m.stand(A).stand, 'wacht');
+});
 // ── Te lezen ──
 const NU = Date.parse('2026-12-30T12:00:00Z'), iso = (m) => new Date(NU + m * 60000).toISOString();
 const tel = (id, o) => Object.assign({ job_id: id, soort: 'tel', t: iso(-60), tekst: '[AUTO] Wanneer is de garage?', antwoord: '**Dinsdag om tien uur.** Neem de sleutel mee.', ok: true, bestanden: [] }, o);
@@ -77,6 +84,8 @@ test('server-deel: gespeeld met en zonder meting, losse meting, staart voor Soce
   const D = require('../server-delen/tel-gehoord.js')(S).telGehoord, res = { _tel: {} };
   D.klaar({ id: A, soort: 'antwoord', tot: Date.now() + 9e5 }, [D1, D2]); D.klaar({ id: B, soort: 'antwoord', tot: Date.now() + 9e5, gespeeld: true }, ['Klaargezet.']); D.klaar({ id: 'c'.repeat(16), soort: 'fout', tot: 0 }, ['x']);
   assert.equal(D.stand(B).stand, 'niet'); assert.equal(D.stand('c'.repeat(16)), null); assert.match(D.staart(), /Klaargezet/);
+  schijf['/x/te-lezen.json'] = { gezien: { [B]: 'x' } }; assert.equal(D.staart(), ''); delete schijf['/x/te-lezen.json'];
+  S.appGezienDavid = () => ({ tabs: { hoofd: new Date(Date.now() + 120000).toISOString() } }); assert.equal(D.staart(), ''); delete S.appGezienDavid;
   D.gespeeld(A, new URLSearchParams('m=1.0/3.0&stil=0.0&vol=50')); assert.equal(D.stand(A).stand, 'deels');
   D.route({}, res, { soort: 'onderweg' }, new URLSearchParams('lijst=gehoord&id=' + A + '&heel=ja')); assert.equal(D.stand(A).stand, 'gehoord'); assert.equal(res._tel.reden, 'gehoord gehoord');
   D.route({}, res, { soort: 'onderweg' }, new URLSearchParams('lijst=gehoord&id=x&heel=ja')); D.route({}, res, { soort: 'tasker' }, new URLSearchParams('lijst=gehoord&id=' + A + '&heel=ja'));

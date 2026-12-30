@@ -33,7 +33,7 @@ function reken(delen, g) {
 function maak(o) {   // o: lees() → object, schrijf(object), nu(), fout(e)
   let st = null;
   function staat() {
-    if (!st) { try { st = o.lees(); } catch (e) { o.fout(e); } if (!st || !st.per || typeof st.per !== 'object') st = { versie: 1, per: {} }; }
+    if (!st) { const j = o.lees(); st = j && j.per && typeof j.per === 'object' ? j : { versie: 1, per: {} }; }   // onleesbaar: lees() gooit, en dan wordt er ook niets overschreven
     return st.per;
   }
   function bewaar() {
@@ -64,9 +64,9 @@ function maak(o) {   // o: lees() → object, schrijf(object), nu(), fout(e)
     const a = x.af;
     if (!a) return o.nu() < x.tot ? { stand: 'wacht', zin: '' } : { stand: 'niet', zin: 'Niet voorgelezen in de auto.' };
     if (a.nvt) return { stand: 'nvt', zin: '' };
-    if (a.mis <= MIS_S) return { stand: 'gehoord', zin: '', gemeten: !!a.gemeten };
-    const klonk = a.duur - a.eind;
-    if (klonk < 1) return { stand: 'niet', zin: 'Niet voorgelezen in de auto.' };
+    const klonk = a.duur - a.eind, geenGeluid = a.duur > 0 && klonk - a.stil < Math.min(1, a.duur / 2);   // de speling van 3 s geldt aan het eind, niet voor een kort antwoord dat nooit klonk
+    if (a.mis <= MIS_S && !geenGeluid) return { stand: 'gehoord', zin: '', gemeten: !!a.gemeten };
+    if (klonk < Math.min(1, a.duur / 2)) return { stand: 'niet', zin: 'Niet voorgelezen in de auto.' };
     if (a.stil >= klonk / 2) return { stand: 'stil', zin: 'Voorgelezen in de auto, maar het geluid van je telefoon stond ' + (a.stil >= klonk - 1 ? '' : 'grotendeels ') + 'uit of bijna uit.' };
     const l = [];
     if (a.eind > MIS_S) l.push('In de auto gehoord tot “… ' + a.tot + '”; ' + duurTekst(a.eind) + ' niet.');
@@ -75,10 +75,10 @@ function maak(o) {   // o: lees() → object, schrijf(object), nu(), fout(e)
   }
   const gemist = function (s) { return !!s && (s.stand === 'niet' || s.stand === 'deels' || s.stand === 'stil'); };
   // Voor Socev: wat David de laatste uren in de auto miste, nieuwste drie.
-  function lijst(ms) {
+  function lijst(ms, gelezen) {
     const per = staat(), nu = o.nu();
     return Object.keys(per).filter(function (id) { return nu - per[id].t < ms; }).sort(function (a, b) { return per[b].t - per[a].t; })
-      .map(function (id) { return { id: id, t: per[id].t, kop: per[id].delen.join(' ').slice(0, 90), s: stand(id) }; }).filter(function (x) { return gemist(x.s); }).slice(0, 3);
+      .map(function (id) { return { id: id, t: per[id].t, kop: per[id].delen.join(' ').slice(0, 90), s: stand(id) }; }).filter(function (x) { return gemist(x.s) && !(gelezen && gelezen(x)); }).slice(0, 3);
   }
   return { klaar: klaar, meet: meet, zonder: zonder, stand: stand, lijst: lijst };
 }

@@ -8941,7 +8941,7 @@ const { podcastAanbod, podcastBegonnen, podcastDelen, podcastGespeeld, podcastMp
 const telTerugDeel = laadDeel('tel-terug', { TEL_DELEN_PER_DAG, appRolOk, appStaat, appTeller, appYmd, fs, logError, path, serverPad, serverProefDeel, telSoort, telStaat, telStuur, telWeiger, vakpodcast, get appGeminiStem() { return appGeminiStem; }, require, podMap: __dirname });
 const { telTerugMerk, telTerugRoute } = telTerugDeel;
 // ── tel-gehoord: verhuisd naar server-delen/tel-gehoord.js (wv5395: nieuw deel, welk gesproken antwoord David in de auto hoorde; patroon zoals een geknipt deel). ──
-const telGehoordDeel = laadDeel('tel-gehoord', { APP_DATA, appLeesStreng, appSchrijfJson, appStaat, appTeller, fs, logError, path, telSoort, telStuur, telWeiger, require, podMap: __dirname });
+const telGehoordDeel = laadDeel('tel-gehoord', { get appGezienDavid() { return appGezienDavid; }, APP_DATA, appLeesStreng, appSchrijfJson, appStaat, appTeller, fs, logError, path, telSoort, telStuur, telWeiger, require, podMap: __dirname });
 const { telGehoord } = telGehoordDeel;
 
 // ── preventor: verhuisd naar server-delen/preventor.js (wv5316: nieuw deel, OVIS Preventor; de kern staat bij de nachtketen, zie const preventor; patroon zoals een geknipt deel). ──

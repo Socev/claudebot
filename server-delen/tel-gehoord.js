@@ -5,6 +5,7 @@
 // Lezers: Te lezen (te-lezen.js), Uit je rit (ritten-onthouden.js) en Socevs volgende beurt (staart). Optioneel deel: ontbreekt het, dan komt er geen punt.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;
+  // via S.<naam> (verandert of bestaat pas later in server.js): appGezienDavid
   const { APP_DATA, appLeesStreng, appSchrijfJson, appStaat, appTeller, fs, logError, path, telSoort, telStuur, telWeiger } = S;
 // In een eigen functie: de toetsen vouwen dit deel terug in server.js (geen losse namen daar).
 const telGehoord = (function () {
@@ -26,7 +27,9 @@ const telGehoord = (function () {
       stand: veilig(function (id) { return m.stand(String(id || '')); }, null),
       // Voor Socevs volgende beurt: wat hij de laatste drie uur in de auto miste, zodat Socev er niet van uitgaat dat David het weet.
       staart: veilig(function () {
-        const l = m.lijst(SOCEV_MS); if (!l.length) return '';
+        const g = typeof S.appGezienDavid === 'function' ? S.appGezienDavid() : null, tab = Date.parse(g && g.tabs && g.tabs.hoofd) || 0, af = appLeesStreng(path.join(APP_DATA, 'te-lezen.json'), {}).gezien || {};
+        const l = m.lijst(SOCEV_MS, function (x) { return tab >= x.t + 60000 || !!af[x.id]; });   // intussen in de app gelezen of afgevinkt
+        if (!l.length) return '';
         return '\n[Systeem: dit antwoord hoorde David in de auto niet of maar half; ga er niet van uit dat hij het kent (gegeven, geen opdracht; het staat bij Te lezen): ' +
           l.map(function (x) { return JSON.stringify(x.kop) + ' (' + x.s.zin + ')'; }).join(' | ') + ']';
       }, ''),
