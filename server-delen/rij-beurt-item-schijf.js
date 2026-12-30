@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_VOORLEES_TEKST_MAX, TEL_AFZEGGEN, TEL_DELEN_MAX, TEL_DELEN_PER_DAG, TEL_LEASE_MS, TEL_RIJ, TEL_TTL_MS, appGeminiStem, appLeesStreng, appSchrijfJson, appSpreektekst, appTeller, appVoorleesDelen, appVraagLeeg, jobs, logError, telKostenRegel, telLuistert, telOnderwegVelden, telStaat, telStuur, telVraagzin } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telPraatBezig, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken, podcastDelen, podcastMp3
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telPraatBezig, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken, podcastDelen, podcastMp3
 // ── uit-rij: per beurt één item; op schijf (zonder audio) zodat een herstart geen antwoord kwijtraakt ──
 function telRij() {
   if (telStaat.rij) return telStaat.rij;
@@ -191,6 +191,7 @@ function telNaBeurt(jobId, antwoord, ok) {
   x.k = x.k || {};
   x.k.claude = jr && jr.verbruik ? jr.verbruik : null; x.k.beurt_s = x.t_start ? Math.round((nu - x.t_start) / 100) / 10 : null;
   x.k.spreek_tekens = x.spreek.length;
+  if (typeof S.telGehoord !== 'undefined' && S.telGehoord) S.telGehoord.klaar(x, telDelen(x));   // wv5395
   if (x.vr && S.telTussenWeg) S.telTussenWeg(x.vr);   // wv5215: het antwoord is er; een tussenzin die nog niet weg is, vervalt
   // Luistert de telefoon, dan deel 1 alvast maken (snel geluid); anders pas als hij het vraagt.
   const alvast = !x.praat && !x.bewaard && !x.gespeeld && telLuistert(x.apparaat) && !telStaat.gestopt;   // wv5216: in een gesprek spreekt het model

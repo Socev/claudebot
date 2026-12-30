@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, appBestandPad, appBewaardVan, appBriefingAudio, appBriefingLaad, appKort, appLeesEcht, appLeesStreng, appLogLees, appRolOk, appSchrijfJson, appStaat, appStuur, appTeller, appYmd, jobs, logError, path, telRij, telSessieOk, telSoort, telStaat, telStuur, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telOchtendLos
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, telOchtendLos
 // ── wv3779 (besluitenpagina nr 324 = 3C24, David Ja 21-11; Onderweg fase 2a): ritten onthouden ──────────────────────────────────
 // Een rit = een Onderweg-sleutel meldt in GET /tel/uit plek=Auto (Onderweg doet dat zolang zijn ritdienst BubbleService loopt, ± elke
 // 50 s) tot er > 3 min geen Auto meer kwam; eind = de laatste Auto-melding. Ook dicht als de telefoon helemaal stilvalt (telOpruim,
@@ -102,6 +102,7 @@ function appRitKnip(antwoord) {
   if (!m) return { voorgelezen: snij(t), rest: '' };
   return { voorgelezen: snij(t.slice(0, m.index)), rest: snij(t.slice(m.index + m[0].length)) };
 }
+function rittenGemist(id) { const s = typeof S.telGehoord !== 'undefined' && S.telGehoord ? S.telGehoord.stand(id) : null; return s && S.telGehoord.GEMIST.indexOf(s.stand) >= 0 ? s.zin : null; }   // wv5395
 async function appRittenRoute(req, res, a) {
   res._app.stil = true;
   let ritten;
@@ -124,7 +125,7 @@ async function appRittenRoute(req, res, a) {
     gezien[x.job_id] = true;
     const k = appRitKnip(x.antwoord);
     v.beurten.push({ job_id: x.job_id, t: new Date(t).toISOString(), vraag: appKort(String(x.tekst || '').replace(/^\s*\[AUTO\]\s*/, ''), 600),
-      voorgelezen: k.voorgelezen, rest: k.rest, ok: x.ok !== false, bezig: false });
+      voorgelezen: k.voorgelezen, rest: k.rest, ok: x.ok !== false, bezig: false, gemist: rittenGemist(x.job_id) });
   });
   try {
     telRij().forEach(function (x) {

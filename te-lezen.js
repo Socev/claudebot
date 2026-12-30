@@ -22,6 +22,10 @@
 //           vraagt (o.slotVan(agent_job) uit het agentregister, anders uit de berichttekst; ok false = mislukt). Geen slotregel = geen
 //           merkje, gedrag als vroeger. Volgorde: Mislukt, Probeer het en socev bovenaan (rang 0), dan de rest; binnen een rang op tijd.
 
+// wv5395 (David 30-12-2026: "als ik iets in de auto tegen jou gezegd heb ... een loos te lezen berichtje"; "als jij een tekst van 2 minuten stuurt en ik
+// heb maar 1 minuut geluisterd, dan moet ik dat wel bij Te lezen zien"): een beurt uit de auto komt erin als David het antwoord niet of maar half
+// hoorde, of als zijn telefoon stil stond (o.gehoord(job), tel-gehoord.js). Een doorlopend gesprek en een gehoord antwoord nooit; zonder meting ook niet.
+
 const DAG = 86400000;
 const AUTO_MS = 7 * DAG;          // vanzelf erin: 7 dagen (± 17 per dag; 14 dagen zou ± 240 punten worden)
 const BEWAAR_MS = 14 * DAG;       // bewaard: 14 dagen na het bewaren
@@ -174,7 +178,7 @@ function uit(o) {
       const bew = staat.bewaard[x.job_id], bewaard = !!bew && bew.kanaal === kanaal;
       const antwoord = String(x.antwoord || '');
       if (!antwoord.trim()) return;
-      let soort = null, titel = null, van = null, socev = false;
+      let soort = null, titel = null, van = null, socev = false, auto = null;
       if (!vraag(x, kanaal) && nu - t < AUTO_MS && t >= sinds) {
         if (x.soort === 'socev') {
           if (socevKlus(x, kanaal)) { soort = 'klus'; socev = true; }   // wv4175 (3C08): meteen, niet op het vaste moment
@@ -183,9 +187,13 @@ function uit(o) {
             soort = 'klus';
             titel = kort(o.klussen[x.agent_job].titel || '', 200) || null;
           }
+          if (socev && gehoordHeel(x, antwoord, o)) { soort = null; socev = false; }   // wv5395: helemaal voorgelezen in de auto
           if (soort === 'klus' && !socev && Number.isFinite(o.momentSinds) && t > o.momentSinds) { soort = null; titel = null; }   // wv3967
         } else if (x.soort === 'bericht' || (x.soort === 'knop' && knopTelt(x))) {
           if (!(tijd(tabs[kanaal]) >= t)) soort = 'antwoord';   // David zag het gesprek ná het antwoord: dan niet (meer)
+        } else if (x.soort === 'tel') {   // wv5395
+          auto = autoGemist(x, o);
+          if (auto && !(tijd(tabs[kanaal]) >= t)) { soort = 'antwoord'; titel = eersteZin(antwoord); } else auto = null;
         }
       }
       // wv4232 (L48): het antwoord of rapport waar een getoonde afloopregel van een Voor jou-kaart naartoe tikt (o.aanKaart = die job_ids),
@@ -193,13 +201,14 @@ function uit(o) {
       if ((soort === 'klus' || soort === 'antwoord') && o.aanKaart && x.ok !== false && o.aanKaart.has(x.job_id)) soort = null;
       if (!soort && bewaard && !(o.moet && o.moet.has(x.job_id))) soort = 'bewaard';
       if (!soort) return;
-      if (x.soort === 'bericht' || x.soort === 'knop') van = kort(x.tekst, VAN_MAX) || null;
+      if (x.soort === 'bericht' || x.soort === 'knop' || x.soort === 'tel') van = kort(zonderAuto(x.tekst), VAN_MAX) || null;
       gehad[x.job_id] = 1;
       const slot = slotVoor(x, antwoord, o);
       const p = { sleutel: 't:' + x.job_id, soort: soort, bewaard: bewaard, kanaal: kanaal, job_id: x.job_id, t: new Date(t).toISOString(),
         titel: titel, van: van, knop: x.soort === 'knop', ok: x.ok !== false, socev: socev, merk: slot ? slot.merk : null, plek: slot ? slot.plek : null,
         bestanden: bestandNamen(x.bestanden), bestanden_socev: x.soort === 'socev',   // wv4181 (3C44)
-        bericht: antwoord.length > BERICHT_MAX ? antwoord.slice(0, BERICHT_MAX) + '\n\n…' : antwoord, afgekapt: antwoord.length > BERICHT_MAX };
+        bericht: (auto ? '*' + auto.zin + '*\n\n' : '') + (antwoord.length > BERICHT_MAX ? antwoord.slice(0, BERICHT_MAX) + '\n\n…' : antwoord), afgekapt: antwoord.length > BERICHT_MAX };
+      if (auto) p.auto = auto.stand;
       const g = staat.gezien[x.job_id];
       if (g) afgevinkt.push(Object.assign(p, { gezien: g })); else punten.push(p);
     });
@@ -215,6 +224,18 @@ function uit(o) {
     afgevinkt: afgevinkt.slice(0, AFGEVINKT_MAX).map(function (p) { return { sleutel: p.sleutel, soort: p.soort, kanaal: p.kanaal, job_id: p.job_id, t: p.t, titel: p.titel, van: p.van, knop: p.knop, gezien: p.gezien, socev: p.socev, merk: p.merk, plek: p.plek, bericht: p.bericht.slice(0, 600) }; }),
     // wv4181 (3C89): hoeveel er in het archief van Afgevinkt staat (15 dagen); de app haalt het archief zelf op met GET /app/te-lezen/archief
     archief_n: archief(o, false).length };
+}
+// wv5395
+function zonderAuto(t) { return String(t || '').replace(/^\s*\[AUTO\]\s*/, ''); }
+function eersteZin(t) { const r = kort(String(t).replace(/\*\*|__|`|^#+\s*/gm, ''), 400), m = /^.*?[.!?](?=\s|$)/.exec(r); return kort(m ? m[0] : r, 110) || null; }
+function autoGemist(x, o) {
+  if (typeof o.gehoord !== 'function' || (x.snel && x.snel.soort === 'gesprek')) return null;
+  const s = o.gehoord(x.job_id);
+  return s && (s.stand === 'niet' || s.stand === 'deels' || s.stand === 'stil') ? s : null;
+}
+function gehoordHeel(x, antwoord, o) {   // alleen als Onderweg het mat, er niets onder "Verder in de app" staat en er geen bestand bij zit
+  const s = typeof o.gehoord === 'function' ? o.gehoord(x.agent_job) : null;
+  return !!s && s.stand === 'gehoord' && s.gemeten === true && x.ok !== false && !bestandNamen(x.bestanden).length && !/^[^\S\n]*[*_]*Verder in (de app|Telegram)\s*:/im.test(antwoord);
 }
 // wv4175 (3C75): het merkje. Mislukt als de beurt mislukte; anders de slotregel van de agent (register), anders uit de tekst zelf
 // (agentrapport-david en een rapport uit de machinekamer zijn de rapporttekst); een gewone beurt van David krijgt er geen.
@@ -242,13 +263,13 @@ function archief(o, metTekst) {
       if (!g || x.soort === 'telegram' || x.soort === 'zoek') return;
       const t = tijd(x.t), antwoord = String(x.antwoord || '');
       if (!isFinite(t) || t > nu + 60000 || !antwoord.trim()) return;
-      const soort = x.soort === 'socev' ? 'klus' : x.soort === 'bericht' || x.soort === 'knop' ? 'antwoord' : null;
+      const soort = x.soort === 'socev' ? 'klus' : x.soort === 'bericht' || x.soort === 'knop' || x.soort === 'tel' ? 'antwoord' : null;
       if (!soort) return;
       gehad[x.job_id] = 1;
       if (metTekst === false) { uitk.push({ gezien: g }); return; }
       const bew = staat.bewaard[x.job_id], slot = slotVoor(x, antwoord, o);
       uitk.push({ sleutel: 't:' + x.job_id, soort: soort, bewaard: !!bew && bew.kanaal === kanaal, kanaal: kanaal, job_id: x.job_id, t: new Date(t).toISOString(),
-        titel: null, van: soort === 'antwoord' ? kort(x.tekst, VAN_MAX) || null : null, knop: x.soort === 'knop', ok: x.ok !== false,
+        titel: x.soort === 'tel' ? eersteZin(antwoord) : null, van: soort === 'antwoord' ? kort(zonderAuto(x.tekst), VAN_MAX) || null : null, knop: x.soort === 'knop', ok: x.ok !== false,
         socev: socevKlus(x, kanaal), merk: slot ? slot.merk : null, plek: slot ? slot.plek : null, gezien: g,
         bestanden: bestandNamen(x.bestanden), bestanden_socev: x.soort === 'socev',
         bericht: antwoord.length > ARCHIEF_TEKST_MAX ? antwoord.slice(0, ARCHIEF_TEKST_MAX) + '\n\n…' : antwoord, afgekapt: antwoord.length > ARCHIEF_TEKST_MAX });

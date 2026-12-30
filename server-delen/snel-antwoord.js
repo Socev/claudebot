@@ -3,7 +3,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_IO, SERVER_ECHT, VAULT, appAgendaApi, appEenRegel, appLeesStreng, appOntmasker, appRijWeg, appSchrijfJson, appTijdKort, crypto, eindjesSql, facturenOpen, fs, harvesterClaude, jobs, logError, pakjes, pakjesOnderwerpen, path, rolPrimair, schrijfLog, vaultzoek, velden, zoekSnel, zoekSnelRpc, zoekSnelTot } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_KANALEN, APP_UIT, DEFAULT_WS, appLogLees, appNaBeurt, appSbRpc, facturenRoutes, nmbrsSmal, nu, verlofSmal, verlofTeam
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, APP_KANALEN, APP_UIT, DEFAULT_WS, appLogLees, appNaBeurt, appSbRpc, facturenRoutes, nmbrsSmal, nu, verlofSmal, verlofTeam
 // ── wv5214 (David 26-12-2026 ± 16:50): "Wat is …'s adres? … 2 seconden klaar. Dat duurt nu soms heel lang." ──────────────────────────────
 // WAAROM. Zijn korte vragen kostten 22 s (helft) tot 87 s (1 op 10): de grote sessie leest er miljoenen tokens geschiedenis voor. Het opzoeken zelf duurt
 // milliseconden. HOE. appBeurt vraagt hier eerst snelProbeer(): kent een vast register het antwoord zeker (snel-feit.js: elk woord van de vraag verklaard),
@@ -207,7 +207,10 @@ function snelOnthoud(kanaal, vraag, antwoord, bron) {
   } catch (e) { logError('snel-regels', e); }
 }
 const mee = {};   // job → tijden van de regels die meegingen; pas weg als die beurt goed afliep
-function snelStaart(kanaal, jobId) {
+function snelStaart(kanaal, jobId) {   // wv5395: ook wat hij in de auto miste
+  return snelRegels(kanaal, jobId) + (kanaal === 'hoofd' && typeof S.telGehoord !== 'undefined' && S.telGehoord ? S.telGehoord.staart() : '');
+}
+function snelRegels(kanaal, jobId) {
   if (!SNEL_KANALEN[kanaal]) return '';
   let l = []; try { if (!fs.existsSync(regelPad(kanaal))) return ''; l = (appLeesStreng(regelPad(kanaal), { regels: [] }).regels || []).filter((x) => x && x.tot > Date.now()); } catch (e) { logError('snel-regels', e); return ''; }
   if (!l.length) return '';

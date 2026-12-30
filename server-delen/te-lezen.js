@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_VJ_DOORZET_MS, APP_VJ_REGISTER, appAntwoord, appGeschiedenisRuw, appKort, appLeesEcht, appLeesStreng, appLogLees, appLogPad, appSbRpc, appSchrijfJson, appSha, appSleutelMasker, appStaat, appStuur, appTeller, appVraagLeeg, appWeiger, crypto, fs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_GEZIEN_DAVID, APP_VJ_KNOP_BEWIJS_RE, agentsReg, appGezienDavid, appVjEigenVerouderd, appVjGewoon
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, APP_GEZIEN_DAVID, APP_VJ_KNOP_BEWIJS_RE, agentsReg, appGezienDavid, appVjEigenVerouderd, appVjGewoon
 // ── wv2245: Te lezen (bouwplan "Eén meldingenkanaal" § 4.8; David 2-11-2026 10:19, Ja 10:20 vraag-id d5f22ee1) ──
 // Berichten die voor David zijn maar niets vragen: rapporten van klussen die rechtstreeks uit zijn opdracht kwamen, antwoorden op zijn
 // eigen beurt die hij nog niet zag, en wat hij zelf bewaarde. Logica puur in te-lezen.js; hier het hele app-log (30 dagen, op mtime +
@@ -85,7 +85,7 @@ async function appTeLezen(a, moet, nu, aanKaart) {   // wv4232: aanKaart = job_i
   const g = S.appGezienDavid();
   const moetJobs = new Set((moet || []).map(function (m) { return m.job_id; }));
   const uit = teLezenMod.uit({ per: per, klussen: klussen, staat: appTeLezenStaat(), tabs: g ? g.tabs : {}, inBeeld: g ? g.punten : {},
-    vraag: appTeLezenVraag, moet: moetJobs, nu: nu, aanKaart: aanKaart instanceof Set ? aanKaart : undefined, mkKlussen: false, momentSinds: vjMoment ? vjMoment.laatsteMoment(nu) : null,   // wv3967
+    vraag: appTeLezenVraag, moet: moetJobs, nu: nu, aanKaart: aanKaart instanceof Set ? aanKaart : undefined, mkKlussen: false, gehoord: typeof S.telGehoord !== 'undefined' && S.telGehoord ? S.telGehoord.stand : undefined, momentSinds: vjMoment ? vjMoment.laatsteMoment(nu) : null,   // wv3967
     slotVan: function (job) { const e = S.agentsReg && Object.prototype.hasOwnProperty.call(S.agentsReg, job) ? S.agentsReg[job] : null; return e && e.slot ? e.slot : null; } });   // wv4175 (3C75)
   // gezien-david.json onleesbaar: dan geen tabtijden, dus antwoorden die David misschien al zag; zeg dat (de app toont geen getal)
   return Object.assign(uit, { fout: klussen === null ? 'de rapporten van je klussen zijn nu niet te lezen' : null, gezien_bekend: !!g });

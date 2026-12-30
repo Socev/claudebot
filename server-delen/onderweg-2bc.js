@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_TE_LEZEN, TEL_AFZEGGEN, TEL_LEASE_MS, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appLeesStreng, appMoetIets, appRolOk, appSchrijfJson, appSha, appSpreektekst, appStaat, appTeLezen, appTeller, appVjAfgeleid, appVjPunten, appVoorleesDelen, crypto, jobs, logError, teLezenMod, telAudio, telDelen, telKostenRegel, telLuistert, telOchtendTel, telRij, telRijBewaar, telRitGetikt, telSessieOk, telSoort, telStaat, telStuur, telWeiger, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer, podcastBegonnen, podcastGespeeld, telTerugMerk
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer, podcastBegonnen, podcastGespeeld, telTerugMerk
 // ── wv3826 (Onderweg fase 2b-b/c; besluitenpagina 434 + 484, David 21-11: "daar brengen we alles in onder", toestanden van het
 // autodashboard). Ontwerp + Codex-review: mk-scripts/wv3826/ontwerp.md. Toets: test/tel-poort.sh § 8s. Geen nieuw /tel-pad (tunnel en
 // Access laten er maar vijf door): de snelle vraag is een kop op POST /tel/beurt, Te lezen zijn lijsten op GET /tel/uit.
@@ -162,7 +162,7 @@ async function teLezenSmal(d) {
   try { punten = await telTeLezenPunten(); } catch (e) { logError('smal-te-lezen', e); return { status: 503, j: { ok: false, fout: 'Te lezen is nu niet te lezen' } }; }
   const kop = function (p) {
     return { sleutel: p.sleutel, soort: p.soort, kanaal: p.kanaal, t: p.t, titel: telTeLezenTitel(p), van: p.van || null, merk: p.merk || null,
-      mislukt: p.ok === false, bestanden: Array.isArray(p.bestanden) ? p.bestanden.length : 0 };
+      mislukt: p.ok === false, auto: p.auto || null, bestanden: Array.isArray(p.bestanden) ? p.bestanden.length : 0 };
   };
   if (sl) {
     const p = punten.find(function (x) { return x.sleutel === sl; });
@@ -276,6 +276,7 @@ function telGespeeld(req, res, t, id) {
   if (!x) return telWeiger(res, 404, 'onbekend', 'onbekend item');
   if (x.soort === 'bezig') return telWeiger(res, 409, 'nog niet klaar', 'gespeeld op een lopende beurt');   // Fable #4
   const al = !!x.gespeeld;
+  if (typeof S.telGehoord !== 'undefined' && S.telGehoord) S.telGehoord.gespeeld(id, new URLSearchParams(String(req.url || '').split('?')[1] || ''));   // wv5395: tot waar het klonk, en hoe hard
   if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if (x.podcast && S.podcastGespeeld) S.podcastGespeeld(x); if ((x.rit_ronde || x.rit_voorlees) && typeof telRitGetikt === 'function') telRitGetikt(x); }
   delete telStaat.audio[x.id];
   res._tel.reden = al ? 'gespeeld (al)' : 'gespeeld';

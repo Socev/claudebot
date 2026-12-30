@@ -3,7 +3,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { SERVER_ECHT, appAccessOk, appRolOk, appSleutelMasker, appTeller, appYmd, crypto, fs, jobs, logError, path, reqPath, telApparaat, telAudit, telBeurtStart, telConfig, telRij, telRijBewaar, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): afstreepGesprek, routeAntwoord, autoPartner, autoPartnerAan, autoPartnerInfo, TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, afstreepGesprek, routeAntwoord, autoPartner, autoPartnerAan, autoPartnerInfo, TEL_TTL_MS, TEL_VERZOEKEN_PER_UUR, appSpraakHint, beurtStappen, snelBeurt, snelProbeer, telOpenerPcm, telSnelstemAan, telSnelstemWarm, telStemPcm, telUitschrijf
 // ── wv5216 (David 26-12-2026 ± 16:50) ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // ROUTE. Websocket op GET /tel/uit?lijst=praat: de tunnel en Access laten op dit adres alleen de bestaande /tel-paden door, en controleren de sleutels zoals bij elk ander
 // verzoek. Alleen Onderweg (6.9 of nieuwer), één gesprek tegelijk per telefoon. Binair = geluid (IMA ADPCM, 24 kHz mono, ws-klein.js), tekst = stand:
@@ -106,7 +106,8 @@ function gesprek(ws, t, req) {
     snel: async function (vraag) { const weg = typeof S.routeAntwoord === 'function' ? S.routeAntwoord(vraag) : null; if (weg) return { tekst: weg.tekst, r: weg }; if (typeof S.snelProbeer !== 'function') return null; const r = await S.snelProbeer('hoofd', vraag, {}); return r && r.tekst ? { tekst: String(r.kaal || r.tekst).replace(/, \d{4} ?[A-Z]{2} (?=\p{Lu})/gu, ' in '), r: r } : null; },
     bijSnel: function (v, hit) { if (partner && !partner.dicht) return; try { if (typeof S.snelBeurt === 'function') S.snelBeurt({ id: t.app_apparaat || t.id }, 'hoofd', { tekst: '[AUTO] ' + (v.vraag || v.tekst), ontvangen: Date.now(), soort: 'tel', tel: t.id }, hit.r); } catch (e) { logError('tel-praat-log', e); } },
     zoek: function (vraag, v) { return zoekVoor(vraag, v); },
-    vervalt: los, gezegd: los, nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; x.bewaard = Date.now(); telRijBewaar(); } },   // de stem haperde: het staat in de app en komt terug in een volgend gesprek
+    vervalt: function (v) { if (v.job && typeof S.telGehoord !== 'undefined' && S.telGehoord) S.telGehoord.vervalt(v.job); los(v); }, gezegd: function (v) { if (v.job && typeof S.telGehoord !== 'undefined' && S.telGehoord) S.telGehoord.gezegd(v.job); los(v); },   // wv5395
+    nietGezegd: function (v) { const x = v.job && item(v.job); if (x) { x.praat = false; x.bewaard = Date.now(); telRijBewaar(); } },   // de stem haperde: het staat in de app en komt terug in een volgend gesprek
     bronZin: function (v) { const j = v.job && jobs[v.job], l = j && j.progress && S.beurtStappen ? S.beurtStappen.stappenUitslag(j.progress, Date.now()) : []; return TS.voortgangZin(l); },
     regel: function () { if (partner) bewaarNu(boekje()); },
     laat: function () { if (partner) boek(boekje()); },   // info.open: zijn laatste woorden werden nog uitgeschreven toen het gesprek dichtging

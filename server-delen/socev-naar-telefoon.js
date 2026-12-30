@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { LOPER_UID, TEL_AUDIT, appAuditRegel, appUitvoer, fs, jobs, logError, loperSync, saveAgents, telAudio, telGeldig, telLuistert, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telSpreektekst, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg
+  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, agentsReg
 // ── fase 3 (wv275, 9-10-2026): Socev uit zichzelf naar de telefoon ──
 // Start Socev in een [AUTO]-beurt een achtergrondagent, dan merkt de pod die job (telMerkAgent: het verzoekende proces draagt
 // SOCEV_TEL_BEURT in zijn omgeving). Komt het rapport terug, dan weegt Socev het in 40687 (/run met agent_job uit AI -
@@ -191,6 +191,7 @@ function telZelfNaRun(runJobId) {
     t_start: nu, t_klaar: nu, tot: nu + TEL_ZELF_TTL_MS, k_gelogd: 'nvt' };
   rij.push(x);
   telRijBewaar();
+  if (typeof S.telGehoord !== 'undefined' && S.telGehoord) S.telGehoord.klaar(x, [x.spreek]);   // wv5395
   telStaat.zelf.items++;
   klaar('aangeboden');
   telWek(w.t.id);
