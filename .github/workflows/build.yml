@@ -1028,6 +1028,9 @@ jobs:
       - name: "entiteit-nu (wv3715, 3C165: per eigen entiteit elke nacht Nu)"
         if: ${{ !cancelled() }}
         run: bash test/entiteit-nu.sh
+      - name: "besluitenlijst (wv5402, idee 57: besluiten uit vergaderverslagen, nachtstap en zoeken)"
+        if: ${{ !cancelled() }}
+        run: node test/besluitenlijst.js
       - name: "bank-partij (wv3298, idee 35: blok Bank per partij in Brain › Entiteiten)"
         if: ${{ !cancelled() }}
         run: bash test/bank-partij.sh

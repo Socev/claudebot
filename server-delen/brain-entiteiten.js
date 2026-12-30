@@ -51,6 +51,23 @@ function entiteitNuMaak() {
   } catch (e) { logError('entiteit-nu', e); entiteitNu = null; }
   return entiteitNu;
 }
+// wv5402 (Broedstoof idee 57): besluitenlijst per overleg (besluitenlijst.js); nachtketenstap 'besluitenlijst' vult aan, Zoek snel zoekt erin.
+// Staat (welk verslag is gedaan) in scripts-staat/besluitenlijst. Ontbreekt de module (terugrol): geen stap, en de bron staat op "uit".
+const BESLUITENLIJST_DIR = serverPad('besluitenlijst', process.env.BESLUITENLIJST_DIR, '/opt/data/scripts-staat/besluitenlijst', serverProefDeel('besluitenlijst'));
+let besluitenlijst = null;
+function besluitenlijstMaak() {
+  if (besluitenlijst) return besluitenlijst;
+  const p = path.join(__dirname, 'besluitenlijst.js');
+  if (!fs.existsSync(p)) return null;
+  try {
+    const v = process.env.APP_VAULT_DIR || VAULT;
+    besluitenlijst = require(p).maak({ vault: v, lees: function (x) { return VV().lees(x, 'utf8'); }, claude: harvesterClaude, staatMap: BESLUITENLIJST_DIR,
+      vandaag: function () { return appYmd(Date.now()); },
+      schrijfVault: function (rel, t) { if (!/^10_Zakelijk\/[A-Za-z_-]+\/Notulen\/Besluitenlijst [A-Za-z0-9 -]+\.md$/.test(rel)) throw new Error('pad buiten de besluitenlijsten'); VV().schrijf(path.join(v, rel), t); },
+      fout: logError });
+  } catch (e) { logError('besluitenlijst', e); besluitenlijst = null; }
+  return besluitenlijst;
+}
 // wv3938 (3C45): laatst geopende partijen (alleen sleutels en tijd, hooguit 20) en de opening in de teller van het app-gebruik
 // (apps-geopend.json, id entiteit-kaart; dezelfde partij binnen een minuut telt één keer).
 const APP_ENT_BEKEKEN = path.join(APP_DATA, 'entiteiten-bekeken.json');
@@ -105,5 +122,5 @@ async function appBrainEntiteiten(req, res, a, route) {
   } catch (e) { logError('app-brain-entiteiten', e); return appWeiger(res, 503, 'het register is nu niet te lezen', 'brain-entiteiten fout'); }
 }
 // ── einde Brain › Entiteiten & Personen ──
-  return { appBrainEntiteiten, brainEntMaak, entiteitNuMaak };
+  return { appBrainEntiteiten, besluitenlijstMaak, brainEntMaak, entiteitNuMaak };
 };

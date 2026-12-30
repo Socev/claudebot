@@ -7,6 +7,8 @@ const ok = function (c, t) { if (c) goed++; else { fout++; console.log('ROOD: ' 
 const NU = Date.parse('2026-11-21T12:00:00Z');
 
 const bronnen = {
+  besluiten: function (kern) { return kern.join(' ') === 'proefbouw' ? [
+    { datum: '2026-06-09', overleg: 'HAGRO', besluit: 'Proefbouw mag de gang verven.', pad: 'a/b.md', twijfel: false }, { datum: '2024-04-03', overleg: 'HAGRO', besluit: 'Proefbouw eerst om een offerte vragen.', pad: 'a/c.md', twijfel: true }] : []; },
   contacten: async function (q) { return { ok: true, treffers: [
     { weergavenaam: 'Kees Proefmans', organisatie: 'Proefbouw BV', telefoon_primair: '+31 6 12345678', email_primair: 'kees@proefbouw.example', resource_name: 'people/c123' },
     { weergavenaam: 'Anja Ander', telefoon_primair: '+31 6 87654321' }] }; },
@@ -39,7 +41,9 @@ const z = ZO.maak({ bronnen: bronnen, nu: function () { return NU; } });
 
   const r = await z.zoek('Proefbouw', {});
   const per = {}; r.bronnen.forEach(function (x) { per[x.bron] = x; });
-  ok(r.bronnen.length === 7 && ZO.BRONNEN.every(function (b) { return per[b]; }), 'alle zeven bronnen genoemd');
+  ok(r.bronnen.length === 8 && ZO.BRONNEN.every(function (b) { return per[b]; }), 'alle acht bronnen genoemd');
+  ok(per.besluiten.stand === 'gevonden' && per.besluiten.aantal === 2 && per.besluiten.regels.length === 2 && per.besluiten.regels[1].regel === '3-4-2024 · HAGRO · niet zeker' && per.besluiten.regels[0].pad === 'a/b.md', 'besluiten: alle regels met datum en overleg');
+  ok(JSON.stringify(ZO.kernwoorden('wat hadden we besloten over de patiëntenstop')) === '["patientenstop"]', 'kernwoorden besluitvraag');
   ok(per.contacten.stand === 'gevonden' && /Kees Proefmans/.test(per.contacten.kaart.titel) && per.contacten.kaart.doel.url === 'https://contacts.google.com/person/c123', 'contacten: kaart + link (organisatie telt)');
   ok(per.agenda.stand === 'gevonden' && per.agenda.aantal === 3 && /25-11-2026 10:00/.test(per.agenda.kaart.regel) && per.agenda.kaart.doel.app === 'kalender', 'agenda: eerstvolgende');
   ok(per.gesprekken.stand === 'gevonden' && per.gesprekken.kaart.doel.job_id === '0123456789abcdef' && per.gesprekken.kaart.doel.kanaal === 'machinekamer', 'gesprekken: nieuwste');

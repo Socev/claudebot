@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, APP_ZOEK_ALLE, APP_ZOEK_TERM_MAX, APP_ZOEK_TERM_MIN, OVIS_MOD, PORT, SECRET, SERVER_ECHT, VAULT, appBsnMasker, appEenRegel, appGevoelig, appLeesStreng, appLogSchrijf, appOntmasker, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appTijdKort, appUitvoer, appVouw, appVraagKnoppen, appWeiger, appZoekKanaal, autoGrondwet, facturenOpen, fs, harvesterClaude, http, jobs, logError, pakjes, pakjesOnderwerpen, path, schrijfLog, uitrolWacht, vaultzoek, velden, zoekOverdag, zoekOverdagVraag } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): bankKind, nu, snelVoorZoek
+  // via S.<naam> (verandert of bestaat pas later in server.js): bankKind, besluitenlijstMaak, nu, snelVoorZoek
 // ── Zoek snel (wv1252, 24/25-10-2026; ontwerp "01_Ontwikkeling/Snelle feitvragen - ontwerp (24-10-2026).md" § 7, Fable vooraf § 7.7) ──
 // David (24-10 23:41): een "Zoek snel"-veld achter het OVIS-logo, Sonnet zonder skills, alleen in de Brain, antwoord kopieerbaar. Logica in
 // zoek-snel.js (zoeken via een geopende map, masker, één Sonnet-aanroep zonder tools, natoets). Hier alleen de koppeling:
@@ -101,6 +101,11 @@ const zoekSnel = (function () {
       // wv3733 (nr 354 = 3C54): Contacten (Google-spiegel; secret uit het leesluik, zoals de skill contacten-opzoeken) en de agenda-tijdlijn
       // (zoals Apps › Calendar), beide service_role met dezelfde time-out als laag 1; (nr 338 = 3C38): "Mogelijk hier" via de eigen
       // betekenis-index (vaultzoek.js, alleen lezen)
+      besluiten: function (kern) {   // wv5402: besluiten uit vergaderverslagen (besluitenlijst.js), rechtstreeks uit de lijsten in de vault
+        const m = typeof S.besluitenlijstMaak === 'function' ? S.besluitenlijstMaak() : null;
+        if (!m) throw new Error('besluitenlijst ontbreekt');
+        return m.zoek(kern);
+      },
       contacten: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE && process.env.SUPABASE_RPC_CONTACTEN
         ? function (q, limiet) { return zoekSnelRpc('sb_contacten_zoek', { p: { secret: process.env.SUPABASE_RPC_CONTACTEN, q: q, limiet: limiet } }, ZOEK_SNEL_RPC_MS); } : null,
       agenda: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE
@@ -599,7 +604,7 @@ async function appZoekSnelOveral(req, res, a, d) {
   r.bronnen.forEach(function (x) { tel[x.stand] = (tel[x.stand] || 0) + 1; });
   res._app.reden = 'zoek-overal ' + Object.keys(tel).sort().map(function (k) { return k + '=' + tel[k]; }).join(' ') + ' ' + r.ms + ' ms';
   return appStuur(res, 200, { ok: true, kern: r.kern, ms: r.ms, bronnen: r.bronnen.map(function (x) {
-    return { bron: x.bron, naam: x.naam, stand: x.stand, aantal: x.aantal || undefined, ms: x.ms, kaart: x.kaart || undefined };
+    return { bron: x.bron, naam: x.naam, stand: x.stand, aantal: x.aantal || undefined, ms: x.ms, kaart: x.kaart || undefined, regels: x.regels || undefined };
   }) });
 }
 // ── einde Zoek snel ──

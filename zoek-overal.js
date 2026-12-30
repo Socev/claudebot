@@ -18,10 +18,10 @@
 const ZS = require('./zoek-snel.js');
 const KAL = (function () { try { return require('./kalender-app.js'); } catch (e) { return null; } })();
 
-const BRONNEN = ['contacten', 'agenda', 'mail', 'gesprekken', 'facturen', 'bank', 'pakjes'];
-const NAAM = { contacten: 'Contacten', agenda: 'Agenda', mail: 'Mail', gesprekken: 'Gesprekken', facturen: 'Facturen', bank: 'Bank', pakjes: 'Pakjes' };
-const MS = { contacten: 1500, agenda: 1500, gesprekken: 2000, facturen: 1500, bank: 2500, pakjes: 1500 };
-const MAX_KERN = 6;
+const BRONNEN = ['besluiten', 'contacten', 'agenda', 'mail', 'gesprekken', 'facturen', 'bank', 'pakjes'];
+const NAAM = { besluiten: 'Besluiten', contacten: 'Contacten', agenda: 'Agenda', mail: 'Mail', gesprekken: 'Gesprekken', facturen: 'Facturen', bank: 'Bank', pakjes: 'Pakjes' };
+const MS = { besluiten: 1500, contacten: 1500, agenda: 1500, gesprekken: 2000, facturen: 1500, bank: 2500, pakjes: 1500 };
+const MAX_KERN = 6, MAX_BESLUITEN = 200;
 // woorden die zeggen WAAR of WAT voor soort gegeven, niet waarover: die horen niet in de zoektocht per bron
 const BRONWOORD = new Set(['factuur', 'facturen', 'nota', 'creditnota', 'pakje', 'pakjes', 'pakket', 'pakketje', 'zending', 'bestelling', 'besteld', 'bestelde',
   'geleverd', 'bezorgd', 'mail', 'mails', 'mailtje', 'email', 'e-mail', 'gemaild', 'mailde', 'afspraak', 'afspraken', 'agenda', 'gepland', 'planning',
@@ -29,7 +29,8 @@ const BRONWOORD = new Set(['factuur', 'facturen', 'nota', 'creditnota', 'pakje',
   'telefoon', 'telefoonnummer', 'tel', 'telnr', 'nummer', 'mobiel', 'mobielnummer', '06', 'gsm', 'adres', 'mailadres', 'emailadres', 'woonadres',
   'contact', 'contacten', 'gesprek', 'gesprekken', 'gezegd', 'zei', 'zegt', 'socev', 'bron', 'bronnen', 'laatste', 'vorige', 'volgende', 'eerstvolgende',
   'btw', 'kvk', 'agb', 'iban', 'bsn', 'uzi', 'big', 'code', 'kenteken', 'polisnummer', 'klantnummer', 'lidnummer',   // soort feit, niet waarover
-  'kosten', 'kost', 'bedrag', 'prijs', 'datum', 'dag', 'wanneer', 'hoeveel', 'staat', 'stond', 'gevonden', 'zoek', 'zoeken', 'alles', 'over', 'iets']);
+  'kosten', 'kost', 'bedrag', 'prijs', 'datum', 'dag', 'wanneer', 'hoeveel', 'staat', 'stond', 'gevonden', 'zoek', 'zoeken', 'alles', 'over', 'iets',
+  'besluit', 'besluiten', 'besluitenlijst', 'besloten', 'afgesproken', 'hadden', 'vergadering', 'vergaderingen', 'notulen', 'verslag']);
 const TUSSEN = new Set(['van', 'de', 'der', 'den', 'ter', 'ten', 'het', 't', 'la', 'le', 'aan', 'bij', 'voor', 'met', 'naar', 'uit']);
 
 const nNorm = function (s) { return String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
@@ -75,6 +76,17 @@ function maak(opt) {
 
   // ── per bron: (kern) → { aantal, kaart } | null (= niets); gooit bij een storing ──
   const zoekers = {
+    // wv5402 (Broedstoof idee 57): elk besluit uit een vergaderverslag waar alle woorden in staan, nieuwste eerst; hier dus een lijst en geen
+    // enkel beste kaartje ("je zoekt één woord en ziet elk besluit daarover"). Tik = het verslag.
+    async besluiten(kern) {
+      const r = await b.besluiten(kern);
+      if (!Array.isArray(r)) throw new Error('besluiten: geen antwoord');
+      if (!r.length) return null;
+      const regels = r.slice(0, MAX_BESLUITEN).map(function (x) {
+        return { titel: een(x.besluit, 420), regel: een(datumKort(x.datum) + ' · ' + x.overleg + (x.twijfel ? ' · niet zeker' : ''), 160), pad: x.pad };
+      });
+      return { aantal: r.length, kaart: { titel: regels[0].titel, regel: regels[0].regel, doel: { soort: 'pagina', pad: regels[0].pad } }, regels: regels };
+    },
     async contacten(kern) {
       const j = await b.contacten(langste(kern), 50);
       if (!j || j.ok !== true || !Array.isArray(j.treffers)) throw new Error('contacten: geen antwoord');
@@ -172,7 +184,7 @@ function maak(opt) {
       const t1 = nu();
       try {
         const r = await metTijd(function () { return zoekers[bron](kern); }, (o && o.ms && o.ms[bron]) || MS[bron]);
-        return Object.assign(basis, r ? { stand: 'gevonden', aantal: r.aantal, kaart: r.kaart } : { stand: 'niets' }, { ms: nu() - t1 });
+        return Object.assign(basis, r ? { stand: 'gevonden', aantal: r.aantal, kaart: r.kaart, regels: r.regels } : { stand: 'niets' }, { ms: nu() - t1 });
       } catch (e) {
         fout('zoek-overal-' + bron, e);
         return Object.assign(basis, { stand: 'niet_bereikt', ms: nu() - t1 });

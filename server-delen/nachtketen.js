@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { NACHTKETEN_DIR, OVIS_NACHT_MAX_MS, SERVER_ECHT, appBriefingRustStap, appN8n, appPortieOpruimStap, appSbRpc, appWeesVast, avgSpiegelRonde, boxArchief, contactringen, deadlineVerlopenStap, fs, gezondheidWeekStap, herstelReferentie, imagineNachtKaartStap, imagineNachtStap, intakePublicatie, intakeVoorstelMaak, jobs, logError, loketOchtendEditie, mlStraatNacht, mailStemProfielRonde, nachtketenAan, onderhoud, ovis, ovisAgenda, ovisAms, ovisBiblioRonde, ovisBoxRij, ovisDeadlines, ovisKalender, ovisLoopt, ovisNachtRonde, ovisStaatLees, path, rolPrimair, sb2BerichtenAan, sb2BerichtenRonde, sb2Datumcontrole, sb2Feitenlijst, sb2Nacht, sb2Proefloper, sb2ProefloperAan, sb2Steekwoorden, sb2SteekwoordenAan, sb2SynapsenAan, sb2SynapsenRonde, sb2Zoekindex, sb2Zoekleer, schrijfLog, scriptsVeeg, systeemoverzicht, takeoutWachterRonde, uitrolWacht, uitwijkCred, uitwijkSleutelkopie, weerOchtend, werkbomenOpruimRonde } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): entiteitNuMaak, ghawaOchtendStap, mlWeekboek, nu, pmaExportStap, preventorNacht, promedicoBotsingen, rol, secondbrain, tripperBoekingenStap
+  // via S.<naam> (verandert of bestaat pas later in server.js): besluitenlijstMaak, entiteitNuMaak, ghawaOchtendStap, mlWeekboek, nu, pmaExportStap, preventorNacht, promedicoBotsingen, rol, secondbrain, tripperBoekingenStap
 // ── Nachtketen (wv1868, SB2 fase 3d; ontwerp vault "01_Ontwikkeling/Second Brain 2.0 - fase 3 intake, nachtketen en schrijvers (ontwerp
 // 28-10-2026).md" § 4; logica en waarom in nachtketen.js) ──
 // Elke minuut (echte pod, rol primair, vlag aan). Stappen in volgorde; elke stap gebruikt hetzelfde object en dezelfde stempel als zijn oude
@@ -229,6 +229,13 @@ const nachtketen = (function () {
       // wv5315: OVIS Preventor stap 1 — werk, slaap/hrv, sport en Davids toon van de laatste 14 dagen vastleggen (preventor.js); ná de ochtendstappen van
       // David, want de toon vraagt een modelaanroep. Schakelaar = bestand /opt/data/preventor/uit. Een fout meldt de keten (box-rij), David hoort niets.
       { naam: 'preventor', start_na: [6, 55], na: ['apps-editie'], limiet_min: 20, pogingen: 2, inProces: true, meldtZelf: false, doe: function (ctx) { return S.preventorNacht(ctx); } },   // wv5334: verzamelen, daarna hooguit wekelijks een advies (server-delen/preventor.js)
+      // wv5402 (Broedstoof idee 57): nieuwe vergaderverslagen → besluiten in de besluitenlijst van die entiteit; ná raw_input (via sb2-feitenlijst)
+      // en als laatste (ná preventor), zodat een lange modelronde de ochtendstappen vóór 07:00 nooit ophoudt.
+      // Geen nieuw verslag = geen modelaanroep. Een fout meldt de keten (box-rij); het verslag blijft "te doen" en gaat de volgende nacht mee.
+      { naam: 'besluitenlijst', start_na: [6, 56], na: ['sb2-feitenlijst', 'preventor'], limiet_min: 20, pogingen: 2, inProces: true, meldtZelf: false, doe: async function (ctx) {
+        const m = typeof S.besluitenlijstMaak === 'function' ? S.besluitenlijstMaak() : null;
+        return m ? m.ronde({ datum: ctx.datum }) : { ok: true, al_gedaan: true, detail: { niet_in_release: true } };
+      } },
       // wv4131 (2C90): zondag het Weekboek van MemoryLane (één Sonnet-aanroep) + één loketregel vóór apps-editie (06:50); andere dagen al_gedaan.
       // Te weinig stof = overgeslagen (ok). Mislukt na twee pogingen = box-rij van de stap zelf (meldtZelf).
       // wv4109 (L18): levende herinneringen — 01:00 zet hooguit drie oude MemoryLane-foto's als filmpje in de stapel van Imagine (stil als er
