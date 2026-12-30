@@ -12,13 +12,13 @@ const appContactenDubbel = (function () {   // eigen bereik: de namen hieronder 
   const VERS_MS = 10 * 60000;
   const SQL = "select json_build_object('contacten', (select json_agg(c) from (select resource_name, weergavenaam, bijnaam, organisatie, functie, telefoons, adressen, websites, groepen, verjaardag, notities, email_primair, telefoon_primair, telefoons_e164, emails_plat from secondbrain.contacten) c)," +
     " 'gekoppeld', (select json_agg(waarde) from secondbrain.knoop_handvat where soort = 'google' and status <> 'vervallen')) as j";
-  let vers = { op: 0, lijst: null }, loopt = null;
+  let vers = { op: 0, lijst: null, per: new Map() }, loopt = null;
   async function haal() {
     const r = await sbBeheerQuery(SQL, { ms: 30000 });
     if (!r || !r.ok) throw new Error('contacten: ' + (r ? r.status : 'geen databank'));
     const j = (await r.json())[0].j, o = typeof j === 'string' ? JSON.parse(j) : j;
     if (!Array.isArray(o.contacten) || !o.contacten.length) throw new Error('contacten: leeg');   // een lege spiegel is een storing, geen opgeruimd adresboek
-    vers = { op: Date.now(), lijst: M.maakLijst(o.contacten, o.gekoppeld || []) };
+    vers = { op: Date.now(), lijst: M.maakLijst(o.contacten, o.gekoppeld || []), per: new Map(o.contacten.map(function (c) { return [c.resource_name, c]; })) };
     return vers.lijst;
   }
   function lijst() {
@@ -49,7 +49,8 @@ const appContactenDubbel = (function () {   // eigen bereik: de namen hieronder 
       const k = keuzes(), op = new Date().toISOString();
       ids.forEach(function (i) {
         if (keuze === 'open') { delete k.groepen[i]; return; }
-        const g = per.get(i); k.groepen[i] = { keuze: keuze, op: op, klasse: g.klasse, naam: g.samen.naam, kaarten: g.kaarten.map(function (x) { return x.id; }) };
+        const g = per.get(i); k.groepen[i] = { keuze: keuze, op: op, klasse: g.klasse, naam: g.samen.naam, kaarten: g.kaarten.map(function (x) { return x.id; }),
+          vinger: M.keuzeVinger(g.kaarten.map(function (x) { return vers.per.get(x.id) || {}; })) };   // wat hij zag; is een kaart later veranderd, dan gaat samenvoegen niet door
       });
       appSchrijfJson(BESTAND, k);
       return appStuur(res, 200, { ok: true, stand: telling(l, k) });

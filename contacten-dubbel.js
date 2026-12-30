@@ -257,4 +257,13 @@ function maakLijst(contacten, gekoppeld) {
   return { kaarten: k.length, groepen: groepen, niet: lijstNiet, zonder_gegevens: zonder };
 }
 
-module.exports = { naamDelen: naamDelen, voorPast: voorPast, vergelijk: function (a, b) { return vergelijk(kaart(a), kaart(b)); }, maakLijst: maakLijst, sleutel: sleutel };
+// Vingerafdruk van wat David zag toen hij koos: alle spiegelvelden van de kaarten in een groep. Is een kaart daarna veranderd, dan klopt hij niet
+// meer en vraagt het samenvoegen in Google het opnieuw (tools/contacten, wv5409). Volgorde van kaarten en van sleutels telt niet.
+const VINGERVELDEN = ['resource_name', 'weergavenaam', 'bijnaam', 'organisatie', 'functie', 'telefoons', 'adressen', 'websites', 'groepen', 'verjaardag', 'notities', 'telefoons_e164', 'emails_plat'];
+const vast = function (o) { return Array.isArray(o) ? o.map(vast) : o && typeof o === 'object' ? Object.keys(o).sort().map(function (k) { return [k, vast(o[k])]; }) : o == null ? '' : o; };
+const keuzeVinger = function (rijen) {
+  const l = rijen.map(function (r) { return JSON.stringify(VINGERVELDEN.map(function (v) { return vast(v === 'groepen' ? (r[v] || []).slice().sort() : r[v]); })); }).sort();
+  return crypto.createHash('sha256').update(l.join('\n')).digest('hex').slice(0, 32);
+};
+
+module.exports = { naamDelen: naamDelen, voorPast: voorPast, vergelijk: function (a, b) { return vergelijk(kaart(a), kaart(b)); }, maakLijst: maakLijst, sleutel: sleutel, keuzeVinger: keuzeVinger };

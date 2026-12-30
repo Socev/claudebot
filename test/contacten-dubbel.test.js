@@ -54,7 +54,7 @@ test('server-deel: lijst, keuze bewaren en terugzetten, onbekende groep en lege 
   const R = require('../server-delen/contacten-dubbel.js')(S).appContactenDubbel, r = async (route, d) => { await R({}, { _app: {} }, {}, route, d); return uit.pop(); };
   const id = (await r('GET /app/brain/contacten/dubbel'))[1].groepen[0].id, K = 'POST /app/brain/contacten/keuze';
   assert.equal((await r('GET /app/brain/contacten/stand'))[1].open, 1);
-  assert.deepEqual((await r(K, { ids: [id], keuze: 'samen' }))[1].stand.open, 0); assert.equal(schijf['/x/contacten-keuzes.json'].groepen[id].kaarten.length, 2);
+  assert.deepEqual((await r(K, { ids: [id], keuze: 'samen' }))[1].stand.open, 0); assert.equal(schijf['/x/contacten-keuzes.json'].groepen[id].kaarten.length, 2); assert.equal(schijf['/x/contacten-keuzes.json'].groepen[id].vinger, D.keuzeVinger(rijen.slice().reverse()));
   assert.equal((await r('GET /app/brain/contacten/dubbel'))[1].groepen[0].keuze, 'samen');
   assert.equal((await r(K, { ids: [id, 'x'], keuze: 'laat' }))[0], 409); assert.equal((await r(K, { ids: [id], keuze: 'weg' }))[0], 400); assert.equal(schijf['/x/contacten-keuzes.json'].groepen[id].keuze, 'samen');
   assert.equal((await r(K, { ids: [id], keuze: 'open' }))[1].stand.open, 1);
