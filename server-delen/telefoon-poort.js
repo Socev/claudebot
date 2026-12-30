@@ -141,7 +141,8 @@ function telOnderwegVelden(x) {
   const s = String(x.spreek || '');
   const knop = /(^|\n)Ik heb een vraag voor je in [^\n]*\.$/.test(s);
   const kern = s.replace(/(^|\n)Ik heb een vraag voor je in [^\n]*\.$/, '').trim();
-  return { tekst: s.slice(0, 2000), wedervraag: !x.snel && (x.soort === 'antwoord' || x.soort === 'zelf') && /\?["'”’)]*$/.test(kern) ? 'ja' : 'nee', snel: x.snel ? 'ja' : 'nee',
+  return { podcast: x.podcast ? String(x.podcast.terug || '') : '',   // wv5391: Onderweg 8.3 opent hiermee zijn speler
+    tekst: s.slice(0, 2000), wedervraag: !x.snel && (x.soort === 'antwoord' || x.soort === 'zelf') && /\?["'”’)]*$/.test(kern) ? 'ja' : 'nee', snel: x.snel ? 'ja' : 'nee',
     knopvraag: knop ? 'ja' : 'nee', rest: x.rest ? 'ja' : 'nee', vraagzin: knop && x.vraag ? String(x.vraag).slice(0, TEL_VRAAGZIN_MAX) : '',
     vraag_job: knop && x.vraag && x.vraag_hash ? x.id : '', vraag_hash: knop && x.vraag && x.vraag_hash ? x.vraag_hash : '',   // wv3862
     vraag_gevoelig: knop && x.vraag && x.vraag_hash ? telVraagGevoelig(x.id + ':' + x.vraag_hash) : '' };   // wv4016: '' = geen, 'nee' = gewoon, anders de reden

@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_TE_LEZEN, TEL_AFZEGGEN, TEL_LEASE_MS, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appLeesStreng, appMoetIets, appRolOk, appSchrijfJson, appSha, appSpreektekst, appStaat, appTeLezen, appTeller, appVjAfgeleid, appVjPunten, appVoorleesDelen, crypto, jobs, logError, teLezenMod, telAudio, telDelen, telKostenRegel, telLuistert, telOchtendTel, telRij, telRijBewaar, telRitGetikt, telSessieOk, telSoort, telStaat, telStuur, telWeiger, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer, podcastBegonnen, podcastGespeeld
+  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer, podcastBegonnen, podcastGespeeld, telTerugMerk
 // ── wv3826 (Onderweg fase 2b-b/c; besluitenpagina 434 + 484, David 21-11: "daar brengen we alles in onder", toestanden van het
 // autodashboard). Ontwerp + Codex-review: mk-scripts/wv3826/ontwerp.md. Toets: test/tel-poort.sh § 8s. Geen nieuw /tel-pad (tunnel en
 // Access laten er maar vijf door): de snelle vraag is een kop op POST /tel/beurt, Te lezen zijn lijsten op GET /tel/uit.
@@ -261,6 +261,7 @@ async function telDeel(req, res, t, id, n) {
     if (!(e && e.traag)) logError('tel-deel', e);
     return telWeiger(res, 503, 'inspreken lukte niet', 'gemini: ' + String(e && e.message || e).slice(0, 60));
   }
+  if (typeof S.telTerugMerk === 'function') S.telTerugMerk(x, n, wav, telDelen(x));   // wv5391: terugluisteren
   if (n === 1 && S.telSnelstemAntwoord) S.telSnelstemAntwoord(x);   // wv5215: hoe lang was het stil
   // het volgende deel alvast (zonder op het antwoord te wachten)
   if (n >= 1 && n < telDelen(x).length) { const v = telAudio(x, n + 1); if (v) v.catch(function () {}); }

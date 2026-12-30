@@ -33,7 +33,7 @@ const INSTEL = '00_Systeem/Vakpodcast.md';
 const CATEGORIE = 'Vakpodcast';
 const MIN_H = 3, MAX_H = 10, MIN_TEKST = 200, MAX_TEKST = 5000, MIN_TOTAAL = 4000, MAX_TOTAAL = 24000;
 const DEEL = 900;                                        // tekens per stemaanroep (zoals Voorlezen)
-const AANBOD_MAX = 3, AANBOD_RUST_MS = 3 * UUR, AANBOD_DAGEN = 7;
+const AANBOD_MAX = 3, AANBOD_RUST_MS = 3 * UUR, AANBOD_DAGEN = 7, UIT_S = 10;
 const JOB_WEG_MS = 5 * MIN;
 const NIEUWS_OPNIEUW_MS = 30 * MIN, NIEUWS_MIN = 80, NIEUWS_MAX = 3000;   // wv5390
 
@@ -416,15 +416,43 @@ function maak(o) {
   }
   function werkBij(id, f) { const s = lees(), x = s.afleveringen.find(function (y) { return y.id === id; }); if (!x) return null; f(x); bewaar(s); return x; }
   function aangeboden(id) { return werkBij(id, function (x) { x.aanbod = (x.aanbod || []).concat([new Date(nuMs()).toISOString()]); }); }
-  function begonnen(id, deel) { return werkBij(id, function (x) { x.voortgang = Math.max(0, Math.min(deel - 1, x.duren.length - 1)); }); }   // begint aan deel (1..n)
+  function begonnen(id, deel) { return werkBij(id, function (x) { x.voortgang = Math.max(0, Math.min(deel - 1, x.duren.length - 1)); x.plek_s = totDeel(x, x.voortgang); x.plek_t = nuMs(); }); }   // begint aan deel (1..n)
+  // wv5391: Onderweg speelt de aflevering als één stuk en meldt de plek in seconden; het hoofdstuk (voortgang) volgt daaruit, voor een oudere Onderweg
+  function totDeel(x, n) { return x.duren.slice(0, n).reduce(function (a, b) { return a + b; }, 0); }
+  function plekVan(x) { return typeof x.plek_s === 'number' ? x.plek_s : totDeel(x, x.voortgang || 0); }
+  function plekZet(id, s, klaar) {
+    return werkBij(id, function (x) {
+      const uit = klaar || s >= x.duur - UIT_S;
+      if (uit) x.gehoord = new Date(nuMs()).toISOString();
+      x.plek_s = uit ? 0 : Math.max(0, s); x.plek_t = nuMs();
+      let n = 0; while (n < x.duren.length - 1 && totDeel(x, n + 1) <= x.plek_s) n++;
+      x.voortgang = n;
+    });
+  }
+  function terugId(id) { return crypto.createHash('sha256').update('vakpodcast ' + id).digest('hex').slice(0, 16); }
+  const terug = {
+    stuk: function () {   // de laatste aflevering: tot hij uit is (hooguit een week), en de dag dat hij uit was
+      const x = laatste(), nu = nuMs();
+      if (!x || (x.gehoord ? klok(Date.parse(x.gehoord)).ymd !== klok(nu).ymd : nu - Date.parse(x.klaar_op) > 7 * DAG)) return null;
+      const n = x.duren.length, koppen = ['Opening'].concat(x.koppen, n > x.koppen.length + 2 ? ['Uit je nieuwsbrieven'] : [], ['Slot']);
+      return { id: terugId(x.id), soort: 'podcast', kop: 'Vakpodcast: ' + x.titel.replace(/[.\s]+$/, ''), tijd: datumNl(x.id), t: Date.parse(x.klaar_op), duur_s: x.duur, plek_s: Math.round(plekVan(x)), plek_t: x.plek_t || 0,
+        gehoord: x.gehoord ? 'ja' : 'nee', stukken: x.duren.map(function (d, i) { return { kop: koppen[i] || '', s: totDeel(x, i) }; }) };
+    },
+    audio: async function (id) {   // de delen zijn kale mp3's zonder kop met vaste bitrate: achter elkaar is één geldig bestand
+      const x = laatste(); if (!x || terugId(x.id) !== id) throw new Error('andere aflevering');
+      const l = []; for (let i = 1; i <= x.duren.length; i++) l.push(await mp3(x.id, i));
+      return Buffer.concat(l);
+    },
+    plek: function (id, s, klaar) { const x = laatste(); if (x && terugId(x.id) === id) plekZet(x.id, s, klaar); },
+  };
   function klaarMet(id, deel, sindsMs) {   // stop of einde: helemaal gehoord als het laatste deel (bijna) uit is
-    return werkBij(id, function (x) { if (deel >= x.duren.length && sindsMs >= x.duren[x.duren.length - 1] * 800) { x.gehoord = new Date(nuMs()).toISOString(); x.voortgang = 0; } });
+    return werkBij(id, function (x) { if (deel >= x.duren.length && sindsMs >= x.duren[x.duren.length - 1] * 800) { x.gehoord = new Date(nuMs()).toISOString(); x.voortgang = 0; x.plek_s = 0; x.plek_t = nuMs(); } });
   }
   function mp3(id, deel) { return fs.promises.readFile(deelPad(id, deel)); }
   function health() {
     try { const s = lees(), x = s.afleveringen[s.afleveringen.length - 1]; return { aan: s.uit !== true, bezig: bezig, afleveringen: s.afleveringen.length, laatste: x ? { id: x.id, status: x.status, duur: x.duur || null, gehoord: !!x.gehoord, nieuwsbrieven: !!x.nieuws } : null, ronde: s.ronde ? { dag: s.ronde.dag, status: s.ronde.status, pogingen: s.ronde.pogingen, nieuwsbrieven: !!s.ronde.nieuws } : null }; } catch (e) { return { aan: true, fout: true }; }
   }
-  return { nieuwsOnderweg: nieuwsOnderweg, tik: tik, afloop: afloop, zetKlaar: zetKlaar, laatste: laatste, aanbodMag: aanbodMag, aangeboden: aangeboden, begonnen: begonnen, klaarMet: klaarMet, mp3: mp3, health: health };
+  return { nieuwsOnderweg: nieuwsOnderweg, tik: tik, afloop: afloop, zetKlaar: zetKlaar, laatste: laatste, aanbodMag: aanbodMag, aangeboden: aangeboden, begonnen: begonnen, klaarMet: klaarMet, plekVan: plekVan, plekZet: plekZet, terug: terug, terugId: terugId, mp3: mp3, health: health };
 }
 // Vraagt David in de auto om de podcast zelf? → null, 'verder' of 'begin'. Een vraag óver de podcast gaat gewoon naar Socev.
 function vraag(tekst) {

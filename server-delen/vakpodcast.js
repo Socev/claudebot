@@ -75,10 +75,10 @@ const vakpodcastHaken = (function () {
 
   // ── de auto ──
   function item(t, x, van, aanbod) {
-    const nu = Date.now(), n = x.duren.length - van, rest = Math.max(1, Math.round(x.duren.slice(van).reduce(function (a, b) { return a + b; }, 0) / 60));
+    const nu = Date.now(), n = x.duren.length - van, rest = Math.max(1, Math.round((x.duren.reduce(function (a, b) { return a + b; }, 0) - (van > 0 ? vp.plekVan(x) : 0)) / 60));
     telRij().forEach(function (y) { if (y.podcast && y.apparaat === t.id && !y.gespeeld) y.tot = Math.min(y.tot, nu); });   // één podcast-item tegelijk
     const titel = 'Vakpodcast van ' + VP.datumNl(x.id) + (van > 0 ? ', verder bij hoofdstuk ' + van : '') + '. ' + x.titel;
-    const uit = { id: crypto.randomBytes(8).toString('hex'), apparaat: t.id, soort: aanbod ? 'zelf' : 'antwoord', podcast: { id: x.id, van: van, n: n }, spreek: titel.replace(/[?\s.]+$/, '') + '.', rest: false,
+    const uit = { id: crypto.randomBytes(8).toString('hex'), apparaat: t.id, soort: aanbod ? 'zelf' : 'antwoord', podcast: { id: x.id, van: van, n: n, terug: vp.terugId(x.id) }, spreek: titel.replace(/[?\s.]+$/, '') + '.', rest: false,
       t_start: nu, t_klaar: nu, tot: nu + TTL_MS, k_gelogd: 'nvt' };
     if (aanbod) uit.aankondiging = van > 0 ? 'Je vakpodcast gaat verder waar je was, nog ' + rest + (rest === 1 ? ' minuut' : ' minuten') + '. Tik op de knop om te luisteren.' : 'Je vakpodcast staat klaar, ' + rest + ' minuten. Tik op de knop om te luisteren.';
     telRij().push(uit); telRijBewaar();
@@ -103,6 +103,7 @@ const vakpodcastHaken = (function () {
     if (telSoort(t) !== 'onderweg') return false;
     const v = VP.vraag(tekst); if (!v) return false;
     const x = vp.laatste(); if (!x) return false;
+    if (v === 'begin') vp.plekZet(x.id, 0, false);   // wv5391: Onderweg 8.3 vraagt de plek op
     const y = item(t, x, v === 'begin' ? 0 : x.voortgang || 0, false);
     res._tel.reden = 'podcast ' + y.id;
     telStuur(res, 202, { ok: true, id: y.id, verstaan: String(tekst).slice(0, 600) });
