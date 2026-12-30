@@ -157,6 +157,8 @@ const POD = [
     model: 'geen', hartslag: [], uitkomst: 'gedeelde GHAWA-stand; bericht bij een fout', bron: 'server-delen/ghawa.js ghawaDeelTik' },
   { id: 'ghawa-ronde', klokken: ['server-delen/ghawa.js:rolPrimair'], naam: 'OVIS GHAWA (bank en maandronde)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elk uur 09–21',
     model: 'geen', hartslag: [], uitkomst: 'GHAWA-bank bij; één kaart per maand bij ECG-cijfers ouder dan 35 dagen', bron: 'server-delen/ghawa.js rolPrimair' },
+  { id: 'protocollen-vraag', klokken: ['server-delen/protocollen.js:protocollenTik'], naam: 'OVIS Protocollen (laat het aanpassen)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 5 s overdag, 30 s \'s nachts; elk uur nieuwe foto\'s naar de pod',
+    model: 'Opus, alleen bij een getypte vraag', hartslag: [], uitkomst: 'aangepaste tekst als concept op startpagina.tolgaarde.nl', bron: 'server-delen/protocollen.js protocollenTik' },
   { id: 'verlof-a4', klokken: ['server-delen/verlof.js:verlofMailTik'], naam: 'OVIS Verlof (A4 naar Cynthia)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 10 min; verstuurt één keer per maand, de 1e vanaf 09:00',
     model: 'geen', hartslag: [], uitkomst: 'één mail aan de praktijkmanager; anders een concept met een regel aan David', bron: 'server-delen/verlof.js verlofMailTik' },
   { id: 'verlof-site', klokken: ['server-delen/verlof.js:verlofSiteTik'], naam: 'OVIS Verlof (verlof.tolgaarde.nl)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 20 s Negeer en Kijk nu ophalen; Aurore elk uur van 8 t/m 19 op werkdagen',

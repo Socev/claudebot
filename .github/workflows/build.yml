@@ -631,6 +631,7 @@ jobs:
           node --no-warnings --test test/verlof-berichten.test.js
           node --no-warnings --test test/verlof-mail.test.js
           node --no-warnings --test test/verlof-beeld.test.js
+          node --no-warnings --test test/protocollen-vraag.test.js
           node --no-warnings --test test/verlof-ruil.test.js
           node --no-warnings --test test/wie-werkt.test.js
           node --no-warnings --test test/promedico-memo.test.js

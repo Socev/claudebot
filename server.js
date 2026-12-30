@@ -1532,6 +1532,7 @@ function handleRequest(req, res) {
       betaalkaart: typeof betaalkaartInfo === 'function' ? betaalkaartInfo() : { module: false },   // wv4877
       aireport: typeof AIREPORT_POD !== 'undefined' && AIREPORT_POD ? AIREPORT_POD.info() : null,   // wv4465: AI Report (MCP; client, gekoppeld, tools, leeslijst; geen tokens)   // wv3460: Homey (Athom MCP; gekoppeld, laatste meting, noodkopie; geen tokens)
       tibber_data: tibberInfo(),   // wv2707: Tibber-uurronde (laatste ronde, laatste uur; geen sleutel). Laadhistorie per auto (wv2625) uit sinds 22-11-2026 (wv3930)
+      protocollen: typeof protocollenInfo === 'function' ? protocollenInfo() : { aan: false },   // wv5416: vragen op startpagina.tolgaarde.nl (aantallen en laatste keer; geen tekst)
       verlof: typeof verlofInfo === 'function' ? verlofInfo() : { aan: false },   // wv5067: verlof.tolgaarde.nl (laatste keer Aurore gelezen, beeld gezet, open en genegeerd; geen namen)
       verlof_a4: typeof verlofMailInfo === 'function' ? verlofMailInfo() : { aan: false },   // wv5035: verlofoverzicht elke 1e naar Cynthia (per maand alleen de status)
       nmbrs: typeof nmbrsInfo === 'function' ? nmbrsInfo() : { aan: false },   // wv4735: deel niet geladen → /health blijft   // wv2797: Nmbrs (module in de release?, laatste ronde in aantallen, noodkopie, dood; geen tokens of namen)
@@ -8961,6 +8962,9 @@ const { appInvoer, invoerInfo } = invoerDeel;
 // ── verlof: verhuisd naar server-delen/verlof.js (wv5027: nieuw deel, OVIS Verlof; patroon zoals een geknipt deel). ──
 const verlofDeel = laadDeel('verlof', { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, VAULT, VV, appAgendaApi, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, eindjesSql, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, smalCf, velden, get APP_UIT() { return APP_UIT; }, get berichtIntern() { return berichtIntern; }, get facturenSpecMailluik() { return facturenSpecMailluik; }, get nmbrsSmal() { return nmbrsSmal; }, get nu() { return nu; }, get omzetter() { return omzetter; }, get ovisBoxRij() { return ovisBoxRij; }, get potVzVerstuur() { return potVzVerstuur; }, get potVzVerzenderOk() { return potVzVerzenderOk; }, require, podMap: __dirname });
 const { appVerlof, verlofBerichten, verlofInfo, verlofMailInfo, verlofRonde, verlofSmal, verlofTeam } = verlofDeel;
+// ── protocollen: verhuisd naar server-delen/protocollen.js (nieuw deel, wv5416): de getypte vraag op startpagina.tolgaarde.nl naar het taalmodel. ──
+const protocollenDeel = laadDeel('protocollen', { SERVER_ECHT, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, fs, harvesterClaude, logError, path, rolPrimair, smalCf, get ovisBoxRij() { return ovisBoxRij; }, require, podMap: __dirname });
+const { protocollenInfo } = protocollenDeel;
 // ── cijfer-meester-model: verhuisd naar server-delen/cijfer-meester-model.js (wv5029: nieuw deel, Cijfer-Meester › Rekenen; patroon zoals een geknipt deel). ──
 const cijferMeesterModelDeel = laadDeel('cijfer-meester-model', { VAULT, appBewaar, appStaat, appStuur, appTeller, appWeiger, crypto, fs, logError, path, smalKind, smalEigenTarieven, get omzetter() { return omzetter; }, require, podMap: __dirname });
 const { appCmModel } = cijferMeesterModelDeel;
