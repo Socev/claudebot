@@ -427,7 +427,11 @@ function huisstijlDelen(st, fonts) {
   const kl = (x, nood) => '#' + (KLEUR_RE.test(String(x || '')) ? x : nood);
   let css = '';
   if (st.font && fonts && typeof fonts[st.font] === 'string' && DATA_FONT_RE.test(fonts[st.font]))
-    css += '@font-face{font-family:"Huisstijl";src:url(' + fonts[st.font] + ') format("woff2");font-weight:100 900}body{font-family:"Huisstijl",ui-sans-serif,system-ui,Arial,sans-serif}';
+  {
+    const vet = fonts[st.font + '_vet'], heeftVet = typeof vet === 'string' && DATA_FONT_RE.test(vet);   // vaste gewichten (Inter) of één variabel bestand
+    const een = (u, g) => '@font-face{font-family:"Huisstijl";src:url(' + u + ') format("woff2");font-weight:' + g + '}';
+    css += (heeftVet ? een(fonts[st.font], '400') + een(vet, '700') : een(fonts[st.font], '100 900')) + 'body{font-family:"Huisstijl",ui-sans-serif,system-ui,Arial,sans-serif}';
+  }
   css += ':root{--acc:' + kl(k.accent, '1f5fbf') + ';--lijn-hs:' + kl(k.lijn, 'e3e3df') + '}h1,h2,h3,h4{color:' + kl(k.titel, '141414') + '}' +
     'h1{border-bottom:2px solid var(--lijn-hs);padding-bottom:6px}th{color:' + kl(k.caps, '5f6368') + '}' +
     '.hs-kop{border-bottom:1px solid var(--lijn-hs);padding-bottom:10px;margin:0 0 28px}.hs-kop img{display:block;height:64px;width:auto;max-width:100%}' +

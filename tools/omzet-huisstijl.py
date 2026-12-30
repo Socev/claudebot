@@ -8,7 +8,7 @@ alleen .js/.json mee, dus alles (logo's als PNG-data-URL, reference-docx als bas
 
 Bronnen (alleen gelezen): factuurgenerator/entiteiten/*.json (naam, briefhoofd, kleuren, website; nooit IBAN, KvK, btw of adres:
 dit is geen factuur en de repo is openbaar), de logo's uit de brand-skills van Groenhouten en Tolgaarde, het OVIS-logo uit
-socev-app huisstijl/merk, Montserrat (OFL) voor Groenhouten, en de standaard reference.docx van pandoc uit het image.
+socev-app huisstijl/merk, Montserrat (OFL) voor Groenhouten, Inter (OFL, tools/lettertypen) voor Tolgaarde, en de standaard reference.docx van pandoc uit het image.
 
 Gebruik (na een wijziging in een van de bronnen):  python3 tools/omzet-huisstijl.py > omzet-huisstijl.js
 Schrijft alleen naar stdout.
@@ -19,12 +19,13 @@ from PIL import Image
 SKILLS = os.environ.get('SKILLS', '/opt/data/AI_SecondBrain/.claude/skills')
 APP = os.environ.get('SOCEV_APP', '/opt/data/socev-app')
 FONT = os.environ.get('MONTSERRAT', '/opt/data/mk-scripts/groenhouten-waarneming/bestanden/montserrat-latin.woff2')
+INTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lettertypen')   # gewoon en vet, licentie OFL.txt ernaast
 ENT = os.path.join(SKILLS, 'factuurgenerator', 'entiteiten')
 
 # sleutel → (label in het menu, entiteit-json of None, logo of None, kleur-overschrijving, lettertype in de PDF)
 STIJLEN = [
-    ('tolgaarde', 'Tolgaarde', 'tolgaarde.json', os.path.join(SKILLS, 'tolgaarde-brand-communication/assets/huisstijl-v1/Tolgaarde_horizontaal.png'),
-     {'accent': 'ED1C24'}, None),   # huisstijlpakket v1.0 (wv2829): horizontaal logo met naam en motto, rood alleen als accent
+    ('tolgaarde', 'Tolgaarde', 'tolgaarde.json', os.path.join(SKILLS, 'tolgaarde-brand-communication/assets/huisstijl/Logo/PNG/Tolgaarde-compleet.png'),
+     {'accent': 'DE1C2A'}, 'inter'),   # huisstijlpakket 30-12-2026 (wv5424): logo met naam en slogan, rood alleen als accent, letter Inter
     ('groenhouten', 'Groenhouten', 'groenhouten.json',
      os.path.join(SKILLS, 'groenhouten-brand-communication/assets/Logo_met_text_rechts_-_transparant_-_Open.png'), {}, 'montserrat'),
     ('pot', 'POT POH-GGZ', 'pot.json', None, {}, None),
@@ -42,9 +43,9 @@ GEEN_ONDERTITEL = {'pot'}
 HEX = re.compile(r'^[0-9A-Fa-f]{6}$')
 LOGO_HOOGTE = 200          # px; in de kop ± 14 mm hoog
 # Per stijl een afwijkend logo (wv2829): bijsnijden tot de inkt (het pakket-PNG heeft ± 4 % rand), eigen pixelhoogte en hoogte in de kop
-# (mm, PDF en Word). Tolgaarde v1.0: het motto staat ín het logo en wordt op 14 mm te klein, dus 18 mm en meer pixels.
+# (mm, PDF en Word). Tolgaarde: de slogan staat ín het logo en wordt op 14 mm te klein, dus 18 mm en meer pixels.
 LOGO_OPTIES = {'tolgaarde': {'bijsnijden': True, 'px': 280, 'mm': 18}}
-# Lettertype van de Word-reference-doc (thema): standaard Calibri; Tolgaarde v1.0 is Helvetica met terugval Arial.
+# Lettertype van de Word-reference-doc (thema): standaard Calibri; Tolgaarde Arial: Inter staat niet op de praktijk-pc's.
 DOCX_FONT = {'tolgaarde': 'Arial'}
 CM = 360000                # EMU per cm
 
@@ -210,6 +211,9 @@ def main():
     neutraal = base64.b64encode(reference_docx(None, None)).decode()
     with open(FONT, 'rb') as f:
         fonts = {'montserrat': 'data:font/woff2;base64,' + base64.b64encode(f.read()).decode()}
+    for sleutel, naam in (('inter', 'Inter-Regular.woff2'), ('inter_vet', 'Inter-Bold.woff2')):   # vaste gewichten: 400 en 700
+        with open(os.path.join(INTER, naam), 'rb') as f:
+            fonts[sleutel] = 'data:font/woff2;base64,' + base64.b64encode(f.read()).decode()
     print('// gemaakt met tools/omzet-huisstijl.py (wv1854) — niet hier wijzigen: pas de bron aan en maak opnieuw')
     print("'use strict';")
     print('// Huisstijlen voor Download als… (omzet.js): briefhoofd en voet voor de PDF, reference-docx voor Word. Geen IBAN, KvK of adres.')

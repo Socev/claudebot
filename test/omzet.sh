@@ -75,6 +75,7 @@ const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Proef</tit
     p = bewaar('hs-' + s + '.pdf', r);
     t = sh('pdftotext ' + JSON.stringify(p) + ' -');
     const st = HS.STIJLEN[s];
+    if (st.font === 'inter') { const pf = sh('pdffonts ' + JSON.stringify(p)); toets('pdf huisstijl ' + s + ': Inter gewoon en vet ingesloten, geen andere letter', /Inter-Regular/.test(pf) && /Inter-Bold/.test(pf) && !/Liberation/.test(pf), pf); }
     toets('pdf huisstijl ' + s + ': naam in de voet, paginanummer' + (st.logo ? ', logo' : ', naam in de kop'),
       r.status === 200 && t.indexOf(st.naam) >= 0 && /pagina 1 van 1/.test(t) && (st.logo ? sh('pdfimages -list ' + JSON.stringify(p)).split('\n').length > 3 : t.indexOf(st.briefhoofd.naam) >= 0) && r.j.naam === 'Brief (' + st.label + ').pdf', { s: r.status, n: r.j.naam });
   }
@@ -92,9 +93,9 @@ const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Proef</tit
   const media = sh('unzip -l ' + JSON.stringify(p)).split('\n').filter((l) => /word\/media\//.test(l));
   toets('docx huisstijl: kop met logo, voet met naam en paginaveld, A4', media.length === 1 && /logo\.png/.test(media[0]) && /<w:drawing>/.test(unzipP(p, 'word/header1.xml')) &&
     /Huisartsenpraktijk Groenhouten/.test(unzipP(p, 'word/footer1.xml')) && /NUMPAGES/.test(unzipP(p, 'word/footer1.xml')) && /w:w="11906"/.test(doc), media);
-  // wv2829: Tolgaarde huisstijlpakket v1.0 — horizontaal logo (18 mm, naam en motto zitten erin), Arial, kleuren uit het pakket
+  // wv5424: Tolgaarde huisstijlpakket 30-12-2026 — logo met slogan (18 mm, naam en slogan zitten erin), Inter in de PDF, Arial, kleuren uit het pakket
   const tg = HS.STIJLEN.tolgaarde;
-  toets('tolgaarde v1.0: kleuren 5B5C60/88898C, accent ED1C24, liggend logo 18 mm', tg.kleuren.titel === '5B5C60' && tg.kleuren.caps === '88898C' && tg.kleuren.accent === 'ED1C24' &&
+  toets('tolgaarde: kleuren 282E32/505A5E, accent DE1C2A, liggend logo 18 mm, Inter in twee gewichten', tg.kleuren.titel === '282E32' && tg.kleuren.caps === '505A5E' && tg.kleuren.accent === 'DE1C2A' && tg.font === 'inter' && !!HS.FONTS.inter && !!HS.FONTS.inter_vet &&
     tg.logo_mm === 18 && tg.logo_maat[0] > 2 * tg.logo_maat[1] && tg.logo.length < 60000, [tg.kleuren, tg.logo_maat, tg.logo_mm, tg.logo.length]);
   r = await M.omzet({ naam: 'Werkplan.md', soort: 'md', tekst: MD, formaat: 'docx', huisstijl: 'tolgaarde' });
   p = bewaar('tg.docx', r);

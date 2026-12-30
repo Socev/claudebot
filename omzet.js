@@ -285,12 +285,20 @@ const PRINT = [
   'table.csv th,table.csv td{border-bottom:1px solid #e3e3df;padding:4pt 6pt;text-align:left;vertical-align:top}',
 ].join('');
 
+// Eén variabel bestand (Montserrat) of twee vaste gewichten: <naam> en <naam>_vet (Inter, wv5424).
+function lettergezicht(st, fonts) {
+  if (!st || !st.font || !fonts || !fonts[st.font]) return '';
+  const vet = fonts[st.font + '_vet'];
+  const een = (u, g) => '@font-face{font-family:"Huisstijl";src:url(' + u + ') format("woff2");font-weight:' + g + '}';
+  return vet ? een(fonts[st.font], '400') + een(vet, '700') : een(fonts[st.font], '100 900');
+}
+
 function stijlCss(st, fonts) {
   if (!st) return '';
   const k = st.kleuren;
   let font = '';
   if (st.font && fonts && fonts[st.font]) {
-    font = '@font-face{font-family:"Huisstijl";src:url(' + fonts[st.font] + ') format("woff2");font-weight:100 900}' +
+    font = lettergezicht(st, fonts) +
       'body{font-family:"Huisstijl","Liberation Sans",Arial,sans-serif}';
   }
   return font + ':root{--acc:#' + k.accent + ';--lijn:#' + k.lijn + '}' +
@@ -300,7 +308,7 @@ function stijlCss(st, fonts) {
 
 // Chromium tekent kop en voet in de paginamarge: breedte 100 % van het papier, dus de zijmarge als padding (margin schuift ze van het blad).
 const staand = (st) => !!(st && st.logo && st.logo_maat && st.logo_maat[0] < 2 * st.logo_maat[1]);   // logo eerder hoog dan breed
-// Logohoogte in de kop: logo_mm uit de huisstijl (wv2829, Tolgaarde v1.0 18 mm: motto in het logo), anders staand 20, liggend 14.
+// Logohoogte in de kop: logo_mm uit de huisstijl (wv2829, Tolgaarde 18 mm: slogan in het logo), anders staand 20, liggend 14.
 const logoMm = (st) => (st && Number(st.logo_mm) > 0 && Number(st.logo_mm) <= 30) ? Number(st.logo_mm) : staand(st) ? 20 : 14;
 // Bovenmarge: kop 9 mm + logo + 2 mm + ± 9 mm lucht (14 → 34, 20 → 42 zoals voorheen).
 const kopMarge = (st) => !st ? '16mm' : !st.logo ? '34mm' : (st.logo_mm ? logoMm(st) + 20 : staand(st) ? 42 : 34) + 'mm';
@@ -318,10 +326,12 @@ function kopTemplate(st) {
     '<div style="font-size:15pt;font-weight:700;color:#' + k.titel + ';line-height:1.15">' + esc(b.naam || st.naam) + '</div>' +
     (b.ondertitel ? '<div style="font-size:7.5pt;color:#' + k.caps + '">' + esc(b.ondertitel) + '</div>' : '') + '</div></div>';
 }
-function voetTemplate(st) {
+function voetTemplate(st, fonts) {
   const kleur = st ? '#' + st.kleuren.caps : '#5f6368';
   const delen = st ? [st.naam, st.website].filter(Boolean).map(esc) : [];
-  return '<div style="' + TPL_FONT + 'font-size:7.5pt;color:' + kleur + ';padding:0 18mm 6mm;display:flex;justify-content:space-between">' +
+  const eigen = st && st.font && fonts && fonts[st.font + '_vet'];   // alleen een klein vast bestand (Inter); een variabel bestand blijft uit het sjabloon
+  return (eigen ? '<style>' + lettergezicht(st, fonts) + '</style>' : '') +
+    '<div style="' + (eigen ? TPL_FONT.replace('font-family:', "font-family:\'Huisstijl\',") : TPL_FONT) + 'font-size:7.5pt;color:' + kleur + ';padding:0 18mm 6mm;display:flex;justify-content:space-between">' +
     '<span>' + delen.join(' · ') + '</span><span>pagina <span class="pageNumber"></span> van <span class="totalPages"></span></span></div>';
 }
 
@@ -460,7 +470,7 @@ function maak(opt) {
         page = await ctx.newPage();
         page.on('request', function (q) { const u = q.url(); if (!(u === DOC_URL && q.frame() === page.mainFrame() && q.isNavigationRequest()) && !/^data:/i.test(u)) pogingen++; });
         await page.goto(DOC_URL, { waitUntil: 'load', timeout: rest() });
-        return page.pdf({ format: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: kopTemplate(st), footerTemplate: voetTemplate(st),
+        return page.pdf({ format: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: kopTemplate(st), footerTemplate: voetTemplate(st, HS && HS.FONTS),
           margin: { top: kopMarge(st), bottom: '18mm', left: '18mm', right: '18mm' }, timeout: rest() });
       })();
       const grens = new Promise(function (res, rej) { timer = setTimeout(function () { rej(Object.assign(new Error('tijd'), { tijd: true })); }, rest()); });

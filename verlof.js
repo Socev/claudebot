@@ -558,11 +558,11 @@ function a4Html(g, niveau) {
   const punten = g.punten.map((x) => '<li><b>' + esc(x.naam) + '</b>: ' + esc(x.tekst) + '</li>');
   const pk = n.max && punten.length > n.max ? punten.slice(0, n.max).concat('<li>en nog ' + (punten.length - n.max) + ' punten</li>') : punten;
   return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>Verlofoverzicht Tolgaarde ' + esc(nlDag(g.dag)) + '</title><style>' +
-    'body{font-family:"Liberation Sans",Arial,Helvetica,sans-serif;font-size:' + n.pt + 'pt;color:#5B5C60;margin:0;line-height:1.3}' +
-    'h1{font-size:' + (n.pt + 6) + 'pt;margin:0 0 1mm;color:#5B5C60}h2{font-size:' + (n.pt + 1.6) + 'pt;margin:' + (n.rij + 2) + 'mm 0 1mm;color:#5B5C60}p{margin:0 0 1.5mm}' +
-    'table{border-collapse:collapse;width:100%}td,th{padding:' + (n.rij / 2.4).toFixed(2) + 'mm 1.2mm;text-align:left;vertical-align:top;border-bottom:.3pt solid #d5d6d8}th{border-bottom:1pt solid #88898C;font-weight:bold}' +
-    '.g{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.o{font-weight:bold}tfoot td{border-top:1pt solid #88898C;border-bottom:0;font-weight:bold}.z{color:#88898C}' +
-    '.n td:first-child,.n td:nth-child(2){white-space:nowrap}.twee{width:100%;border-spacing:0}.twee>tbody>tr>td{border:0;padding:0;width:56%}.twee>tbody>tr>td+td{padding-left:6mm;width:44%}ul{margin:0;padding-left:4mm}li{margin:0 0 .5mm}.r{border-top:1.6pt solid #ED1C24;width:18mm;margin:0 0 2mm}</style></head><body>' +
+    'body{font-family:"Liberation Sans",Arial,Helvetica,sans-serif;font-size:' + n.pt + 'pt;color:#282E32;margin:0;line-height:1.3}' +
+    'h1{font-size:' + (n.pt + 6) + 'pt;margin:0 0 1mm;color:#282E32}h2{font-size:' + (n.pt + 1.6) + 'pt;margin:' + (n.rij + 2) + 'mm 0 1mm;color:#41494D}p{margin:0 0 1.5mm}' +
+    'table{border-collapse:collapse;width:100%}td,th{padding:' + (n.rij / 2.4).toFixed(2) + 'mm 1.2mm;text-align:left;vertical-align:top;border-bottom:.3pt solid #d5d6d8}th{border-bottom:1pt solid #505A5E;font-weight:bold}' +
+    '.g{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.o{font-weight:bold}tfoot td{border-top:1pt solid #505A5E;border-bottom:0;font-weight:bold}.z{color:#505A5E}' +
+    '.n td:first-child,.n td:nth-child(2){white-space:nowrap}.twee{width:100%;border-spacing:0}.twee>tbody>tr>td{border:0;padding:0;width:56%}.twee>tbody>tr>td+td{padding-left:6mm;width:44%}ul{margin:0;padding-left:4mm}li{margin:0 0 .5mm}.r{border-top:1.6pt solid #DE1C2A;width:18mm;margin:0 0 2mm}</style></head><body>' +
     '<h1>Verlofoverzicht per ' + Number(g.dag.slice(8)) + ' ' + MAAND[Number(g.dag.slice(5, 7)) - 1] + ' ' + g.jaar + '</h1><div class="r"></div>' +
     '<p class="z">In uren. Over = begin + recht − opgenomen − gepland' + (corr ? ' + bij/af' : '') + '. Gegevens uit Aurore van ' + esc(nlDag(g.nmbrs_op)) + ', gemaakt op ' + esc(nlDag(g.gemaakt)) + '.</p>' +
     '<table><thead><tr><th>Naam</th><th class="g">Uren/week</th><th class="g">Begin</th><th class="g">Recht ' + g.jaar + '</th><th class="g">Opgenomen</th><th class="g">Gepland</th>' + (corr ? '<th class="g">Bij/af</th>' : '') + '<th class="g">Over</th><th class="g">PLB over</th><th class="g">Overuren</th></tr></thead><tbody>' +
