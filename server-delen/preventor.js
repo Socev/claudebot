@@ -2,7 +2,8 @@
 // server-delen/preventor.js — wv5316: OVIS Preventor (Apps › Preventor). Nieuw deel (geen knipsel); patroon: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, harvesterClaude, logError, loketMeld, nu, path, preventor, preventorFoto, schrijfLog } = S;
+  const { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, harvesterClaude, logError, loketMeld, nu, path, preventor, preventorFoto, schrijfLog, telSoort, telStuur, telWeiger } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): eindjesSql
 // ── wv5316 (David 28-12-2026: "OVIS Preventor ... waar je inzichten geeft in hoe ik het doe"): zijn week, de dagen en wat samenhangt ──────
 // De kern (preventor.js, preventor-reken.js) heeft de databank en rekent; dit deel geeft de routes. Alleen een app-sessie (David).
 //   GET  /app/preventor               → de week, de dagstrook van 8 weken en de zeven vragen
@@ -70,11 +71,41 @@ function appPreventor(req, res, a, route, d) {
       res._app.reden = 'preventor advies ' + (d.doe || 'terug');
       return appStuur(res, 200, { ok: true, zin: zin });
     }
+    if (route === 'POST /app/preventor/gevoel') {   // wv5421: { datum, wat: { moe: 1..4 of null } }
+      if (!preventor.gevoelZet(d && d.datum, d && d.wat && typeof d.wat === 'object' ? d.wat : null)) return appWeiger(res, 400, 'die dag of keuze ken ik niet', 'preventor gevoel');
+      res._app.reden = 'preventor gevoel';
+      return appStuur(res, 200, { ok: true, gevoel: preventor.dag(d.datum).gevoel });
+    }
     return appWeiger(res, 404, 'onbekend', 'preventor');
   } catch (e) {
     logError('preventor', e);
     return appWeiger(res, 503, 'Dat lukte nu niet; probeer het zo opnieuw', 'preventor fout');
   }
+}
+/* wv5421: hoe was je dag, op de rit naar huis (preventor-gevoel.js).
+   GET /tel/uit?lijst=dagscore                                             → { ok, vraag: null | { datum, kop, vragen, al, eerste } }
+   GET /tel/uit?lijst=dagscore&datum=<dag>&lengte=2&drukte=3… [&weg=ja]    → bewaard; steeds alles wat hij al tikte, dus opnieuw sturen mag */
+appStaat.tellers['tel-dagscore'] = [];
+async function telDagscore(req, res, t, q) {
+  if (!preventor || telSoort(t) !== 'onderweg') return telWeiger(res, 404, 'onbekend', 'dagscore');
+  if (!appTeller('tel-dagscore', 400, 3600000)) return telWeiger(res, 429, 'te vaak dit uur', 'grens dagscore');
+  try {
+    if (q.has('datum')) {
+      const datum = q.get('datum'), w = {};
+      ['lengte', 'drukte', 'spanning', 'moe'].forEach(function (id) { if (q.has(id)) w[id] = Number(q.get(id)); });
+      const n = Object.keys(w).length, weg = q.get('weg') === 'ja';
+      if ((!n && !weg) || Object.values(w).includes(0) || (n && !preventor.gevoelZet(datum, w)) || (weg && !preventor.gevoelWeg(datum))) return telWeiger(res, 400, 'onbekende dagscore', 'dagscore inhoud');
+      res._tel.reden = 'dagscore ' + n + ' van 4' + (weg ? ' · weg' : '');
+      return telStuur(res, 200, { ok: true });
+    }
+    const lr = appStaat.locatieRoute || {}, punten = lr.punten || [];
+    const v = await preventor.gevoelVraag(punten[punten.length - 1] || null, lr.plekken || [], async function (vanaf) {
+      const r = await S.eindjesSql("select (extract(epoch from min(gemeten)) * 1000)::bigint::text as a, (extract(epoch from max(gemeten)) * 1000)::bigint::text as b from secondbrain.locatie where klasse = 'werk' and gemeten >= '" + vanaf + "'::timestamptz");
+      return [Number(r[0] && r[0].a) || 0, Number(r[0] && r[0].b) || 0];
+    });
+    res._tel.stil = !(v && v.eerste); res._tel.reden = 'dagscore gevraagd';
+    return telStuur(res, 200, { ok: true, vraag: v });
+  } catch (e) { logError('dagscore', e); return telWeiger(res, 503, 'dat lukte nu niet', 'dagscore fout'); }   // Onderweg bewaart zijn tikken en stuurt ze opnieuw
 }
 // wv5333: eten en middelen horen bij het inzicht; faalt dat deel, dan blijft de rest van het scherm staan
 function pvVoeding() { try { return preventorFoto ? preventorFoto.perDag() : null; } catch (e) { logError('preventor-voeding', e); return null; } }
@@ -174,5 +205,5 @@ function preventorSmal(d) {
     let_op: 'Van huis voor werk = van vertrek van huis tot aankomst thuis op dagen dat hij op de praktijk was, volgens zijn telefoon; visites, reistijd en wat hij onderweg naar huis nog deed tellen mee, thuiswerk niet. Irritatie = een lezing door een model die David zelf kan verbeteren; naar Socev en naar anderen (zijn eigen mail en WhatsApp) staan apart, tel ze niet op. Gaat samen met, nooit: komt door. Een vraag die nog te vroeg is: zeg dat, geef geen voorlopig cijfer. Rooster is een planning voor Tolgaarde. Eten komt van foto\'s en is een schatting; alleen hele dagen tellen. Een dag zonder of met weinig foto\'s is onbekend: nooit zeggen dat hij toen weinig at, en geen tekort of gemiddelde noemen dat hier niet staat.', link: PV_LINK } };
 }
 // ── einde OVIS Preventor ──
-  return { appPreventor, preventorSmal, preventorNacht };
+  return { appPreventor, preventorSmal, preventorNacht, telDagscore };
 };

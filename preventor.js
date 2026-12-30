@@ -11,6 +11,7 @@
  *          Een gat van meer dan 60 minuten in de gps maakt de dag onvolledig (telt later niet mee in verbanden).
  *   lijf   slaap, hrv en rusthartslag per apparaat; slaap en hrv staan op de wekdatum (de nacht vóór die dag). sport: training, stappen, zoneminuten.
  *   toon   Davids getypte en ingesproken berichten uit het app-log van het hoofdkanaal, heel bewaard, daarna per dag één keer gelezen door Claude.
+ *   gevoel Davids eigen vier tikken op de rit naar huis (wv5421, preventor-gevoel.js); de nacht raakt die tabel nooit aan.
  * De tabel dag is altijd opnieuw te maken uit de bronnen; toon niet. Daarom staat een bericht er al in vóórdat het model het leest (stand 'wacht')
  * en leest een volgende nacht wat bleef liggen uit deze databank, niet uit het log. Davids eigen oordeel (oordeel_david) raakt de nacht nooit aan.
  * Een bron die faalt of niets geeft, wist nooit wat er al stond. Berichtinhoud is gegeven: het model heeft geen gereedschap, zijn antwoord moet aan
@@ -23,13 +24,14 @@
  * eigen leesopdracht; het ophalen staat in preventor-ander.js. Tabel ander_dag houdt bij welke dag van welke bron binnen is: een dag telt pas mee als beide er zijn.
  * Geen netwerk en geen proces hier: o = { dbPad, logMap, sql(q), hp(pad), agenda(van, tot), claude(systeem, prompt, schema, opt), ander?, nu?, log? }.
  */
-const fs = require('fs'), path = require('path'), reken = require('./preventor-reken.js'), anderen = require('./preventor-ander.js');
+const fs = require('fs'), path = require('path'), reken = require('./preventor-reken.js'), anderen = require('./preventor-ander.js'), gevoelM = require('./preventor-gevoel.js');
 
 const TERUG = 14, WEG_MIN = 20, GAT_MIN = 60, WERKDAG_MIN = 60, RAND_UUR = 3;
 const MODEL = 'claude-sonnet-5-6', PROMPT_VERSIE = 2, POGINGEN = 3, PROMPT_TEKENS = 60000, BERICHT_TEKENS = 8000, ERVOOR_TEKENS = 400, MODEL_TIJD_MS = 12 * 60000, MAIL_TIJD_MS = 4 * 60000;
 const GERICHT = ['socev', 'ander', 'situatie'];
 const AANLEIDING = ['fout_socev', 'weigering', 'herhaling', 'derde', 'moe', 'onbekend'];
 const LIJF = ['slaapduur', 'hrv', 'rusthartslag', 'gewicht'], SPORT = ['trainingsduur', 'stappen', 'zoneminuten'];
+const GEVOEL_VANAF = '2026-12-30';   // vanaf hier vraagt Onderweg het; van eerdere dagen is niets te vragen
 const DAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // ── datums: dag = 'jjjj-mm-dd' in Nederlandse tijd ──
@@ -220,7 +222,8 @@ function maak(o) {
         stand TEXT NOT NULL DEFAULT 'wacht' CHECK (stand IN ('wacht', 'gelezen', 'niet gelezen')), pogingen INTEGER NOT NULL DEFAULT 0, mislukt INTEGER NOT NULL DEFAULT 0,
         score INTEGER, gericht TEXT, aanleiding TEXT, citaat TEXT, model TEXT, prompt_versie INTEGER, gelezen_op TEXT, oordeel_david TEXT, oordeel_op TEXT);
       CREATE INDEX IF NOT EXISTS toon_datum ON toon (datum);
-      CREATE TABLE IF NOT EXISTS ander_dag (bron TEXT NOT NULL, datum TEXT NOT NULL, op TEXT NOT NULL, PRIMARY KEY (bron, datum));`);
+      CREATE TABLE IF NOT EXISTS ander_dag (bron TEXT NOT NULL, datum TEXT NOT NULL, op TEXT NOT NULL, PRIMARY KEY (bron, datum));
+      CREATE TABLE IF NOT EXISTS gevoel (datum TEXT PRIMARY KEY, lengte INTEGER, drukte INTEGER, spanning INTEGER, moe INTEGER, gevraagd_op TEXT, weg_op TEXT, eerste_op TEXT, laatst_op TEXT);`);
     const erbij = (tabel, kolom, soort) => { if (!d.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(tabel, kolom)) d.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + kolom + ' ' + soort); };
     erbij('toon', 'kanaal', "TEXT NOT NULL DEFAULT 'hoofd'"); erbij('dag', 'rooster', 'INTEGER'); erbij('dag', 'afspraken', 'INTEGER');   // wv5316
     erbij('dag', 'uit_van', 'TEXT'); erbij('dag', 'uit_tot', 'TEXT'); erbij('dag', 'uit_uren', 'REAL');   // wv5353
@@ -407,7 +410,7 @@ function maak(o) {
     const laatste = dagen.filter((d) => d.werk_op && d.lijf_op && d.datum <= gisteren()).pop();
     if (!laatste) return { leeg: true };
     const heel = new Set(db().prepare('SELECT datum FROM ander_dag GROUP BY datum HAVING count(*) = 2').all().map((x) => x.datum));
-    const u = reken.overzicht(dagen, toon, laatste.datum, heel, voeding);
+    const u = reken.overzicht(dagen, toon, laatste.datum, heel, voeding, gevoelAlles());
     u.achter = laatste.datum < plus(gisteren(), -1);   // na de nacht hoort gisteren erbij te staan; 's nachts en vroeg in de ochtend nog niet
     u.uit = fs.existsSync(path.join(map, 'uit'));
     return u;
@@ -417,8 +420,11 @@ function maak(o) {
     const rij = db().prepare('SELECT * FROM dag WHERE datum = ?').get(datum);
     const l = db().prepare('SELECT id, tijd, hoe, kanaal, bericht, stand, score, gericht, aanleiding, citaat, oordeel_david FROM toon WHERE datum = ? ORDER BY tijd, id').all(datum);
     const f = fotos && fotos.inzendingen.length ? fotos : null, e = voeding && voeding.eten.get(datum), m = voeding && voeding.middel.get(datum);
-    if (!rij && !l.length && !f && !e && !m) return null;
-    return { datum, cijfers: reken.dagCijfers(rij, e, m), fotos: f, berichten: l.map((b) => ({ id: b.id, tijd: ams(Date.parse(b.tijd)).uur, hoe: b.hoe, kanaal: b.kanaal, bericht: b.bericht, gelezen: b.stand === 'gelezen', score: b.score || 0, telt: reken.telt(b),
+    const v = gevoelRij(datum), ingevuld = v && gevoelM.zin(v);
+    if (!rij && !l.length && !f && !e && !m && !ingevuld) return null;
+    // zijn vier tikken: ook op een werkdag waarop hij niets invulde, dan kan het hier alsnog
+    const gevoel = ingevuld || (rij && rij.werkdag === 1 && datum >= GEVOEL_VANAF) ? Object.assign(gevoelM.scherm(datum, v), { tekst: ingevuld || 'niet ingevuld' }) : null;
+    return { datum, cijfers: reken.dagCijfers(rij, e, m), gevoel, fotos: f, berichten: l.map((b) => ({ id: b.id, tijd: ams(Date.parse(b.tijd)).uur, hoe: b.hoe, kanaal: b.kanaal, bericht: b.bericht, gelezen: b.stand === 'gelezen', score: b.score || 0, telt: reken.telt(b),
       gericht: b.gericht, aanleiding: b.aanleiding, citaat: b.citaat, oordeel: b.oordeel_david })) };
   }
   /* Davids oordeel over één bericht: 'geen' (klopt niet), 'irritatie' (gemist) of null (weer zoals gelezen). De lezing zelf blijft staan, voor de ijking. */
@@ -426,6 +432,30 @@ function maak(o) {
     if (![null, 'geen', 'irritatie'].includes(wat)) return false;
     return Number(db().prepare('UPDATE toon SET oordeel_david = ?, oordeel_op = ? WHERE id = ?').run(wat, wat ? nuIso() : null, String(id)).changes) === 1;
   }
-  return { ronde, werk, stand, dag, oordeel, ander, lees, lijf, rooster, afspraken, db, hp: o.hp, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
+  // ── hoe was je dag (wv5421) ──
+  const gevoelRij = (datum) => db().prepare('SELECT * FROM gevoel WHERE datum = ?').get(datum) || null;
+  const gevoelAlles = () => new Map(db().prepare('SELECT * FROM gevoel').all().map((r) => [r.datum, gevoelM.waarden(r)]).filter(([, w]) => Object.keys(w).length));
+  /* w = { lengte: 1..4 of null (weer leeg), ... }; false = datum of waarde klopt niet. Alleen wat meekomt verandert. */
+  function gevoelZet(datum, w) {
+    const ids = Object.keys(w || {}), vandaag = ams(nu()).dag;
+    if (!DAG_RE.test(String(datum)) || plus(datum, 0) !== datum || datum > vandaag || !ids.length || !ids.every((id) => gevoelM.IDS.includes(id) && (w[id] === null || gevoelM.goed(w[id])))) return false;
+    samen((d) => { d.prepare('INSERT INTO gevoel (datum, eerste_op) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET eerste_op = coalesce(eerste_op, excluded.eerste_op)').run(datum, nuIso()); ids.forEach((id) => d.prepare('UPDATE gevoel SET ' + id + ' = ?, laatst_op = ? WHERE datum = ?').run(w[id], nuIso(), datum)); });
+    return true;
+  }
+  const gevoelMerk = (datum, kolom) => db().prepare('INSERT INTO gevoel (datum, ' + kolom + ') VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET ' + kolom + ' = coalesce(' + kolom + ', excluded.' + kolom + ')').run(datum, nuIso());
+  /* de vraag voor Onderweg, of null. p = laatste punt van de route, werk() = [eerste, laatste] meting op de praktijk vandaag in ms (alleen opgevraagd als hij naar huis rijdt) */
+  async function gevoelVraag(p, plekken, werk) {
+    const t = nu(), { dag: vandaag, uur } = ams(t), rij = gevoelRij(vandaag), o = gevoelM.open(rij, t);
+    if (o === false || fs.existsSync(path.join(map, 'uit')) || fs.existsSync(path.join(map, 'dagscore-uit'))) return null;
+    if (o === null) {
+      if (Number(uur.slice(0, 2)) < gevoelM.VAN_UUR || !gevoelM.naarHuis(p, plekken, t)) return null;
+      const [a, b] = await werk(utc(vandaag, '00:00'));
+      if (!gevoelM.werkdag(a, b, t)) return null;
+      gevoelMerk(vandaag, 'gevraagd_op');
+    }
+    return Object.assign(gevoelM.scherm(vandaag, gevoelRij(vandaag)), { eerste: o === null });
+  }
+  const gevoelWeg = (datum) => { if (!DAG_RE.test(String(datum)) || datum > ams(nu()).dag) return false; gevoelMerk(datum, 'weg_op'); return true; };
+  return { gevoelVraag, gevoelZet, gevoelWeg, gevoelRij, ronde, werk, stand, dag, oordeel, ander, lees, lijf, rooster, afspraken, db, hp: o.hp, sluit: function () { if (dbC) { dbC.close(); dbC = null; } } };
 }
 module.exports = { maak, werkDag, perDag, berichtenUit, keur, porties, promptVan, SYSTEEM, MODEL };

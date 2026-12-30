@@ -18,26 +18,34 @@ function maak(n, r, o) {
 }
 /* de toon naar anderen erbij: een eigen loting, dus zonder verband met de rest; f(datum, irritatie naar Socev) → irritatie naar anderen */
 const metAnder = (g, f) => { const irr = new Map(g.toon.map((t) => [t.datum, t.score >= 2])); g.ander = g.dagen.map((d) => ({ datum: d.datum, kanaal: 'ander:whatsapp', stand: 'gelezen', score: f(d.datum, irr.get(d.datum)) ? 2 : 0, gericht: 'ander', aanleiding: 'derde' })); return g; };
-const alles = (g) => R.overzicht(g.dagen, g.toon.concat(g.ander || []), g.tot, undefined, g.voeding);
+const alles = (g) => R.overzicht(g.dagen, g.toon.concat(g.ander || []), g.tot, undefined, g.voeding, g.gevoel);
+/* zijn eigen dagscore op elke werkdag (wv5421), met een eigen loting; f past hem aan */
+const metGevoel = (g, r, f) => { const v = () => 1 + Math.floor(4 * r.u()); g.gevoel = new Map(g.dagen.filter((d) => d.werkdag).map((d, i) => { const w = { lengte: v(), drukte: v(), spanning: v(), moe: v() }; if (f) f(w, d); return [d.datum, w]; })); return g; };
 /* eten en één vast middel erbij, met een eigen loting; f past een dag aan. heel = 0,8 van de dagen */
 const metEten = (g, r, f) => { const eten = new Map(), middel = new Map(); g.dagen.forEach((d, i) => { const heel = r.u() < 0.8, kcal = 2100 + 350 * r.n(), e = { kcal, laag: kcal * 0.8, hoog: kcal * 1.3, eiwit: 90 + 15 * r.n(), heel, mist: heel ? null : 'momenten', laatste: heel ? 1200 + 60 * r.n() : null }; if (f) f(e, d, g.dagen[i - 1], g.dagen[i + 1]);
   eten.set(d.datum, e); middel.set(d.datum, { gepland: 1, genomen: 1, lijst: [{ id: 1, naam: 'Vitamine Q', wat: 'ja' }] }); }); g.voeding = { eten, middel, middelen: [] }; return g; };
 
-test('ruis: in 3000 ronden zonder verband toont hooguit 6 % er minstens één (tien vragen, en apart de vergelijking over langere tijd)', () => {
+test('ruis: in 3000 ronden zonder verband toont hooguit 6 % er minstens één (veertien vragen, en apart de vergelijking over langere tijd)', () => {
   let vragen = 0, lang = 0, gesteld = 0;
   for (let i = 0; i < 3000; i++) {
-    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), r2 = loting(99000 + i), kans = 0.12 + 0.3 * r2.u(), u = alles(metEten(metAnder(g, () => r2.u() < kans), loting(777000 + i))).samen; assert.equal(u.vragen.length, 10);
+    const g = maak(200, loting(5316 + i), { f: (d, v, r) => { d.x.slaap = 6.5 + 0.8 * r.n(); } }), r2 = loting(99000 + i), kans = 0.12 + 0.3 * r2.u(), u = alles(metGevoel(metEten(metAnder(g, () => r2.u() < kans), loting(777000 + i)), loting(5421000 + i))).samen; assert.equal(u.vragen.length, 14);
     if (u.vragen.some((v) => v.stand === 'verband')) vragen++;
     if (u.lang.gevonden.length) lang++;
     if (u.vragen.every((v) => v.stand !== 'te vroeg')) gesteld++;
   }
-  console.log('ruis: vragen ' + (vragen / 30).toFixed(1) + ' %, langere tijd ' + (lang / 30).toFixed(1) + ' %, alle tien te beantwoorden in ' + (gesteld / 30).toFixed(1) + ' %');
+  console.log('ruis: vragen ' + (vragen / 30).toFixed(1) + ' %, langere tijd ' + (lang / 30).toFixed(1) + ' %, alle veertien te beantwoorden in ' + (gesteld / 30).toFixed(1) + ' %');
   assert.ok(gesteld > 2700, 'de proef stelt de vragen echt: ' + gesteld); assert.ok(vragen <= 180, String(vragen)); assert.ok(lang <= 180, String(lang));
 });
 test('een ingebouwd verband wordt gevonden, met de goede richting; de andere vragen blijven stil', () => {
   const g = maak(200, loting(1), { f: (d, v) => { if (v && v.werk_uren > 8) d.x.slaap -= 1.5; } }), v = Object.fromEntries(alles(g).samen.vragen.map((x) => [x.id, x]));
   assert.equal(v['werk-slaap'].stand, 'verband'); assert.match(v['werk-slaap'].tekst, /^Na je langere werkdagen \([78],\d uur of meer\) slaap je gemiddeld 1,\d uur korter dan na je kortere \(marge 0,\d uur, 199 dagen\)\.$/);
   assert.deepEqual(Object.values(v).filter((x) => x.stand === 'verband').map((x) => x.id), ['werk-slaap']); assert.doesNotMatch(JSON.stringify(v), /komt door|veroorzaakt/);
+});
+test('dagscore: een ingebouwd verband tussen lange dag en moeheid, en tussen stress en slaap, wordt gevonden', () => {
+  const g = maak(200, loting(31)), u = alles(metGevoel(g, loting(32), (w, d) => { w.moe = d.werk_uren > 8 ? 3 + (w.moe > 2) : 1 + (w.moe > 2); })), v = u.samen.vragen.find((x) => x.id === 'werk-moe');
+  assert.match(v.tekst, /^Op je langere werkdagen \([78],\d uur of meer\) geef je op de rit naar huis gemiddeld \d,\d punt meer moeheid aan, op een schaal van 1 tot 4 \(marge 0,\d punt, 11\d dagen\)\.$/);
+  const st = new Set(), h = maak(200, loting(33), { f: (d, x) => { if (x && x.werkdag && x.x.sport > 0) { st.add(x.datum); d.x.slaap -= 1.5; } } }), s = alles(metGevoel(h, loting(34), (w, d) => { w.spanning = st.has(d.datum) ? 4 : 1; })).samen.vragen.find((x) => x.id === 'stress-slaap');
+  assert.match(s.tekst, /^Na een dag met stress slaap je gemiddeld 1,\d uur korter dan na een dag zonder/);
 });
 test('irritatie: het verband staat er met de controle zonder wat door Socev kwam', () => {
   const doe = (moe) => alles(maak(260, loting(7), { f: (d, v, r) => { if (d.werkdag) { d.x.irr = r.u() < 0.5; if (d.x.irr) { d.werk_uren += 2.5; d.x.moe = moe; } } } })).samen.vragen.find((x) => x.id === 'werk-irritatie');
