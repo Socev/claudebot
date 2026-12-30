@@ -18,6 +18,8 @@ const woorden = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const TUSSEN = new Set('van de der den ter ten het t la le v d vd vdr von el al'.split(' '));
 const tel9 = (t) => { const d = String(t == null ? '' : t).replace(/[^0-9]/g, ''); return d.length >= 8 ? d.slice(-9) : ''; };
 const eenRegel = (s) => String(s == null ? '' : s).replace(/[​]/g, '').replace(/\s+/g, ' ').trim();
+// wv5382 (David 30-12-2026): alle mailadressen van Groenhouten zijn over van hapleusden.nl naar hpgroenhouten.nl. Een oude kaart toont dus het nieuwe adres, en oud en nieuw tellen als hetzelfde.
+const mailSchoon = (m) => eenRegel(m).toLowerCase().replace(/@hapleusden\.nl$/, '@hpgroenhouten.nl');
 
 const KORT_NET = /^0(?:1[0358]|2[0346]|3[03568]|4[0356]|5[0358]|7\d|8[58])/;   // netnummers van drie cijfers; de rest heeft er vier (0342)
 function telToon(t) {
@@ -32,10 +34,12 @@ const nieuwste = (l, sleutel) => l.slice().sort((a, b) => (sleutel(a) < sleutel(
 const per = (p) => (p ? String(p.year).padStart(4, '0') + '-' + String(p.period).padStart(2, '0') : '');
 
 /* Eén rij per dienstverband. info/adressen = antwoorden van Nmbrs per bedrijf (personalinfo, addresses); historie = wat de dagelijkse ronde al
-   bewaart (dienstverband, functie, rooster); namen = { employeeId: naam uit het personeelsdossier }. Velden buiten deze lijst gaan niet mee (geen BSN, geen IBAN). */
+   bewaart (dienstverband, functie, rooster); namen = { employeeId: naam uit het personeelsdossier }. prive = privateInfos: het BSN gaat sinds
+   wv5382 mee (David 30-12: "in een vingerknip beschikbaar"). Velden buiten deze lijst gaan niet mee (geen IBAN). */
 function nmbrsMensen(o) {
   const uit = [];
   const adr = {}; (o.adressen || []).forEach((e) => { adr[e.employeeId] = e.addresses || []; });
+  const bsn = {}; (o.prive || []).forEach((e) => { const x = nieuwste((e.privateInfos || []).filter((y) => y && y.BSN), (y) => String(y.createdAt || '')); if (x) bsn[e.employeeId] = String(x.BSN); });
   (o.info || []).forEach((e) => {
     const ruw = (e.info || []).slice().sort((a, b) => (per(a.period) + a.createdAt < per(b.period) + b.createdAt ? -1 : 1)), nuGeldig = ruw.filter((x) => per(x.period) <= String(o.vandaag || '9999-12').slice(0, 7));
     const l = nuGeldig.length ? nuGeldig : ruw;   // een wijziging die nog moet ingaan telt nog niet
@@ -48,7 +52,7 @@ function nmbrsMensen(o) {
     const a = geldig.length ? nieuwste(geldig, (x) => per(x.period) + x.createdAt) : al.slice().sort((x, y) => (per(x.period) < per(y.period) ? -1 : 1))[0];
     const dv = nieuwste(h.dienstverband || [], (x) => x.startDate) || {}, fu = nieuwste(h.functie || [], (x) => x.createdAt), ro = (h.rooster || []);
     uit.push({ id: e.employeeId, bedrijf: o.bedrijven[e.companyId || e._bedrijf] || e._bedrijf, naam, dossiernaam: (o.namen || {})[e.employeeId] || null,
-      geb: ((laatst.birthInfo || {}).birthDate || '').slice(0, 10) || null,
+      geb: ((laatst.birthInfo || {}).birthDate || '').slice(0, 10) || null, bsn: bsnGoed(bsn[e.employeeId]),
       tel: [k.privateMobilePhone, k.privatePhone, k.businessMobilePhone, k.businessPhone, k.otherPhone].filter(Boolean), mail: [k.privateEmail, k.businessEmail].filter(Boolean),
       adres: a ? { straat: eenRegel([a.street, a.houseNumber].filter(Boolean).join(' ') + (a.houseNumberAddition ? ' ' + a.houseNumberAddition : '')), postcode: eenRegel(a.postalCode), plaats: eenRegel(a.city) } : null,
       functie: fu ? functieKort(fu.description) : null, begin: (dv.startDate || '').slice(0, 10) || null, eind: (dv.endDate || '').slice(0, 10) || null, dienstjaren: (dv.seniorityDate || '').slice(0, 10) || null,
@@ -57,9 +61,38 @@ function nmbrsMensen(o) {
   return uit;
 }
 
+/* Een BSN telt alleen als de elfproef klopt; een kwijtgeraakte voorloopnul komt terug. → '012345678' of null */
+function bsnGoed(x) {
+  const d = String(x == null ? '' : x).replace(/[\s.-]/g, ''); if (!/^\d{8,9}$/.test(d)) return null;
+  const n = d.padStart(9, '0'), som = n.split('').reduce((a, c, i) => a + Number(c) * (i === 8 ? -1 : 9 - i), 0);
+  return som !== 0 && som % 11 === 0 ? n : null;
+}
+/* De naslagpagina "Stamgegevens personen" (wv5382): elke tabel met een kolom Persoon; de kop erboven zegt wie het zijn ("Praktijkhouders Groenhouten").
+   → [{ naam, voluit, groep, geb, bsn, big, agb, tel, mail }]. Een nummer dat niet klopt (elfproef, lengte) wordt { fout: true }: dan geen snel antwoord. */
+const STAMKOLOM = [['naam', /^persoon$/], ['voluit', /^naam\b/], ['geb', /^gebo/], ['bsn', /^bsn/], ['big', /^big/], ['agb', /^agb/], ['tel', /^(?:mobiel|telefoon)/], ['mail', /^e?-?mail/]];
+function stamgegevens(tekst) {
+  const uit = []; let groep = '', kol = null;
+  const cellen = (r) => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => eenRegel(x.replace(/\[\[[^\]]*?\\?\|([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]*)\]\]/g, (_, y) => y.split('/').pop()).replace(/[*`]/g, '')));
+  String(tekst || '').split('\n').forEach((r) => {
+    const k = /^#+\s+(.+)$/.exec(r); if (k) { groep = eenRegel(k[1]); kol = null; return; }
+    if (!/^\s*\|/.test(r)) { kol = null; return; }
+    const c = cellen(r); if (c.every((x) => /^:?-*:?$/.test(x))) return;
+    if (!kol) { kol = c.map((x) => (STAMKOLOM.find((y) => y[1].test(norm(x))) || [null])[0]); if (kol.indexOf('naam') < 0) kol = []; return; }
+    const p = { groep, tel: [], mail: [] };
+    kol.forEach((n, i) => { const w = c[i]; if (!n || !w || /^[-–?]+$/.test(w)) return;
+      if (n === 'tel') p.tel.push(...(w.match(/(?:\+31|0)[\s\d()-]{8,16}\d/g) || [])); else if (n === 'mail') p.mail.push(...(w.match(/[^\s@<>;,|()]+@[^\s@<>;,|()]+\.[a-z]{2,}/gi) || []));
+      else if (n === 'geb') { const g = /^(\d{1,2})-(\d{1,2})-((?:19|20)\d{2})$/.exec(w); p.geb = g ? g[3] + '-' + g[2].padStart(2, '0') + '-' + g[1].padStart(2, '0') : { fout: true }; }
+      else if (n === 'bsn') p.bsn = bsnGoed(w) || { fout: true };
+      else if (n === 'big' || n === 'agb') { const d = w.replace(/[\s.-]/g, ''); p[n] = (n === 'big' ? /^\d{10,11}$/ : /^\d{8}$/).test(d) ? d.padStart(n === 'big' ? 11 : 8, '0') : { fout: true }; }
+      else p[n] = w; });
+    if (p.naam && woorden(p.naam).length > 1) uit.push(p);
+  });
+  return uit;
+}
+
 const PRAKTIJK = { TG: 'Tolgaarde', GH: 'Groenhouten', POT: 'POT', HOLD: 'Holding' };
 const DICHT_GROEP = /^(family|friends|ice|starred|shizzle|sl - tolgaarde|huisartsen leusden)/i;
-const DICHT_MAIL = /@(huisartsentolgaarde|hapleusden|huisartsengroenhouten|huisartseneemland)\.nl$/i;
+const DICHT_MAIL = /@(huisartsentolgaarde|hapleusden|hpgroenhouten|huisartsengroenhouten|huisartseneemland)\.nl$/i;
 const OUD = /\b(co-?ass\w*|oud-|ex-|voormalig\w*|stagiair\w*|\(oud\))/i;
 // achternaam die telt voor "dezelfde": het eerste woord na de voornaam dat geen tussenvoegsel is
 /* Contactregels uit een personeelsdossier in de Brain ("| Mobiel | … |"): [{ naam, praktijk, oud, tel, mail, adres, geb }]. Vult aan wat Nmbrs en Contacten missen. */
@@ -97,12 +130,12 @@ function maakLijst(o) {
   const vandaag = o.vandaag, lijst = [];
   geheugen = new Map();
   const plus = (dag, n) => new Date(Date.parse(dag + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-  const nieuw = (naam) => { const p = { naam: naam, namen: [naam], rang: 9, dienst: [], tel: [], mail: [], adres: [], werkadres: [], geb: null, wat: null, bronnen: new Set() }; lijst.push(p); return p; };
+  const nieuw = (naam) => { const p = { naam: naam, namen: [naam], rang: 9, dienst: [], tel: [], mail: [], adres: [], werkadres: [], geb: null, nr: { bsn: [], big: [], agb: [] }, voluit: null, groep: [], wat: null, bronnen: new Set() }; lijst.push(p); return p; };
   const zet = (l, w, sleutel, bron) => { const x = l.find((y) => y.k === sleutel); if (x) { if (x.bron.indexOf(bron) < 0) x.bron.push(bron); return; } l.push({ w: w, k: sleutel, bron: [bron] }); };
   const telZet = (p, t, bron) => { const k = tel9(t); if (k) zet(p.tel, telToon(t), k, bron); };
-  const mailZet = (p, m, bron) => { const s = eenRegel(m).toLowerCase(); if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(s)) zet(p.mail, s, s, bron); };
+  const mailZet = (p, m, bron) => { const s = mailSchoon(m); if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(s)) zet(p.mail, s, s, bron); };
   // ── Nmbrs: één persoon per voornaam + geboortedatum, met ook dezelfde achternaam, mail of telefoon (wie terugkwam staat er vaker in) ──
-  const perMens = new Map(), hoortBij = (p, e) => { const a = achter(e.naam); return p.namen.some((n) => achter(n).some((w) => a.indexOf(w) >= 0)) || e.tel.some((t) => tel9(t) && p.tel.some((x) => x.k === tel9(t))) || e.mail.some((m) => p.mail.some((x) => x.k === eenRegel(m).toLowerCase())); };
+  const perMens = new Map(), hoortBij = (p, e) => { const a = achter(e.naam); return p.namen.some((n) => achter(n).some((w) => a.indexOf(w) >= 0)) || e.tel.some((t) => tel9(t) && p.tel.some((x) => x.k === tel9(t))) || e.mail.some((m) => p.mail.some((x) => x.k === mailSchoon(m))); };
   (o.nmbrs || []).slice().sort((a, b) => ((b.begin || '') < (a.begin || '') ? -1 : 1)).forEach((e) => {
     const sl = (woorden(e.naam)[0] || '') + '|' + (e.geb || e.id);
     let p = (perMens.get(sl) || []).find((x) => hoortBij(x, e));
@@ -112,6 +145,7 @@ function maakLijst(o) {
     const nu = !!e.begin && e.begin <= plus(vandaag, 120) && (!e.eind || e.eind >= vandaag);
     (p.ids = p.ids || []).push(e.id);
     p.dienst.push({ praktijk: PRAKTIJK[e.bedrijf] || e.bedrijf, functie: e.functie, begin: e.begin, eind: e.eind, dienstjaren: e.dienstjaren, nu: nu, rooster: e.rooster || [] });
+    if (e.bsn) zet(p.nr.bsn, e.bsn, e.bsn, 'Nmbrs');
     e.tel.forEach((t) => telZet(p, t, 'Nmbrs')); e.mail.forEach((m) => mailZet(p, m, 'Nmbrs'));
     if (e.adres && e.adres.straat) zet(p.adres, adresToon(e.adres), adresSleutel(e.adres), 'Nmbrs');
     p.rang = Math.min(p.rang, nu ? 0 : 3);
@@ -125,6 +159,17 @@ function maakLijst(o) {
     if (!p) { p = nieuw(t.naam); p.rang = 0; p.dienst.push({ praktijk: 'Tolgaarde', functie: t.functie || t.groep, begin: null, eind: null, nu: true, rooster: [] }); }
     else { if (p.namen.indexOf(t.naam) < 0) p.namen.unshift(t.naam); p.naam = t.naam; if (t.functie) p.dienst.forEach((d) => { if (d.praktijk === 'Tolgaarde' && d.nu) d.functie = t.functie; }); }
     p.team = t.sleutel;
+  });
+  // ── de naslagpagina Stamgegevens personen (wv5382): praktijkhouders en waarnemers met BSN, BIG en AGB; staat vóór Contacten, dus een kaart hoort er daarna bij ──
+  (o.stam || []).forEach((e) => {
+    const v = woorden(e.naam)[0], ac = achter(e.naam), kan = lijst.filter((x) => !(typeof e.geb === 'string' && x.geb && x.geb !== e.geb) && x.namen.some((n) => woorden(n)[0] === v && achter(n).some((w) => ac.indexOf(w) >= 0 && w.length > 2)));
+    let p = kan.length === 1 ? kan[0] : null;
+    if (!p) { p = nieuw(e.naam); p.rang = 1; p.wat = e.groep ? e.groep.replace(/^(praktijkhouder|waarnemer)s\b/i, (_, x) => x.toLowerCase()) : null; }
+    else if (p.namen.indexOf(e.naam) < 0) p.namen.push(e.naam);
+    if (e.groep) p.groep.push(norm(e.groep)); if (e.voluit) p.voluit = e.voluit;
+    ['bsn', 'big', 'agb'].forEach((n) => { if (typeof e[n] === 'string') zet(p.nr[n], e[n], e[n], 'stam'); else if (e[n]) p.nr[n].fout = true; });
+    if (typeof e.geb === 'string' && !p.geb) p.geb = e.geb;
+    e.tel.forEach((t) => telZet(p, t, 'stam')); e.mail.forEach((m) => mailZet(p, m, 'stam')); p.bronnen.add('stam');
   });
   // ── personeelsdossiers uit de Brain: vult aan (het adres alleen als Nmbrs er geen heeft); wie nergens anders staat (een waarnemer) komt erbij ──
   (o.dossiers || []).forEach((e) => {
@@ -141,12 +186,12 @@ function maakLijst(o) {
   const perVoor = new Map(), leg = (n, p) => { const v = woorden(n)[0]; if (!v) return; const l = perVoor.get(v) || []; if (l.indexOf(p) < 0) l.push(p); perVoor.set(v, l); };
   lijst.forEach((p) => p.namen.forEach((n) => leg(n, p)));
   const gedeeld = new Map(), wieHeeft = new Map();
-  (o.contacten || []).forEach((c) => { const v = eenRegel(c.weergavenaam).toLowerCase(); [c.telefoon_primair].concat(c.telefoons_e164 || []).map(tel9).concat([c.email_primair].concat(c.emails_plat || []).map((m) => eenRegel(m).toLowerCase())).filter(Boolean).forEach((k) => { if (!wieHeeft.has(k)) wieHeeft.set(k, new Set()); wieHeeft.get(k).add(v); }); });
+  (o.contacten || []).forEach((c) => { const v = eenRegel(c.weergavenaam).toLowerCase(); [c.telefoon_primair].concat(c.telefoons_e164 || []).map(tel9).concat([c.email_primair].concat(c.emails_plat || []).map(mailSchoon)).filter(Boolean).forEach((k) => { if (!wieHeeft.has(k)) wieHeeft.set(k, new Set()); wieHeeft.get(k).add(v); }); });
   wieHeeft.forEach((v, k) => gedeeld.set(k, v.size));
   (o.contacten || []).forEach((c) => {
     const naam = eenRegel(c.weergavenaam); if (!naam) return;
     const kern = naamKern(naam) || naam, voor = woorden(kern)[0] || '', ac = achter(kern);
-    const tels = [c.telefoon_primair].concat(c.telefoons_e164 || []).map(tel9).filter(Boolean), mails = [c.email_primair].concat(c.emails_plat || []).filter(Boolean).map((m) => eenRegel(m).toLowerCase());
+    const tels = [c.telefoon_primair].concat(c.telefoons_e164 || []).map(tel9).filter(Boolean), mails = [c.email_primair].concat(c.emails_plat || []).filter(Boolean).map(mailSchoon);
     const eigenNr = (k, x) => /^6/.test(k) && (gedeeld.get(k) || 0) < 3 || achter(kern).some((w) => x.namen.some((n) => achter(n).indexOf(w) >= 0));   // een praktijknummer bewijst niet wie het is
     const past = voor ? (perVoor.get(voor) || []).filter((x) => {
       if (c.verjaardag && x.geb && /^\d{4}-/.test(c.verjaardag) && c.verjaardag !== x.geb) return false;   // andere geboortedatum = een ander mens
@@ -221,4 +266,4 @@ function zoek(lijst, w0) {
   return { kern: kern.length ? kern : l.filter((p) => p.rang === 2), rest: kern.length ? l.filter((p) => p.rang > 1) : l.filter((p) => p.rang > 2), alle: l, heel: heel };
 }
 
-module.exports = { nmbrsMensen, dossier, maakLijst, zoek, telToon, tel9, woorden, norm, adresToon, naamKern, TUSSEN };
+module.exports = { nmbrsMensen, bsnGoed, stamgegevens, mailSchoon, dossier, maakLijst, zoek, telToon, tel9, woorden, norm, adresToon, naamKern, TUSSEN };

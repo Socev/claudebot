@@ -122,6 +122,49 @@ MAANDEN.concat(MKORT, DAGEN, DOEL, ['weekend', 'morgen', 'vanavond', 'vanmiddag'
 const FEITSOORT = /\b(?:btw|btw-?nummer|btw-?id|kvk|kvk-?nummer|iban|rekeningnummer|agb|agb-?code|zorgmail|zorgmailadres|edi|edifact|lifeline|kenteken|kentekens|vektis|uzi|contractnummer|klantnummer)\b/;
 const FEIT_WOORD = S('btw kvk iban agb code nummer id zorgmail zorgmailadres edi edifact lifeline adres kenteken kentekens rekeningnummer vektis uzi bv b.v maatschap btwnummer kvknummer telefoonnummer telefoon praktijk huisartsenpraktijk stichting');
 
+// ── stamgegevens van een persoon (wv5382) ──
+// WAAROM. David 30-12: "BSN en geboortedatum en naam, mail en mobiel nummer van de 3 praktijkhouders van groenhouten? Ivm aanvraag uzi passen" duurde minuten; "Dit soort
+// basale stamgegevens moeten altijd in een vingerknip beschikbaar zijn." Dus: BSN, BIG of AGB van iemand, of meer gegevens tegelijk, van één of meer personen of van "de
+// praktijkhouders van …". Dezelfde regel als hierboven: elk woord verklaard, en mist er bij iemand iets of spreken bronnen elkaar tegen, dan de gewone weg.
+const VELD = { bsn: 'bsn', bsns: 'bsn', bsnnummer: 'bsn', bsnnummers: 'bsn', burgerservicenummer: 'bsn', burgerservicenummers: 'bsn', big: 'big', bignummer: 'big', bignummers: 'big', agb: 'agb', agbcode: 'agb', agbcodes: 'agb',
+  geboortedatum: 'geb', geboortedata: 'geb', geboortedatums: 'geb', geboren: 'geb', naam: 'naam', namen: 'naam', voornaam: 'naam', voornamen: 'naam', achternaam: 'naam', achternamen: 'naam',
+  mail: 'mail', email: 'mail', mailadres: 'mail', emailadres: 'mail', mailadressen: 'mail', emailadressen: 'mail', mobiel: 'mob', mobiele: 'mob', telefoon: 'tel', telefoonnummer: 'tel', telefoonnummers: 'tel', gsm: 'mob', '06': 'mob',
+  adres: 'adres', adressen: 'adres', woonadres: 'adres', woonadressen: 'adres' };
+const VELDNAAM = { naam: 'Naam', geb: 'Geboren', bsn: 'BSN', big: 'BIG', agb: 'AGB', mob: 'Mobiel', tel: 'Telefoon', mail: 'Mail', adres: 'Adres' }, VELDRIJ = Object.keys(VELDNAAM);
+const STAMGROEP = S('praktijkhouders praktijkhouder maten'), STAMVUL = S('alle allemaal gegevens overzicht lijst lijstje rij rijtje volledige volledig hun'), TELW = { twee: 2, drie: 3, vier: 4, vijf: 5 };
+// De reden erachter ("ivm aanvraag uzi passen") verandert de vraag niet; staat er een tweede zin, opdracht of voorwaarde in, dan blijft hij staan en valt de vraag af.
+const REDEN = /[\s,.?!;:(]+(?:i\.?v\.?m\.?|in verband met|t\.?b\.?v\.?|ten behoeve van|vanwege)\s+([^?.!,;:()]{2,60})[.!?)\s]*$/i;
+const REDEN_NIET = /\b(?:en|dan|maar|als|of|niet|geen|zonder|behalve|stuur|mail|zet|maak|vul|regel|bel|app|schrijf|check|controleer|kijk|wil|moet|moeten|kun|kan|graag|wat|wie|welke?)\b/i;
+function stamOntleed(ruw) {
+  if (ruw.length > 240 || /\n/.test(ruw)) return null;
+  const re = REDEN.exec(ruw), t = norm(re && !REDEN_NIET.test(re[1]) ? ruw.slice(0, re.index) : ruw).replace(/[’`´]/g, "'").replace(/[?!.\s]+$/, '');
+  if (/[?!.:]\s/.test(t) || OPDRACHT.test(t) || VERVOLG.test(t)) return null;
+  const w = t.replace(/'s\b/g, ' ').replace(/\be-?mail/g, 'mail').replace(/\bmail adres/g, 'mailadres').replace(/[,&+/]/g, ' en ').replace(/[^\p{L}\p{N}']+/gu, ' ').trim().split(/\s+/);
+  if (w.length > 34) return null;
+  const velden = new Set(), namen = [], uit = { velden, namen, groep: false, praktijk: null, aantal: null, mijn: false }; let deel = [], vorig = '';
+  const sluit = () => { if (deel.some((x) => !TUSSEN.has(x))) namen.push(deel); deel = []; };
+  for (const x of w) {
+    if (VELD[x]) { velden.add(VELD[x]); sluit(); }
+    else if (/^(?:nummers?|codes?|registratie|registratienummers?)$/.test(x)) { if (!VELD[vorig] && !/^registratie/.test(vorig)) return null; }   // "nummer" alleen als het bij het woord ervoor hoort
+    else if (x === 'en') sluit();
+    else if (STAMGROEP.has(x)) { uit.groep = true; sluit(); }
+    else if (PRAKTIJK[x]) { if (uit.praktijk && uit.praktijk !== PRAKTIJK[x]) return null; uit.praktijk = PRAKTIJK[x]; }
+    else if (TELW[x] || /^[2-9]$/.test(x)) { if (uit.aantal) return null; uit.aantal = TELW[x] || Number(x); }
+    else if (x === 'stamgegevens' || x === 'personalia') uit.alles = true;
+    else if (x === 'mijn') uit.mijn = true;
+    else if (TUSSEN.has(x)) { if (deel.length) deel.push(x); }   // vóór VUL: "van der Wiel" is een naam
+    else if (!VUL.has(x) && !STAMVUL.has(x)) deel.push(x);
+    vorig = x;
+  }
+  sluit(); if (velden.has('mob')) velden.delete('tel');   // "mobiel telefoonnummer" is één gegeven
+  const nr = ['bsn', 'big', 'agb'].some((x) => velden.has(x));
+  if (!nr && velden.size < 2 && !uit.alles) return null;
+  if ([uit.groep, uit.mijn, namen.length > 0].filter(Boolean).length !== 1 || namen.length > 5) return null;
+  if (uit.aantal && !uit.groep && uit.aantal !== namen.length) return null;
+  if (uit.groep && !uit.praktijk) return null;
+  return uit;
+}
+
 function maak(b) {
   const nuMs = () => (b.nu ? b.nu() : Date.now());
   const nee = (reden, soort) => ({ ok: false, reden: reden, soort: soort || null });
@@ -130,6 +173,8 @@ function maak(b) {
   async function vraag(tekst) {
     const ruw = String(tekst || '').replace(/^\s*\[AUTO\]\s*/i, '').trim();
     if (!ruw) return nee('leeg');
+    const st = stamOntleed(ruw);
+    if (st) { let r; try { r = await stam(st); } catch (e) { if (b.fout) b.fout('snel-feit stam', e); r = nee('bron: ' + String(e && e.message || e).slice(0, 80), 'stam'); } if (!r.door) return r; }
     if (ruw.length > MAX_TEKENS || /\n/.test(ruw)) return nee('lang');
     if (/[?.!].*\p{L}.*[?.!]?$/u.test(ruw.replace(/\b(?:b\.v|dr|mr|a\.u\.b|vd)\./gi, '').replace(/[?.!\s]+$/, ''))) { if (/[?!]\s+\p{L}|\.\s+\p{Lu}/u.test(ruw)) return nee('meer zinnen'); }
     const vandaag = dagVan(nuMs()), o = ontleed(ruw, vandaag);
@@ -164,7 +209,7 @@ function maak(b) {
     return Object.assign({ op: l.op, w: w }, z);
   }
   const wieRegel = (p) => '**' + p.naam + '**' + (p.oms ? ' (' + p.oms + ')' : '');
-  const bronMens = (ps, op, veld) => { const s = new Set(); ps.forEach((p) => (veld ? p[veld] : []).forEach((x) => x.bron.forEach((y) => s.add(y)))); const l = Array.from(s); return 'Bron: ' + rij(l.map((x) => (x === 'Nmbrs' ? 'Nmbrs (stand ' + dagKort(op.nmbrs) + ')' : x === 'dossier' ? 'personeelsdossier' : 'je contacten'))) ; };
+  const bronMens = (ps, op, veld) => { const s = new Set(); ps.forEach((p) => (veld ? p[veld] : []).forEach((x) => x.bron.forEach((y) => s.add(y)))); const l = Array.from(s); return 'Bron: ' + rij(l.map((x) => (x === 'Nmbrs' ? 'Nmbrs (stand ' + dagKort(op.nmbrs) + ')' : x === 'dossier' ? 'personeelsdossier' : x === 'stam' ? 'Stamgegevens personen' : 'je contacten'))) ; };
   async function gegeven(c, veld, soort, woord) {
     if (c.dag) return nee('dag bij gegeven', soort);
     const z = await wie(c.over);
@@ -191,6 +236,42 @@ function maak(b) {
       r.push('', 'Ook in je contacten: ' + toon.map((p) => p.naam + (p.rang === 3 && p.oms ? ' (' + p.oms + ')' : '') + ' ' + waarde(p)).join('; ') + (meer > 0 ? '; en nog ' + meer : '') + '.');
     }
     return goed(soort, r.join('\n'), bronMens(met, z.op, veld), { waarden: met.flatMap((p) => p[veld].slice(0, 3).map((x) => ({ label: p.naam, waarde: x.w }))), mensen: met.length });
+  }
+
+  async function stam(q) {
+    const l = await b.mensen(); if (!l || !l.lijst.length) throw new Error('geen mensenlijst');
+    let ps = [];
+    if (q.groep) { const g = 'praktijkhouders ' + norm(q.praktijk); ps = l.lijst.filter((p) => p.groep.indexOf(g) >= 0); if (!ps.length) return nee('groep onbekend', 'stam'); if (q.aantal && q.aantal !== ps.length) return nee('ander aantal', 'stam'); }
+    const nrs = q.alles ? [] : ['bsn', 'big', 'agb'].filter((n) => q.velden.has(n));
+    // "mobiel" is alleen een 06 of een buitenlands nummer, nooit het vaste nummer (Codex wv5382)
+    const wrd = (p, v) => (v === 'mob' ? p.tel.filter((x) => /^(?:06|\+)/.test(x.w)) : p.nr[v] || p[v]), zonder = [];
+    const heeft = (p, v) => (v === 'naam' ? true : v === 'geb' ? !!p.geb : wrd(p, v).length > 0), wil = q.alles ? VELDRIJ.filter((v) => v !== 'adres' && v !== 'mob') : VELDRIJ.filter((v) => q.velden.has(v));
+    for (const n of q.mijn ? [['david', 'schaap']] : q.namen) {
+      const z = await wie(n); if (z.leeg || !z.alle.length || !z.heel) return { door: true };   // geen bekend mens ("AGB van …"): misschien een praktijk of zaak
+      let k = z.kern.length ? z.kern : z.alle; if (q.praktijk) k = k.filter((p) => p.dienst.some((d) => d.nu && d.praktijk === q.praktijk) || p.groep.some((g) => g.indexOf(norm(q.praktijk)) >= 0));
+      if (k.length > 1 && k.some((p) => p.rang === 0 && !wil.every((v) => heeft(p, v)))) return nee('collega zonder gegeven', 'stam');   // nooit stil een naamgenoot geven
+      const met = k.filter((p) => (nrs.length ? nrs : wil).every((v) => heeft(p, v))); if (!met.length || met.length > 4) return nee(met.length ? 'te veel namen' : 'gegeven ontbreekt', 'stam');
+      k.filter((p) => met.indexOf(p) < 0).forEach((p) => zonder.push(p)); if (zonder.length > 3) return nee('te veel namen', 'stam');   // naamgenoten zonder het nummer worden genoemd, niet stil weggelaten (Codex wv5382)
+      met.forEach((p) => { if (ps.indexOf(p) < 0) ps.push(p); });
+    }
+    if (!ps.length || ps.length > 8) return nee('geen personen', 'stam');
+    const bron = new Set(), waarden = [], uit = [];
+    for (const p of ps) {
+      const r = [];
+      for (const v of wil) {
+        if (!heeft(p, v) && !(q.alles && !(p.nr[v] || {}).fout)) return nee('gegeven ontbreekt', 'stam');
+        if (!heeft(p, v)) continue;
+        if (p.nr[v] && (p.nr[v].length !== 1 || p.nr[v].fout)) return nee('nummer niet zeker', 'stam');   // twee bronnen met een ander nummer, of een nummer dat niet klopt
+        if (v === 'adres' && p.adres.some((x) => x.bron[0] === 'Contacten') && (!b.adresTegen || await b.adresTegen(p))) return nee('adres niet zeker', 'stam');
+        const x = v === 'naam' ? [p.voluit || p.naam] : v === 'geb' ? [dagKort(p.geb)] : wrd(p, v).slice(0, 3).map((y) => { y.bron.forEach((z) => bron.add(z)); return y.w; });
+        if (v === 'naam' || v === 'geb') p.bronnen.forEach((z) => bron.add(z === 'nmbrs' ? 'Nmbrs' : z === 'contacten' ? 'Contacten' : z));
+        waarden.push({ label: p.naam + ' ' + VELDNAAM[v], waarde: x[0] }); r.push([v, x.join(' · ')]);
+      }
+      uit.push(r.length === 1 ? (ps.length > 1 ? '- ' : '') + wieRegel(p) + ': ' + VELDNAAM[r[0][0]] + ' **' + r[0][1] + '**' : wieRegel(p) + '\n' + r.map((y) => '- ' + VELDNAAM[y[0]] + ': ' + y[1]).join('\n'));
+    }
+    if (zonder.length) uit.push((wil.length > 1 ? '' : '\n') + 'Niet bekend van ' + rij(zonder.map((p) => p.naam + (p.oms ? ' (' + p.oms + ')' : ''))) + '.');
+    const s = ['stam', 'Nmbrs', 'dossier', 'Contacten'].filter((x) => bron.has(x)).map((x) => (x === 'stam' ? 'Stamgegevens personen' : x === 'Nmbrs' ? 'Nmbrs (stand ' + dagKort(l.op.nmbrs) + ')' : x === 'dossier' ? 'personeelsdossier' : 'je contacten'));
+    return goed('stam', uit.join(wil.length > 1 ? '\n\n' : '\n'), 'Bron: ' + rij(s), { waarden, mensen: ps.length });
   }
 
   function praktijkAdres(c) {
@@ -458,4 +539,4 @@ function maak(b) {
   }
   return { vraag: vraag };
 }
-module.exports = { maak, ontleed, dagUit, dagToon, VRAGEN };
+module.exports = { maak, stamOntleed, ontleed, dagUit, dagToon, VRAGEN };

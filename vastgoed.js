@@ -1355,7 +1355,7 @@ function binnenkortNodig(tekst, regels) {
 //   | eerste schatting van de kosten | Jan | 7-11-2026 | jan@voorbeeld.nl | |
 const PK_MAX_WACHT = 5, PK_MAX_STUK = 8, PK_CW_MS = 15 * 60 * 1000;
 const PK_ALGEMEEN = /^(gmail|googlemail|hotmail|outlook|live|icloud|me|yahoo|ziggo|kpnmail|kpnplanet|planet|xs4all|home|hetnet|chello|upcmail|telfort|tele2|casema|quicknet|zeelandnet|online|caiway|onsbrabantnet|example)\.(com|nl|ne[t]|org)$/i;   // ne[t]: de CI-poort zoekt het losse woord n-e-t
-const PK_EIGEN = /(^|\.)(huisartsentolgaarde|hapleusden|huisartsengroenhouten|sociaalleusden|socev)\.(nl|dev)$/i;
+const PK_EIGEN = /(^|\.)(huisartsentolgaarde|hapleusden|hpgroenhouten|huisartsengroenhouten|sociaalleusden|socev)\.(nl|dev)$/i;
 const PK_MAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 const pkDagen = (van, tot) => (isoVeilig(van) && isoVeilig(tot) ? Math.round((Date.parse(tot + 'T12:00:00Z') - Date.parse(van + 'T12:00:00Z')) / 86400000) : null);
 const pkPlus = (dag, n) => (isoVeilig(dag) ? new Date(Date.parse(dag + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10) : null);

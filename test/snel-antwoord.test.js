@@ -120,3 +120,37 @@ test('wv5246: het adres van de praktijk(en) staat vast; een woonadres blijft een
   assert.equal((await m.vraag('Adres Groenhouten?')).kaal, 'Groenhouten zit op de Weg 2, 1234 CD Dorp.');
   assert.match((await m.vraag('Wat is het adres van Joris?')).kaal, /Nieuwe Steeg/); assert.ok(!(await m.vraag('Wat is het adres van de praktijk van Onbekend?')).ok);
 });
+
+// ── wv5382: stamgegevens (verzonnen nummers; de BSN's halen de elfproef) ──
+const PAGINA = ['# Stamgegevens', '', '## Praktijkhouders Groenhouten', '', '| Persoon | Naam volgens KvK | Geboren | BSN | BIG | AGB | Mobiel | Mail praktijk | Mail privé |', '|---|---|---|---|---|---|---|---|---|',
+  '| [[10_Zakelijk/Proef/Mina van der Plas\\|Mina van der Plas]] | Wilhelmina van der Plas | 01-02-1980 | 111222333 | 12345678901 | 01234567 | 06 66666601 | mina@hpgroenhouten.nl | mina@voorbeeld.nl |',
+  '| Tom Berk | Thomas Berk | 3-4-1981 | 123456782 | 12345678902 | 01234568 | 06 66666602 | tom@hpgroenhouten.nl | |', '',
+  '## Waarnemers', '| Persoon | BSN | BIG |', '|---|---|---|', '| Kas Fout | 123456789 | 12345678903 |'].join('\n');
+const stamLijst = (o) => ({ mensen: async () => ({ lijst: lijst(Object.assign({ stam: M.stamgegevens(PAGINA) }, o)), op: { nmbrs: VANDAAG } }) });
+test('elfproef en het lezen van de naslagpagina', () => {
+  assert.equal(M.bsnGoed('111222333'), '111222333'); assert.equal(M.bsnGoed('123456789'), null); assert.equal(M.bsnGoed('000000000'), null); assert.equal(M.bsnGoed('1234'), null);
+  const l = M.stamgegevens(PAGINA); assert.equal(l.length, 3); assert.equal(l[0].naam, 'Mina van der Plas'); assert.equal(l[0].geb, '1980-02-01'); assert.deepEqual(l[0].mail, ['mina@hpgroenhouten.nl', 'mina@voorbeeld.nl']); assert.ok(l[2].bsn.fout);
+});
+test('Davids eigen vraag van 30-12: meer gegevens van de praktijkhouders, met de reden erachter', async () => {
+  const r = await vraag('Heb je voor mij BSN en geboortedatum en naam, mail en mobiel nummer van de 2 praktijkhouders van groenhouten? Ivm aanvraag uzi passen', stamLijst());
+  assert.ok(r.ok, r.reden); for (const x of ['Wilhelmina van der Plas', '1-2-1980', '111222333', '06 6666 6601', 'mina@hpgroenhouten.nl', 'Thomas Berk', '123456782']) assert.ok(r.kaal.includes(x), x); assert.doesNotMatch(r.kaal, /12345678901/);
+  assert.equal((await vraag('BSN van de 3 praktijkhouders van Groenhouten', stamLijst())).ok, false);
+});
+test('één gegeven, meer personen, BSN uit Nmbrs', async () => {
+  const n = TG.map((x) => Object.assign({}, x, x.id === '2' ? { bsn: '111222333' } : {}));
+  assert.match((await vraag('BIG-nummer Tom?', stamLijst())).kaal, /Tom Berk.*BIG \*\*12345678902\*\*/); assert.match((await vraag('bsn Joris', stamLijst({ nmbrs: n }))).kaal, /111222333/);
+  const r = await vraag('bsn van Tom en Mina van der Plas', stamLijst()); assert.equal(r.mensen, 2); assert.match((await vraag('stamgegevens Tom Berk', stamLijst())).kaal, /AGB: 01234568/);
+  const m = M.nmbrsMensen({ bedrijven: { b1: 'TG' }, info: [inf('9', 'Kaat', null, 'Baan')], adressen: [], historie: {}, namen: {}, prive: [{ employeeId: '9', privateInfos: [{ BSN: '123456782', createdAt: '2024' }, { BSN: '111222333', createdAt: '2025' }] }] }); assert.equal(m[0].bsn, '111222333');
+});
+test('twijfel = de gewone weg: ontbreekt, klopt niet, spreekt elkaar tegen, opdracht, tweede vraag', async () => {
+  for (const v of ['BSN Kas Fout', 'BIG van Wim Bekende', 'BSN van mevrouw Krol', 'BSN Tom is 123456782', 'Stuur Tom het BSN van Mina', 'BSN van Tom ivm uzi en stuur hem naar Joris', 'BSN van Tom? Wat vind je?', 'BSN en nummer van Tom', 'AGB van Groenhouten', 'mail van Tom en mijn BSN', 'geen BSN van Tom'])
+    assert.equal((await vraag(v, stamLijst())).ok, false, v);
+  const n = TG.concat([{ id: '20', bedrijf: 'GH', naam: 'Tom Berk', geb: '1981-04-03', bsn: '111222333', tel: [], mail: [], begin: '2020-01-01', rooster: [] }]); assert.equal((await vraag('bsn Tom', stamLijst({ nmbrs: n }))).reden, 'nummer niet zeker');
+});
+test('naamgenoot zonder het nummer wordt genoemd; een vast nummer is nooit "mobiel"', async () => {
+  const r = await vraag('BSN Tom', stamLijst({ contacten: [c('Tom Ander', { groepen: ['Friends'], telefoon_primair: '+31334567890' })] })); assert.match(r.kaal, /Niet bekend van Tom Ander/);
+  assert.equal((await vraag('mobiel en mail van Tom Ander', stamLijst({ contacten: [c('Tom Ander', { groepen: ['Friends'], telefoon_primair: '+31334567890', email_primair: 'tomander@voorbeeld.nl' })] }))).ok, false);
+});
+test('oude Groenhouten-adressen tonen het nieuwe domein, één keer', async () => {
+  const r = await vraag('mailadres Tom Berk', stamLijst({ contacten: [c('Tom Berk', { emails_plat: ['tom@hapleusden.nl'] })] })); assert.equal((r.kaal.match(/tom@/g) || []).length, 1); assert.match(r.kaal, /tom@hpgroenhouten\.nl/);
+});

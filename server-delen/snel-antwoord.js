@@ -12,7 +12,7 @@ module.exports = function maak(S) {
 //   · De grote sessie krijgt vraag en antwoord mee bij de eerstvolgende beurt in hetzelfde gesprek (snelStaart), zodat "en zijn mail?" klopt.
 //   · "Zoek verder" onder het antwoord stuurt "Zoek verder: <vraag>": gaat altijd de gewone weg.
 // BRONNEN. Nmbrs: nachtkopie nmbrs/mensen.json (0600) met woonadres, telefoon, mail, geboortedatum, uren en dienstverband van alle medewerkers, ververst na de
-// dagelijkse ronde. Gekozen boven live vragen: live kost 0,5–2,3 s per bedrijf, hangt aan een sleutel die verloopt en aan de ochtendronde. Contacten: de hele
+// dagelijkse ronde (sinds wv5382 ook het BSN). Gekozen boven live vragen: live kost 0,5–2,3 s per bedrijf, hangt aan een sleutel die verloopt en aan de ochtendronde. Contacten: de hele
 // lijst uit de databank in het geheugen, met de contactregels uit de personeelsdossiers erbij. Diensten: hooguit een paar uur oud (bij een vraag ververst hij achter het antwoord om). De rest wordt per vraag gelezen (rooster, agenda, pakjes, facturen, bank).
 // MIDDENWEG. Past het in geen register maar is het wel een simpele vraag (snel-midden.js mag()), dan zoekt de pod zelf (snel-zoek.js) en doet één kleine
 // modelvraag zonder geschiedenis en zonder gereedschap. Gemeten 26-12 op Davids eigen vragen: helft 2,6 s, 1 op 10 3,5 s, geen fout antwoord. De grote beurt
@@ -52,7 +52,8 @@ async function snelMensenRonde(bron) {
       const lees = async (wat) => { const r = await S.nmbrsSmal({ opdracht: 'vraag', eindpunt: '/companies/{companyId}/employees/' + wat, params: { companyId: b.id }, query: {} }, { mk: true }), j = r && r.j;
         if (!j || j.ok !== true || j.onvolledig || j.afgekapt || !Array.isArray(j.data)) throw new Error('Nmbrs ' + wat + ': ' + (j && (j.reden || j.status) || 'geen antwoord')); return j.data; };
       const adressen = await lees('addresses'), info = await lees('personalinfo');
-      mensen = mensen.concat(SM.nmbrsMensen({ bedrijven: { [b.id]: b.code }, info: info.map((x) => Object.assign({ _bedrijf: b.id }, x)), adressen, historie: hist, namen, vandaag: dagNl(Date.now()) }));
+      let prive = []; try { prive = await lees('privateInfos'); } catch (e) { logError('snel-mensen-bsn', e); }   // wv5382: zonder BSN blijft de rest gewoon werken
+      mensen = mensen.concat(SM.nmbrsMensen({ bedrijven: { [b.id]: b.code }, info: info.map((x) => Object.assign({ _bedrijf: b.id }, x)), adressen, prive, historie: hist, namen, vandaag: dagNl(Date.now()) }));
     }
     if (!mensen.length) throw new Error('geen medewerkers');
     const tmp = MENSEN + '.' + process.pid + '.tmp';
@@ -74,6 +75,10 @@ function dossiers() {   // alleen de contactregels; lezen via vault-veilig (geen
     l.filter((x) => /\.md$/.test(x) && / - /.test(x)).sort().forEach((x) => { const pad = m + '/' + x; try { const st = fs.lstatSync(path.join(VAULT, pad)); if (!st.isFile() || st.size > 400000) return; merk += x + st.mtimeMs + ';'; uit.push(pad); } catch (e) {} }); });
   return { merk: crypto.createHash('sha256').update(merk).digest('hex').slice(0, 16), lees: () => uit.map((pad) => { try { return SM.dossier(pad, require('./vault-veilig.js').lees(path.join(VAULT, pad), 'utf8', { max: 400000 })); } catch (e) { return null; } }).filter(Boolean) };
 }
+// wv5382: BSN, BIG en AGB van praktijkhouders en waarnemers staan op één naslagpagina; verandert die, dan telt dat bij de eerstvolgende vraag.
+const STAMPAD = '10_Zakelijk/_Gedeeld/Stamgegevens personen.md';
+const stamMerk = () => { try { const st = fs.lstatSync(path.join(VAULT, STAMPAD)); return st.isFile() ? st.mtimeMs + '/' + st.size : ''; } catch (e) { return ''; } };
+function stamLees() { try { return SM.stamgegevens(require('./vault-veilig.js').lees(path.join(VAULT, STAMPAD), 'utf8', { max: 400000 })); } catch (e) { if (e.code !== 'ENOENT') logError('snel-stam', e); return []; } }
 // Buiten de echte pod (toetsen) komen de contacten uit een proefbestand; in de pod altijd uit de databank.
 const PROEF = !SERVER_ECHT && process.env.SNEL_PROEF_CONTACTEN;
 const contactSql = (q, proef) => (PROEF ? Promise.resolve(proef(JSON.parse(fs.readFileSync(PROEF, 'utf8')))) : eindjesSql(q));
@@ -83,17 +88,17 @@ async function bouwLijst() {
   const teamPad = path.join(process.env.VERLOF_DIR || '/opt/data/verlof', 'personen.json'), vandaag = dagNl(Date.now());
   const k = await contactSql("select count(*)::int as n, md5(coalesce(string_agg(etag, ',' order by resource_name), '')) as h from secondbrain.contacten", (l) => [{ n: l.length, h: '' }]);
   let teamT = 0; try { teamT = fs.statSync(teamPad).mtimeMs; } catch (e) {}
-  const ds = dossiers(), sleutel = [n.op, k[0].n, k[0].h, teamT, ds.merk, vandaag].join('|');
+  const ds = dossiers(), sm = stamMerk(), sleutel = [n.op, k[0].n, k[0].h, teamT, ds.merk, sm, vandaag].join('|');
   if (lijst.l && lijst.sleutel === sleutel) { lijst.t = Date.now(); return; }
   const c = await contactSql('select weergavenaam, organisatie, functie, groepen, notities, email_primair, telefoon_primair, emails_plat, telefoons_e164, adressen, verjaardag from secondbrain.contacten', (l) => l);
   let team = []; try { team = JSON.parse(fs.readFileSync(teamPad, 'utf8')).personen.map((p) => ({ naam: p.naam, sleutel: p.sleutel, nmbrs_id: p.nmbrs_id || null, groep: p.groep, functie: p.functie })); } catch (e) { logError('snel-team', e); }
-  const l = SM.maakLijst({ nmbrs: n.mensen, team, dossiers: ds.lees(), contacten: c, vandaag, praktijkadressen: PRAKTIJKADRES });
-  Object.assign(lijst, { l, op: { nmbrs: dagNl(Date.parse(n.op)) }, nmbrsT: Date.parse(n.op), sleutel, t: Date.now() });
+  const l = SM.maakLijst({ nmbrs: n.mensen, team, dossiers: ds.lees(), stam: stamLees(), contacten: c, vandaag, praktijkadressen: PRAKTIJKADRES });
+  Object.assign(lijst, { l, op: { nmbrs: dagNl(Date.parse(n.op)) }, nmbrsT: Date.parse(n.op), sleutel, stam: sm, t: Date.now() });
   stand.mensen = { op: new Date().toISOString(), lijst: l.length, contacten: c.length, nmbrs: n.op.slice(0, 10) };
 }
 function ververs() { if (!lijst.bezig) lijst.bezig = bouwLijst().catch((e) => { logError('snel-lijst', e); if (!lijst.l) throw e; }).finally(() => { lijst.bezig = null; }); return lijst.bezig; }
 async function mensen() {
-  if (!lijst.l) await ververs(); else if (Date.now() - lijst.t > LIJST_MS) ververs().catch(() => {});
+  if (!lijst.l || lijst.stam !== stamMerk()) await ververs(); else if (Date.now() - lijst.t > LIJST_MS) ververs().catch(() => {});
   if (Date.now() - lijst.nmbrsT > NMBRS_OUD_MS) throw new Error('personeelskopie te oud');
   return { lijst: lijst.l, op: lijst.op };
 }
@@ -222,7 +227,7 @@ function snelInfo() {
 }
 // Warm vanaf de start (na een halve minuut), daarna elke 20 minuten; de Nmbrs-kopie vult zich de eerste keer zelf en verder na de dagelijkse ronde.
 if (snelMod && SERVER_ECHT) {
-  setTimeout(() => { let oud = Infinity; try { oud = Date.now() - fs.statSync(MENSEN).mtimeMs; } catch (e) {} if (oud > 30 * 3600000) snelMensenRonde('start').catch(() => {}); else warm(); }, 30000).unref();
+  setTimeout(() => { let oud = Infinity; try { oud = Date.now() - fs.statSync(MENSEN).mtimeMs; if (!/"bsn":/.test(fs.readFileSync(MENSEN, 'utf8'))) oud = Infinity; } catch (e) {} if (oud > 30 * 3600000) snelMensenRonde('start').catch(() => {}); else warm(); }, 30000).unref();
   const snelWarmKlok = setInterval(() => { if (snelAan() && rolPrimair()) warm(); }, 20 * 60000); snelWarmKlok.unref();
 }
 // ── einde snel antwoord ──
