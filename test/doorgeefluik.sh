@@ -4,7 +4,7 @@
 # nep-berichtroute). Ontwerptoetsen: (1) Ja met kenmerk -> één rij met het sjabloon, één regel in de machinekamer, systeemregel naar Socev;
 # (2) dubbele tik -> niets; (3) Nee -> alleen Socev; (4) zonder kenmerk -> als nu; (5) knop-, telegram- en socev-rijen en oude rijen komen
 # niet als "Davids woorden" mee, markeringen geneutraliseerd, BSN en sleutels gemaskeerd, hooguit 5 / 2.000 tekens; (6) kanaal machinekamer
-# -> niets; (7) dezelfde zin op een andere dag -> nieuwe rij. Daarnaast: schakelaar, dagmaximum, RPC-fout, time-out, kaart, /bericht-vraag.
+# -> niets; (7) dezelfde zin op een andere dag -> nieuwe rij. Daarnaast: schakelaar, elfde Ja, RPC-fout, time-out, kaart, /bericht-vraag.
 # Raakt niets echts (wegwerpmap, geen netwerk). Gebruik: bash test/doorgeefluik.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -231,15 +231,17 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('RPC weigert (400): eigen reden, geen "niet bereikbaar"', !z400.ok && /weigerde de opdracht/.test(z400.reden), z400);
   rpcFout = null;
 
-  // ── dagmaximum ──
+  // ── geen dagmaximum meer (wv5423) ──
   const st = JSON.parse(fs.readFileSync(STAAT, 'utf8'));
   const dag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
   for (let i = 0; i < 10; i++) st.rijen['c' + i + ':00000000'] = { t: new Date().toISOString(), dag: dag, id: 1 };
   fs.writeFileSync(STAAT, JSON.stringify(st));
   const zm = await D.doorgeefZet({ sleutel: 'cccccccccccccccc:12345678', jobId: 'cccccccccccccccc', hash: '12345678', zin: 'elfde', tDruk: Date.now() });
-  toets('dagmaximum 10: elfde geweigerd met reden', !zm.ok && /dagmaximum/.test(zm.reden), zm);
+  toets('elfde Ja op één dag geeft gewoon een rij', zm.ok && !!zm.id && !zm.al, zm);
+  const zm2 = await D.doorgeefZet({ sleutel: 'cccccccccccccccc:12345678', jobId: 'cccccccccccccccc', hash: '12345678', zin: 'elfde', tDruk: Date.now() });
+  toets('dezelfde druk twee keer: dezelfde rij', zm2.ok && zm2.al === true && zm2.id === zm.id, zm2);
   const zo = await D.doorgeefZet({ sleutel: 'dddddddddddddddd:12345678', jobId: 'dddddddddddddddd', hash: '12345678', zin: 'overmorgen', tDruk: Date.now() + 2 * 86400000 });
-  toets('dagmaximum telt per Nederlandse dag', zo.ok, zo);
+  toets('dezelfde vraag op een andere dag: nieuwe rij', zo.ok && !zo.al, zo);
 
   // ── start-tekst ──
   toets('starttekst: werklijst loopt', D.doorgeefStartTekst({ aan: true, vrij_tot: '2020-01-01T00:00:00Z', max_eigen_normaal: 2 }) === 'start zodra er plek is');

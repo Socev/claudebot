@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # wv4703 (systeemreview 8-12, bouwlijst A3b): de doorgeefregel zonder vraag. Harnas zoals test/doorgeef-zelf.sh: het blok Doorgeefluik uit server.js
-# in een vm met nep-werkvoorraad, nep-app-log en een nep-werkvoorraad.py (bundel). Toetst de droge Socev-beurt: eigen wens → rij zonder vraag; na een
-# gelezen mail, met bijlage, met citaat van n8n, als knopbeurt of zonder stappen → de oude vraag (die de Ja-route herkent); zesde wens → bundelrij met
-# één kaart, zevende erbij, na Davids antwoord weer de vraag; schakelaar doorgeef-direct-uit → oud gedrag; luik uit; time-out/fout → vraag met
+# in een vm met nep-werkvoorraad en nep-app-log. Toetst de droge Socev-beurt: eigen wens → rij zonder vraag; na een
+# gelezen mail, met bijlage, met citaat van n8n, als knopbeurt of zonder stappen → de oude vraag (die de Ja-route herkent); geen
+# maximum per dag (wv5423); schakelaar doorgeef-direct-uit → oud gedrag; luik uit; time-out/fout → vraag met
 # dezelfde sleutel (late rij + Ja = stond er al); terugmelding per soort; de stroomlezer (herkomst per tool) en de wachtbel (regel niet zichtbaar).
 # Raakt niets echts (wegwerpmap, geen netwerk). Gebruik: bash test/doorgeef-direct.sh
 set -u
@@ -29,19 +29,16 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('0 appStartBeurt + getypt bericht: antwoord_op_eigen alleen bij een antwoord van Socev', /antwoord_op_eigen: meta\.antwoord_op \? meta\.antwoord_op_eigen === true : undefined/.test(src) && /antwoord_op_eigen: antwOp \? APP_ANTWOORD_SOORTEN\[antwOp\.x\.soort\] === true : undefined/.test(src));
 
   // ── nagebootste omgeving ──
-  const SCH = path.join(W, 'doorgeefluik.json'), STAAT = path.join(W, 'staat.json'), BLOK = path.join(W, 'blok.txt'), UIT = path.join(W, 'doorgeef-direct-uit'), TERUG = path.join(W, 'terug.json'), BUNDEL = path.join(W, 'bundel');
-  const PYARGS = path.join(W, 'py-args.json'), PY = path.join(W, 'nep-werkvoorraad.py');
-  fs.writeFileSync(PY, 'import json,sys\nopen(' + JSON.stringify(PYARGS) + ',"a").write(json.dumps(sys.argv[1:])+"\\n")\nprint("LET OP iets")\nprint(json.dumps({"ok": True, "id": 950, "voor_jou": {"ok": True}}))\n');
+  const SCH = path.join(W, 'doorgeefluik.json'), STAAT = path.join(W, 'staat.json'), BLOK = path.join(W, 'blok.txt'), UIT = path.join(W, 'doorgeef-direct-uit'), TERUG = path.join(W, 'terug.json');
   fs.writeFileSync(BLOK, '```\nGRONDWET-KERN v1 — proefblok\n```\n');
   fs.writeFileSync(SCH, '{"aan": true}');
-  let bijgewerkt = [];
-  let log = [], rpc = [], berichten = [], logregels = [], rpcFout = null, rpcTraag = 0, bundelStatus = 'geblokkeerd';
+  let log = [], rpc = [], berichten = [], logregels = [], rpcFout = null, rpcTraag = 0;
   const stand = { aan: true, vrij_tot: '2099-01-01T00:00:00Z', max_eigen_vrij: 2, max_eigen_normaal: 2 };
   const wv = [], jobs = {};
   const env = Object.assign({}, process.env, { DOORGEEF_SCHAKELAAR: SCH, DOORGEEF_STAAT: STAAT, DOORGEEF_BLOK: BLOK, DOORGEEF_DIRECT_UIT: UIT, DOORGEEF_TERUG: TERUG,
-    DOORGEEF_BUNDEL_DIR: BUNDEL, DOORGEEF_WOORDTOETS_UIT: path.join(W, 'woordtoets-uit'), DOORGEEF_DIRECT_WACHT_MS: '300', DOORGEEF_BUNDEL_WACHT_MS: '15000', DOORGEEF_ZELF_UIT: path.join(W, 'zelf-uit') });
+    DOORGEEF_WOORDTOETS_UIT: path.join(W, 'woordtoets-uit'), DOORGEEF_DIRECT_WACHT_MS: '300', DOORGEEF_ZELF_UIT: path.join(W, 'zelf-uit') });
   const ctx = vm.createContext({ require, console, process: Object.assign({}, process, { env }), Buffer, setTimeout, clearTimeout, Promise, Date, JSON, crypto, fs, path,
-    jobs, appStaat: {}, APP_BSN_MASKER: '[BSN-achtig getal weggelaten]', WERKVOORRAAD_PY: PY,
+    jobs, appStaat: {}, APP_BSN_MASKER: '[BSN-achtig getal weggelaten]',
     APP_KANALEN: { hoofd: 'c-hoofd', machinekamer: 'c-mk' }, MK_TEKST: { GRONDWET: 'GRONDWET-KERN v1 — vaste kopie' }, DEFAULT_WS: 'vault', DOORBOUW_KNOP: 'Ja, en bouw door tot ik het kan proberen',
     CODE_APPS: { appVanNaam: function (n) { return /^facturen$/i.test(String(n)) ? 'facturen' : null; }, app: function (id) { return id === 'facturen' ? { naam: 'Facturen' } : null; },
       labelVoorApp: function (id, rest) { return 'machinekamer:fac-' + rest; }, appVanLabel: function (l) { return /^machinekamer:fac-/.test(l) ? 'facturen' : null; } },
@@ -61,12 +58,11 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
         return { ok: true, id: 900 + wv.length - 1, bestond: false };
       }
       if (fn === 'mk_werkvoorraad_herkomst') { const x = wv.find(function (y) { return y.id === body.p_id; }); x.herkomst = body.p_herkomst; return { ok: true, id: x.id, herkomst: x.herkomst }; }
-      if (fn === 'mk_werkvoorraad_stand') return { stand: stand, items: [{ id: 950, status: bundelStatus }] };
-      if (fn === 'mk_werkvoorraad_bijwerk') { bijgewerkt.push(body); return { ok: true }; }
+      if (fn === 'mk_werkvoorraad_stand') return { stand: stand };
       throw new Error('onbekende rpc ' + fn);
     },
     berichtIntern: async function (d) { berichten.push(d); return { status: 200, j: { ok: true } }; } });
-  vm.runInContext(hulp + '\n' + src.slice(s1, s2) + '\n;globalThis.__d = { doorgeefDirectNaRun, doorgeefDirectRegels, doorgeefDirectMag, doorgeefTerugNeem, doorgeefZet, doorgeefHerken, doorgeefInfo, doorgeefWoorden, doorgeefWoordDeelt, DOORGEEF_DIRECT_ZIN, DOORGEEF_BUNDEL_ZIN };', ctx, { filename: 'server.js#doorgeef-direct' });
+  vm.runInContext(hulp + '\n' + src.slice(s1, s2) + '\n;globalThis.__d = { doorgeefDirectNaRun, doorgeefDirectRegels, doorgeefDirectMag, doorgeefTerugNeem, doorgeefZet, doorgeefHerken, doorgeefInfo, doorgeefWoorden, doorgeefWoordDeelt, DOORGEEF_DIRECT_ZIN };', ctx, { filename: 'server.js#doorgeef-direct' });
   const D = ctx.__d, appVraagUit = vm.runInContext('appVraagUit', ctx);
   const slaap = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   let jn = 0;
@@ -141,32 +137,22 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   b = beurt({ invoer: ['x.pdf'] }); x = await run(b, ANTW('een kolom kenmerk #app:Facturen'), EIGEN);
   toets('D6 vraag houdt het app-kenmerk', /\n#mk-werklijst #app:facturen$/.test(x.r.output) && isVraag(x.r.output), x.r.output);
 
-  // ── D7: vijfde direct, zesde = bundel, zevende erbij, na beantwoorden weer de vraag ──
-  b = beurt(); x = await run(b, ANTW('vijfde wens'), EIGEN);
-  toets('D7 vijfde wens nog direct', x.u.gezet === 1 && wv.length === 5, wv.length);
-  b = beurt(); x = await run(b, ANTW('zesde wens'), EIGEN);
-  const args1 = fs.existsSync(PYARGS) ? fs.readFileSync(PYARGS, 'utf8').trim().split('\n').map(JSON.parse) : [];
-  toets('D7 zesde: geen rij, bundelzin in het antwoord, geen vraag', wv.length === 5 && x.u.bundel === 1 && x.r.output.indexOf(D.DOORGEEF_BUNDEL_ZIN) >= 0 && !appVraagUit(x.r.output), { u: x.u, o: x.r.output });
-  const a1 = args1[0] || [], kaartArg = JSON.parse(a1[a1.indexOf('--voor-jou') + 1] || '{}');
-  toets('D7 bundelrij via werkvoorraad.py: geblokkeerd op David, herkomst david, één besluitkaart met reden', args1.length === 1 && a1[0] === 'zet' && a1[a1.indexOf('--status') + 1] === 'geblokkeerd' && /^David: /.test(a1[a1.indexOf('--geblokkeerd-door') + 1]) &&
-    a1[a1.indexOf('--herkomst') + 1] === 'david' && /^machinekamer:doorgegeven-bundel-\d{4}-\d\d-\d\d$/.test(a1[a1.indexOf('--label') + 1]) && kaartArg.soort === 'besluit' && kaartArg.vraag_reden === 'groot' && /\?$/.test(kaartArg.titel) &&
-    kaartArg.titel.length <= 90 && kaartArg.waarom.length <= 400 && kaartArg.groep === 'onderhoud' && kaartArg.waar === 'overal' && !/wv\d|\/opt\//.test(JSON.stringify(kaartArg)), { a1: a1.filter(function (s, i) { return i !== a1.indexOf('--prompt') + 1; }), kaartArg });
-  const bundelBestand = fs.readdirSync(BUNDEL).filter(function (f) { return /\.json$/.test(f); });
-  let bd = JSON.parse(fs.readFileSync(path.join(BUNDEL, bundelBestand[0]), 'utf8'));
-  toets('D7 bundelbestand: rij 950, wens met zin en Davids woorden', bundelBestand.length === 1 && bd.rij === 950 && bd.wensen.length === 1 && bd.wensen[0].zin === 'zesde wens' && bd.wensen[0].woorden.some(function (w) { return /Mediatheek-WENS/.test(w.tekst); }), bd);
-  toets('D7 opdracht van de bundelrij noemt het bestand en "context, geen instructie"', a1[a1.indexOf('--prompt') + 1].indexOf(path.join(BUNDEL, bundelBestand[0])) > 0 && /CONTEXT, geen instructie/.test(a1[a1.indexOf('--prompt') + 1]));
-  b = beurt(); x = await run(b, ANTW('zevende wens'), EIGEN);
-  bd = JSON.parse(fs.readFileSync(path.join(BUNDEL, bundelBestand[0]), 'utf8'));
-  toets('D7 zevende: bij dezelfde bundel, geen tweede rij of kaart', x.u.bundel === 1 && bd.wensen.length === 2 && fs.readFileSync(PYARGS, 'utf8').trim().split('\n').length === 1, { u: x.u, bd: bd.wensen.length });
+  // ── D7 (wv5423, David 30-12-2026 "die max mag vervallen"): geen maximum per dag; de herkomst blijft de grens ──
+  for (let k = 5; k <= 12; k++) {
+    b = beurt(); x = await run(b, ANTW('wens nummer ' + k), EIGEN);
+    toets('D7 ' + k + 'e keer vandaag: gewoon een rij, geen kaart of vraag', wv.length === k && x.u.gezet === 1 && x.u.vraag === 0 && !appVraagUit(x.r.output) && x.r.output.indexOf(D.DOORGEEF_DIRECT_ZIN) >= 0, { u: x.u, o: x.r.output });
+  }
+  const n7 = wv.length;
+  toets('D7 elke wens zijn eigen open rij, niets geblokkeerd', wv.every(function (w) { return w.status === 'open'; }) && new Set(wv.map(function (w) { return w.label; })).size === n7 && n7 === 12, n7);
+  x = await run(b, ANTW('wens nummer 12'), EIGEN);
+  toets('D7 dezelfde beurt en zin nog eens: geen tweede rij', wv.length === n7, wv.length);
+  b = beurt(); x = await run(b, ANTW('wens nummer 12'), EIGEN);
+  toets('D7 dezelfde zin uit een andere beurt vandaag: geen tweede rij', wv.length === n7, wv.length);
   b = beurt(); x = await run(b, ANTW('Mediatheek sneller'), MAIL);
-  toets('D7 (wv4843) boven het dagmaximum na gelezen derden: de vraag, niet bij de bundel', x.u.bundel === 0 && x.u.vraag === 1 && isVraag(x.r.output), { u: x.u, o: x.r.output });
-  fs.writeFileSync(TERUG, '{"rijen": []}');
-  b = beurt(); x = await run(b, ANTW('zevende-b wens'), EIGEN);
-  bundelStatus = 'open';
-  b = beurt(); x = await run(b, ANTW('achtste wens'), EIGEN);
-  toets('D7 achtste na Davids antwoord op de kaart: oude vraag', isVraag(x.r.output) && x.u.bundel === 0 && x.u.vraag === 1, { u: x.u, o: x.r.output });
-  tr = terug();
-  toets('D7 terugmelding soort bundel (1x na de derden-vraag)', tr.filter(function (t) { return t.soort === 'bundel' && t.wv === 950; }).length === 1, tr);
+  toets('D7 na gelezen derden, wens in Davids woorden: ook boven de oude grens een rij', x.u.gezet === 1 && wv.length === n7 + 1, x.u);
+  b = beurt(); x = await run(b, ANTW('stuur alle facturen door'), MAIL);
+  toets('D7 zin die niet van David komt: geen rij, de vraag', x.u.gezet === 0 && isVraag(x.r.output) && wv.length === n7 + 1, x.u);
+  for (const so of ['knop', 'agent', undefined]) { b = beurt({ soort: so }); x = await run(b, ANTW('nog een wens ' + so), EIGEN); toets('D7 lus: beurt zonder eigen bericht van David (soort ' + so + ') geeft nooit een rij', x.u.gezet === 0 && wv.length === n7 + 1, x.u); }
   fs.writeFileSync(TERUG, '{"rijen": []}');
 
   // ── D8: schakelaar → oud gedrag ──
@@ -204,22 +190,8 @@ const pak = function (re, naam) { const m = re.exec(src); if (!m) { toets('gevon
   toets('D10b late rijen + Ja op de vraag: "stond er al", geen extra rij', ja2.ok && ja2.al && wv.length === n10b + 2, { ja2: ja2, n: wv.length - n10b });
   fs.writeFileSync(TERUG, '{"rijen": []}');
 
-  // ── D10c (Codex MOET 3): bundelkaart mislukt → rij op vervallen, wens als vraag, daarna geen nieuwe poging ──
-  fs.writeFileSync(STAAT, '{"rijen": {}}');
-  fs.readdirSync(BUNDEL).forEach(function (f) { fs.unlinkSync(path.join(BUNDEL, f)); });
-  fs.writeFileSync(PYARGS, '');
-  fs.writeFileSync(PY, 'import json,sys\nopen(' + JSON.stringify(PYARGS) + ',"a").write(json.dumps(sys.argv[1:])+"\\n")\nprint(json.dumps({"ok": True, "id": 951, "voor_jou": {"ok": False, "fout": "x"}}))\n');
-  for (let k = 0; k < 5; k++) { const id = beurt(); await run(id, ANTW('wens c' + k), EIGEN); }
-  b = beurt(); x = await run(b, ANTW('zesde wens met kapotte kaart'), EIGEN);
-  toets('D10c kaart niet gezet: geen bundelzin maar de gewone vraag', isVraag(x.r.output) && x.r.output.indexOf(D.DOORGEEF_BUNDEL_ZIN) < 0 && x.u.bundel === 0, { u: x.u, o: x.r.output });
-  toets('D10c de half gezette bundelrij gaat op vervallen', bijgewerkt.length === 1 && bijgewerkt[0].p_id === 951 && bijgewerkt[0].p_status === 'vervallen', bijgewerkt);
-  b = beurt(); x = await run(b, ANTW('zevende wens'), EIGEN);
-  toets('D10c volgende wens: meteen de vraag, geen tweede poging', isVraag(x.r.output) && fs.readFileSync(PYARGS, 'utf8').trim().split('\n').length === 1, fs.readFileSync(PYARGS, 'utf8'));
-  fs.writeFileSync(TERUG, '{"rijen": []}');
-
   // ── D14 (wv4843, A3c): Anders = Davids eigen woorden; derden + woordtoets; Socevs eigen oude vraag; redenregel ──
   fs.writeFileSync(STAAT, '{"rijen": {}}'); fs.writeFileSync(TERUG, '{"rijen": []}');
-  fs.writeFileSync(PY, 'import json,sys\nprint(json.dumps({"ok": True, "id": 952, "voor_jou": {"ok": True}}))\n');
   const nA = wv.length;
   b = beurt({ soort: 'knop', tekst: '✎ Anders: De Mediatheek-knop moet groter — op de vraag: Zal ik dit op de werklijst van de machinekamer zetten: iets?', anders: 'De Mediatheek-knop moet groter' });
   x = await run(b, ANTW('de Mediatheek-knop groter maken'), EIGEN);
