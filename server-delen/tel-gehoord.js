@@ -5,8 +5,8 @@
 // Lezers: Te lezen (te-lezen.js), Uit je rit (ritten-onthouden.js) en Socevs volgende beurt (staart). Optioneel deel: ontbreekt het, dan komt er geen punt.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appGezienDavid
   const { APP_DATA, appLeesStreng, appSchrijfJson, appStaat, appTeller, fs, logError, path, telSoort, telStuur, telWeiger } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): appGezienDavid
 // In een eigen functie: de toetsen vouwen dit deel terug in server.js (geen losse namen daar).
 const telGehoord = (function () {
   const p = path.join(typeof __dirname === 'string' ? __dirname : '.', 'tel-gehoord.js');
