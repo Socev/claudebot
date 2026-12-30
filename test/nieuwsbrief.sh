@@ -114,7 +114,7 @@ const goedModel = { prompts: [], antwoord: function () { return { ok: true, data
   toets('proef naar de machinekamer zonder staat of hartslag', u.geslaagd && M.berichten[0].kanaal === 'machinekamer' && /^nieuwsbrief-proef-/.test(M.berichten[0].sleutel) && !fs.existsSync(path.join(dir2, 'staat.json')) && M.hart.length === 0, u);
 
   // ── 6. modelfout ──
-  L = maakLuik(POST); M = maakNb(dir2, L.luik, { prompts: [], antwoord: function () { return { ok: false, fout: 'geen ruimte op account 2 of 1' }; } });
+  L = maakLuik(POST); M = maakNb(fs.mkdtempSync(path.join(os.tmpdir(), 'nb-toets-')), L.luik, { prompts: [], antwoord: function () { return { ok: false, fout: 'geen ruimte op account 2 of 1' }; } });
   const s1 = M.nb.rondeStart({});
   toets('start geeft 202, tweede start 409', s1.status === 202 && M.nb.rondeStart({}).status === 409);
   await new Promise(function (r) { setTimeout(r, 50); });

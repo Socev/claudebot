@@ -6622,7 +6622,7 @@ const harvester = (function () {
   } catch (e) { logError('harvester', e); return null; }
 })();
 // ── nieuwsbrief-bloemlezing: verhuisd naar server-delen/nieuwsbrief-bloemlezing.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const nieuwsbriefBloemlezingDeel = laadDeel('nieuwsbrief-bloemlezing', { VAULT, VV, appAgendaApi, appRolOk, appSbRpc, appStuur, appTeller, appWeiger, berichtIntern, fs, harvester, harvesterClaude, logError, path, serverPad, serverProefDeel, require, podMap: __dirname });
+const nieuwsbriefBloemlezingDeel = laadDeel('nieuwsbrief-bloemlezing', { VAULT, VV, appAgendaApi, appRolOk, appSbRpc, appStuur, appTeller, appWeiger, berichtIntern, fs, harvester, harvesterClaude, logError, ovisBoxRij, path, serverPad, serverProefDeel, require, podMap: __dirname });
 const { appHarvester, harvesterInfo, nieuwsbrief, nieuwsbriefInfo } = nieuwsbriefBloemlezingDeel;
 // ── einde harvester ──
 
@@ -8935,7 +8935,7 @@ const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 const drieDDeel = laadDeel('drie-d', { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, require, podMap: __dirname });
 const { appDrieD, drieDSmal } = drieDDeel;
 // ── vakpodcast: verhuisd naar server-delen/vakpodcast.js (wv5386: nieuw deel, 30-12-2026; patroon zoals een geknipt deel). Elke vrijdag een gesproken vakaflevering in de Mediatheek en in Onderweg; optioneel deel. ──
-const vakpodcastDeel = laadDeel('vakpodcast', { PORT, SECRET, SERVER_ECHT, VAULT, VV, appRolOk, appSbRpc, autoGrondwet, berichtIntern, crypto, fs, http, logError, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, spawn, telAudio, telAudit, telRij, telRijBewaar, telSoort, telStaat, telStuur, telUit, telWek, uitrolWacht, get agentsReg() { return agentsReg; }, get appGeminiStem() { return appGeminiStem; }, require, podMap: __dirname });
+const vakpodcastDeel = laadDeel('vakpodcast', { PORT, SECRET, SERVER_ECHT, VAULT, VV, appRolOk, appSbRpc, autoGrondwet, berichtIntern, crypto, fs, http, logError, nieuwsbrief, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, spawn, telAudio, telAudit, telRij, telRijBewaar, telSoort, telStaat, telStuur, telUit, telWek, uitrolWacht, get agentsReg() { return agentsReg; }, get appGeminiStem() { return appGeminiStem; }, require, podMap: __dirname });
 const { podcastAanbod, podcastBegonnen, podcastDelen, podcastGespeeld, podcastMp3, podcastVraag, vakpodcast, vakpodcastAfloop, vakpodcastInfo } = vakpodcastDeel;
 
 // ── preventor: verhuisd naar server-delen/preventor.js (wv5316: nieuw deel, OVIS Preventor; de kern staat bij de nachtketen, zie const preventor; patroon zoals een geknipt deel). ──

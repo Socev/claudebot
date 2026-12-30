@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { VAULT, VV, appAgendaApi, appRolOk, appSbRpc, appStuur, appTeller, appWeiger, berichtIntern, fs, harvester, harvesterClaude, logError, path, serverPad, serverProefDeel } = S;
+  const { VAULT, VV, appAgendaApi, appRolOk, appSbRpc, appStuur, appTeller, appWeiger, berichtIntern, fs, harvester, harvesterClaude, logError, ovisBoxRij, path, serverPad, serverProefDeel } = S;
 // ── wv2190: nieuwsbrief-bloemlezing (bouwplan vault 01_Ontwikkeling/Nieuwsbrief-bloemlezing - wekelijks (bouwplan 1-11-2026).md) ──
 // Logica in nieuwsbrief.js; hier de koppeling: lees-luik (appAgendaApi, alleen mail_zoeken/mail_lezen), modelaanroep zonder tools
 // (harvesterClaude: Sonnet, account 2), vault alleen lezen via vault-veilig (twee vaste pagina's), bericht via berichtIntern (bron
@@ -25,7 +25,8 @@ const nieuwsbrief = (function () {
       hartslag: async function (gelezen, punten) {
         await appSbRpc('mk_hartslag_stempel', { p_component: 'nieuwsbrief-bloemlezing', p_gemeten_rijen: gelezen, p_bevindingen: punten });
         return true;
-      } });
+      },
+      box: function (t) { return ovisBoxRij(t); } });   // wv5390: alleen als de uitgestelde ronde mislukt
     n.mkdir();   // /opt/data/nieuwsbrief op 0700, staat 0600
     return n;
   } catch (e) { logError('nieuwsbrief', e); return null; }

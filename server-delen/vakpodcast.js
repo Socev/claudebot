@@ -7,7 +7,7 @@
 // Optioneel deel: ontbreekt het, dan gebeurt er niets (elke haak in de kerndelen toetst of hij bestaat).
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;
-  const { PORT, SECRET, SERVER_ECHT, VAULT, VV, appRolOk, appSbRpc, autoGrondwet, berichtIntern, crypto, fs, http, logError, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, spawn, telAudio, telAudit, telRij, telRijBewaar, telSoort, telStaat, telStuur, telUit, telWek, uitrolWacht } = S;
+  const { PORT, SECRET, SERVER_ECHT, VAULT, VV, appRolOk, appSbRpc, autoGrondwet, berichtIntern, crypto, fs, http, logError, nieuwsbrief, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, spawn, telAudio, telAudit, telRij, telRijBewaar, telSoort, telStaat, telStuur, telUit, telWek, uitrolWacht } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, appGeminiStem
 // In een eigen functie: de toetsen vouwen dit deel terug in server.js (geen losse namen daar), en zonder vakpodcast.js gebeurt er niets.
 const vakpodcastHaken = (function () {
@@ -58,8 +58,9 @@ const vakpodcastHaken = (function () {
     stem: function (t) { return S.appGeminiStem(t, {}); }, ffmpeg: draai, duur: duur,
     bericht: async function (b) { const r = await berichtIntern({ kanaal: 'hoofd', bron: 'vakpodcast', klasse: 'normaal', tekst: b.tekst, sleutel: b.sleutel }); return { ok: !!(r && r.status === 200 && r.j && r.j.ok) }; },
     hartslag: function (n, b) { return appSbRpc('mk_hartslag_stempel', { p_component: 'vakpodcast', p_gemeten_rijen: n, p_bevindingen: b }); },
-    box: ovisBoxRij });
-  function vakpodcastTik() { if (rolPrimair()) vp.tik().catch(function (e) { logError('vakpodcast', e); }); }
+    box: ovisBoxRij, nieuws: nieuwsbrief || null });
+  if (nieuwsbrief) nieuwsbrief.koppel(vp.nieuwsOnderweg);   // wv5390: zaterdag wacht op een aflevering die nog komt
+  function vakpodcastTik() { if (rolPrimair()) vp.tik().then(function () { return nieuwsbrief ? nieuwsbrief.uitgesteldTik() : null; }).catch(function (e) { logError('vakpodcast', e); }); }
   if (SERVER_ECHT) setInterval(vakpodcastTik, TIK_MS).unref();
 
   function vakpodcastAfloop(jobId, entry, r, base) {

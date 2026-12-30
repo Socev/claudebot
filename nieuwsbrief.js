@@ -10,6 +10,9 @@
  * één bericht in het hoofdkanaal. Afzender, datum en link komen uit de eigen ophaling, nooit uit het model; een punt met een onbekende
  * mail valt weg. Bank- en transactiemeldingen met het label worden niet geopend (review gpt-5.5 MOET 2). Van het werkgeheugen gaan
  * alleen de vetgedrukte onderwerpkoppen mee, van de Ontwikkelagenda alleen de koppen (review MOET 1).
+ * IN DE PODCAST (wv5390, Davids Ja 30-12-2026). Vrijdag vraagt vakpodcast.js dezelfde selectie op (kies): geen bericht, geen staat. Pas als de
+ * aflevering bezorgd is legt hij die vast (legVast): de mails zijn dan gezien, het venster schuift op en de zaterdagronde slaat zichzelf over.
+ * Loopt de aflevering zaterdag nog, dan wacht de ronde erop (wacht_op_podcast, uitgesteldTik) en komt hij alsnog als de aflevering mislukt.
  * DEKT NIET: mail die MailMan niet als NIEUWSBRIEF labelt; een nieuwsbrief die alleen uit beeld bestaat; n8n bewaart de runs van het
  * lees-luik met inhoud (bestaand gedrag, gedeelde pijplijn; review MOET 4 bewust niet hier opgelost).
  */
@@ -45,16 +48,17 @@ const SYSTEEM = [
   'Hooguit 12 punten, hooguit één per nieuwsbrief tenzij er echt twee losse zaken in staan. Verzin niets: elk feit, bedrag en elke datum',
   'staat letterlijk in de mail. Noem nooit patiënten of herkenbare personen met medische details. Schrijf Nederlands, kort, in gewone taal,',
   'gericht aan David ("je"). kop: de kern in een paar woorden. detail: hooguit twee korte zinnen (± 200 tekens): wat er staat en waarom het',
-  'voor hem telt, met datum of bedrag als die erin staat. mail: het nummer van de mail (m1, m2, …). rest: één korte zin (± 150 tekens)',
+  'voor hem telt, met datum of bedrag als die erin staat. wanneer: bij een deadline of actie de uiterste datum of het moment, kort en zoals het in de mail',
+  'staat (bijvoorbeeld "uiterlijk 15 januari"); staat er geen, dan leeg. mail: het nummer van de mail (m1, m2, …). rest: één korte zin (± 150 tekens)',
   'over wat er verder in de nieuwsbrieven stond.'
 ].join(' ');
 const SCHEMA = {
   type: 'object',
   properties: {
     punten: { type: 'array', maxItems: MAX_PUNTEN, items: { type: 'object', properties: {
-      mail: { type: 'string' }, kop: { type: 'string' }, detail: { type: 'string' },
+      mail: { type: 'string' }, kop: { type: 'string' }, detail: { type: 'string' }, wanneer: { type: 'string' },
       voor: { type: 'string', enum: VOOR }, soort: { type: 'string', enum: SOORT } },
-      required: ['mail', 'kop', 'detail', 'voor', 'soort'], additionalProperties: false } },
+      required: ['mail', 'kop', 'detail', 'wanneer', 'voor', 'soort'], additionalProperties: false } },
     rest: { type: 'string' }
   },
   required: ['punten', 'rest'], additionalProperties: false
@@ -79,6 +83,28 @@ function afzender(van) {
   if (m && m[1].trim()) return veilig(m[1], 40);
   const a = /([^<\s@]+)@([^>\s]+)/.exec(s);
   return a ? veilig(a[2], 40) : veilig(s, 40) || 'onbekend';
+}
+// Een datum of termijn alleen als hij in de mail zelf staat: elk getal en elke maand moet daar vlak bij elkaar voorkomen (ook Engels); anders leeg (het detail blijft).
+const MAAND_RE = /\b(jan|feb|maart|march|mrt|apr|mei|may|jun|jul|aug|sep|okt|oct|nov|dec)[a-z]*/gi;
+const MAAND_ZELFDE = { march: 'maart', mrt: 'maart', may: 'mei', oct: 'okt' };
+function maanden(t) { return (String(t).toLowerCase().match(MAAND_RE) || []).map(function (m) { const k = /^(march|maart|mrt|mei|may)/.exec(m); const x = k ? k[1] : m.slice(0, 3); return MAAND_ZELFDE[x] || x; }); }
+function dagMaand(t) {   // "15 januari", "January 15", "15th of January" → 15 jan
+  const M = '(' + MAAND_RE.source + ')', uit = [];
+  for (const m of String(t).matchAll(new RegExp('\\b(\\d{1,2})(?:e|st|nd|rd|th)?[\\s-]+(?:of\\s+)?' + M, 'gi'))) uit.push(+m[1] + maanden(m[2])[0]);
+  for (const m of String(t).matchAll(new RegExp(M + '\\.?\\s+(\\d{1,2})(?!\\d|[:.]\\d)', 'gi'))) uit.push(+m[3] + maanden(m[1])[0]);
+  return uit;
+}
+function wanneerUit(w, bron) {
+  const t = veilig(w, 60), cijfers = t.match(/\d+/g) || [], mnd = maanden(t);
+  if (!cijfers.length && !mnd.length) return '';
+  const paren = dagMaand(bron);
+  if (!dagMaand(t).every(function (x) { return paren.indexOf(x) >= 0; })) return '';
+  const b = String(bron), re = new RegExp(MAAND_RE.source + '|\\d+', 'gi');
+  for (let m; (m = re.exec(b));) {   // vanaf elk getal of elke maand een stukje van 40 tekens: staat alles daarin?
+    const stuk = b.slice(m.index, m.index + 40), g = (stuk.match(/\d+/g) || []).map(Number), bm = maanden(stuk);
+    if (cijfers.every(function (c) { return g.indexOf(Number(c)) >= 0; }) && mnd.every(function (x) { return bm.indexOf(x) >= 0; })) return t;
+  }
+  return '';
 }
 const DAGEN = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 function dagKort(datumLokaal) {
@@ -105,7 +131,7 @@ function contextUit(actueel, agenda) {
 function maak(o) {
   const dir = o.dir, klok = o.klok || Date.now, fout = o.fout || function () {};
   const STAAT = path.join(dir, 'staat.json');
-  let bezig = false, laatste = null;
+  let bezig = false, laatste = null, kiest = false, onderweg = null;
 
   function mkdir() { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); try { fs.chmodSync(dir, 0o700); } catch (e) {} }
   function staatLees() { try { const j = JSON.parse(fs.readFileSync(STAAT, 'utf8')); return j && typeof j === 'object' ? j : {}; } catch (e) { return {}; } }
@@ -137,8 +163,8 @@ function maak(o) {
     mails.forEach(function (x) { if (x && typeof x.id === 'string' && /^[0-9a-f]{8,24}$/.test(x.id) && !uit.mails.has(x.id)) uit.mails.set(x.id, x); });
   }
 
-  async function ronde(r) {
-    const proef = !!(r && r.proef);
+  // De selectie: zoeken, lezen, één modelaanroep, controle. Schrijft niets. → { uitkomst, sel } (sel = null: mislukt, reden in uitkomst.fout)
+  async function verzamel(proef) {
     const begin = klok();
     const staat = staatLees();
     const gezien = staat.gezien && typeof staat.gezien === 'object' ? staat.gezien : {};
@@ -161,21 +187,13 @@ function maak(o) {
     const uitkomst = { geslaagd: false, proef: proef, begin: new Date(begin).toISOString(), van: new Date(van).toISOString(), gevonden: alle.length,
       geen_nieuwsbrief: geenNb.length, dubbel: alle.length - geenNb.length - kandidaten.length, te_veel: kandidaten.length - teLezen.length,
       gelezen: 0, lees_fout: 0, punten: 0, weg: 0, afgekapt: z.afgekapt, bericht: false };
-    const klaar = async function (bericht) {
-      if (!proef) {
-        const nu = new Date(klok()).toISOString(), grens = lokaleDag(klok() - GEZIEN_DAGEN * DAG), nieuw = {};
-        Object.keys(gezien).forEach(function (id) { if (String(gezien[id]) >= grens) nieuw[id] = gezien[id]; });
-        // alles wat deze ronde zag telt als gezien, behalve wat niet te lezen was (volgende ronde opnieuw)
-        alle.forEach(function (m) { if (!(bericht && bericht.leesFout && bericht.leesFout.has(m.id))) nieuw[m.id] = String(m.dag_lokaal || lokaleDag(klok())).slice(0, 10); });
-        uitkomst.geslaagd = true;
-        staatSchrijf({ laatste_ronde: nu, gezien: nieuw, uitkomst: uitkomst });
-        try { fs.unlinkSync(LOPEND); } catch (e) {}
-      }
-      uitkomst.geslaagd = true;
-      if (o.hartslag && !proef) { try { await o.hartslag(uitkomst.gelezen, uitkomst.punten); uitkomst.hartslag = true; } catch (e) { fout('nieuwsbrief-hartslag', e); uitkomst.hartslag = false; } }
-      return uitkomst;
+    const sel = { v: 1, begin: uitkomst.begin, van: uitkomst.van, laatste_ronde: staat.laatste_ronde || null, uitkomst: uitkomst, punten: [], gelezen: [], rest: '',
+      geenNb: geenNb.length, teVeel: uitkomst.te_veel, leesFout: 0, afgekapt: z.afgekapt, gezien: {} };
+    const af = function (leesFout) {   // alles wat deze ronde zag telt straks als gezien, behalve wat niet te lezen was (volgende ronde opnieuw)
+      alle.forEach(function (m) { if (!leesFout.has(m.id)) sel.gezien[m.id] = String(m.dag_lokaal || lokaleDag(begin)).slice(0, 10); });
+      return { uitkomst: uitkomst, sel: sel };
     };
-    if (!teLezen.length) return klaar(null);
+    if (!teLezen.length) return af(new Set());
 
     const budget = Math.min(PER_MAIL, Math.floor(TOTAAL / teLezen.length));
     const gelezen = [], leesFout = new Set();
@@ -187,7 +205,7 @@ function maak(o) {
         dag: String(vol.datum_lokaal || m.datum_lokaal || ''), tekst: platMail(vol.tekst || m.snippet, budget) });
     }
     uitkomst.gelezen = gelezen.length; uitkomst.lees_fout = leesFout.size;
-    if (!gelezen.length) { uitkomst.fout = 'geen enkele nieuwsbrief te lezen (' + leesFout.size + ' leesfouten)'; return uitkomst; }
+    if (!gelezen.length) { uitkomst.fout = 'geen enkele nieuwsbrief te lezen (' + leesFout.size + ' leesfouten)'; return { uitkomst: uitkomst, sel: null }; }
 
     let actueel = '', agenda = '';
     try { actueel = o.leesVault ? o.leesVault('00_Systeem/actueel.md') : ''; } catch (e) { actueel = ''; }
@@ -199,7 +217,7 @@ function maak(o) {
       '\n\nGeef je keuze als JSON volgens het schema.';
     const a = await o.claude(SYSTEEM, prompt, SCHEMA, { timeoutMs: 480000 });
     if (a && a.verbruik) uitkomst.verbruik = a.verbruik;
-    if (!a || !a.ok) { uitkomst.fout = 'model: ' + String((a && a.fout) || 'geen antwoord').slice(0, 160); return uitkomst; }
+    if (!a || !a.ok) { uitkomst.fout = 'model: ' + String((a && a.fout) || 'geen antwoord').slice(0, 160); return { uitkomst: uitkomst, sel: null }; }
     const opRef = new Map(gelezen.map(function (g) { return [g.ref, g]; }));
     const ruw = Array.isArray(a.data && a.data.punten) ? a.data.punten : [];
     const punten = [], dubbel = new Set();
@@ -210,21 +228,90 @@ function maak(o) {
       const k = g ? g.id + '|' + kop.toLowerCase() : '';
       if (!g || !kop || !detail || !voor || dubbel.has(k) || punten.length >= MAX_PUNTEN) { uitkomst.weg++; return; }
       dubbel.add(k);
-      punten.push({ g: g, kop: kop, detail: detail, voor: voor, soort: SOORT.indexOf(p.soort) >= 0 ? p.soort : 'nieuws' });
+      punten.push({ g: { id: g.id, afzender: g.afzender, dag: g.dag }, kop: kop, detail: detail, wanneer: wanneerUit(p.wanneer, g.onderwerp + ' ' + g.tekst), voor: voor, soort: SOORT.indexOf(p.soort) >= 0 ? p.soort : 'nieuws' });
     });
     uitkomst.punten = punten.length;
-    const tekst = opmaak({ van: van, tot: begin, gelezen: gelezen, punten: punten, rest: veilig(a.data && a.data.rest, 200),
-      geenNb: geenNb.length, teVeel: uitkomst.te_veel, leesFout: leesFout.size, afgekapt: z.afgekapt });
-    uitkomst.tekens = tekst.length;
-    const b = await o.bericht({ kanaal: proef ? 'machinekamer' : 'hoofd', tekst: tekst,
-      sleutel: 'nieuwsbrief-' + (proef ? 'proef-' + begin : lokaleDag(begin)) });
-    if (!b || !b.ok) { uitkomst.fout = 'bericht niet bezorgd (' + String((b && b.status) || 'geen antwoord') + ')'; return uitkomst; }
-    uitkomst.bericht = true; uitkomst.bericht_id = b.id || null;
-    return klaar({ leesFout: leesFout });
+    Object.assign(sel, { punten: punten, gelezen: gelezen.map(function (g) { return { id: g.id, afzender: g.afzender }; }), rest: veilig(a.data && a.data.rest, 200), leesFout: leesFout.size });
+    return af(leesFout);
+  }
+  // Pas na bezorging: de mails zijn gezien en het venster schuift op tot het begin van de selectie (wat daarna binnenkwam is voor de volgende ronde).
+  function schuifOp(sel, extra) {
+    const cur = staatLees(), oud = cur.gezien && typeof cur.gezien === 'object' ? cur.gezien : {}, grens = lokaleDag(klok() - GEZIEN_DAGEN * DAG), nieuw = {};
+    Object.keys(oud).forEach(function (id) { if (String(oud[id]) >= grens) nieuw[id] = oud[id]; });
+    Object.assign(nieuw, sel.gezien);
+    const s = Object.assign({ laatste_ronde: sel.begin, gezien: nieuw, uitkomst: sel.uitkomst }, cur.podcast ? { podcast: cur.podcast } : {}, extra || {});
+    staatSchrijf(s);
+  }
+  async function stempel(u) {
+    if (!o.hartslag) return;
+    try { await o.hartslag(u.gelezen, u.punten); u.hartslag = true; } catch (e) { fout('nieuwsbrief-hartslag', e); u.hartslag = false; }
+  }
+
+  const BEZORG = path.join(dir, 'bezorg.json'), BEZORG_MS = 24 * 3600000;   // zolang ontdubbelt de berichtsleutel; daarna een nieuwe selectie
+  function bezorgLees() { try { const j = JSON.parse(fs.readFileSync(BEZORG, 'utf8')); return geldig(j) && klok() - Date.parse(j.begin) < BEZORG_MS ? j : null; } catch (e) { return null; } }
+
+  async function ronde(r) {
+    // Viel de pod weg tussen bezorgen en vastleggen, dan exact dezelfde selectie opnieuw: de sleutel houdt het bericht enkel, en post van intussen blijft staan.
+    const proef = !!(r && r.proef), open = proef ? null : bezorgLees(), x = open ? { uitkomst: open.uitkomst, sel: open } : await verzamel(proef), uitkomst = x.uitkomst;
+    if (!x.sel) return uitkomst;
+    if (!proef && !open) { mkdir(); fs.writeFileSync(BEZORG + '.tmp', JSON.stringify(x.sel), { mode: 0o600 }); fs.renameSync(BEZORG + '.tmp', BEZORG); }
+    if (x.sel.gelezen.length) {
+      const tekst = opmaak(x.sel);
+      uitkomst.tekens = tekst.length;
+      const b = await o.bericht({ kanaal: proef ? 'machinekamer' : 'hoofd', tekst: tekst,
+        sleutel: 'nieuwsbrief-' + (proef ? 'proef-' + Date.parse(uitkomst.begin) : lokaleDag(Date.parse(uitkomst.begin))) });
+      if (!b || !b.ok) { uitkomst.fout = 'bericht niet bezorgd (' + String((b && b.status) || 'geen antwoord') + ')'; return uitkomst; }
+      uitkomst.bericht = true; uitkomst.bericht_id = b.id || null;
+    }
+    uitkomst.geslaagd = true;
+    if (!proef) { schuifOp(x.sel); [LOPEND, BEZORG].forEach(function (f) { fs.rmSync(f, { force: true }); }); await stempel(uitkomst); }
+    return uitkomst;
+  }
+
+  // ── voor de vakpodcast (wv5390) ──
+  // → { bezig } | { ok: false, fout } | { ok: true, sel }. Eén tegelijk met de eigen ronde; wat al bezorgd is zit er niet in.
+  async function kies() {
+    if (bezig || kiest) return { bezig: true };
+    kiest = true;
+    try { const x = await verzamel(false); return x.sel ? { ok: true, sel: x.sel } : { ok: false, fout: x.uitkomst.fout }; }
+    catch (e) { fout('nieuwsbrief-kies', e); return { ok: false, fout: String(e && e.message || e).replace(/\d{6,}/g, '#').slice(0, 120) }; }
+    finally { kiest = false; }
+  }
+  function geldig(sel) { return !!sel && sel.v === 1 && (sel.laatste_ronde || null) === (staatLees().laatste_ronde || null); }   // sindsdien is er geen andere ronde bezorgd
+  async function legVast(dag, sel) {   // de aflevering van vrijdag `dag` is bezorgd, met deze selectie; twee keer is niet erg
+    const p = staatLees().podcast;
+    if (p && p.dag === dag) return;
+    sel.uitkomst.geslaagd = true; sel.uitkomst.podcast = dag;
+    schuifOp(sel, { podcast: { dag: dag, op: new Date(klok()).toISOString() } });
+    await stempel(sel.uitkomst);
+  }
+  function inPodcast() { const p = staatLees().podcast; return !!p && p.dag >= lokaleDag(klok() - 5 * DAG); }   // de vrijdag van deze week
+  function wacht(aan) { const s = staatLees(); if (!!s.wacht_op_podcast === aan) return; if (aan) s.wacht_op_podcast = new Date(klok()).toISOString(); else delete s.wacht_op_podcast; staatSchrijf(s); }
+  // De zaterdagronde wachtte op de aflevering en die komt er niet (meer): alsnog. Na een herstart opnieuw; de berichtsleutel houdt dubbel tegen.
+  async function uitgesteldTik() {
+    if (bezig || kiest || !staatLees().wacht_op_podcast || (onderweg && onderweg())) return null;
+    if (inPodcast()) { wacht(false); return null; }
+    const u = +new Date(klok()).toLocaleTimeString('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).slice(0, 2);
+    if (u < 7 || u >= 23) return null;
+    bezig = true;
+    const l = laatste = { begin: new Date(klok()).toISOString(), eind: null, uitkomst: null };
+    try { l.uitkomst = await ronde({}); } catch (e) { fout('nieuwsbrief-ronde', e); l.uitkomst = { geslaagd: false, fout: 'ronde faalde in de pod: ' + String(e && e.message || e).replace(/\d{6,}/g, '#').slice(0, 120) }; }
+    l.eind = new Date(klok()).toISOString(); bezig = false;
+    wacht(false);
+    if (!l.uitkomst.geslaagd && o.box) o.box('\n## [week] ' + lokaleDag(klok()) + ' — Nieuwsbrieven van deze week niet bezorgd #vakpodcast\n- status: open\n- van: pod (nieuwsbrief)\n- wat er gebeurde: de aflevering kwam niet af en de losse samenvatting daarna lukte ook niet: ' +
+      kortTekst(l.uitkomst.fout, 200) + '\n- te doen: oorzaak zoeken en POST /nieuwsbrief-ronde opnieuw; de mails tellen anders volgende week mee\n');
+    return l.uitkomst;
+  }
+  // Eigen onderdelen voor de pagina, het bericht en de schrijver: eerst wat een datum of actie heeft.
+  function puntenVoor(sel) {
+    const rang = function (p) { return p.soort === 'deadline' ? 0 : p.soort === 'actie' ? 1 : 2; };
+    return sel.punten.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return rang(a.p) - rang(b.p) || a.i - b.i; }).map(function (x) {
+      const p = x.p; return { kop: p.kop, detail: p.detail, wanneer: p.wanneer || '', voor: VOOR_KOP[p.voor], soort: p.soort, afzender: p.g.afzender, dag: dagKort(p.g.dag), link: mailLink(p.g.id) };
+    });
   }
 
   function opmaak(x) {
-    const regels = ['Nieuwsbrieven ' + dmKort(x.van) + ' t/m ' + dmKort(x.tot) + ': ' + x.gelezen.length + ' gelezen, ' +
+    const regels = ['Nieuwsbrieven ' + dmKort(Date.parse(x.van)) + ' t/m ' + dmKort(Date.parse(x.begin)) + ': ' + x.gelezen.length + ' gelezen, ' +
       (x.punten.length ? x.punten.length + (x.punten.length === 1 ? ' punt' : ' punten') + ' voor jou.' : 'niets wat je moet weten.')];
     VOOR.forEach(function (v) {
       const ps = x.punten.filter(function (p) { return p.voor === v; });
@@ -235,11 +322,16 @@ function maak(o) {
         regels.push('- ' + pre + '**' + p.kop + '**: ' + p.detail + ' (' + p.g.afzender + ', ' + dagKort(p.g.dag) + ', [mail](' + mailLink(p.g.id) + '))');
       });
     });
+    const staart = staartVan(x);
+    if (staart) regels.push('', staart);
+    return regels.join('\n');
+  }
+  function staartVan(x) {   // wat er verder was, wie zonder punt bleef en wat niet gelezen is
     const metPunt = new Set(x.punten.map(function (p) { return p.g.id; }));
     const zonder = [];
     x.gelezen.forEach(function (g) { if (!metPunt.has(g.id) && zonder.indexOf(g.afzender) < 0) zonder.push(g.afzender); });
     const staart = [];
-    if (x.rest) staart.push('Verder: ' + x.rest.replace(/[.\s]+$/, '') + '.');
+    if (x.rest) staart.push('Verder: ' + x.rest.replace(/^verder:?\s+/i, '').replace(/[.\s]+$/, '') + '.');
     if (zonder.length) staart.push('Zonder punt: ' + zonder.slice(0, 10).join(', ') + (zonder.length > 10 ? ' en ' + (zonder.length - 10) + ' andere' : '') + '.');
     const niet = [];
     if (x.geenNb) niet.push(x.geenNb + ' met het label die geen nieuwsbrief zijn (zoals bankmeldingen)');
@@ -247,12 +339,18 @@ function maak(o) {
     if (x.leesFout) niet.push(x.leesFout + ' die niet te openen waren (volgende week opnieuw)');
     if (niet.length) staart.push('Niet gelezen: ' + niet.join(', ') + '.');
     if (x.afgekapt) staart.push('Let op: er waren meer nieuwsbrieven dan ik kon ophalen.');
-    if (staart.length) regels.push('', staart.join(' '));
-    return regels.join('\n');
+    return staart.join(' ');
   }
 
   function rondeStart(r) {
-    if (bezig) return { status: 409, j: { ok: false, fout: 'er loopt al een nieuwsbrief-ronde', begin: laatste && laatste.begin } };
+    const proef = !!(r && r.proef);
+    if (!proef && !bezig) {
+      const nu = new Date(klok()).toISOString();
+      const over = function (x) { laatste = { begin: nu, eind: nu, uitkomst: Object.assign({ geslaagd: true, begin: nu, gelezen: 0, punten: 0 }, x) }; return { status: 202, j: Object.assign({ ok: true, gestart: false, begin: nu }, x) }; };
+      if (inPodcast()) { const u = staatLees().uitkomst || {}; stempel({ gelezen: u.gelezen || 0, punten: u.punten || 0 }); return over({ in_podcast: true, afgekapt: !!u.afgekapt }); }
+      if (kiest || (onderweg && onderweg())) { wacht(true); return over({ wacht_op_podcast: true }); }
+    }
+    if (bezig || kiest) return { status: 409, j: { ok: false, fout: 'er loopt al een nieuwsbrief-ronde', begin: laatste && laatste.begin } };
     bezig = true;
     laatste = { begin: new Date(klok()).toISOString(), eind: null, uitkomst: null };
     const l = laatste;
@@ -279,8 +377,8 @@ function maak(o) {
     const kort = u ? Object.assign({}, u) : null;
     return { status: 200, j: { ok: true, bezig: bezig, begin: begin, eind: l ? l.eind : null, uitkomst: kort, regel: regel } };
   }
-  function health() { const s = staatLees(); return { aan: true, laatste_ronde: s.laatste_ronde || null, bezig: bezig }; }
-  return { ronde: ronde, rondeStart: rondeStart, rondeUitkomst: rondeUitkomst, health: health, mkdir: mkdir, opmaak: opmaak };
+  function health() { const s = staatLees(); return { aan: true, laatste_ronde: s.laatste_ronde || null, bezig: bezig || kiest, in_podcast: (s.podcast && s.podcast.dag) || null, wacht_op_podcast: !!s.wacht_op_podcast }; }
+  return { kies: kies, geldig: geldig, legVast: legVast, uitgesteldTik: uitgesteldTik, puntenVoor: puntenVoor, staartVan: staartVan, koppel: function (f) { onderweg = f; }, ronde: ronde, rondeStart: rondeStart, rondeUitkomst: rondeUitkomst, health: health, mkdir: mkdir, opmaak: opmaak };
 }
 
-module.exports = { maak: maak, contextUit: contextUit, platMail: platMail, afzender: afzender, dagKort: dagKort, veilig: veilig, GEEN_NB: GEEN_NB, SCHEMA: SCHEMA };
+module.exports = { maak: maak, wanneerUit: wanneerUit, contextUit: contextUit, platMail: platMail, afzender: afzender, dagKort: dagKort, veilig: veilig, GEEN_NB: GEEN_NB, SCHEMA: SCHEMA };

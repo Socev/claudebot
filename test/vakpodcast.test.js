@@ -11,7 +11,7 @@ function opzet(o) {
   s.maak = function () { s.v = V.maak({ dir: s.dir, klok: function () { return s.nu; }, fout: function (n, e) { s.laatsteFout = e; }, log: function () {}, grondwet: function () { return 'GRONDWET-KERN v1'; }, leesVault: function () { return 'bronnen'; },
     schrijfVault: function (r, i) { s.vault[r] = i; }, startAgent: async function (p, ref) { s.starts.push({ p: p, ref: ref }); return s.ok ? { ok: true, job_id: 'job' + s.starts.length } : { ok: false, status: 429 }; },
     agentStand: function () { return s.stand; }, stem: async function () { s.stem++; if (s.stemFout && s.stem >= s.stemFout) { s.stemFout = 0; throw new Error('Gemini 500'); } return Buffer.from('wav'); },
-    ffmpeg: async function (a) { fs.writeFileSync(a[a.length - 1], 'mp3'); }, duur: async function () { return 100; }, bericht: async function (b) { s.berichten.push(b); return { ok: true }; }, hartslag: async function () {}, box: function (t) { s.box.push(t); return true; } }); };
+    ffmpeg: async function (a) { fs.writeFileSync(a[a.length - 1], 'mp3'); }, duur: async function () { return 100; }, bericht: async function (b) { s.berichten.push(b); return { ok: true }; }, hartslag: async function () {}, box: function (t) { s.box.push(t); return true; }, nieuws: s.nb || null }); };
   s.maak(); s.staat = function () { return JSON.parse(fs.readFileSync(path.join(s.dir, 'staat.json'), 'utf8')); };
   return s;
 }
@@ -78,6 +78,92 @@ test('aanbod in de auto: niet vóór tien op een werkdag, hooguit drie keer, her
   s.nu = Date.parse('2027-01-04T08:00:00Z'); assert.equal(s.v.aanbodMag(false), null);   // maandag 09:00
   s.nu = Date.parse('2027-01-04T15:00:00Z'); assert.ok(s.v.aanbodMag(false)); s.v.aangeboden(x.id); s.nu += 4 * 3600000; s.v.aangeboden(x.id); s.nu += 4 * 3600000 - 7 * 3600000 + 24 * 3600000; assert.equal(s.v.aanbodMag(false), null);
   s.v.begonnen(x.id, 6); s.v.klaarMet(x.id, 6, 10000); assert.equal(s.v.laatste().gehoord, null, 'slot meteen gestopt'); s.v.klaarMet(x.id, 6, 95000); assert.ok(s.v.laatste().gehoord); assert.equal(s.v.laatste().voortgang, 0);
+});
+// ── wv5390: de nieuwsbrieven van zaterdag in de aflevering, met de echte nieuwsbrief.js (nep-luik en nep-model) ──
+const NB = require('../nieuwsbrief.js'), UUR = 3600000;
+function metNb(o) {
+  const s = opzet(o);
+  Object.assign(s, { post: [['a0000000000001', 10, 'LHV <i@lhv.nl>', 'Nascholing'], ['a0000000000002', 30, 'AI Report <a@x.com>', 'Prompts']], nbUit: [], nbBox: [], hart: 0, modelFout: false, modellen: 0 }, o);
+  s.post = s.post.map(function (m) { return { id: m[0], t: VRIJDAG - m[1] * UUR, van: m[2], onderwerp: m[3] }; });
+  s.punten = s.punten || function () { return [{ mail: 'm2', kop: 'Kortere prompts', detail: 'Minder trucjes nodig.', wanneer: '', voor: 'socev', soort: 'handig' }, { mail: 'm1', kop: 'Inschrijven nascholing', detail: 'Aanmelden kan tot 15 januari.', wanneer: 'uiterlijk 15 januari', voor: 'praktijk', soort: 'deadline' }]; };
+  s.nbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpnb-'));
+  const maakV = s.maak;
+  s.maak = function () {
+    s.nb = NB.maak({ dir: s.nbDir, klok: function () { return s.nu; }, fout: function (n, e) { s.laatsteFout = e; }, box: function (t) { s.nbBox.push(t); return true; },
+      luik: async function (b) { if (b.actie === 'mail_lezen') { const m = s.post.find(function (x) { return x.id === b.id; }); return { van: m.van, onderwerp: m.onderwerp, datum_lokaal: new Date(m.t).toISOString(), tekst: 'RUWE MAILTEKST aanmelden tot 15 januari' }; }
+        const q = /after:(\d+) before:(\d+)/.exec(b.query); return { mails: s.post.filter(function (x) { return x.t >= q[1] * 1000 && x.t < q[2] * 1000; }).map(function (x) { return { id: x.id, van: x.van, onderwerp: x.onderwerp, datum: new Date(x.t).toISOString(), dag_lokaal: '2026-12-31' }; }) }; },
+      claude: async function () { s.modellen++; if (s.poort) await s.poort; return s.modelFout ? { ok: false, fout: 'vol' } : { ok: true, data: { punten: s.punten(), rest: 'Verder aankondigingen.' } }; },
+      leesVault: function () { return ''; }, bericht: async function (b) { s.nbUit.push(b); return { ok: s.nbStuk !== true }; }, hartslag: async function () { s.hart++; } });
+    maakV();
+    s.nb.koppel(s.v.nieuwsOnderweg);
+  };
+  s.maak();
+  s.tik = async function () { const u = await s.v.tik(); await s.nb.uitgesteldTik(); return u; };
+  s.zaterdag = async function () { s.nu = Date.parse('2027-01-02T08:15:00Z'); const r = s.nb.rondeStart({}); for (let i = 0; i < 200 && s.nb.rondeUitkomst().j.bezig; i++) await new Promise(function (k) { setTimeout(k, 5); }); return Object.assign({ status: r.status }, s.nb.rondeUitkomst().j); };
+  s.lever = function (x) { return s.v.afloop(s.starts[s.starts.length - 1].ref, { ok: true, inhoud: JSON.stringify(afl(4, x)) }); };
+  s.pagina = function () { return s.vault[V.VAULT_MAP + '/Prive - 2027-01-01 - Vakpodcast.md']; };
+  s.nbStaat = function () { try { return JSON.parse(fs.readFileSync(path.join(s.nbDir, 'staat.json'), 'utf8')); } catch (e) { return null; } };
+  return s;
+}
+const NBTEKST = 'Uit je nieuwsbrieven: aanmelden voor de nascholing kan nog tot vijftien januari. En de prompts mogen korter, minder trucjes.';
+test('nieuwsbrieven: vrijdag bezorgd, zaterdag stil, mail van daarna telt volgende week', async function () {
+  const s = metNb(); assert.equal(await s.tik(), 'gestart'); const p = s.starts[0].p;
+  assert.match(p, /1\. \(deadline\) Inschrijven nascholing \(uiterlijk 15 januari\)/); assert.doesNotMatch(p, /RUWE MAILTEKST|a0000000000001/); assert.equal(s.nbStaat(), null, 'venster nog niet verschoven');
+  s.lever({ nieuwsbrieven: { tekst: NBTEKST } }); s.post.push({ id: 'a0000000000009', t: s.nu + UUR, van: 'Laat <l@x.nl>', onderwerp: 'Na vrijdag' }); s.nu += 2 * UUR;
+  assert.equal(await s.tik(), 'gemeld'); assert.equal(s.berichten.length, 1); assert.equal(s.nbUit.length, 0);
+  assert.match(s.berichten[0].tekst, /⏰ Uit je nieuwsbrieven: \[Inschrijven nascholing \(uiterlijk 15 januari\)\]\(https:\/\/mail\.google\.com\/[^)]*a0000000000001\)\./); assert.doesNotMatch(s.berichten[0].tekst, /Kortere prompts/);
+  const g = s.pagina(); assert.match(g, /2 gelezen, 2 punten voor jou/); assert.ok(g.indexOf('Inschrijven nascholing') < g.indexOf('Kortere prompts')); assert.match(g, /a0000000000002\)\)/); assert.match(g, /### Uit je nieuwsbrieven\n\nUit je nieuwsbrieven: aanmelden/); assert.match(g, /Verder: aankondigingen\./);
+  assert.equal(s.staat().afleveringen[0].duren.length, 7, 'eigen deel vóór het slot');
+  const z = await s.zaterdag(); assert.equal(z.status, 202); assert.equal(z.regel, null); assert.equal(z.uitkomst.in_podcast, true); assert.equal(s.nbUit.length, 0); assert.equal(s.hart, 2, 'hartslag ook zaterdag, geen inhaal');
+  s.maak(); assert.equal((await s.zaterdag()).regel, null); assert.equal(s.nbUit.length, 0, 'ook na een herstart stil');
+  s.nu = VRIJDAG + 7 * 24 * UUR; s.punten = function () { return []; }; await s.tik(); const k = JSON.parse(fs.readFileSync(path.join(s.dir, 'nieuwsbrieven-2027-01-08.json'), 'utf8')); assert.deepEqual(Object.keys(k.sel.gezien), ['a0000000000009']);
+});
+test('nieuwsbrieven: podcast twee keer mislukt, zaterdag het losse bericht met alles', async function () {
+  const s = metNb(); await s.tik(); s.v.afloop(s.starts[0].ref, { inhoud: '{}' }); await s.tik(); assert.equal(s.modellen, 1, 'tweede poging kiest niet opnieuw'); assert.match(s.starts[1].p, /Inschrijven nascholing/);
+  s.v.afloop(s.starts[1].ref, { inhoud: null }); await s.tik(); const z = await s.zaterdag();
+  assert.equal(z.regel, null); assert.equal(s.nbUit.length, 1); assert.match(s.nbUit[0].tekst, /2 gelezen, 2 punten/); assert.equal(s.berichten.length, 0);
+  const st = s.staat(); st.ronde = null; fs.writeFileSync(path.join(s.dir, 'staat.json'), JSON.stringify(st)); await s.tik(); assert.doesNotMatch(s.starts[2].p, /Inschrijven/, 'later alsnog een aflevering: niet dubbel');
+});
+test('nieuwsbrieven: selectie lukt niet of podcast staat uit, dan gewoon zonder en zaterdag los', async function () {
+  const s = metNb({ modelFout: true, ok: false }); await s.tik(); await s.tik(); assert.equal(s.modellen, 1, 'niet elke tik opnieuw'); s.ok = true; assert.equal(await s.tik(), 'gestart'); assert.doesNotMatch(s.starts[2].p, /BEGIN PUNTEN/);
+  s.lever({ nieuwsbrieven: { tekst: NBTEKST } }); assert.equal(await s.tik(), 'gemeld'); assert.doesNotMatch(s.pagina(), /ieuwsbrieven/); s.modelFout = false; await s.zaterdag(); assert.equal(s.nbUit.length, 1);
+  const u = metNb(); fs.writeFileSync(path.join(u.dir, 'staat.json'), '{"v":1,"uit":true,"ronde":null,"afleveringen":[]}'); assert.equal(await u.tik(), 'uit'); await u.zaterdag(); assert.equal(u.nbUit.length, 1);
+});
+test('nieuwsbrieven: nul punten en nul mails staan op de pagina, geen regel in het bericht, zaterdag stil', async function () {
+  const s = metNb({ punten: function () { return []; } }); await s.tik(); assert.doesNotMatch(s.starts[0].p, /BEGIN PUNTEN/); s.lever(); await s.tik();
+  assert.match(s.pagina(), /2 gelezen, niets wat je moet weten/); assert.doesNotMatch(s.berichten[0].tekst, /nieuwsbrieven/); assert.equal(s.staat().afleveringen[0].duren.length, 6); await s.zaterdag(); assert.equal(s.nbUit.length, 0);
+  const l = metNb({ post: [] }); await l.tik(); l.lever(); await l.tik(); assert.match(l.pagina(), /Geen nieuwe nieuwsbrieven/); await l.zaterdag(); assert.equal(l.nbUit.length, 0);
+});
+test('nieuwsbrieven: schrijver vergeet het onderdeel of zegt dat het elders zit', async function () {
+  const s = metNb(); await s.tik(); s.lever(); await s.tik(); assert.match(s.pagina(), /### Uit je nieuwsbrieven\n\nDan nog kort uit je nieuwsbrieven\.\nInschrijven nascholing\. Aanmelden kan tot 15 januari\./);
+  const e = metNb(); await e.tik(); e.lever({ nieuwsbrieven: { tekst: '', elders: true } }); await e.tik(); assert.doesNotMatch(e.pagina(), /### Uit je nieuwsbrieven/); assert.match(e.pagina(), /Inschrijven nascholing/); assert.match(e.berichten[0].tekst, /⏰/);
+});
+test('nieuwsbrieven: herstart na elke stap geeft één bericht en één keer schuiven', async function () {
+  const s = metNb(); await s.tik(); s.maak(); assert.equal(await s.tik(), 'loopt'); s.lever({ nieuwsbrieven: { tekst: NBTEKST } }); s.maak(); s.stemFout = 3; assert.equal(await s.tik(), 'stemfout'); s.maak();
+  const echt = s.nb.legVast; s.nb.legVast = async function () { throw new Error('pod weg'); }; assert.equal(await s.tik(), 'fout'); assert.equal(s.nbStaat(), null); s.nb.legVast = echt;
+  s.maak(); assert.equal(await s.tik(), 'gemeld'); assert.equal(new Set(s.berichten.map(function (b) { return b.sleutel; })).size, 1); assert.equal(s.nbStaat().podcast.dag, '2027-01-01'); assert.equal(s.modellen, 1); assert.equal(await s.tik(), 'niets');
+});
+test('nieuwsbrieven: zaterdag terwijl de aflevering nog loopt wacht, en komt alsnog als hij mislukt', async function () {
+  const a = metNb(); await a.tik(); let z = await a.zaterdag(); assert.equal(z.uitkomst.wacht_op_podcast, true); assert.equal(z.regel, null); await a.tik(); assert.equal(a.nbUit.length, 0);
+  a.lever({ nieuwsbrieven: { tekst: NBTEKST } }); await a.tik(); await a.tik(); assert.equal(a.berichten.length, 1); assert.equal(a.nbUit.length, 0); assert.equal(a.nbStaat().wacht_op_podcast, undefined);
+  const b = metNb(); await b.tik(); await b.zaterdag(); b.maak(); b.v.afloop(b.starts[0].ref, { inhoud: null }); await b.tik(); b.v.afloop(b.starts[1].ref, { inhoud: null }); await b.tik(); await b.tik(); assert.equal(b.nbUit.length, 1, 'losse samenvatting alsnog, één keer');
+  const c = metNb({ nbStuk: true }); await c.tik(); await c.zaterdag(); c.nu += 5 * UUR; c.stand = 'loopt'; c.nu = Date.parse('2027-01-02T19:01:00Z'); await c.tik(); await c.tik(); assert.equal(c.nbUit.length, 1); assert.equal(c.nbBox.length, 1, 'mislukt de uitgestelde ronde, dan één box-rij');
+  c.lever({ nieuwsbrieven: { tekst: NBTEKST } });
+});
+test('nieuwsbrieven: dubbel starten kiest en start één keer; zaterdagronde tijdens het kiezen wacht', async function () {
+  let open; const s = metNb({ poort: new Promise(function (k) { open = k; }) }), t1 = s.v.tik(); assert.equal(await s.v.tik(), 'bezig'); assert.deepEqual(await s.nb.kies(), { bezig: true });
+  assert.equal(s.nb.rondeStart({}).j.wacht_op_podcast, true); assert.equal(s.nb.rondeStart({ proef: true }).status, 409); open(); assert.equal(await t1, 'gestart'); assert.equal(s.modellen, 1); assert.equal(s.starts.length, 1);
+  s.lever({ nieuwsbrieven: { tekst: NBTEKST } }); await s.tik(); await s.tik(); assert.equal(s.nbUit.length, 0); assert.equal(s.berichten.length, 1);
+});
+test('nieuwsbrieven: een datum alleen als hij in de mail staat', function () {
+  const w = NB.wanneerUit; assert.equal(w('uiterlijk 15 januari', 'Register before January 15, 2027'), 'uiterlijk 15 januari'); assert.equal(w('uiterlijk 16 januari', 'tot 15 januari'), ''); assert.equal(w('15 februari', 'tot 15 januari'), ''); assert.equal(w('binnenkort', 'binnenkort'), ''); assert.equal(w('20 januari', 'deadline 15 januari voor het hele team, en de bijeenkomst is op 20 februari'), ''); assert.equal(w('20 januari', '15 januari; sluiting 20 februari'), ''); assert.equal(w('uiterlijk 15 januari 17:00 uur', 'tot 15 januari 2027, 17:00 uur'), 'uiterlijk 15 januari 17:00 uur'); assert.equal(w('15-1', 'vóór 15-1-2027'), '15-1'); assert.equal(w('5 mei', 'May 5'), '5 mei');
+});
+test('nieuwsbrieven: uitgestelde ronde valt weg na bezorging: zelfde selectie, latere mail niet kwijt', async function () {
+  const s = metNb(); fs.writeFileSync(path.join(s.nbDir, 'staat.json'), JSON.stringify({ wacht_op_podcast: '2027-01-02T08:15:00Z' })); s.nu = Date.parse('2027-01-02T10:00:00Z');
+  const rn = fs.renameSync; fs.renameSync = function (a, b) { if (/staat\.json$/.test(b) && s.nbUit.length === 1) throw new Error('pod weg'); return rn(a, b); };
+  try { await assert.rejects(s.nb.uitgesteldTik()); } finally { fs.renameSync = rn; }
+  assert.equal(s.nbUit.length, 1); s.post.push({ id: 'a0000000000009', t: s.nu, van: 'Laat <l@x.nl>', onderwerp: 'Laat' }); s.nu += 22 * UUR; s.maak(); await s.nb.uitgesteldTik();
+  assert.equal(s.nbUit[1].tekst, s.nbUit[0].tekst); assert.equal(s.nbUit[1].sleutel, s.nbUit[0].sleutel); assert.equal(s.nbStaat().gezien.a0000000000009, undefined); assert.ok(s.nbStaat().gezien.a0000000000001); assert.equal(s.modellen, 1); assert.equal(fs.existsSync(path.join(s.nbDir, 'bezorg.json')), false);
 });
 test('gesproken vraag om de podcast', function () {
   ['Speel de podcast', 'Start de vakpodcast maar', 'ga verder met de podcast', 'Zet de podcast aan'].forEach(function (z) { assert.equal(V.vraag(z), 'verder', z); });
