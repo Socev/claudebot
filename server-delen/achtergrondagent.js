@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { denkstand, AGENT_EINDREGEL, CODEX_HOME, CODEX_MK, CODEX_MK_BEWAAR, CODEX_MK_HOME, CODEX_MK_VERBRUIK, DEFAULT_WS, EIND_MARKER, HOME, INACT_MS, IO, MK_GEHEUGEN, MK_TEKST, PORT, VROEG_LEVEN_MS, WERKVOORRAAD_PY, WORKSPACES, account2Klaar, account2Token, accountStand, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, crypto, eindVoorlopigPad, eindcontrole, fs, jobEindLog, jobs, lessenBlok, logError, loperJobmap, loperVoorAgent, nu, path, runBrein, runMetFallback, saveAgents, schrijfLog, sendReport, spillIfLarge, terraSleutels, wachtOpStartbeurt } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, AUTO_AGENT_ENV_MAG, AUTO_AGENT_VERBODEN, agentIsMk, agentsReg, appBewaarAgent, appBestandLinks, appBewaarNoot, appN8nBasis, appOpenKnip, socevSmalOpts, wkVoorwerkAfloop, zoekUitAfloop
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_OPEN_LEEG, AUTO_AGENT_ENV_MAG, AUTO_AGENT_VERBODEN, agentIsMk, agentsReg, appBewaarAgent, appBestandLinks, appBewaarNoot, appN8nBasis, appOpenKnip, socevSmalOpts, vakpodcastAfloop, wkVoorwerkAfloop, zoekUitAfloop
 // ── v2: achtergrondagent — niet geserialiseerd, eigen limieten, push aan het eind
 // wv2081: lopende Terra-bundels in het register (eigen plek naast MAX_AGENTS).
 function terraLopend() {
@@ -187,8 +187,10 @@ async function processAgent(jobId, prompt, explicitSession, ws, keuze, maxMs) {
     if (zoekUit) { S.zoekUitAfloop(jobId, entry, r, base); r.files = []; }
     const wkVoorwerk = !!(entry && entry.intern_stil === 'wachter-voorwerk');   // wv4189: stil, de pod zet de uitkomst op de wachterkaart
     if (wkVoorwerk) { S.wkVoorwerkAfloop(jobId, entry, r, base); r.files = []; }
+    const podcast = !!(entry && entry.intern_stil === 'vakpodcast');   // wv5386: stil, de pod spreekt de tekst in
+    if (podcast) { S.vakpodcastAfloop(jobId, entry, r, base); r.files = []; }
     const volledigeUitvoer = (typeof r.output === 'string') ? r.output : '';
-    const stil = zoekUit || wkVoorwerk || agentStil(entry.label, r, r.files) || !!(entry && entry.intern_stil === 'gmail-stop');   // wv3248: geslaagde machinekamer:-agent met exact NIETS en geen bestanden
+    const stil = zoekUit || wkVoorwerk || podcast || agentStil(entry.label, r, r.files) || !!(entry && entry.intern_stil === 'gmail-stop');   // wv3248: geslaagde machinekamer:-agent met exact NIETS en geen bestanden
     appRapport = stil ? null : (volledigeUitvoer || (r.error ? 'Mislukt: ' + String(r.error) : ''));
     if (runOpts.effort && r && r.session_id) denkstand.onthoud(r.session_id, runOpts.effort);   // wv5265: een vervolg houdt deze stand
     j.status = 'done'; j.done_at = Date.now(); j.result = spillIfLarge(jobId, r);

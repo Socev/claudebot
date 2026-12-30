@@ -43,6 +43,7 @@ const BERICHT_BRONNEN = new Set(['agentrapport', 'pot-verzend', 'ovis', 'proef',
   'aankomst',             // wv4207 (3C199): kaart bij aankomst op de praktijk (wat daar vandaag speelt, wie er werkt); hoofdkanaal, soort dag
   'weer-avond',           // wv2605: avondseintje bij vroeg vertrek (gladheid/storm/onweer/KNMI 05:00–08:00 morgen); hoofdkanaal, soort dag
   'nieuwsbrief',          // wv2190: wekelijkse bloemlezing uit de nieuwsbrieven (za 09:15, AI - Nieuwsbrief-bloemlezing); hoofdkanaal, soort dag
+  'vakpodcast',           // wv5386: de wekelijkse vakpodcast staat klaar (vrijdag); hoofdkanaal, soort dag
   'beleggen-week',        // wv2993: OVIS Beleggen weekbericht (zondag 09:00; alleen aantallen, geen namen of bedragen); hoofdkanaal, soort dag
   'beleggen-waarom',      // wv3758: OVIS Beleggen ochtendvraag na een aankoop uit de DEGIRO-mail (08–21, één per dag; productnaam, geen bedragen); hoofdkanaal, soort dag
   'dagsamenvatting',      // wv589: dagsamenvatting "Gebeurd" 07:15 (idee 13 § 4.6): machinekamer, geen MELD_SOORT-regel = archief, geen seintje
@@ -71,7 +72,7 @@ const MELD_SOORTEN = { vraag: true, antwoord: true, dag: true, archief: true };
 // in Telegram tikte David 17 van 18 regels aan (mediaan 7 min), in de app 28 van 80 (mediaan 289 min).
 // wv3719 (3C04, David Ja 21-11 13:22): heartbeat = dag. 11 van de 19 heartbeat-berichten (afval, "morgen laatste dag") kwamen
 // als archief binnen, zonder seintje. Een stille ronde (NIETS) komt hier nooit: de n8n-Heartbeat stuurt dan niets.
-const MELD_SOORT = { 'agentrapport-david': 'antwoord', briefing: 'dag', actielijst: 'dag', heartbeat: 'dag', dienstwaarschuwer: 'dag', 'stiltewachter-david': 'dag', storing: 'dag', 'facturen-bank': 'dag', 'weer-avond': 'dag', aankomst: 'dag', nieuwsbrief: 'dag', 'beleggen-week': 'dag', 'beleggen-waarom': 'dag', 'pot-antwoord': 'dag', 'apps-avond': 'dag', 'herinnering-david': 'dag', pakjes: 'dag', 'pot-loonrun': 'dag' };   // wv4154: pakjes (vóór pot-loonrun: bericht-bronnen.sh K zoekt die regel)
+const MELD_SOORT = { 'agentrapport-david': 'antwoord', briefing: 'dag', actielijst: 'dag', heartbeat: 'dag', dienstwaarschuwer: 'dag', 'stiltewachter-david': 'dag', storing: 'dag', 'facturen-bank': 'dag', 'weer-avond': 'dag', aankomst: 'dag', nieuwsbrief: 'dag', vakpodcast: 'dag', 'beleggen-week': 'dag', 'beleggen-waarom': 'dag', 'pot-antwoord': 'dag', 'apps-avond': 'dag', 'herinnering-david': 'dag', pakjes: 'dag', 'pot-loonrun': 'dag' };   // wv4154: pakjes (vóór pot-loonrun: bericht-bronnen.sh K zoekt die regel)
 // Volgorde: stil blijft stil; een geregistreerde vraag of agendaknop is een vraag; dan het veld soort van de bron; dan de
 // tussenregel hoofd + dringend -> dag (tot Foutmelder/Agenda-Wachter/Stiltewachter het veld zetten); dan de tabel.
 // wv804 Fable M5 (deels): dringend in de machinekamer blijft archief (geen seintje); n8n/bericht.py houden de 15-min-kopie.

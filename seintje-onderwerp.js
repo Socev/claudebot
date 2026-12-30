@@ -17,7 +17,7 @@ const NAMEN_MS = 10 * 60 * 1000;
 // Groepswoord per bron (vast). Onbekende bron = "Socev".
 const GROEP = {
   briefing: 'Ochtendbericht', actielijst: 'Ochtendbericht', agenda: 'Agenda', pakjes: 'Pakje', aankomst: 'Aankomst',
-  heartbeat: 'Heartbeat', 'apps-avond': 'Uit je Apps', nieuwsbrief: 'Nieuwsbrieven', 'weer-avond': 'Weer', dienstwaarschuwer: 'Diensten',
+  heartbeat: 'Heartbeat', 'apps-avond': 'Uit je Apps', nieuwsbrief: 'Nieuwsbrieven', vakpodcast: 'Vakpodcast', 'weer-avond': 'Weer', dienstwaarschuwer: 'Diensten',
   storing: 'Storing', stiltewachter: 'Storing', 'stiltewachter-david': 'Storing', foutmelder: 'Storing', agentrapport: 'Machinekamer', script: 'Machinekamer',
   doorgeefluik: 'Machinekamer', nachtwerk: 'Machinekamer', dagsamenvatting: 'Dagsamenvatting', vergaderbriefing: 'Vergadering',
   vastgoed: 'Vastgoed', parro: 'Parro', waarnemingzoeker: 'Waarneming', 'socev-spreekt': 'Socev', nmbrs: 'Personeel', 'facturen-boekstuk': 'Facturen', facturen: 'Facturen', intake: 'Intake', dossier: 'Dossier',

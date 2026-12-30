@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CHATLOG_NIET, APP_KANALEN, DEFAULT_WS, TEL_BEURTEN_PER_DAG, TEL_BEURTEN_PER_UUR, TEL_CODE_POGINGEN, TEL_KOPPEL_PER_UUR, TEL_LOPEND_MAX, TEL_MAX_BYTES, TEL_MAX_S, TEL_REGISTER, TEL_ROUTE_RE, TEL_SLEUTEL_MS, TEL_TEKST_MAX, TEL_TTL_MS, TEL_UIT, TEL_VERZOEKEN_PER_UUR, TEL_WACHT_MAX_S, appAccessOk, appChatLogVoor, appGelijk, appOntmasker, appRolOk, appSchrijfJson, appSha, appStaat, appStartBeurt, appTelegram, appTeller, appWhisper, appYmd, crypto, fs, jobs, logError, reqPath, telAntwoordPoll, telApparaat, telAudit, telBezig, telConfig, telGeluidMislukt, telIngericht, telKaartStem, telOpname, telOpruim, telOudOpzij, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telToken, telUit, telUitgifte, telVolgende, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): locatieAppRoute, locatieRouteRoute, locatieRouteWarm, routeContext, routeOverPlek, TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute
+  // via S.<naam> (verandert of bestaat pas later in server.js): locatieAppRoute, locatieRouteRoute, locatieRouteWarm, routeContext, routeOverPlek, TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute, podcastAanbod, podcastVraag
 // ── routes ──
 function telIsPad(req) { const p = reqPath(req); return p === '/tel' || p.indexOf('/tel/') === 0; }
 function handleTel(req, res) {
@@ -192,6 +192,7 @@ function telBeurt(req, res, t) {
       if (!(await appRolOk())) return telWeiger(res, 503, 'Socev draait nu op de andere kant; probeer het zo opnieuw', 'rol passief (tijdens)');
       if (kaartM) return S.telKaartWoordStem(req, res, t, Number(kaartM[1]), kaartM[2], tekst);   // wv4739
       if (telSoort(t) === 'onderweg') { const oz = telOudOpzij(t.id); if (oz) telAudit({ route: '/tel/beurt', m: 'POST', status: 202, apparaat: t.id, reden: 'oud antwoord opzij ' + oz }); }   // wv5206
+      if (!bij && typeof S.podcastVraag === 'function' && S.podcastVraag(res, t, tekst)) return;   // wv5386: "speel de podcast"
       if (snel) return S.telSnelStart(res, t, tekst, k);   // wv3826
       if (kies && S.telKiesSnelMag(t, tekst)) return S.telKiesStart(res, t, tekst, k);   // wv3878; anders meteen een gewone beurt
       if (kies) k.kies = 'socev';
@@ -274,6 +275,7 @@ function telUitRoute(req, res, t) {
   if (typeof S.autoPartnerWarm === 'function' && telSoort(t) === 'onderweg' && telStaat.plek[t.id] && telStaat.plek[t.id].auto) S.autoPartnerWarm();   // wv5248: agenda, open punten en laatste berichten klaar vóór hij begint te praten
   if (S.telSnelstemWarm && telSoort(t) === 'onderweg') S.telSnelstemWarm();   // wv5215: openers, namen en sleutel klaar vóór de eerste vraag
   if (q.has('plek') && telStaat.plek[t.id].auto) S.telOchtendAanbod(t).catch(function (e) { logError('tel-ochtend', e); });   // wv4152
+  if (q.has('plek') && telStaat.plek[t.id].auto && typeof S.podcastAanbod === 'function') S.podcastAanbod(t).catch(function (e) { logError('vakpodcast', e); });   // wv5386
   if (telSoort(t) === 'onderweg' && typeof S.telRitRondeLus === 'function') S.telRitRondeLus(t, q).catch(function (e) { logError('rit-ronde', e); });   // wv4739 (K2)
   const x = telVolgende(t.id);
   if (x) { res._tel.stil = false; res._tel.reden = 'item ' + x.soort; return telStuur(res, 200, telUitgifte(x)); }

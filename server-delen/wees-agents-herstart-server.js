@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { IO, KILL_GRACE_MS, agentFoutcode, agentStil, agentStilAf, autoNaAfloop, collectFiles, eindIsWachtzin, eindVoorlopigPad, fs, groepSignaal, isLimietFout, jobEindLog, jobs, logError, path, rapportRonde, rolPrimair, saveAgents, schrijfLog, sendReport, spillIfLarge, transcriptLees, weesLeeft } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, APP_OPEN_LEEG, agentsReg, appBewaarAgent, appGesneuveldRonde, appOpenKnip, appVerlorenRonde, klusDagRonde, wkVoorwerkAfloop, zoekUitAfloop
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, APP_OPEN_LEEG, agentsReg, appBewaarAgent, appGesneuveldRonde, appOpenKnip, appVerlorenRonde, klusDagRonde, vakpodcastAfloop, wkVoorwerkAfloop, zoekUitAfloop
 // ── wv211: wees-agents na een herstart van server.js (8-10-2026) ─────────────
 // WAAROM. Een uitrol (of crash) stopt alleen server.js; agents draaien detached in een eigen procesgroep en leven door
 // (gemeten 8-10 17:24: wv200 pid 487959 werkte nog 20 min af). Vroeger zette de opstart ze blind op
@@ -179,7 +179,9 @@ function weesAfleveren(id) {
   if (zoekUit) { S.zoekUitAfloop(id, a, r, path.join(IO, id)); files = []; r.files = []; }
   const wkVoorwerk = a.intern_stil === 'wachter-voorwerk';   // wv4189
   if (wkVoorwerk) { S.wkVoorwerkAfloop(id, a, r, path.join(IO, id)); files = []; r.files = []; }
-  const stil = zoekUit || wkVoorwerk || agentStil(a.label, r, files);
+  const podcast = a.intern_stil === 'vakpodcast';   // wv5386
+  if (podcast) { S.vakpodcastAfloop(id, a, r, path.join(IO, id)); files = []; r.files = []; }
+  const stil = zoekUit || wkVoorwerk || podcast || agentStil(a.label, r, files);
   if (stil) agentStilAf(a, id); else sendReport(a, r);
   try { autoNaAfloop(id, { ok: r.ok, output: r.output }, a.label); } catch (err) { logError('wees-auto', err); }
   try { S.appBewaarAgent(id, a, outdir, stil ? null : r.output, r.ok, false); } catch (err) { logError('wees-appbewaar', err); }

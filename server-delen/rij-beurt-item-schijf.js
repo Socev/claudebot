@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_VOORLEES_TEKST_MAX, TEL_AFZEGGEN, TEL_DELEN_MAX, TEL_DELEN_PER_DAG, TEL_LEASE_MS, TEL_RIJ, TEL_TTL_MS, appGeminiStem, appLeesStreng, appSchrijfJson, appSpreektekst, appTeller, appVoorleesDelen, appVraagLeeg, jobs, logError, telKostenRegel, telLuistert, telOnderwegVelden, telStaat, telStuur, telVraagzin } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telPraatBezig, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken
+  // via S.<naam> (verandert of bestaat pas later in server.js): TEL_SNEL_MS, TEL_ZELF_AANKONDIG_MS, TEL_ZELF_HERHAAL_MS, ritRonde, telBelletje, telOchtendMp3, telRitSluit, telPraatBezig, telSnelstemAan, telStemDelen, telTussenNieuweVraag, telTussenWeg, telVoorgesproken, podcastDelen, podcastMp3
 // ── uit-rij: per beurt één item; op schijf (zonder audio) zodat een herstart geen antwoord kwijtraakt ──
 function telRij() {
   if (telStaat.rij) return telStaat.rij;
@@ -54,7 +54,7 @@ function telVolgende(apparaat) {
   // wv5206: opzij = niet meer vanzelf; vraagt de telefoon hem zelf op, dan telt zijn lease hierboven gewoon
   if (eigen) return eigen;
   // uit zichzelf: meteen, dan één herhaling na TEL_ZELF_HERHAAL_MS; daarna alleen nog met een tik af te spelen (deel n)
-  return open.find(function (x) { return x.soort === 'zelf' && !x.opzij && (x.aangeboden_n || 0) < (x.ochtend || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
+  return open.find(function (x) { return x.soort === 'zelf' && !x.opzij && (x.aangeboden_n || 0) < (x.ochtend || x.podcast || x.rit_ronde || x.rit_voorlees ? 1 : 2) && (!x.aangeboden_n || nu - x.aangeboden_t >= S.TEL_ZELF_HERHAAL_MS); }) || null;   // wv4152: het ochtendaanbod zonder herhaling
 }
 // wv5206 (David 26-12: "de eerste vraag lukte het voorlezen niet, bij de tweede kwam eerst het oude antwoord"). De pod herstartte 2 s nadat
 // het antwoord was uitgegeven; de telefoon kreeg geen geluid, en het item bleef 3 min vastgehouden en kwam ná de volgende vraag terug.
@@ -112,6 +112,7 @@ function telSpreektekst(antwoord, waar) {
 }
 function telDelen(x) {
   if (x.ochtend) return ['(ochtendbericht)'];   // wv4152: één deel, de bewaarde mp3 van de briefing (geen stem)
+  if (x.podcast) return S.podcastDelen ? S.podcastDelen(x) : [];   // wv5386: bewaarde hoofdstukken, geen stem
   if (x.tussen) return new Array(x.delen_n || 1).fill('(tussenzin)');   // wv5215: het geluid komt uit telTussenDeel
   if (x.rit_ronde && S.ritRonde) return [S.ritRonde.OUD_DEEL];   // wv4739: Onderweg 6.8 vraagt geen deel; tik = de ronde
   if (!telStaat.delen[x.id]) {
@@ -126,8 +127,9 @@ function telDelen(x) {
 function telAudio(x, n) {
   const a = telStaat.audio[x.id] = telStaat.audio[x.id] || {};
   if (a[n]) return a[n];
-  if (x.ochtend && n >= 1) {   // wv4152
-    a[n] = S.telOchtendMp3(x);
+  if (x.podcast && n >= 1 && !S.podcastMp3) return null;
+  if ((x.ochtend || x.podcast) && n >= 1) {   // wv4152; wv5386
+    a[n] = x.podcast ? S.podcastMp3(x, n) : S.telOchtendMp3(x);
     a[n].catch(function () { if (telStaat.audio[x.id] && telStaat.audio[x.id][n]) delete telStaat.audio[x.id][n]; });
     return a[n];
   }

@@ -495,7 +495,7 @@ jobs:
       # staat na studio-beeld omdat die stap Pillow neerzet (zonder Pillow slaat de toets van de echte plaat zichzelf over)
       - name: "memorylane-huis (wv5074, Het huis)"
         if: ${{ !cancelled() }}
-        run: node --no-warnings --test test/memorylane-huis.test.js test/ml-straat-nacht.test.js test/monteur.test.js test/monteur-deel.test.js test/preventor.test.js test/preventor-reken.test.js test/preventor-foto.test.js test/preventor-advies.test.js test/invoer.test.js
+        run: node --no-warnings --test test/memorylane-huis.test.js test/ml-straat-nacht.test.js test/monteur.test.js test/monteur-deel.test.js test/preventor.test.js test/preventor-reken.test.js test/preventor-foto.test.js test/preventor-advies.test.js test/invoer.test.js test/vakpodcast.test.js
       # wv5321: een foto door harvesterClaude, met de echte claude-CLI tegen een nep-model (zonder claude in PATH: overgeslagen)
       - name: "harvester-beeld (wv5321, foto's in Preventor)"
         if: ${{ !cancelled() }}

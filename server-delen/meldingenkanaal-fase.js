@@ -70,7 +70,7 @@ function appMoetAgendaVerlopen(x, e, items, nu, vandaag) {
 //   dienstwaarschuwer: aanstaande diensten (agenda-informatie).
 // Blijven in Doen: stiltewachter-david (aanvoer stil), facturen-bank/-nogbetalen/-sepa-door/-boekstuk, bank-ronde, pot-loonrun
 // (betaaldatum kiezen), pot-antwoord (mislukte knop), beleggen-waarom (vraagt één zin), en elke andere of nieuwe bron.
-const APP_MOET_MEDEDELING = { heartbeat: 1, aankomst: 1, 'weer-avond': 1, nieuwsbrief: 1, 'beleggen-week': 1, 'apps-avond': 1, vastgoed: 1, pakjes: 1,
+const APP_MOET_MEDEDELING = { heartbeat: 1, aankomst: 1, 'weer-avond': 1, nieuwsbrief: 1, vakpodcast: 1, 'beleggen-week': 1, 'apps-avond': 1, vastgoed: 1, pakjes: 1,
   'herinnering-david': 1, actielijst: 1, dienstwaarschuwer: 1, storing: 1 };   // wv4948: storing = mededeling; moet hij iets doen, dan is er een kaart
 // wv4773 (David 12-12-2026 11:10: "ALLE vragen aan mij horen in Voor jou"): naast hoofd en machinekamer ook de OVIS Code-gesprekken
 // (code-<id>, draad code-<id>-d<8 hex>) waar een VRAAG AAN DAVID van < 72 u staat: dezelfde weg (Uit het gesprek, /app/knop op dat kanaal).

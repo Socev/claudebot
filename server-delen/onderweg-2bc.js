@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_TE_LEZEN, TEL_AFZEGGEN, TEL_LEASE_MS, TEL_TTL_MS, TEL_WACHT_MAX_S, appGeminiStem, appKort, appLeesStreng, appMoetIets, appRolOk, appSchrijfJson, appSha, appSpreektekst, appStaat, appTeLezen, appTeller, appVjAfgeleid, appVjPunten, appVoorleesDelen, crypto, jobs, logError, teLezenMod, telAudio, telDelen, telKostenRegel, telLuistert, telOchtendTel, telRij, telRijBewaar, telRitGetikt, telSessieOk, telSoort, telStaat, telStuur, telWeiger, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer
+  // via S.<naam> (verandert of bestaat pas later in server.js): routeAntwoord, telSnelstemAntwoord, telTussenDeel, telTussenWeg, zoekSnel, zoekSnelAan, zoekSnelVoer, podcastBegonnen, podcastGespeeld
 // ── wv3826 (Onderweg fase 2b-b/c; besluitenpagina 434 + 484, David 21-11: "daar brengen we alles in onder", toestanden van het
 // autodashboard). Ontwerp + Codex-review: mk-scripts/wv3826/ontwerp.md. Toets: test/tel-poort.sh § 8s. Geen nieuw /tel-pad (tunnel en
 // Access laten er maar vijf door): de snelle vraag is een kop op POST /tel/beurt, Te lezen zijn lijsten op GET /tel/uit.
@@ -238,6 +238,7 @@ async function telDeel(req, res, t, id, n) {
   if (!Number.isInteger(n) || n < 0 || (n === 0 && !x.aankondiging) || n > telDelen(x).length) return telWeiger(res, 404, 'geen deel', 'deel ' + n + ' bestaat niet');
   if (!process.env.GEMINI_API_KEY_AUTO) return telWeiger(res, 503, 'voorlezen staat nu niet aan op de pod', 'geen gemini-sleutel');
   if (n >= 1 && x.ochtend) { if (!x.ochtend_tik) { x.ochtend_tik = Date.now(); telRijBewaar(); } telOchtendTel(x.ochtend, 'getikt'); }   // wv4152: David tikte op het aanbod (deel 0 = alleen de aankondiging; Codex MOET 1)
+  if (n >= 1 && x.podcast && S.podcastBegonnen) S.podcastBegonnen(x, n);   // wv5386
   if (n >= 1) x.lease_tot = Math.max(x.lease_tot || 0, Date.now() + TEL_LEASE_MS);   // wie afspeelt, houdt het item vast (deel 0 = aankondiging niet: wv275)
   const eerste = !(x.deel_t >= x.uitgifte_t) || x.deel_n !== n;
   x.deel_t = Date.now();
@@ -265,7 +266,7 @@ async function telDeel(req, res, t, id, n) {
   if (n >= 1 && n < telDelen(x).length) { const v = telAudio(x, n + 1); if (v) v.catch(function () {}); }
   res._tel.stil = true;
   if (res.headersSent) return;
-  res.writeHead(200, { 'Content-Type': x.ochtend && n >= 1 ? 'audio/mpeg' : 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': (x.ochtend || x.podcast) && n >= 1 ? 'audio/mpeg' : 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' });
   res.end(wav);
 }
 
@@ -274,7 +275,7 @@ function telGespeeld(req, res, t, id) {
   if (!x) return telWeiger(res, 404, 'onbekend', 'onbekend item');
   if (x.soort === 'bezig') return telWeiger(res, 409, 'nog niet klaar', 'gespeeld op een lopende beurt');   // Fable #4
   const al = !!x.gespeeld;
-  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if ((x.rit_ronde || x.rit_voorlees) && typeof telRitGetikt === 'function') telRitGetikt(x); }
+  if (!al) { x.gespeeld = new Date().toISOString(); telKostenRegel(x, 'gespeeld'); telRijBewaar(); if (x.ochtend && x.ochtend_tik) telOchtendTel(x.ochtend, 'gespeeld'); if (x.podcast && S.podcastGespeeld) S.podcastGespeeld(x); if ((x.rit_ronde || x.rit_voorlees) && typeof telRitGetikt === 'function') telRitGetikt(x); }
   delete telStaat.audio[x.id];
   res._tel.reden = al ? 'gespeeld (al)' : 'gespeeld';
   res._tel.stil = false;

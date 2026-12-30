@@ -106,6 +106,8 @@ const POD = [
     model: 'geen', hartslag: ['bibliothecaris'], uitkomst: 'box-rij bij nieuwe bevindingen (BB1–BB8)', manager: 'bibliothecaris', bron: 'ovis-run.js bibliothecaris' },
   { id: 'ovis-compiler', klokken: ['server.js:ovisTik'], naam: 'OVIS-compiler', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke 5 min (databank), nacht 01:00 (pagina\'s)',
     model: 'geen', hartslag: [], uitkomst: 'secondbrain.knoop + gegenereerd blok in de entiteitpagina\'s', bron: 'ovis-register.js compileer' },
+  { id: 'vakpodcast', klokken: ['server-delen/vakpodcast.js:vakpodcastTik'], naam: 'Vakpodcast', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'vrijdag 11:30 (inhalen tot zaterdag 13:30)',
+    model: 'claude-opus-5-6 + Gemini-stem', hartslag: ['vakpodcast'], uitkomst: 'aflevering in Mediatheek + Bericht aan David (hoofd); box alleen bij een fout', bron: 'vakpodcast.js' },   // wv5386
   { id: 'sb2-linter', klokken: ['server.js:sb2NachtTik'], naam: 'SB2 frontmatter-linter', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:00–02:29',
     model: 'geen', hartslag: ['sb2_linter'], uitkomst: 'vault-manifest + box bij fouten', bron: 'sb2-nacht.js → socev-scripts linter.py' },
   // wv2177 (DM12): de nachtketen zelf (één slotstempel) en de zoekstappen erin stempelden zonder werker
