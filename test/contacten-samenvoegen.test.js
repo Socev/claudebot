@@ -49,7 +49,7 @@ test('veranderd sinds de keuze, zonder vingerafdruk of twee keer gekoppeld: niet
   assert.equal((await o.W.droog()).find((x) => x.groep === id).blijft, 'people/c3');   // de gekoppelde kaart blijft
   o.kop = ['people/c1', 'people/c3']; assert.match((await o.W.droog()).find((x) => x.groep === id).reden, /meer dan één kaart hangt/); o.kop = [];
   const k = N.kaarten.get('people/c2'); k.phoneNumbers.push(tel('+31600000009')); N.kaarten.set('people/c2', N.af(k));
-  assert.match((await o.W.droog()).find((x) => x.groep === id).reden, /veranderd sinds de keuze/); delete o.keuzes[id].vinger; assert.match((await o.W.droog()).find((x) => x.groep === id).reden, /veranderd sinds de keuze/);
+  assert.match((await o.W.droog()).find((x) => x.groep === id).reden, /veranderd sinds de keuze/); delete o.keuzes[id].vinger; const zonder = async (op) => { o.keuzes[id].op = op; return (await o.W.droog()).find((x) => x.groep === id); }; assert.match((await zonder()).reden, /veranderd sinds de keuze/); assert.match((await zonder('2026-01-01T12:00:00Z')).reden, /veranderd sinds de keuze/); assert.ok((await zonder('2026-01-03T00:00:00Z')).ok); delete o.keuzes[id].op;
   const r = await o.W.samenvoegen(10); assert.equal(r.filter((x) => x.uitkomst === 'samengevoegd').length, 1); assert.ok(N.kaarten.has('people/c1') && N.kaarten.has('people/c2') && N.kaarten.has('people/c3'));
 });
 test('heen en terug: na samenvoegen klopt alles, na terugzetten staan de kaarten er weer byte-gelijk', async () => {

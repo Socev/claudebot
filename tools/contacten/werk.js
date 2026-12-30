@@ -44,11 +44,13 @@ module.exports = function maak(o) {   // o: { g (google.js), map, keuzes() → {
   }
 
   // ── wat er met één groep zou gebeuren, op verse kaarten ──
-  async function plan(id, ids, vinger, groepnamen, vers) {
+  async function plan(id, ids, vinger, groepnamen, vers, op) {
     const kaarten = vers || await g.haal(ids), nee = function (r) { return { ok: false, reden: r }; };
     if (ids.some(function (x) { return !kaarten.get(x); })) return nee('een van de kaarten bestaat niet meer');
     const l = ids.map(function (x) { return kaarten.get(x); });
-    if (!vinger || D.keuzeVinger(l.map(function (k) { return M.spiegel(k, groepnamen); })) !== vinger) return nee('een kaart is veranderd sinds de keuze; opnieuw voorleggen');
+    // keuzes van vóór de vingerafdruk (30-12-2026, eerste uren): goed als elke kaart een dag vóór de keuze al zo was, want dan zag hij haar zo in de nachtelijke kopie
+    const vanEerder = !vinger && op && l.every(function (k) { return Date.parse(k.metadata.sources[0].updateTime) < Date.parse(op) - DAG; });
+    if (!vanEerder) if (!vinger || D.keuzeVinger(l.map(function (k) { return M.spiegel(k, groepnamen); })) !== vinger) return nee('een kaart is veranderd sinds de keuze; opnieuw voorleggen');
     const kop = await o.gekoppeld(), mijn = ids.filter(function (x) { return kop.includes(x); });
     if (mijn.length > 1) return nee('meer dan één kaart hangt aan een persoon in de Second Brain');
     const foto = {}; for (const k of l) { const b = await g.foto(k); foto[k.resourceName] = b ? bewaarFoto(b) : ''; }
@@ -56,11 +58,11 @@ module.exports = function maak(o) {   // o: { g (google.js), map, keuzes() → {
     if (mijn.length && r.blijft !== mijn[0]) return nee('de gekoppelde kaart zou verdwijnen');
     return Object.assign(r, { kaarten: l, fotos: foto });
   }
-  const gekozen = function () { const k = o.keuzes(); return Object.keys(k).filter(function (i) { return k[i].keuze === 'samen'; }).sort().map(function (i) { return { id: i, kaarten: k[i].kaarten, vinger: k[i].vinger }; }); };
+  const gekozen = function () { const k = o.keuzes(); return Object.keys(k).filter(function (i) { return k[i].keuze === 'samen'; }).sort().map(function (i) { return { id: i, kaarten: k[i].kaarten, vinger: k[i].vinger, op: k[i].op }; }); };
   const namen = async function () { const u = {}; (await g.groepen()).forEach(function (x) { u[x.resourceName] = x.formattedName || x.name; }); return u; };
   async function droog(groepen) {
     const l = groepen || gekozen(), n = await namen(), vers = await g.haal(Array.from(new Set([].concat.apply([], l.map(function (x) { return x.kaarten; }))))), uit = [];
-    for (const x of l) { const p = await plan(x.id, x.kaarten, x.vinger, n, vers); uit.push(Object.assign({ groep: x.id }, p)); } return uit;
+    for (const x of l) { const p = await plan(x.id, x.kaarten, x.vinger, n, vers, x.op); uit.push(Object.assign({ groep: x.id }, p)); } return uit;
   }
 
   // ── samenvoegen ──
@@ -74,7 +76,7 @@ module.exports = function maak(o) {   // o: { g (google.js), map, keuzes() → {
     if (st.terugBegonnen) return { groep: x.id, uitkomst: 'teruggezet, blijft staan' };
     if (st.klaar) return { groep: x.id, uitkomst: 'was al klaar' };
     if (!st.voor || !st.bezig) {   // nog niets gewijzigd: altijd opnieuw uitrekenen op verse kaarten
-      const p = await plan(x.id, x.kaarten, x.vinger, n); if (!p.ok) return { groep: x.id, uitkomst: 'overgeslagen', reden: p.reden };
+      const p = await plan(x.id, x.kaarten, x.vinger, n, null, x.op); if (!p.ok) return { groep: x.id, uitkomst: 'overgeslagen', reden: p.reden };
       schrijf(x.id, 'voor', { kaarten: p.kaarten, fotos: p.fotos, blijft: p.blijft, weg: p.weg, inhoud: p.inhoud, foto: p.foto }); st = stand(x.id);
     }
     const v = st.voor, per = new Map(v.kaarten.map(function (k) { return [k.resourceName, k]; })), oud = M.inhoud(per.get(v.blijft));
