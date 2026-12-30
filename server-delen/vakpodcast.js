@@ -103,6 +103,7 @@ const vakpodcastHaken = (function () {
     if (telSoort(t) !== 'onderweg') return false;
     const v = VP.vraag(tekst); if (!v) return false;
     const x = vp.laatste(); if (!x) return false;
+    vp.gevraagd(x.id);
     if (v === 'begin') vp.plekZet(x.id, 0, false);   // wv5391: Onderweg 8.3 vraagt de plek op
     const y = item(t, x, v === 'begin' ? 0 : x.voortgang || 0, false);
     res._tel.reden = 'podcast ' + y.id;

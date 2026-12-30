@@ -21,7 +21,7 @@ test('een antwoord: in de lijst met tijd en duur, als één bestand, ook na een 
 });
 test('gestopt na deel 1: de rest wordt pas bij terugluisteren ingesproken, één keer', async function () {
   const s = opzet(); s.t.merk(A, 1, wav(1), ['Een.', 'Twee.', 'Drie.']);
-  assert.equal(T.wavDuur((await s.t.audio(A)).buf), 5.5); await s.t.audio(A); assert.deepEqual(s.stem, ['Twee.', 'Drie.']);
+  const [a, b] = await Promise.all([s.t.audio(A), s.t.audio(A)]); assert.equal(T.wavDuur(a.buf), 5.5); assert.equal(b, a); await s.t.audio(A); assert.deepEqual(s.stem, ['Twee.', 'Drie.']);
 });
 test('nieuwste eerst; de volgende dag leeg, ook op schijf', function () {
   const s = opzet(); s.t.merk(A, 1, wav(1), ['Een.']); s.nu += 60000; s.t.merk(B, 1, wav(1), ['Twee.']);
@@ -47,6 +47,7 @@ test('podcast: plek in seconden stuurt het hoofdstuk en het aanbod van de volgen
   const p = podcast(), s = opzet(p.v.terug), id = s.t.lijst()[0].id;
   s.t.plek(id, 165, false); assert.equal(p.staat().voortgang, 3); assert.equal(p.v.plekVan(p.staat()), 165); s.t.plek(id, 19, false); assert.equal(p.staat().voortgang, 0); assert.equal(p.staat().gehoord, null);
   s.t.plek(id, 193, false); assert.ok(p.staat().gehoord); assert.equal(p.staat().plek_s, 0); assert.equal(s.t.lijst()[0].gehoord, 'ja'); p.nu += 86400000; assert.equal(p.v.terug.stuk(), null);
+  p.v.gevraagd('2026-12-30 proef'); assert.equal(p.v.terug.stuk().plek_s, 0, 'gisteren uit, vandaag gevraagd');
 });
 test('podcast: niet uitgeluisterd blijft een week', function () { const p = podcast(); p.nu += 6 * 86400000; assert.ok(p.v.terug.stuk()); p.nu += 2 * 86400000; assert.equal(p.v.terug.stuk(), null); });
 test('de routes: alleen Onderweg, lijst, geluid, plek; antwoorden en geen aanbod of fout in de lijst', async function () {

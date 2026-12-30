@@ -75,7 +75,9 @@ function maak(o) {   // o: dir, nu(), dag(ms), klok(ms) → '12:29', stem(tekst)
     l.splice(i < 0 ? l.length : i, 0, p);
     return l;
   }
-  async function audio(id) {   // → { soort, buf } of null
+  const loopt = {};   // twee keer tikken = één keer inspreken
+  function audio(id) { return loopt[id] || (loopt[id] = haal(id).finally(function () { delete loopt[id]; })); }
+  async function haal(id) {   // → { soort, buf } of null
     const p = podcast();
     if (p && p.id === id) return { soort: 'audio/mpeg', buf: await o.podcast.audio(id) };
     const x = lees().stukken.find(function (y) { return y.id === id; });

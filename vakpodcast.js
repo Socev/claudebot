@@ -429,11 +429,13 @@ function maak(o) {
       x.voortgang = n;
     });
   }
+  function gevraagd(id) { return werkBij(id, function (x) { x.gevraagd = new Date(nuMs()).toISOString(); }); }
   function terugId(id) { return crypto.createHash('sha256').update('vakpodcast ' + id).digest('hex').slice(0, 16); }
   const terug = {
     stuk: function () {   // de laatste aflevering: tot hij uit is (hooguit een week), en de dag dat hij uit was
       const x = laatste(), nu = nuMs();
-      if (!x || (x.gehoord ? klok(Date.parse(x.gehoord)).ymd !== klok(nu).ymd : nu - Date.parse(x.klaar_op) > 7 * DAG)) return null;
+      const gevraagd = x && x.gevraagd && klok(Date.parse(x.gevraagd)).ymd === klok(nu).ymd;   // hij vroeg er vandaag om: dan altijd
+      if (!x || (!gevraagd && (x.gehoord ? klok(Date.parse(x.gehoord)).ymd !== klok(nu).ymd : nu - Date.parse(x.klaar_op) > 7 * DAG))) return null;
       const n = x.duren.length, koppen = ['Opening'].concat(x.koppen, n > x.koppen.length + 2 ? ['Uit je nieuwsbrieven'] : [], ['Slot']);
       return { id: terugId(x.id), soort: 'podcast', kop: 'Vakpodcast: ' + x.titel.replace(/[.\s]+$/, ''), tijd: datumNl(x.id), t: Date.parse(x.klaar_op), duur_s: x.duur, plek_s: Math.round(plekVan(x)), plek_t: x.plek_t || 0,
         gehoord: x.gehoord ? 'ja' : 'nee', stukken: x.duren.map(function (d, i) { return { kop: koppen[i] || '', s: totDeel(x, i) }; }) };
@@ -452,7 +454,7 @@ function maak(o) {
   function health() {
     try { const s = lees(), x = s.afleveringen[s.afleveringen.length - 1]; return { aan: s.uit !== true, bezig: bezig, afleveringen: s.afleveringen.length, laatste: x ? { id: x.id, status: x.status, duur: x.duur || null, gehoord: !!x.gehoord, nieuwsbrieven: !!x.nieuws } : null, ronde: s.ronde ? { dag: s.ronde.dag, status: s.ronde.status, pogingen: s.ronde.pogingen, nieuwsbrieven: !!s.ronde.nieuws } : null }; } catch (e) { return { aan: true, fout: true }; }
   }
-  return { nieuwsOnderweg: nieuwsOnderweg, tik: tik, afloop: afloop, zetKlaar: zetKlaar, laatste: laatste, aanbodMag: aanbodMag, aangeboden: aangeboden, begonnen: begonnen, klaarMet: klaarMet, plekVan: plekVan, plekZet: plekZet, terug: terug, terugId: terugId, mp3: mp3, health: health };
+  return { nieuwsOnderweg: nieuwsOnderweg, tik: tik, afloop: afloop, zetKlaar: zetKlaar, laatste: laatste, aanbodMag: aanbodMag, aangeboden: aangeboden, begonnen: begonnen, klaarMet: klaarMet, plekVan: plekVan, plekZet: plekZet, gevraagd: gevraagd, terug: terug, terugId: terugId, mp3: mp3, health: health };
 }
 // Vraagt David in de auto om de podcast zelf? → null, 'verder' of 'begin'. Een vraag óver de podcast gaat gewoon naar Socev.
 function vraag(tekst) {
