@@ -74,7 +74,7 @@ function appPreventor(req, res, a, route, d) {
     if (route === 'POST /app/preventor/gevoel') {   // wv5421: { datum, wat: { moe: 1..4 of null } }
       if (!preventor.gevoelZet(d && d.datum, d && d.wat && typeof d.wat === 'object' ? d.wat : null)) return appWeiger(res, 400, 'die dag of keuze ken ik niet', 'preventor gevoel');
       res._app.reden = 'preventor gevoel';
-      return appStuur(res, 200, { ok: true, gevoel: preventor.dag(d.datum).gevoel });
+      return appStuur(res, 200, { ok: true, gevoel: (preventor.dag(d.datum) || {}).gevoel || null });
     }
     return appWeiger(res, 404, 'onbekend', 'preventor');
   } catch (e) {
@@ -84,7 +84,7 @@ function appPreventor(req, res, a, route, d) {
 }
 /* wv5421: hoe was je dag, op de rit naar huis (preventor-gevoel.js).
    GET /tel/uit?lijst=dagscore                                             → { ok, vraag: null | { datum, kop, vragen, al, eerste } }
-   GET /tel/uit?lijst=dagscore&datum=<dag>&lengte=2&drukte=3… [&weg=ja]    → bewaard; steeds alles wat hij al tikte, dus opnieuw sturen mag */
+   GET /tel/uit?lijst=dagscore&datum=<dag>&lengte=2&drukte=3… [&weg=ja] [&t=<ms van de tik>]    → bewaard; steeds alles wat hij al tikte, dus opnieuw sturen mag */
 appStaat.tellers['tel-dagscore'] = [];
 async function telDagscore(req, res, t, q) {
   if (!preventor || telSoort(t) !== 'onderweg') return telWeiger(res, 404, 'onbekend', 'dagscore');
@@ -93,8 +93,8 @@ async function telDagscore(req, res, t, q) {
     if (q.has('datum')) {
       const datum = q.get('datum'), w = {};
       ['lengte', 'drukte', 'spanning', 'moe'].forEach(function (id) { if (q.has(id)) w[id] = Number(q.get(id)); });
-      const n = Object.keys(w).length, weg = q.get('weg') === 'ja';
-      if ((!n && !weg) || Object.values(w).includes(0) || (n && !preventor.gevoelZet(datum, w)) || (weg && !preventor.gevoelWeg(datum))) return telWeiger(res, 400, 'onbekende dagscore', 'dagscore inhoud');
+      const n = Object.keys(w).length, weg = q.get('weg') === 'ja', getikt = /^\d{13}$/.test(q.get('t') || '') ? Number(q.get('t')) : Date.now();
+      if ((!n && !weg) || Object.values(w).includes(0) || (n && !preventor.gevoelZet(datum, w, getikt)) || (weg && !preventor.gevoelWeg(datum))) return telWeiger(res, 400, 'onbekende dagscore', 'dagscore inhoud');
       res._tel.reden = 'dagscore ' + n + ' van 4' + (weg ? ' · weg' : '');
       return telStuur(res, 200, { ok: true });
     }

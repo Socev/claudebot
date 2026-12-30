@@ -40,6 +40,7 @@ test('bewaren: alleen bekende vragen en waarden 1 tot en met 4, geen dag in de t
   [[D, { moe: 0 }], [D, { moe: 5 }], [D, { moe: 1.5 }], [D, { moe: '2' }], [D, { moe: NaN }], [D, { gevraagd_op: 1 }], [D, {}], [D, null], ['2030-01-10', { moe: 1 }], ['2030-02-31', { moe: 1 }], ['x', { moe: 1 }]].forEach((x) => assert.equal(z(...x), false, JSON.stringify(x)));
   assert.equal(s.p.gevoelRij(D), null); assert.equal(z(D, { moe: 4, spanning: 3 }), true); assert.equal(s.p.dag(D).gevoel.tekst, 'spanning: beetje stress, moeheid: erg moe'); z(D, { moe: null }); assert.deepEqual(s.p.dag(D).gevoel.al, { spanning: 3 });
   assert.equal(s.p.dag('2030-01-08'), null);
+  s.nu += 60000; z(D, { moe: 1 }); assert.equal(s.p.gevoelZet(D, { moe: 4, lengte: 2 }, s.nu - 1000), true); assert.deepEqual(s.p.dag(D).gevoel.al, { moe: 1, spanning: 3 }, 'te late tik uit Onderweg draait de app niet terug'); s.p.gevoelZet(D, { moe: 4 }, s.nu + 1000); assert.equal(s.p.dag(D).gevoel.al.moe, 4);
 });
 test('op het scherm: regel, vier strookrijen en vragen pas als er iets is ingevuld; werkduur naast wat hij te lang vond', () => {
   const plus = R.plus, dagen = Array.from({ length: 90 }, (_, i) => { const datum = plus('2030-01-07', i), werk = i % 7 < 4 ? 1 : 0, uren = werk ? (i % 2 ? 12 : 9) : 0; return { datum, volledig: 1, werkdag: werk, werk_uren: uren, weg: '[]', lijf: JSON.stringify({ slaapduur: { Band: 6.5 + (i % 5) / 10 } }), sport: '{}' }; });

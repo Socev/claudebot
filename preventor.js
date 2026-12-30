@@ -223,7 +223,7 @@ function maak(o) {
         score INTEGER, gericht TEXT, aanleiding TEXT, citaat TEXT, model TEXT, prompt_versie INTEGER, gelezen_op TEXT, oordeel_david TEXT, oordeel_op TEXT);
       CREATE INDEX IF NOT EXISTS toon_datum ON toon (datum);
       CREATE TABLE IF NOT EXISTS ander_dag (bron TEXT NOT NULL, datum TEXT NOT NULL, op TEXT NOT NULL, PRIMARY KEY (bron, datum));
-      CREATE TABLE IF NOT EXISTS gevoel (datum TEXT PRIMARY KEY, lengte INTEGER, drukte INTEGER, spanning INTEGER, moe INTEGER, gevraagd_op TEXT, weg_op TEXT, eerste_op TEXT, laatst_op TEXT);`);
+      CREATE TABLE IF NOT EXISTS gevoel (datum TEXT PRIMARY KEY, lengte INTEGER, drukte INTEGER, spanning INTEGER, moe INTEGER, gevraagd_op TEXT, weg_op TEXT, eerste_op TEXT, laatst_op TEXT, app_op TEXT);`);
     const erbij = (tabel, kolom, soort) => { if (!d.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(tabel, kolom)) d.exec('ALTER TABLE ' + tabel + ' ADD COLUMN ' + kolom + ' ' + soort); };
     erbij('toon', 'kanaal', "TEXT NOT NULL DEFAULT 'hoofd'"); erbij('dag', 'rooster', 'INTEGER'); erbij('dag', 'afspraken', 'INTEGER');   // wv5316
     erbij('dag', 'uit_van', 'TEXT'); erbij('dag', 'uit_tot', 'TEXT'); erbij('dag', 'uit_uren', 'REAL');   // wv5353
@@ -435,11 +435,14 @@ function maak(o) {
   // ── hoe was je dag (wv5421) ──
   const gevoelRij = (datum) => db().prepare('SELECT * FROM gevoel WHERE datum = ?').get(datum) || null;
   const gevoelAlles = () => new Map(db().prepare('SELECT * FROM gevoel').all().map((r) => [r.datum, gevoelM.waarden(r)]).filter(([, w]) => Object.keys(w).length));
-  /* w = { lengte: 1..4 of null (weer leeg), ... }; false = datum of waarde klopt niet. Alleen wat meekomt verandert. */
-  function gevoelZet(datum, w) {
+  /* w = { lengte: 1..4 of null (weer leeg), ... }; false = datum of waarde klopt niet. Alleen wat meekomt verandert. getikt = ms van de tik in Onderweg: komt die pas aan
+     nadat hij het in de app verbeterde, dan blijft de app staan. Zonder getikt = uit de app. */
+  function gevoelZet(datum, w, getikt) {
     const ids = Object.keys(w || {}), vandaag = ams(nu()).dag;
     if (!DAG_RE.test(String(datum)) || plus(datum, 0) !== datum || datum > vandaag || !ids.length || !ids.every((id) => gevoelM.IDS.includes(id) && (w[id] === null || gevoelM.goed(w[id])))) return false;
-    samen((d) => { d.prepare('INSERT INTO gevoel (datum, eerste_op) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET eerste_op = coalesce(eerste_op, excluded.eerste_op)').run(datum, nuIso()); ids.forEach((id) => d.prepare('UPDATE gevoel SET ' + id + ' = ?, laatst_op = ? WHERE datum = ?').run(w[id], nuIso(), datum)); });
+    const al = gevoelRij(datum);
+    if (getikt != null && al && al.app_op && Date.parse(al.app_op) > getikt) return true;
+    samen((d) => { if (getikt == null) d.prepare('INSERT INTO gevoel (datum, app_op) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET app_op = excluded.app_op').run(datum, nuIso()); d.prepare('INSERT INTO gevoel (datum, eerste_op) VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET eerste_op = coalesce(eerste_op, excluded.eerste_op)').run(datum, nuIso()); ids.forEach((id) => d.prepare('UPDATE gevoel SET ' + id + ' = ?, laatst_op = ? WHERE datum = ?').run(w[id], nuIso(), datum)); });
     return true;
   }
   const gevoelMerk = (datum, kolom) => db().prepare('INSERT INTO gevoel (datum, ' + kolom + ') VALUES (?, ?) ON CONFLICT (datum) DO UPDATE SET ' + kolom + ' = coalesce(' + kolom + ', excluded.' + kolom + ')').run(datum, nuIso());
@@ -450,7 +453,7 @@ function maak(o) {
     if (o === null) {
       if (Number(uur.slice(0, 2)) < gevoelM.VAN_UUR || !gevoelM.naarHuis(p, plekken, t)) return null;
       const [a, b] = await werk(utc(vandaag, '00:00'));
-      if (!gevoelM.werkdag(a, b, t)) return null;
+      if (!gevoelM.werkdag(a, b, t) || gevoelM.open(gevoelRij(vandaag), t) === false) return null;   // intussen weggetikt
       gevoelMerk(vandaag, 'gevraagd_op');
     }
     return Object.assign(gevoelM.scherm(vandaag, gevoelRij(vandaag)), { eerste: o === null });
