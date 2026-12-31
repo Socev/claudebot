@@ -26,11 +26,13 @@ process.env.PC_KLUS_SCRIPT = W + '/s.py'; process.env.PC_KLUS_IN = D.map + '/in'
 const kaarten = {}, status = []; let nr = 100, knoei = false;
 const appSbRpc = async (f, a) => {
   if (f === 'mk_voor_jou_zet') { const p = a.p; const k = { id: ++nr, status: 'open', sleutel: p.sleutel, soort: p.soort, titel: p.titel, waarom: knoei ? p.waarom + ' [weg]' : p.waarom, stappen: p.stappen, herkomst: p.herkomst, prive: false }; kaarten[p.sleutel] = k; return k; }
-  if (f === 'mk_voor_jou_status') { status.push(a); const k = kaarten[a.p_sleutel]; if (k && k.status === a.p_van) k.status = a.p_naar; return { ok: true }; }
+  if (f === 'mk_voor_jou_status') { if (!['david', 'beheer', 'agent'].includes(a.p_door)) throw new Error('ongeldige door ' + a.p_door); status.push(a);   // zoals de echte functie (wv5436)
+    const k = kaarten[a.p_sleutel]; if (k && k.status === a.p_van) k.status = a.p_naar; return { ok: true }; }
   throw new Error('onbekende rpc ' + f);
 };
+const berichten = [];
 const appStaat = { uitdagingen: {}, sessies: {} };
-const basis = { podMap: process.cwd(), require, path, crypto, fs, smalKind, appSbRpc, appStaat, jobs: { dv0001: { status: 'running', app: { kanaal: 'hoofd', soort: 'bericht' } }, hb0001: { status: 'running' } }, agentsReg: {}, nu: () => Date.now(), rolPrimair: () => true,
+const basis = { berichtIntern: async (b) => { berichten.push(b); return { status: 200 }; }, podMap: process.cwd(), require, path, crypto, fs, smalKind, appSbRpc, appStaat, jobs: { dv0001: { status: 'running', app: { kanaal: 'hoofd', soort: 'bericht' } }, hb0001: { status: 'running' } }, agentsReg: {}, nu: () => Date.now(), rolPrimair: () => true,
   logError: () => {}, schrijfLog: () => {}, velden: () => '', APP_DATA: W };
 const deel = (naam, extra) => { delete require.cache[require.resolve('./server-delen/' + naam + '.js')]; return require('./server-delen/' + naam + '.js')(new Proxy(Object.assign({}, basis, extra), { get: (o, k) => (k in o ? o[k] : function () {}) })); };
 const smal = deel('smal-state-smal-sync'), as = deel('apparaatsleutel');
@@ -73,6 +75,9 @@ const leg = async (o, wie) => { for (const n of fs.readdirSync(D.reg)) { const p
   r = await leg(); let k2 = kaarten['pc-plan-' + r.j.id]; let p2 = D.reg + '/' + r.j.id + '.json', j2 = JSON.parse(fs.readFileSync(p2));
   j2.verloopt = j2.plan.verloopt = '2026-12-01T00:00:00Z'; j2.plan.aangemaakt = '2026-11-30T00:00:00Z'; fs.writeFileSync(p2, JSON.stringify(j2)); r = await druk(k2, 'ja', vers(teken(k2.herkomst.pc_plan.vinger))); t('verlopen plan: 409, niets in de map', r.st === 409 && !inPc().length, r);
   const n = await smal.pcKlusTik(12); t('verlopen plan: kaart verdwijnt vanzelf', kaarten[k2.sleutel].status === 'vervallen', { n, s: kaarten[k2.sleutel].status });
+  r = await leg(); const kt = kaarten['pc-plan-' + r.j.id], idt = r.j.id; await smal.smalPcKlus('pc-klus/stop', { id: idt }, { mk: true }); await smal.pcKlusTik(12); t('ingetrokken plan: kaart verdwijnt vanzelf (wv5436)', kt.status === 'vervallen', kt.status);
+  { const rpu = D.reg + '/' + idt + '.json', ju = JSON.parse(fs.readFileSync(rpu)); delete ju.gemeld; ju.status = 'wacht'; fs.writeFileSync(rpu, JSON.stringify(ju)); fs.writeFileSync(D.map + '/uit/' + idt + '.json', JSON.stringify({ id: idt, status: 'klaar', samenvatting: 'Dertien mappen binnen.' }));
+    const voor = berichten.length; await smal.pcKlusTik(12); await smal.pcKlusTik(12); t('uitslag van een plan van de machinekamer: precies een bericht (wv5436)', berichten.length === voor + 1 && /Dertien/.test(berichten[voor].tekst) && berichten[voor].kanaal === 'machinekamer', berichten); }
   r = await leg(); let k3 = kaarten['pc-plan-' + r.j.id]; r = await druk(k3, 'nee'); t('Nee: plan weg, geen beurt', r.st === 200 && !beurten.length && JSON.parse(fs.readFileSync(D.reg + '/' + k3.herkomst.pc_plan.id + '.json')).status === 'afgewezen', r);
   r = await smal.pcPlan.ja(k3, teken(k3.herkomst.pc_plan.vinger)); t('Ja na Nee: geweigerd', !r.ok && !inPc().length, r);
   r = await leg(); k3 = kaarten['pc-plan-' + r.j.id]; r = await druk(k3, 'anders', null, { toelichting: 'alleen de eerste map' }); t('Anders: plan weg, gewone beurt met uitleg', beurten.length === 1 && /vervallen/.test(beurten[0].context) && JSON.parse(fs.readFileSync(D.reg + '/' + k3.herkomst.pc_plan.id + '.json')).status === 'afgewezen', beurten);

@@ -700,7 +700,7 @@ async function pcKlusTik(uurNu) {
     for (const id of Array.isArray(j.kaart_weg) ? j.kaart_weg : []) {   // verlopen of afgewezen plan: kaart weg
       if (!/^k\d{12}[0-9a-f]{4}$/.test(String(id))) continue;
       try {
-        for (const van of ['open', 'later']) await appSbRpc('mk_voor_jou_status', { p_sleutel: 'pc-plan-' + id, p_van: van, p_naar: 'vervallen', p_door: 'socev', p_bewijs: 'Het plan verliep zonder antwoord of is ingetrokken; er is niets gebeurd.', p_later_tot: null });
+        for (const van of ['open', 'later']) await appSbRpc('mk_voor_jou_status', { p_sleutel: 'pc-plan-' + id, p_van: van, p_naar: 'vervallen', p_door: 'agent', p_bewijs: 'Het plan verliep zonder antwoord of is ingetrokken; er is niets gebeurd.', p_later_tot: null });
         if (appStaat) appStaat.vjCache = null;
         await smalKind('python3', [PC_KLUS_SCRIPT, 'gemeld', '--id', id, '--kaart-weg'], '', 30000, env);
       } catch (e) { pcKlusStaat.over = true; logError('pc-plan', e); }
