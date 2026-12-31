@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { BP, SERVER_ECHT, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
+  const { BP, SERVER_ECHT, docsDelen, jobs, LESSEN_EMBED_MODEL, SMAL_ALLEEN_PAS, SMAL_CF_ACCOUNT, SMAL_CF_BASIS, SMAL_FIN_DB, SMAL_GRENS, SMAL_TG_SCRIPT, ST_MAP, WK_MOD, WK_SESSIE, appBriefingActies, appBriefingPuntenLees, appOpenGemaaktZet, appSbRpc, appStaat, appYmd, bandjes, beleggenSmal, beurtpasRoutes, crypto, facturenOpen, facturenRoutes, finAansluiting, finLeesToken, ghawaApp, harvester, holdinglenerSmal, lessenSb, lessenVector, locatieLezen, logError, mailconceptSmal, managers, mkNoodknop, openEindjes, pakjes, pakjesGekocht, pakjesOnderwerpen, path, personeelsscherm, pmaSmal, readBody, reqPath, rolPrimair, sbBeheerKan, sbBeheerQuery, schrijfLog, signalLezen, smalCf, smalKind, smalOsint, smalSbRpc, smalSleutelOk, smalSqlLezend, smalTellers, smsVoorstel, socevAgentSleutelOk, stCfg, stGet, teamsLezen, driveLezen, vastgoedSmal, vaultzoek, velden, wachterKaarten } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): berichtIntern, AIREPORT_POD, afgevinktSmal, appNuSmal, teLezenSmal, appLeesSmal, HOMEY_POD, agentsReg, ahSmal, bankSmal, energieLezen, immichMl, bezoekenLezen, plattegrondSmal, drieDSmal, preventorSmal, monteurSmal, verlofSmal, betaalSmal, finLeesCache, healthOpgaven, nmbrsSmal, nu, tibberSmal
 // ── wv1030: /smal/state, /smal/sync-fouten, /smal/zorgdata (zie SESSIE_ROUTES) ──
 //   POST /smal/state       {secret: <beurtpas>, beurt, tabel: personeel|concierge, actie: lees|zet, rijen}
@@ -112,7 +112,7 @@ function immichLezen() {
 async function smalActie(actie, d, wie) {
   wie = wie || {};
   if (actie === 'publiceer' || actie === 'publiceer/intrekken') return smalPubliceer(actie, d, wie);   // wv4759
-  if (actie === 'pc-klus' || actie === 'pc-klus/stand' || actie === 'pc-klus/stop') return smalPcKlus(actie, d, wie);   // wv4810, stop wv4815
+  if (actie === 'pc-klus' || actie === 'pc-klus/stand' || actie === 'pc-klus/stop' || actie === 'pc-klus/plan') return smalPcKlus(actie, d, wie);   // wv4810, stop wv4815, plan wv5435
   if (actie === 'outlook') return smalOutlook(d, wie);   // wv5336
   if (actie === 'state') return smalStateActie(d, wie);
   if (actie === 'sync-fouten') return smalSyncFouten();
@@ -519,8 +519,11 @@ async function smalPubliceer(actie, d, wie) {
 // wv5018 (David 23-12: "dat jij toch ook dingen kan doen als hij vergrendeld staat"): naast opdracht (scherm, wacht tot David ontgrendelt) ook
 // openen (vaultpad van een document/pdf/plaatje) of groot (tekst, wordt een Word-document met grote letters): dat kan achter het slotscherm.
 // vanaf/tot = ISO-tijd (hooguit 7 dagen). De uitslag zet pcKlusTik zelf in de app (één bericht per klus, in plaats van een wachtende agent).
+// wv5435 (David 31-12-2026 08:36: "eerst een plan voorlegt wat je exact doet op mijn pc, en pas als ik dat plan goed keur mag je exact DIE dingen doen"):
+// opdracht (schermklus) bestaat niet meer; /smal/pc-klus/plan {plan: {…}} legt een plan vast en zet de kaart. Davids Ja = een passkey-handtekening over de
+// vingerafdruk van dat plan (uitdaging in volgend-apparaat.js); pcPlan.ja toetst kaart = plan, geeft het bewijs aan pc-klus.py vrijgeven (toetst de
+// handtekening zelf) en pas dan staat er iets in de map van de pc. De pc toetst opnieuw en vraagt een klik op Start.
 const PC_KLUS_SCRIPT = process.env.PC_KLUS_SCRIPT || '/opt/data/mk-scripts/pc-klus/pc-klus.py';
-const PC_KLUS_MAX = 4000;
 async function smalPcKlus(actie, d, wie) {
   if (wie.pas) return { status: 403, j: { ok: false, fout: 'deze beurt mag geen pc-klus' } };
   if (!rolPrimair()) return { status: 409, j: { ok: false, fout: 'Socev draait nu op de reservekant; pc-klussen kunnen straks weer' } };
@@ -534,15 +537,17 @@ async function smalPcKlus(actie, d, wie) {
   } else if (actie === 'pc-klus/stop') {
     if (!goedId(d.id)) return idFout;
     args = [PC_KLUS_SCRIPT, 'stop', '--id', d.id, '--door', wie.mk ? 'machinekamer' : 'socev'];
+  } else if (actie === 'pc-klus/plan') {
+    if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een plan voor zijn werk-pc kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN)' } };
+    return pcPlanLegVoor(d.plan, wie.mk ? 'machinekamer' : 'socev');
   } else {
     if (!wie.mk && !publiceerBeurtVanDavid(d.beurt)) return { status: 403, j: { ok: false, fout: 'een pc-klus kan alleen in een gesprek dat David zelf begon (geef beurt = SOCEV_BEURT mee, in een agent SOCEV_AGENT_RUN); nooit vanuit een nachtronde, mail of rapport' } };
     const soorten = ['opdracht', 'openen', 'groot'].filter(function (x) { return typeof d[x] === 'string' && d[x].trim(); });
     if (soorten.length !== 1) return { status: 400, j: { ok: false, fout: soorten.length ? 'kies één: opdracht, openen of groot' : 'opdracht ontbreekt (of openen = vaultpad, of groot = tekst)' } };
     for (const x of ['openen', 'groot', 'vanaf', 'tot']) if (d[x] !== undefined && (typeof d[x] !== 'string' || d[x].length > 400)) return { status: 400, j: { ok: false, fout: x + ' = tekst van hooguit 400 tekens' } };
-    if (soorten[0] === 'opdracht' && d.opdracht.trim().length > PC_KLUS_MAX) return { status: 413, j: { ok: false, fout: 'opdracht te lang (max ' + PC_KLUS_MAX + ' tekens); zet lange tekst in een bijlage (vaultpad)' } };
-    if (d.bijlage !== undefined && (typeof d.bijlage !== 'string' || d.bijlage.length > 400)) return { status: 400, j: { ok: false, fout: 'bijlage = één vaultpad' } };
+    if (soorten[0] === 'opdracht') return { status: 403, j: { ok: false, fout: 'een klus op het scherm kan alleen met een plan dat David vooraf goedkeurt: /smal/pc-klus/plan (skill werk-pc). Zoek eerst een weg zonder zijn pc' } };
     args = [PC_KLUS_SCRIPT, 'zet', '--json'];
-    invoer = JSON.stringify({ [soorten[0]]: d[soorten[0]], bijlage: d.bijlage || undefined, vanaf: d.vanaf || undefined, tot: d.tot || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
+    invoer = JSON.stringify({ [soorten[0]]: d[soorten[0]], vanaf: d.vanaf || undefined, tot: d.tot || undefined, door: wie.mk ? 'machinekamer' : 'socev' });
   }
   const r = await smalKind('python3', args, invoer, 30000, env);
   let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
@@ -551,6 +556,49 @@ async function smalPcKlus(actie, d, wie) {
   if (!j.ok) delete j.status;
   return { status: st, j: j };
 }
+// ── wv5435: plan voorleggen, Ja, Nee ──
+async function pcPlanScript(args, invoer) {
+  const r = await smalKind('python3', [PC_KLUS_SCRIPT].concat(args), invoer || '', 30000, { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'C.UTF-8' });
+  let j = null; try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (e) {}
+  return j && typeof j === 'object' ? j : { ok: false, status: 503, fout: 'pc-klus.py gaf geen antwoord (code ' + r.code + ')' };
+}
+// De kaart moet letterlijk het plan zijn: titel, waarom en alle regels.
+function pcPlanGelijk(p, kaart) {
+  return !!p && !!kaart && p.titel === kaart.titel && p.waarom === kaart.waarom && JSON.stringify(p.stappen) === JSON.stringify(kaart.stappen);
+}
+async function pcPlanLegVoor(plan, door) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return { status: 400, j: { ok: false, fout: 'plan = object met titel, waarom, programmas, sites, mappen, soorten, stappen, verandert, niet, minuten' } };
+  const j = await pcPlanScript(['plan', '--json'], JSON.stringify(Object.assign({}, plan, { door: door })));
+  if (!j.ok) { const st = Number.isInteger(j.status) && j.status >= 400 && j.status < 600 ? j.status : 400; delete j.status; return { status: st, j: j }; }
+  let fout = null;
+  try {
+    const r = await appSbRpc('mk_voor_jou_zet', { p: { sleutel: 'pc-plan-' + j.id, soort: 'besluit', titel: j.kaart.titel, waarom: j.kaart.waarom, stappen: j.kaart.stappen, waar: 'overal', duur_min: 2, volgorde: 20,
+      door: door === 'socev' ? 'socev' : 'beheer', herkomst: { module: 'pc-plan', pc_plan: { id: j.id, vinger: j.vinger, door: door }, groep: 'todo', vraag_reden: 'groot' } } });
+    if (!pcPlanGelijk(r, j.kaart)) fout = 'de kaart kwam niet letterlijk zo in de lijst (een woord lijkt op een sleutel?)';
+  } catch (e) { fout = String(e && e.message || e).slice(0, 200); }
+  if (appStaat) appStaat.vjCache = null;
+  if (fout) { await pcPlanScript(['afwijzen', '--id', j.id]); logError('pc-plan', new Error(fout)); return { status: 502, j: { ok: false, fout: 'het plan staat er niet: ' + fout } }; }
+  schrijfLog(S.nu() + ' pc-plan ' + velden({ id: j.id, door: door, stap: 'voorgelegd' }));
+  return { status: 200, j: { ok: true, id: j.id, verloopt: j.verloopt, zeg: 'Het plan staat in Voor jou; er gebeurt niets tot je Ja zegt en op je werk-pc op Start klikt.' } };
+}
+const pcPlan = {
+  van: function (p) {
+    const x = p && p.herkomst && typeof p.herkomst === 'object' ? p.herkomst.pc_plan : null;
+    return x && typeof x === 'object' && p.sleutel === 'pc-plan-' + x.id && /^k\d{12}[0-9a-f]{4}$/.test(String(x.id)) && /^[0-9a-f]{64}$/.test(String(x.vinger)) ? { id: x.id, vinger: x.vinger, door: x.door === 'socev' ? 'socev' : 'machinekamer' } : null;
+  },
+  // bewijs = de handtekening van precies deze druk (sessie, zie appPasskeyBevestig). {ok} of {ok: false, fout}
+  ja: async function (p, bewijs) {
+    const x = pcPlan.van(p);
+    if (!x || !bewijs || bewijs.vinger !== x.vinger) return { ok: false, fout: 'dit Ja hoort niet bij dit plan; probeer het opnieuw' };
+    const t = await pcPlanScript(['toon', '--id', x.id]);
+    if (!t.ok) return t;
+    if (t.vinger !== x.vinger || !pcPlanGelijk(p, t.kaart)) { logError('pc-plan', new Error('kaart en plan verschillen: ' + x.id)); return { ok: false, fout: 'de tekst op de kaart is niet meer gelijk aan het plan; er is niets doorgegeven. Socev maakt een nieuw plan' }; }
+    const r = await pcPlanScript(['vrijgeven', '--id', x.id], JSON.stringify(bewijs.antwoord));
+    schrijfLog(S.nu() + ' pc-plan ' + velden({ id: x.id, stap: r.ok ? 'vrijgegeven' : 'geweigerd', fout: r.ok ? undefined : String(r.fout).slice(0, 120) }));
+    return r;
+  },
+  nee: async function (p) { const x = pcPlan.van(p); return x ? pcPlanScript(['afwijzen', '--id', x.id]) : { ok: false }; }
+};
 // ── wv5336: /smal/outlook — Outlook op Davids werk-pc (skill outlook-bediening) ──
 // WAAROM. David 29-12-2026: "vervelend dat jij geen bijlagen kan lezen, en dat jij geen mails kan klaarzetten in Outlook namens mij".
 // opdracht zoek | lees | bijlage | concept zet een verzoek in dezelfde wachtrij als pc-klus (mk-scripts/pc-klus/pc-outlook.py); de klassieke
@@ -648,11 +696,19 @@ async function pcKlusTik(uurNu) {
     if (!j || !j.ok || !Array.isArray(j.klussen)) return 0;
     const uur = uurNu === undefined ? Number(new Intl.DateTimeFormat('nl-NL', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date())) : uurNu;
     const nacht = uur >= 23 || uur < 7;
-    pcKlusStaat.over = false;
+    pcKlusStaat.over = j.open > 0;   // wv5435: een voorgelegd plan verloopt op de klok
+    for (const id of Array.isArray(j.kaart_weg) ? j.kaart_weg : []) {   // verlopen of afgewezen plan: kaart weg
+      if (!/^k\d{12}[0-9a-f]{4}$/.test(String(id))) continue;
+      try {
+        for (const van of ['open', 'later']) await appSbRpc('mk_voor_jou_status', { p_sleutel: 'pc-plan-' + id, p_van: van, p_naar: 'vervallen', p_door: 'socev', p_bewijs: 'Het plan verliep zonder antwoord of is ingetrokken; er is niets gebeurd.', p_later_tot: null });
+        if (appStaat) appStaat.vjCache = null;
+        await smalKind('python3', [PC_KLUS_SCRIPT, 'gemeld', '--id', id, '--kaart-weg'], '', 30000, env);
+      } catch (e) { pcKlusStaat.over = true; logError('pc-plan', e); }
+    }
     for (const k of j.klussen) {
       if (!/^k\d{12}[0-9a-f]{4}$/.test(String(k.id))) continue;
       if (nacht && k.status !== 'klaar') { pcKlusStaat.over = true; continue; }
-      const b = await S.berichtIntern({ kanaal: 'hoofd', bron: 'pc-klus', klasse: 'normaal', soort: nacht || (k.status === 'klaar' && k.soort === 'openen') ? 'archief' : 'antwoord', tekst: pcKlusTekst(k), sleutel: 'pc-klus-' + k.id + '-' + k.status });
+      const b = await S.berichtIntern({ kanaal: k.door === 'machinekamer' ? 'machinekamer' : 'hoofd', bron: 'pc-klus', klasse: 'normaal', soort: nacht || (k.status === 'klaar' && k.soort === 'openen') ? 'archief' : 'antwoord', tekst: pcKlusTekst(k), sleutel: 'pc-klus-' + k.id + '-' + k.status });
       if (!b || b.status !== 200) { pcKlusStaat.over = true; logError('pc-klus-meld', new Error('bericht niet geplaatst (' + (b && b.status) + ')')); continue; }
       const g = await smalKind('python3', [PC_KLUS_SCRIPT, 'gemeld', '--id', k.id], '', 30000, env);
       if (g.code !== 0) pcKlusStaat.over = true;
@@ -683,5 +739,5 @@ function smalRoute(req, res) {
     catch (e) { logError('smal-' + actie, e); stuur(503, { ok: false, fout: 'route faalde: ' + String(e && e.message || e).slice(0, 200) }); }
   });
 }
-  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalZorgdataActie, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcKlusTik, smalOutlook, pcOutlookTik };
+  return { smalDollar, smalEigenTarieven, smalRoute, smalSbQuery, smalZorgdataActie, smalPubliceer, publiceerBeurtVanDavid, smalPcKlus, pcPlan, pcKlusTik, smalOutlook, pcOutlookTik };
 };

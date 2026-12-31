@@ -287,10 +287,12 @@ async function appPasskeyOpties(req, res, reg, d) {
   // wv316: de apparaatsleutel van de browser; de uitdaging bevat zijn thumbprint, de sessie krijgt hem na de vingerafdruk
   const sl = appSleutelUitVerzoek(res, d, a.id);
   if (sl === false) return;
+  const vinger = d.pc_plan === undefined ? null : String(d.pc_plan);   // wv5435: Ja op een plan voor de werk-pc
+  if (vinger !== null && (!/^[0-9a-f]{64}$/.test(vinger) || !sl)) return appWeiger(res, 400, 'dit plan kan ik niet laten bevestigen; herlaad de app', 'pc-plan opties');
   const cfg = appConfig();
   const opties = await wa.generateAuthenticationOptions({ rpID: cfg.rpId, userVerification: 'required', timeout: 60000,
-    challenge: appSleutelUitdaging(sl), allowCredentials: [{ id: a.credential.id, transports: appTransports(a.credential.transports) }] });
-  appStaat.uitdagingen[a.id] = { c: opties.challenge, tot: Date.now() + APP_UITDAGING_MS, sleutel: sl };
+    challenge: appSleutelUitdaging(sl, vinger), allowCredentials: [{ id: a.credential.id, transports: appTransports(a.credential.transports) }] });
+  appStaat.uitdagingen[a.id] = { c: opties.challenge, tot: Date.now() + APP_UITDAGING_MS, sleutel: sl, vinger: vinger };
   const sr = appStartReden(d.start_reden);
   if (sr) res._app.reden = sr;
   appStuur(res, 200, { ok: true, opties: opties, apparaatsleutel: !!sl });
@@ -372,6 +374,10 @@ async function appPasskeyBevestig(req, res, reg, d) {
   }
   res._app.reden = 'bevestigd' + (u.sleutel ? ' (apparaatsleutel)' : ' (zonder apparaatsleutel)');
   const sessie = appNieuweSessie(x, antw.id, u.sleutel || null);   // wv316: alleen de sleutel uit de eigen uitdaging, nooit uit deze body
+  if (u.vinger && antw.response) {   // wv5435: de handtekening zelf, alleen in het geheugen en alleen voor de Ja die nu volgt (voor-jou-knop.js)
+    Object.defineProperty(appStaat.sessies[appSha(sessie.w)], 'pc_plan', { enumerable: false, configurable: true, value: { vinger: u.vinger,
+      antwoord: { id: antw.id, clientDataJSON: antw.response.clientDataJSON, authenticatorData: antw.response.authenticatorData, signature: antw.response.signature } } });
+  }
   // wv205: tot wanneer deze vingerafdruk geldt; de app vraagt hem op een meereizend apparaat pas daarna opnieuw (de pod blijft rechter)
   appStuur(res, 200, { ok: true, apparaat: { id: x.id, naam: x.naam, soort: x.soort, vaste_plek: x.vaste_plek || null, goedkeurder: x.goedkeurder === true }, kopie: appKopieSleutel(sessie.w),
     sessie_tot: new Date(appStaat.sessies[appSha(sessie.w)].tot).toISOString(), sessie_rest_s: Math.floor((appStaat.sessies[appSha(sessie.w)].tot - Date.now()) / 1000) }, { sessie: sessie });

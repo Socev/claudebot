@@ -46,7 +46,12 @@ function appSleutelLees(j) {
 // RFC 7638: velden crv, kty, x, y in die volgorde, zonder spaties.
 function appSleutelThumb(k) { return crypto.createHash('sha256').update('{"crv":"P-256","kty":"EC","x":"' + k.x + '","y":"' + k.y + '"}').digest(); }
 // Uitdaging voor koppelen/ontgrendelen: zonder sleutel 32 willekeurige bytes (zoals de bibliotheek), met sleutel 16 + thumbprint.
-function appSleutelUitdaging(k) { return k ? Buffer.concat([crypto.randomBytes(16), appSleutelThumb(k)]) : crypto.randomBytes(32); }
+// wv5435: met vinger (sha256 van een plan voor de werk-pc) staat daartussen sha256('socev-pc-plan-v1\n' + vinger): 80 bytes. Zo tekent zijn apparaat precies dat
+// plan, en toetst zijn werk-pc dat zelf (socev_plan.py uitdaging). Zonder apparaatsleutel geen plan.
+function appSleutelUitdaging(k, vinger) {
+  if (vinger) return Buffer.concat([crypto.randomBytes(16), crypto.createHash('sha256').update('socev-pc-plan-v1\n' + vinger).digest(), appSleutelThumb(k)]);
+  return k ? Buffer.concat([crypto.randomBytes(16), appSleutelThumb(k)]) : crypto.randomBytes(32);
+}
 
 function appBindingModus() {
   const nu = Date.now(), c = appStaat.bindingModus;

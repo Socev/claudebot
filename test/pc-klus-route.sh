@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Toetst wv4810 (v2 wv4815): de poort van /smal/pc-klus en /smal/pc-klus/stand (server-delen/smal-state-smal-sync.js smalPcKlus). Socev zet een
-# klus voor Davids werk-pc alleen in een beurt die David zelf begon; opdracht ≤ 4000 tekens; geen sitelijst meer (v2); stop mag altijd; geen beurtpas;
+# document voor Davids werk-pc open alleen in een beurt die David zelf begon; een schermklus (opdracht) nooit meer zonder plan (wv5435, test/pc-plan.sh); stop mag altijd; geen beurtpas;
 # niet op de reservekant. Nep-script in plaats van mk-scripts/pc-klus/pc-klus.py (bestaat in CI niet); staat het echte script er wel,
 # dan ook één ronde ertegen in een tijdelijke map. Verzonnen toetsdata. Gebruik: bash test/pc-klus-route.sh
 set -u
@@ -44,7 +44,7 @@ function laad(script, primair) {
   jobs.kl0001 = { status: 'done', app: { kanaal: 'hoofd', soort: 'bericht' } };
   jobs.aaaaaaaaaaaaaaa1 = { status: 'running', agent: true }; agentsReg.aaaaaaaaaaaaaaa1 = { van_david: { beurt: 'dv0001', t: Date.now() } };
   jobs.aaaaaaaaaaaaaaa2 = { status: 'running', agent: true }; agentsReg.aaaaaaaaaaaaaaa2 = {};
-  const goedeKlus = { opdracht: 'Open Kladblok en typ een zin' };
+  const goedeKlus = { groot: 'VISITE' };
   let r;
   for (const [beurt, naam] of [[undefined, 'zonder beurt'], ['hb0001', 'heartbeat/nachtronde'], ['kn0001', 'knopbeurt'], ['kl0001', 'afgelopen beurt'], ['aaaaaaaaaaaaaaa2', 'agent niet van David'], ['onbekend1', 'onbekende beurt']]) {
     r = await r0('pc-klus', Object.assign({ beurt }, goedeKlus), {});
@@ -52,19 +52,19 @@ function laad(script, primair) {
   }
   r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), { pas: { sessie: 'x', routes: ['pc-klus'] } });
   toets('1 weigert een beurtpas (403)', r.status === 403 && aanroepen().length === 0, r);
-  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: 'a'.repeat(4001) }, {});
-  toets('3 weigert > 4000 tekens (413)', r.status === 413 && aanroepen().length === 0, r);
+  r = await r0('pc-klus', { beurt: 'dv0001', opdracht: 'Open Kladblok' }, {});
+  toets('3 schermklus zonder plan: 403, ook in Davids beurt, script niet aangeroepen', r.status === 403 && /plan/.test(r.j.fout) && aanroepen().length === 0, r);
   r = await r0('pc-klus', { beurt: 'dv0001', opdracht: '  ' }, {});
   toets('3 weigert een lege opdracht (400)', r.status === 400 && aanroepen().length === 0, r);
-  r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus, { opdracht: 'a'.repeat(4000) }), {});
+  r = await r0('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
   let a = aanroepen();
-  toets('4 Davids beurt, 4000 tekens: 200, script met zet --json, door socev, geen site', r.status === 200 && r.j.ok && a.length === 1 && a[0].args.join(' ') === 'zet --json' && JSON.parse(a[0].stdin).door === 'socev' && JSON.parse(a[0].stdin).opdracht.length === 4000 && !('site' in JSON.parse(a[0].stdin)), { r, a });
+  toets('4 Davids beurt: 200, script met zet --json, door socev', r.status === 200 && r.j.ok && a.length === 1 && a[0].args.join(' ') === 'zet --json' && JSON.parse(a[0].stdin).door === 'socev' && JSON.parse(a[0].stdin).groot === 'VISITE', { r, a });
   r = await r0('pc-klus', Object.assign({ beurt: 'aaaaaaaaaaaaaaa1', door: 'machinekamer' }, goedeKlus), {});
   a = aanroepen();
   toets('4 agent die David startte mag; door uit de body telt niet (socev)', r.status === 200 && a.length === 2 && JSON.parse(a[1].stdin).door === 'socev', { r, a: a[1] });
   r = await r0('pc-klus', goedeKlus, { mk: true });
   a = aanroepen();
-  toets('4 machinekamer (API_SECRET) mag zonder beurt, door machinekamer', r.status === 200 && a.length === 3 && JSON.parse(a[2].stdin).door === 'machinekamer', r);
+  toets('4 machinekamer (API_SECRET): het script krijgt door machinekamer (en weigert dat zelf)', r.status === 200 && a.length === 3 && JSON.parse(a[2].stdin).door === 'machinekamer', r);
   // wv5018: openen/groot + vanaf/tot (nep-script telt aanroepen: daarna de log terug naar drie)
   const log3 = fs.readFileSync(log, 'utf8');
   for (const [naam, body] of [['openen en opdracht samen', { opdracht: 'x', openen: 'a.docx' }], ['groot te lang', { groot: 'a'.repeat(401) }], ['vanaf geen tekst', { groot: 'a', vanaf: 5 }]]) {
@@ -130,7 +130,7 @@ function laad(script, primair) {
     toets('10 overdag: geopend document zonder seintje, schermklus als antwoord met de laatste klik', uit.length === 2 && uit[0].soort === 'archief' && uit[1].soort === 'antwoord' && /laatste klik doe jij: Verzenden/.test(uit[1].tekst), uit);
   }
   const src = fs.readFileSync('server.js', 'utf8');
-  toets('8 SMAL_GRENS: pc-klus 3/uur, stand 30/uur, stop 12/uur', /'pc-klus': 3, 'pc-klus\/stand': 30, 'pc-klus\/stop': 12/.test(src));
+  toets('8 SMAL_GRENS: pc-klus 3/uur, plan 6/uur, stand 30/uur, stop 12/uur', /'pc-klus': 3, 'pc-klus\/plan': 6, 'pc-klus\/stand': 30, 'pc-klus\/stop': 12/.test(src));
   // echt script (alleen op de pod)
   const echt = '/opt/data/mk-scripts/pc-klus/pc-klus.py';
   if (fs.existsSync(echt)) {
@@ -140,7 +140,7 @@ function laad(script, primair) {
     const e2 = laad(path.join(W, 'echt.py'), true); e2.jobs.dv0001 = jobs.dv0001;
     r = await e2.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
     const id = r.j && r.j.id;
-    toets('9 echt script: klus in in/<id>.json', r.status === 200 && fs.existsSync(path.join(W, 'map', 'in', id + '.json')), r);
+    toets('9 echt script: klus in in/<id>.v3.json', r.status === 200 && fs.existsSync(path.join(W, 'map', 'in', id + '.v3.json')), r);
     r = await e2.deel.smalPcKlus('pc-klus', Object.assign({ beurt: 'dv0001' }, goedeKlus), {});
     toets('9 echt script: tweede klus terwijl de eerste wacht: mag sinds wv5018 (409 = pc-klus.py van vóór wv5018)', r.status === 200 || r.status === 409, r);
     r = await e2.deel.smalPcKlus('pc-klus/stand', { id }, {});

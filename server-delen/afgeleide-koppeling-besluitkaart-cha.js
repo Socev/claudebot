@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appLabelGewoon, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): CODE_APPS, appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, telDoenKaart, telVoorstelKort, wachterKaarten
+  // via S.<naam> (verandert of bestaat pas later in server.js): CODE_APPS, appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, pcPlan, telDoenKaart, telVoorstelKort, wachterKaarten
 // ── wv1018: afgeleide koppeling besluitkaart <-> chatvraag (Fable wv1004 #5/#6, ontwerp mk-scripts/wv1018/ontwerp.md) ──
 // David zag dezelfde vraag als kaart én als chatvraag met knoppen; een Ja op de kaart liet de knoppen in het gesprek actief (21-10:
 // kaart Ja, drie minuten later Anders in het gesprek). Zonder herkomst.vraag koppelt de pod een besluitkaart aan een chatvraag als:
@@ -116,6 +116,7 @@ function appVjKanaal(p, rv, gekRij) {
   if (/^(hoofd|socev|auto)/.test(k)) return 'hoofd';
   // wv1253 (Fable diffreview #5): een kenmerken- of kritiek-kaart is Davids besluit over zijn partijen; de bevestiging hoort in het hoofdkanaal
   if (typeof S.ovisKaartHerkomst === 'function' && S.ovisKaartHerkomst(p) && p.herkomst.ovis.soort !== 'biblio') return 'hoofd';
+  if (typeof S.pcPlan !== 'undefined' && S.pcPlan && S.pcPlan.van(p)) return S.pcPlan.van(p).door === 'socev' ? 'hoofd' : 'machinekamer';   // wv5435
   return p.prive === true ? 'hoofd' : 'machinekamer';
 }
 // Fable wv404 #3: het eigen kaartantwoord telt niet meer als de kaart ná een gestarte druk weer open is gezet (heropend door de ronde
@@ -154,6 +155,9 @@ function appVjKnopStand(p, rv, afgeleid) {
   if (gev === null && /^boekstuk-vrijgave-\d{1,9}$/.test(String(p.sleutel || ''))) gev = 'versturen';
   // wv4466: idem de vrijgavekaart van de huurfactuur RondOm
   if (gev === null && /^huur-vrijgave-\d{1,9}$/.test(String(p.sleutel || ''))) gev = 'versturen';
+  // wv5435: een plan voor zijn werk-pc: Ja is altijd een handtekening van zijn eigen apparaat over precies dit plan
+  const pcp = typeof S.pcPlan !== 'undefined' && S.pcPlan ? S.pcPlan.van(p) : null;
+  if (pcp) gev = 'werk-pc';
   // wv2347: een kaart die de grondregels raakt (vlag van werkvoorraad.py --voor-jou, via mk_voor_jou_van_wv in herkomst) is altijd gevoelig
   if (gev === null && p.herkomst && typeof p.herkomst === 'object' && p.herkomst.grondwet === true) gev = 'grondwet';
   // wv4016: vraag uit de briefing: het strengste van Socevs label (herkomst.briefing.gevoelig) en de eigen classificatie hierboven
@@ -179,7 +183,7 @@ function appVjKnopStand(p, rv, afgeleid) {
   else if (S.appVjBriefingVerlopen(p, appYmd(Date.now()))) waaromNiet = 'deze vraag uit de ochtendbriefing is verlopen; vraag het Socev opnieuw als het nog speelt';   // wv4016
   return { p: p, rv: rv, ks: ks, gek: gekBruik ? gek : null, gekRij: gekRij, eigenOud: eigenOud, beantwoord: beantwoord, elders: beantwoord ? null : elders, knopBewijs: knopBewijs,
     // wv4016 (Codex MOET 2): bij een briefingvraag hoort de uitleg bij wat David bevestigt; verandert hij, dan een nieuwe tekst_id
-    tekstId: appVjFnv(tekst + '\n' + (voorstel || '') + '\n' + (q ? q.regSleutel : 'kaart') + '\n' + kanaal + '\n' + (gev !== null) + (bv ? '\n' + String(p.waarom || '') : '')),
+    tekstId: appVjFnv(tekst + '\n' + (voorstel || '') + '\n' + (q ? q.regSleutel : 'kaart') + '\n' + kanaal + '\n' + (gev !== null) + (bv ? '\n' + String(p.waarom || '') : '') + (pcp ? '\n' + pcp.vinger : '')), pcPlan: pcp || undefined,
     waaromNiet: waaromNiet, tekst: tekst, voorstel: voorstel, kanaal: kanaal, gevoelig: gev !== null, gevoeligReden: gev };
 }
 // wv646: tekst van een kaart en machinetekst in de details (titel, waarom, stappen, samenvatting van een klus, meting, bewijs) zonder interne nummers:
@@ -192,7 +196,7 @@ function appVjGewoon(t) {
     .replace(/\s*\(vraag-id [a-f0-9]{8}\)/g, '');
 }
 function appVjKnopVorm(k) {
-  return { vraag_id: k.gek ? k.gek.split(':')[1] : k.ks.hash, tekst_id: k.tekstId, kanaal: k.kanaal, gevoelig: k.gevoelig, vraag: k.waaromNiet ? null : k.tekst, voorstel: k.waaromNiet ? null : k.voorstel,
+  return { vraag_id: k.gek ? k.gek.split(':')[1] : k.ks.hash, tekst_id: k.tekstId, kanaal: k.kanaal, gevoelig: k.gevoelig, pc_plan: k.pcPlan ? { vinger: k.pcPlan.vinger } : undefined, vraag: k.waaromNiet ? null : k.tekst, voorstel: k.waaromNiet ? null : k.voorstel,
     beantwoord: k.beantwoord, elders: k.elders, kan: !k.beantwoord && !k.elders && !k.waaromNiet, waarom_niet: k.beantwoord || k.elders ? null : k.waaromNiet };
 }
 // wv3692: knopvorm met "Ja, en bouw door" (doorbouw) of Stop/Anders (stop, mededeling doorbouw-<rij>)

@@ -4,8 +4,8 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_SLEUTEL_WEG, APP_VJ_PER_UUR, appAntwoord, appKlok, appKnop, appOntmasker, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appVastJaDicht, appVjAfgeleid, appVjDag, appVjInhoudHash, appVjJaZelf, appVjJaZelfKan, appVjKnopStand, appVjKnopVormDb, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjVraagRegels, appVragen, appVragenSchrijf, appWeiger, appYmd, bsKnopVoor, bsVrijgeven, huKnopVoor, huVrijgeven, logError, potAwKnopVoor, potAwNaStart, potVzIntrekken, potVzKnopVoor, potVzVrijgeven, schrijfLog, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): DOORBOUW_KNOP, appVjBriefingContext, conceptLeer, doorbouwKaartKan, doorbouwStaart, doorbouwStop, doorbouwStopSleutel, doorbouwStopStaart, doorbouwVastleggen, herinneringen, ideeen, nu, ovisKaartHerkomst, ovisKnopHaak, scansnap, tabulaOogstContext, zoekSnelLeer, zoekSnelUitzoek
+  const { APP_SLEUTEL_WEG, APP_VJ_PER_UUR, appAntwoord, appKlok, appKnop, appOntmasker, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appVastJaDicht, appVersOk, appVjAfgeleid, appVjDag, appVjInhoudHash, appVjJaZelf, appVjJaZelfKan, appVjKnopStand, appVjKnopVormDb, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjVraagRegels, appVragen, appVragenSchrijf, appWeiger, appYmd, bsKnopVoor, bsVrijgeven, huKnopVoor, huVrijgeven, logError, potAwKnopVoor, potAwNaStart, potVzIntrekken, potVzKnopVoor, potVzVrijgeven, schrijfLog, velden } = S;
+  // via S.<naam> (verandert of bestaat pas later in server.js): DOORBOUW_KNOP, appVjBriefingContext, conceptLeer, doorbouwKaartKan, doorbouwStaart, doorbouwStop, doorbouwStopSleutel, doorbouwStopStaart, doorbouwVastleggen, herinneringen, ideeen, nu, ovisKaartHerkomst, ovisKnopHaak, pcPlan, scansnap, tabulaOogstContext, zoekSnelLeer, zoekSnelUitzoek
 // ── einde wv4196 ──
 async function appVoorJouKnop(req, res, reg, a, s, d) {
   const id = d.id, keuze = String(d.keuze || '');
@@ -27,6 +27,32 @@ async function appVoorJouKnop(req, res, reg, a, s, d) {
   // Fable wv404 #1: de Ja hangt aan precies de tekst die David zag; is de vraag (of het voorstel, de rij, het kanaal) intussen anders, dan
   // eerst opnieuw lezen
   if (tekstId !== k.tekstId) { res._app.reden = 'voor-jou knop tekst gewijzigd #' + id; return appStuur(res, 409, { ok: false, fout: 'de vraag is intussen veranderd; lees hem opnieuw', tekst_gewijzigd: true, knop: await appVjKnopVormDb(p, k) }); }
+  // wv5435: plan voor zijn werk-pc. Ja = de handtekening die zijn apparaat zojuist over precies dit plan zette; geen beurt en geen taalmodel. Nee en Anders:
+  // het plan vervalt (Anders gaat daarna gewoon als bericht naar Socev, die een nieuw plan maakt).
+  const plan = typeof S.pcPlan !== 'undefined' && S.pcPlan ? S.pcPlan.van(p) : null;
+  let planCtx = '';
+  if (plan && keuze === 'ja') {
+    if (d.doorbouw) return appWeiger(res, 400, 'bij een plan voor je werk-pc kan alleen Ja', 'pc-plan doorbouw');
+    const bw = s && s.pc_plan;
+    if (!appVersOk(a, s) || !bw || bw.vinger !== plan.vinger) { res._app.reden = 'pc-plan, geen handtekening'; return appStuur(res, 403, { ok: false, fout: 'bevestig dit plan met je vingerafdruk (staat de app al lang open, herlaad hem dan)', vers_nodig: true }); }
+    s.vers_tot = 0; delete s.pc_plan;   // één handtekening = één plan
+    const u = await S.pcPlan.ja(p, bw);
+    if (!u.ok) { res._app.reden = 'pc-plan geweigerd #' + id; return appStuur(res, 409, { ok: false, fout: String(u.fout || 'het plan kon niet worden doorgegeven').slice(0, 300) }); }
+  }
+  if (plan && keuze !== 'ja') {
+    const u = await S.pcPlan.nee(p);
+    if (!u || !u.ok) return appWeiger(res, 503, 'het plan kon niet worden ingetrokken; probeer het zo opnieuw', 'pc-plan nee');
+    planCtx = ' (Plan voor de werk-pc: David koos Anders, dus dit plan is vervallen en er is niets gebeurd op zijn pc. Verwerk zijn toelichting: kan het zonder zijn pc, doe het dan zo; anders leg je een nieuw plan voor met /smal/pc-klus/plan.)';
+  }
+  if (plan && keuze !== 'anders') {
+    const nuMs = Date.now(), tIso = new Date(nuMs).toISOString(), antwoord = { keuze: keuze, t: tIso, apparaat: a.id, vingerafdruk: keuze === 'ja' || undefined };
+    try { const v = appVragen(); v[k.ks.job + ':' + k.ks.hash] = { kanaal: k.kanaal, t: tIso, antwoord: Object.assign({ job: 'pc-plan', gestart: true }, antwoord), gevoelig: true, gevoelig_reden: 'werk-pc', soort: 'voorjou' }; appVragenSchrijf(v); } catch (e) { logError('app-vragen', e); }
+    const bewijs = 'app ' + appVjDag(appYmd(nuMs)) + ' ' + appKlok(tIso) + ': David drukte ' + (keuze === 'ja' ? 'Ja' : 'Nee') + ' op de kaart (vraag-id ' + k.ks.hash + ')' + (keuze === 'ja' ? ', met verse vingerafdruk' : '');
+    try { await appSbRpc('mk_voor_jou_status', { p_sleutel: p.sleutel, p_van: p.status, p_naar: 'gedaan', p_door: 'david', p_bewijs: bewijs, p_later_tot: null }); } catch (e) { logError('app-voor-jou', e); }
+    appStaat.vjCache = null;
+    res._app.reden = 'pc-plan ' + keuze + ' ' + plan.id;
+    return appStuur(res, 200, { ok: true, beantwoord: antwoord, vrijgegeven: true, melding: keuze === 'ja' ? 'Klaargezet. Je werk-pc vraagt met een klein venster of Socev mag beginnen; zonder klik op Start gebeurt er niets.' : 'Het plan is weg; er gebeurt niets op je werk-pc.' });
+  }
   // wv3692: Stop-mededeling (geen Ja) en "Ja, en bouw door" (alleen waar de pod het aanbiedt; nooit stil een gewone Ja)
   const stopM = typeof S.doorbouwStopSleutel === 'function' && S.doorbouwStopSleutel(p.sleutel) ? /(\d+)$/.exec(String(p.sleutel)) : null, stopRij = stopM ? Number(stopM[1]) : null;
   if (stopRij && keuze === 'ja') return appWeiger(res, 400, 'deze mededeling heeft geen Ja; kies Stop of Anders', 'doorbouw-stop ja');
@@ -58,7 +84,7 @@ async function appVoorJouKnop(req, res, reg, a, s, d) {
   const h = p.herkomst && typeof p.herkomst === 'object' ? p.herkomst : {};
   const wv = (Array.isArray(h.wv) ? h.wv : []).filter(function (x) { return Number.isInteger(Number(x)); }).slice(0, 6).map(function (x) { return 'wv' + Number(x); });
   const titel = appOntmasker(appVjOpmaakWeg(p.titel), 'kaart'), tekst = appOntmasker(k.tekst, 'kaart'), voorstel = k.voorstel ? appOntmasker(k.voorstel, 'kaart') : null;
-  const context = '(Voor jou-kaart ' + JSON.stringify(titel) + ' (punt ' + appOntmasker(p.sleutel, 'kaart') + ')' + (rv.vraag ? ', registerrij ' + JSON.stringify(appOntmasker(rv.vraag.regSleutel, 'kaart')) : '') + (wv.length ? ', werkvoorraad ' + wv.join(', ') : '') +
+  const context = planCtx + '(Voor jou-kaart ' + JSON.stringify(titel) + ' (punt ' + appOntmasker(p.sleutel, 'kaart') + ')' + (rv.vraag ? ', registerrij ' + JSON.stringify(appOntmasker(rv.vraag.regSleutel, 'kaart')) : '') + (wv.length ? ', werkvoorraad ' + wv.join(', ') : '') +
     (voorstel ? '. Voorstel op de kaart: ' + JSON.stringify(voorstel) : '') + ((tekst + (voorstel || '')).indexOf(APP_SLEUTEL_WEG) >= 0 ? '. Op de kaart is een sleutel weggelaten (' + APP_SLEUTEL_WEG + '); de volledige tekst staat in de registerrij' : '') + '. David zag precies deze vraag' + (voorstel ? ' en dit voorstel' : '') + ' boven de knoppen; een Ja geldt voor wat er staat, niets meer. ' +
     'De kaart gaat vanzelf op beantwoord. Wacht een werkvoorraadrij op dit antwoord, geef hem vrij of zet hem bij volgens het antwoord. ' +
     'Een agendawijziging uit deze druk blijft oranje bij de Poortwachter (✅ in de app onder het volledige voorstel).)' + S.appVjBriefingContext(p) + (typeof S.tabulaOogstContext === 'function' ? S.tabulaOogstContext(p) : '');
