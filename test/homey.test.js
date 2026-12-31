@@ -297,6 +297,31 @@ test('wv3586: momentopname nu = alleen list_devices, nu.json alleen getallen', a
   assert.strictEqual(e.nu.bron, 'moment'); assert.deepStrictEqual(e.nu.a, [3, 2, 3]); assert.deepStrictEqual(e.nu.ruimte_a, [22, 23, 22]);
 });
 
+test('wv5444: meetstekker = list_devices + energy_power per reeks, geen namen, niets opgeslagen', async function () {
+  const H = laad(), dir = map(), start = 'refresh-stek-' + crypto.randomBytes(8).toString('hex');
+  refreshGeldig.add(start);
+  gezien = [];
+  const id = '11111111-1111-4111-8111-111111111111';
+  const r = await H.ronde(kindDeps(dir, { refresh: start }), 'stekker', { invoer: { id: id, reeksen: ['last7Days', 'today'] }, wachtMs: 100 });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.stand, { aan: null, w: 4, teller_kwh: null });
+  assert.deepStrictEqual(r.reeksen.today[1], [Date.parse('2026-11-20T05:00:05.000Z'), 7000]);
+  assert.ok(!/Proefkind|Kamer|access-|refresh-/.test(JSON.stringify(r)), 'geen namen of tokens');
+  assert.ok(!fs.existsSync(path.join(dir, 'meting')) && !fs.existsSync(path.join(dir, 'nu.json')), 'niets opgeslagen');
+  const logs = gezien.filter(function (g) { return g.pad === '/'; }).map(function (g) { return JSON.parse(g.body); }).filter(function (m) { return m.method === 'tools/call' && m.params.arguments.logId; });
+  assert.deepStrictEqual(logs.map(function (m) { return m.params.arguments; }), [{ logId: 'homey:device:' + id + ':energy_power', resolution: 'last7Days' }, { logId: 'homey:device:' + id + ':energy_power', resolution: 'today' }]);
+  for (const inv of [{ id: 'x', reeksen: ['today'] }, { id: id, reeksen: ['lastHour'] }, { id: id, reeksen: ['thisYear'] }]) {
+    const k = await kindDeps(dir, {}).kind('stekker', Object.assign({ access: 'access-0123456789abcdef' }, inv));
+    assert.strictEqual(k.j.reden, 'invoer', JSON.stringify(k.j));
+  }
+  const n = await kindDeps(dir, {}).kind('stekker', { access: 'access-0123456789abcdef', id: '22222222-2222-4222-8222-222222222222', reeksen: ['today'] });
+  assert.strictEqual(n.j.reden, 'stekker');
+  // poort: langere reeksen alleen voor energy_power
+  const p = function (log, res) { return H.leesToets({ name: 'get_insights_log_entries_number', arguments: { logId: 'homey:device:' + id + ':' + log, resolution: res } }); };
+  assert.ok(p('energy_power', 'last31Days'));
+  assert.throws(function () { p('measure_power.phase1', 'today'); }); assert.throws(function () { p('energy_power', 'last24Hours'); });
+});
+
 test('wv3586: energieScherm — nu, waarschuwing, dagverloop per 5 min, vorige dagen', function () {
   const H = laad(), dir = map();
   fs.mkdirSync(path.join(dir, 'meting'), { recursive: true });

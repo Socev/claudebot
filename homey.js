@@ -51,6 +51,7 @@ const AUTHORIZE = 'https://mcp.athom.com/oauth2/authorise';
 const METHODEN = new Set(['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
 const LEESLIJST = Object.freeze(['list_devices', 'get_insights_log_entries_number']);
 const RESOLUTIE = 'lastHour';
+const STEKKER_RESOLUTIES = Object.freeze(['today', 'yesterday', 'last7Days', 'last31Days']);   // wv5444: alleen voor energy_power (meetstekkers)
 const LOG_VORM = /^homey:device:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(measure_current\.phase[123]|measure_power\.phase[123]|energy_power)$/;
 const PROTOCOL = '2025-06-18';
 
@@ -79,7 +80,8 @@ function leesToets(p) {
   if (!gewoon(p) || Object.keys(p).sort().join(',') !== 'arguments,name' || LEESLIJST.indexOf(p.name) < 0 || !gewoon(p.arguments)) nee();
   const a = p.arguments, k = Object.keys(a).sort().join(',');
   if (p.name === 'list_devices') { if (k !== '') nee(); return true; }
-  if (k !== 'logId,resolution' || a.resolution !== RESOLUTIE || typeof a.logId !== 'string' || !LOG_VORM.test(a.logId)) nee();
+  if (k !== 'logId,resolution' || typeof a.logId !== 'string' || !LOG_VORM.test(a.logId)) nee();
+  if (a.resolution !== RESOLUTIE && !(STEKKER_RESOLUTIES.indexOf(a.resolution) >= 0 && /:energy_power$/.test(a.logId))) nee();
   return true;
 }
 function slaap(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -250,7 +252,7 @@ async function ronde(deps, soort, extra) {
     uit.geroteerd = !!(nieuw && nieuw !== refresh);
     uit.verloopt_s = v.j.verloopt_s || null;
     const flowOpdracht = FLOW_OPDRACHTEN.indexOf(soort) >= 0 || LAMP_OPDRACHTEN.indexOf(soort) >= 0;   // wv4912: lamp-lees/lamp-zet ook met invoer
-    const r = await deps.kind(flowOpdracht ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, flowOpdracht && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
+    const r = await deps.kind(flowOpdracht || soort === 'stekker' ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, (flowOpdracht || soort === 'stekker') && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
     const j = r.j || { ok: false, reden: 'kind', fout: 'meten gaf geen JSON (exit ' + r.code + ')' };   // wv3482: ook een gestopt kind heeft een reden
     return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, verloopt_s: uit.verloopt_s });
   } catch (e) {
@@ -465,6 +467,29 @@ async function kindNu(invoer, dir) {
   fs.writeFileSync(tmp, JSON.stringify(j), { mode: 0o600 });
   fs.renameSync(tmp, nuPad(dir));
   return { ok: true, soort: 'nu', tijd: t };
+}
+// ── wv5444 (31-12-2026): één meetstekker lezen ────────────────────────────────────────────────────────────────────────────
+// WAAROM. David hing een meetstekker aan de boiler om te weten wat grote verbruikers per dag kosten. Gemeten 31-12: Homey Insights bewaart
+// energy_power zelf (today/yesterday per 5 min, last7Days per uur, last31Days per 6 uur; gemiddelde per blok, lege blokken = null), dus
+// hier wordt alleen gelezen en niets opgeslagen. Geen namen in de uitvoer. invoer: { id, reeksen: [resolutie] }.
+async function kindStekker(invoer) {
+  const token = invoer.access;
+  if (typeof token !== 'string' || !TOKEN_VORM.test(token)) throw new HomeyFout('token', 'geen access token');
+  const id = String(invoer.id || ''), wil = Array.isArray(invoer.reeksen) ? invoer.reeksen : [];
+  if (!UUID.test(id) || wil.length > 2 || !wil.every(function (r) { return STEKKER_RESOLUTIES.indexOf(r) >= 0; })) throw new HomeyFout('invoer', 'stekker-id of reeks ongeldig');
+  const staat = { sessie: null, protocol: PROTOCOL };
+  const init = await rpc(token, staat, 'initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Socev', version: '1.0' } }, 1);
+  if (typeof init.protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) staat.protocol = init.protocolVersion;
+  await rpc(token, staat, 'notifications/initialized', null, null);
+  let n = 2;
+  const d = gestructureerd(await rpc(token, staat, 'tools/call', { name: 'list_devices', arguments: {} }, n++), 'devices').find(function (x) { return x && x.id === id && x.state; });
+  if (!d) throw new HomeyFout('stekker', 'deze meetstekker staat niet in Homey');
+  const uit = { ok: true, soort: 'stekker', tijd: new Date().toISOString(), stand: { aan: typeof d.state.onoff === 'boolean' ? d.state.onoff : null, w: getal(d.state.measure_power), teller_kwh: getal(d.state.meter_power) }, reeksen: {} };
+  for (const r of wil) {
+    const e = gestructureerd(await rpc(token, staat, 'tools/call', { name: 'get_insights_log_entries_number', arguments: { logId: 'homey:device:' + id + ':energy_power', resolution: r } }, n++), 'entries');
+    uit.reeksen[r] = e.slice(0, 1000).map(function (x) { return [Date.parse(x && x.t), getal(x && x.v)]; }).filter(function (x) { return Number.isFinite(x[0]); });
+  }
+  return uit;
 }
 // ── wv3586: wat het scherm Energie toont (puur rekenwerk op HOMEY_DIR; server.js voegt de Tibber-prijzen toe) ─────────────
 const BLOK_MIN = 5;   // dagverloop per 5 minuten
@@ -1343,9 +1368,10 @@ async function kind(opdracht, invoer, dir) {
   if (opdracht === 'meet') return kindMeet(invoer, dir);
   if (opdracht === 'lees') return kindLees(invoer, dir);
   if (opdracht === 'nu') return kindNu(invoer, dir);   // wv3586
+  if (opdracht === 'stekker') return kindStekker(invoer);   // wv5444
   if (FLOW_OPDRACHTEN.indexOf(opdracht) >= 0) return kindFlow(opdracht, invoer, dir);   // wv4826
   if (LAMP_OPDRACHTEN.indexOf(opdracht) >= 0) return kindLamp(opdracht, invoer, dir);   // wv4912
-  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stand, ' + FLOW_OPDRACHTEN.concat(LAMP_OPDRACHTEN).join(', '));
+  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stekker, stand, ' + FLOW_OPDRACHTEN.concat(LAMP_OPDRACHTEN).join(', '));
   const id = String(invoer.client_id || ''), geheim = String(invoer.client_secret || '');
   if (!id || !geheim) throw new HomeyFout('sleutel', 'client-id of -secret ontbreekt');
   let form;
@@ -1547,6 +1573,17 @@ function pod(S, mod) {
     }).catch(function (e) { S.logError('homey-nu', e); return { ok: false, reden: 'fout' }; })
       .finally(function () { homeyNuBezig = null; });
     return homeyNuBezig;
+  }
+  // wv5444: één meetstekker (stand + Insights-reeksen), alleen lezen; wacht hooguit 10 s op een lopende ronde.
+  async function homeyStekkerDraai(id, reeksen) {
+    if (!homeyMod) return { ok: false, reden: 'module' };
+    if (!S.rolPrimair()) return { ok: false, reden: 'reserve' };
+    if (!fs.existsSync(path.join(S.HOMEY_DIR, 'gekoppeld.json'))) return { ok: false, reden: 'toestemming' };
+    const u = homeySchoon(await homeyMod.ronde(homeyDeps(), 'stekker', { invoer: { id: id, reeksen: reeksen }, wachtMs: 10000 }));
+    S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: 'stekker', ok: u.ok === true, reden: u.reden || undefined, geroteerd: u.geroteerd || undefined, nood: u.nood || undefined }));
+    if (u.ok !== true && u.reden === 'grant') homeyBoxRij('grant', u.fout);
+    else if (u.nood) homeyBoxRij('kluis', u.fout);
+    return u;
   }
   // Terugkeer na Davids inlog. Athom levert code en state als form_post (POST, application/x-www-form-urlencoded); GET met query ook.
   function homeyTerug(req, res) {
@@ -1755,7 +1792,7 @@ function pod(S, mod) {
     return klaar('mislukt', '⚠️ Niets gewijzigd: Homey was niet bereikbaar (' + String(u.reden || 'fout').slice(0, 30) + '). Vraag Socev straks om een nieuw voorstel.');
   }
   function homeyStand() { return { bezig: homeyBezig, nu_bezig: homeyNuBezig, volgende: homeyVolgende, herpogingen: homeyHerpogingen, reeks: homeyMisReeks }; }   // alleen voor toetsen
-  return { homeyWachtNeem, homeyFlowSmal, homeyLampSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
+  return { homeyStekkerDraai, homeyWachtNeem, homeyFlowSmal, homeyLampSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
 }
 
 if (require.main === module) {

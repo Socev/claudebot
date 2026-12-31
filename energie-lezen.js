@@ -12,8 +12,11 @@
 //   opdracht 'uren' {van, tot?, per?}: Tibber-uurverbruik (kWh, kosten, alles-in prijs) per uur (≤ 31 dagen) of per dag (≤ 400 dagen).
 //     De laatste ± 8 uur zijn bij Tibber nog leeg (null); de pod haalt de uren 1× per dag op.
 //   opdracht 'prijzen' {dag?}: Tibber-uurprijzen (alles-in per kWh) van een dag; zonder dag vandaag en morgen.
+//   opdracht 'apparaat' {apparaat?, periode?} (wv5444): één meetstekker (GRILLPLATS via Homey): nu, en vandaag | gisteren | week | maand in kWh
+//     en euro's (Tibber-uurprijs × verbruik). Homey bewaart de reeks zelf; de pod leest hem per vraag en slaat niets op. De lijst staat in
+//     HOMEY_DIR/meetstekkers.json: [{naam, woorden[], id}] — een nieuwe stekker is één regel. Zonder apparaat: de namen op de lijst.
 // Niets schakelt en niets schrijft (behalve wat homeyNuDraai/homeyRondeDraai al deden voor de App en de uurronde).
-// io: { homeyDir, tibberDb, nuDraai() -> Promise<{ok, reden}>, leesDraai() -> Promise<{ok, reden}>, nuMs?, wachtMs? }
+// io: { homeyDir, tibberDb, stekkerDraai(id, reeksen) -> Promise<{ok, reden, stand, reeksen}>, nuDraai() -> Promise<{ok, reden}>, leesDraai() -> Promise<{ok, reden}>, nuMs?, wachtMs? }
 
 const fs = require('fs');
 const path = require('path');
@@ -37,6 +40,11 @@ function minuut(hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice
 function hhmm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
 // Tibber geeft tijden met de Nederlandse offset ('…T02:00:00.000+02:00'); met offset blijft het dubbele uur bij de wintertijdwissel eenduidig.
 function metOffset(van) { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/.exec(String(van || '')); return m ? m[1] + ' ' + m[2] + (m[3] === 'Z' ? '+00:00' : m[3]) : null; }
+// 'JJJJ-MM-DD UU:MM' in NL-tijd met offset, zodat het dubbele uur bij de wintertijdwissel twee rijen blijft
+function metOffsetNl(ms) {
+  const s = nlTijd(ms).slice(0, 16), min = Math.round((Date.parse(s.replace(' ', 'T') + ':00Z') - ms) / 60000);
+  return s + '+' + hhmm(min);
+}
 function grootst(a, b) { return a == null ? b : b == null ? a : Math.abs(b) > Math.abs(a) ? b : a; }
 function hoogst(a, b) { return a == null ? b : b == null ? a : Math.max(a, b); }
 function leesJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } }
@@ -202,6 +210,119 @@ function maak(io) {
     }, { ok: false, fout: 'Tibber-tabel niet gevonden' });
   }
 
+  // ── wv5444: meetstekkers ──
+  const PERIODES = { vandaag: ['today'], gisteren: ['yesterday'], week: ['last7Days', 'today'], maand: ['last31Days', 'today'] };
+  const STAP_MS = { today: 300000, yesterday: 300000, last7Days: 3600000, last31Days: 21600000 };   // blokgrootte van Homey Insights (gemeten 31-12-2026)
+  function stekkers() {
+    const j = leesJson(path.join(io.homeyDir, 'meetstekkers.json'));
+    return (Array.isArray(j) ? j : []).filter(function (x) { return x && typeof x.naam === 'string' && x.naam && typeof x.id === 'string'; });
+  }
+  function stekkerZoek(lijst, wat) {
+    const w = String(wat).toLowerCase().trim();
+    const exact = lijst.filter(function (x) { return x.naam.toLowerCase() === w; });
+    if (exact.length) return exact;
+    return lijst.filter(function (x) { return (Array.isArray(x.woorden) ? x.woorden : []).some(function (y) { return typeof y === 'string' && y && w.indexOf(y.toLowerCase()) >= 0; }); });
+  }
+  async function apparaat(d) {
+    const lijst = stekkers(), namen = lijst.map(function (x) { return x.naam; });
+    if (d.apparaat == null || d.apparaat === '') return { ok: true, opdracht: 'apparaat', meetstekkers: namen };
+    const periode = d.periode == null || d.periode === '' ? 'vandaag' : String(d.periode);
+    if (!Object.prototype.hasOwnProperty.call(PERIODES, periode)) return { ok: false, fout: 'periode: vandaag, gisteren, week, maand' };
+    const gevonden = stekkerZoek(lijst, d.apparaat);
+    if (gevonden.length !== 1) return { ok: false, fout: gevonden.length ? 'meer dan één meetstekker past; kies er één' : 'geen meetstekker met die naam', meetstekkers: namen };
+    const r = io.stekkerDraai ? await metWacht(function () { return io.stekkerDraai(gevonden[0].id, PERIODES[periode]); }, 60000) : { ok: false, reden: 'module' };
+    if (!r || r.ok !== true || !r.stand || !r.reeksen) return { ok: false, opdracht: 'apparaat', fout: 'Homey gaf de meetstekker nu niet (' + String((r && r.reden) || 'onbekend') + ')' };
+    const t0 = Number.isFinite(Date.parse(r.tijd)) ? Date.parse(r.tijd) : nuMs(), vandaag = nlDag(t0);
+    // blokken {t, ms, w}: bij week en maand komt vandaag uit de 5-minutenreeks en de rest uit de grove reeks
+    const blokken = [];
+    PERIODES[periode].forEach(function (naam) {
+      (Array.isArray(r.reeksen[naam]) ? r.reeksen[naam] : []).forEach(function (x) {
+        // Codex MOET 1: een blok van 6 uur loopt over middernacht; per uur splitsen, zodat elk uur bij zijn eigen dag en prijs hoort
+        const ms = Math.min(STAP_MS[naam], 3600000);
+        for (let t = x[0]; t < x[0] + STAP_MS[naam]; t += ms) {
+          const dag = nlDag(t);
+          if (naam === 'today' ? dag !== vandaag : dag >= vandaag) continue;
+          blokken.push({ t: t, ms: ms, w: getal(x[1]), dag: dag });
+        }
+      });
+    });
+    blokken.sort(function (a, b) { return a.t - b.t; });
+    if (periode === 'week' || periode === 'maand') {   // het venster van Homey schuift mee: de oudste dag is niet heel
+      const eerste = dagPlus(vandaag, periode === 'week' ? -6 : -30);
+      while (blokken.length && blokken[0].dag < eerste) blokken.shift();
+    }
+    const prijs = new Map();
+    if (blokken.length) {
+      try {
+        metTibber(function (db) {
+          const h = db.prepare('select home_id from prijs where totaal is not null order by van desc limit 1').get();
+          if (!h) return;
+          db.prepare('select van, totaal from prijs where home_id = ? and substr(van, 1, 10) between ? and ? and totaal is not null').all(h.home_id, dagPlus(blokken[0].dag, -1), dagPlus(vandaag, 1))
+            .forEach(function (p) { const t = Date.parse(p.van); if (Number.isFinite(t) && getal(p.totaal) != null) prijs.set(t, p.totaal); });
+        }, null);
+      } catch (e) {}
+    }
+    function prijsVan(b) { const p = prijs.get(b.t - (b.t % 3600000)); return p == null ? null : p; }
+    function dagMs(dag) {   // 23, 24 of 25 uur (zomer-/wintertijd)
+      const t = Date.parse(dag + 'T00:00:00Z'); let n = 0;
+      for (let i = -3; i < 27; i++) if (nlDag(t + i * 3600000) === dag) n++;
+      return n * 3600000;
+    }
+    function optel() { return { kwh: 0, eur: 0, ms: 0, zonder: 0, max: null }; }
+    function erbij(o, b) {
+      if (b.w == null) return;
+      const kwh = b.w * b.ms / 3.6e9, p = prijsVan(b);
+      o.kwh += kwh; o.ms += b.ms; o.max = hoogst(o.max, b.w);
+      if (p == null) o.zonder += b.ms; else o.eur += kwh * p;
+    }
+    // ontbrekend is null, nooit 0; kosten alleen als elk gemeten blok een prijs heeft
+    function kwhVan(o) { return o.ms ? rond(o.kwh, 3) : null; }
+    function eurVan(o) { return o.ms && !o.zonder ? rond(o.eur, 2) : null; }
+    const totaal = optel(), groep = new Map(), perUur = periode === 'vandaag' || periode === 'gisteren';
+    let eersteMeting = null;
+    blokken.forEach(function (b) {
+      if (b.w != null && eersteMeting == null) eersteMeting = b.t;
+      erbij(totaal, b);
+      const k = perUur ? metOffsetNl(b.t - (b.t % 3600000)) : b.dag;
+      if (!groep.has(k)) groep.set(k, optel());
+      erbij(groep.get(k), b);
+    });
+    const u = { ok: true, opdracht: 'apparaat', apparaat: gevonden[0].naam, periode: periode, gemeten: nlTijd(t0),
+      nu: { vermogen_w: getal(r.stand.w), stekker_aan: typeof r.stand.aan === 'boolean' ? r.stand.aan : null }, teller_kwh: rond(r.stand.teller_kwh, 3),
+      kwh: kwhVan(totaal), kosten_eur: eurVan(totaal), uren_gemeten: rond(totaal.ms / 3600000, 1), hoogste_blok_w: rond(totaal.max, 0),
+      eerste_meting: eersteMeting == null ? null : nlTijd(eersteMeting).slice(0, 16),
+      kolommen: [perUur ? 'uur' : 'dag', 'kwh', 'kosten_eur', 'uren_gemeten'],
+      rijen: Array.from(groep.entries()).filter(function (g) { return g[1].ms; }).map(function (g) { return [g[0], kwhVan(g[1]), g[1].ms && !g[1].zonder ? rond(g[1].eur, 3) : null, rond(g[1].ms / 3600000, 1)]; }) };
+    if (perUur) {   // wanneer liep hij: aaneengesloten blokken van 5 minuten boven 10 % van de hoogste waarde
+      const drempel = Math.max(1, (totaal.max || 0) / 10), runs = [];
+      let run = null;
+      blokken.forEach(function (b) {
+        if (b.w == null || b.w < drempel) { run = null; return; }
+        if (!run) { run = { van: b.t, tot: b.t, kwh: 0 }; runs.push(run); }
+        run.tot = b.t + b.ms; run.kwh += b.w * b.ms / 3.6e9;
+      });
+      u.liep = runs.slice(-24).map(function (x) { return { van: nlTijd(x.van).slice(11, 16), tot: nlTijd(x.tot).slice(11, 16), kwh: rond(x.kwh, 3) }; });
+    } else {
+      const heel = Array.from(groep.entries()).filter(function (g) { return g[0] !== vandaag && g[1].ms >= dagMs(g[0]); }).map(function (g) { return g[1]; });
+      u.hele_dagen = heel.length;
+      u.gemiddeld_per_hele_dag_kwh = heel.length ? rond(heel.reduce(function (s, o) { return s + o.kwh; }, 0) / heel.length, 2) : null;
+      u.gemiddeld_per_hele_dag_eur = heel.length && heel.every(function (o) { return !o.zonder; }) ? rond(heel.reduce(function (s, o) { return s + o.eur; }, 0) / heel.length, 2) : null;
+      if (periode === 'week') {
+        const ma = dagPlus(vandaag, -((new Date(vandaag + 'T12:00:00Z').getUTCDay() + 6) % 7)), o = optel();
+        blokken.forEach(function (b) { if (b.dag >= ma) erbij(o, b); });
+        u.sinds_maandag = { vanaf: ma, kwh: kwhVan(o), kosten_eur: eurVan(o), uren_gemeten: rond(o.ms / 3600000, 1) };
+      }
+    }
+    const uitleg = [];
+    if (eersteMeting == null) uitleg.push('geen meting in deze periode');
+    else if (eersteMeting - blokken[0].t > 0) uitleg.push('gemeten vanaf ' + u.eerste_meting + '; daarvoor is er niets, dus geen heel ' + (perUur ? 'etmaal' : periode === 'week' ? 'weekcijfer' : 'maandcijfer'));
+    if (totaal.zonder) uitleg.push('kosten ontbreken: niet voor elk gemeten uur is er een Tibber-prijs');
+    if (periode === 'maand') uitleg.push('Homey bewaart ouder dan een week per 6 uur: dagen en kosten zijn bij benadering');
+    if (periode !== 'gisteren') uitleg.push('de laatste minuten van vandaag tellen nog niet mee');
+    u.uitleg = uitleg.join('; ');
+    return u;
+  }
+
   async function actie(d) {
     d = d && typeof d === 'object' ? d : {};
     const o = d.opdracht == null || d.opdracht === '' ? 'nu' : String(d.opdracht);
@@ -209,7 +330,8 @@ function maak(io) {
     if (o === 'verloop') return verloop(d);
     if (o === 'uren') return uren(d);
     if (o === 'prijzen') return prijzen(d);
-    return { ok: false, fout: 'opdracht: nu, verloop, uren, prijzen' };
+    if (o === 'apparaat') return apparaat(d);
+    return { ok: false, fout: 'opdracht: nu, verloop, uren, prijzen, apparaat' };
   }
   return { actie: actie };
 }

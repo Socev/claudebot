@@ -8721,7 +8721,7 @@ const { BEURTPAS_BESTAND, SESSIE_ROUTES, agentIsMk, beurtpasRoutes, beurtpasVoor
 //   POST /smal/app-lees        {scherm, deel?} | {scherm: 'lijst'} -> een app-scherm zoals David het ziet, alleen GET op de leeslijst (wv4856; app-lees.js)
 //   POST /smal/nu-af           {sleutel, punt, hoe?: gedaan | hoeft_niet, citaat, beurt} -> een punt afvinken dat David in zijn eigen beurt afhandelde (wv5063; lijst-dicht.js)
 //   POST /smal/te-lezen        {sleutel?: t:<job>} -> de open punten van Te lezen (titel + voorleestekst), of één punt met de volle tekst (wv4852; onderweg-2bc.js teLezenSmal)
-//   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?)} -> stroom alleen lezen (wv4691; zie energie-lezen.js)
+//   POST /smal/energie         {opdracht: nu | verloop (dag?, van?, tot?, stap?, vers?) | uren (van, tot?, per?) | prijzen (dag?) | apparaat (apparaat?, periode?)} -> stroom alleen lezen (wv4691, meetstekkers wv5444; zie energie-lezen.js)
 //   POST /smal/plattegrond     {opdracht: locaties | kamers (zoek?) | kamer (kamer) | pc (pc) | pcs (status?) | rooster (dag?, week?, kamer?), locatie?} -> Apps › Plattegrond alleen lezen (wv4887; server-delen/plattegrond.js)
 //   POST /smal/monteur         {opdracht: vraag | zoek (tekst) | kaarten} -> OVIS Monteur: de auto van de Carbagerun, met handboekpagina (wv5350; server-delen/monteur.js)
 //   POST /smal/preventor       {opdracht: stand | dag (datum) | eten (datum) | middelen} -> Apps › Preventor lezen (wv5316); {opdracht: advies (id, doe)} -> Davids antwoord op een advies (wv5334); {opdracht: foto (job, map, bestand, tekst) | zeg (id, tekst)} -> een foto uit het gesprek (wv5321; server-delen/preventor.js)
@@ -8995,6 +8995,7 @@ const energieLezen = (function () {
   try {
     return require(p).maak({ homeyDir: HOMEY_DIR, tibberDb: path.join(TIBBER_DIR, 'tibber.sqlite'),
       nuDraai: HOMEY_POD ? function () { return HOMEY_POD.homeyNuDraai(); } : null,
+      stekkerDraai: HOMEY_POD ? function (id, reeksen) { return HOMEY_POD.homeyStekkerDraai(id, reeksen); } : null,   // wv5444
       leesDraai: HOMEY_POD ? function () {
         if (!rolPrimair()) return Promise.resolve({ ok: false, reden: 'reserve' });
         if (!fs.existsSync(path.join(HOMEY_DIR, 'gekoppeld.json'))) return Promise.resolve({ ok: false, reden: 'toestemming' });

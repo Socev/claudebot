@@ -13,11 +13,11 @@ if grep -nE "writeFile|renameSync|unlinkSync|appendFile|mkdirSync" energie-lezen
 echo "GROEN energie-lezen.js schrijft niets"
 if grep -niE "\b(insert|update|delete|drop|alter|create)\b" energie-lezen.js | grep -v '^\s*[0-9]*:\s*//' | grep -iv 'createHash'; then echo "ROOD  schrijvende SQL"; exit 1; fi
 echo "GROEN geen schrijvende SQL"
-grep -q "energie: 120 }" "$SERVER_PLAT" && echo "GROEN SMAL_GRENS energie" || { echo "ROOD  SMAL_GRENS energie ontbreekt"; exit 1; }
+grep -qE "energie: 120\b" "$SERVER_PLAT" && echo "GROEN SMAL_GRENS energie" || { echo "ROOD  SMAL_GRENS energie ontbreekt"; exit 1; }
 grep -q "if (actie === 'energie')" "$SERVER_PLAT" && echo "GROEN smalActie energie" || { echo "ROOD  smalActie energie ontbreekt"; exit 1; }
 if grep -n "const SMAL_ALLEEN_PAS" "$SERVER_PLAT" | grep -q "'energie'"; then echo "ROOD  energie staat in SMAL_ALLEEN_PAS (Socev kan er dan niet bij)"; exit 1; fi
 echo "GROEN energie opent met de Socev-sleutel"
-grep -q "energie-lezen.js\"" uitrol.sh && echo "GROEN energie-lezen.js in RELEASE_OPTIONEEL" || { echo "ROOD  energie-lezen.js niet in RELEASE_OPTIONEEL"; exit 1; }
+grep -qw "energie-lezen.js" uitrol.sh && echo "GROEN energie-lezen.js in RELEASE_OPTIONEEL" || { echo "ROOD  energie-lezen.js niet in RELEASE_OPTIONEEL"; exit 1; }
 node - <<'JS'
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -138,6 +138,33 @@ let klok = NU;
   klok = Date.parse('2026-10-25T00:30:00Z'); u = await io().actie({ opdracht: 'nu' });
   toets('wintertijd: eerste 02:00 (+02:00) krijgt zijn eigen prijs', u.prijs_nu_kwh === 0.11, u.prijs_nu_kwh);
   klok = NU;
+  // wv5444: meetstekkers (verzonnen reeksen; blokken van 5 min, 1 uur en 6 uur)
+  fs.writeFileSync(path.join(hd, 'meetstekkers.json'), JSON.stringify([{ naam: 'boiler proef', woorden: ['boiler'], id: 'B' }, { naam: 'lamp proef', woorden: ['lamp'], id: 'L' }, { rommel: 1 }]));
+  const T = Date.parse('2026-06-09T22:00:00Z');   // 10 juni 00:00 NL
+  const reeks5 = []; for (let i = 0; i < 264; i++) reeks5.push([T + i * 300000, i < 12 ? null : i >= 24 && i < 36 ? 1800 : 0]);   // eerste uur leeg, 02:00-03:00 aan
+  const reeksU = []; for (let i = 0; i < 168; i++) reeksU.push([NU - 1800000 - (168 - i) * 3600000, i < 144 ? 100 : 200]);
+  let gevraagd = null;
+  const st = function (extra) { return io(Object.assign({ stekkerDraai: async function (id, r) { gevraagd = [id, r]; const x = { today: reeks5, last7Days: reeksU, yesterday: reeks5.map(function (y) { return [y[0] - 86400000, y[1]]; }), last31Days: [[T - 10800000, 100]] }, o = {}; r.forEach(function (k) { o[k] = x[k]; }); return { ok: true, tijd: new Date(NU).toISOString(), stand: { aan: true, w: 0, teller_kwh: 12.3 }, reeksen: o }; } }, extra || {})); };
+  u = await st().actie({ opdracht: 'apparaat' });
+  toets('apparaat zonder naam: de lijst', u.ok && JSON.stringify(u.meetstekkers) === '["boiler proef","lamp proef"]' && gevraagd === null, u);
+  u = await st().actie({ opdracht: 'apparaat', apparaat: 'de Boiler op zolder' });
+  toets('apparaat vandaag: 1,8 kWh in het uur van 02:00 tegen de prijs van 02:00', u.ok && u.kwh === 1.8 && u.kosten_eur === 0.4 && JSON.stringify(gevraagd) === '["B",["today"]]' && u.rijen.length === 21 && JSON.stringify(u.rijen[1]) === '["2026-06-10 02:00+02:00",1.8,0.396,1]' && u.uren_gemeten === 21, u);
+  toets('apparaat vandaag: liep, eerste meting en uitleg', JSON.stringify(u.liep) === '[{"van":"02:00","tot":"03:00","kwh":1.8}]' && u.eerste_meting === '2026-06-10 01:00' && /gemeten vanaf/.test(u.uitleg) && u.hoogste_blok_w === 1800, u);
+  u = await st().actie({ opdracht: 'apparaat', apparaat: 'boiler', periode: 'gisteren' });
+  toets('apparaat gisteren', u.ok && u.kwh === 1.8 && u.rijen[0][0] === '2026-06-09 01:00+02:00', u);
+  u = await st().actie({ opdracht: 'apparaat', apparaat: 'boiler', periode: 'week' });
+  toets('apparaat week: 7 dagen, vandaag uit de fijne reeks, zonder prijs geen kosten', u.ok && u.rijen.length === 7 && u.rijen[0][0] === '2026-06-04' && u.rijen[6][1] === 1.8 && u.rijen[0][2] === null && u.kosten_eur === null && /kosten ontbreken/.test(u.uitleg) && u.hele_dagen === 6 && u.sinds_maandag.vanaf === '2026-06-08' && u.rijen[0][1] === 2.4, u);
+  reeksU[100][1] = null; u = await st().actie({ opdracht: 'apparaat', apparaat: 'boiler', periode: 'week' }); reeksU[100][1] = 200;
+  toets('apparaat week: dag met één ontbrekend uur telt niet als hele dag', u.hele_dagen === 5, u);
+  u = await st().actie({ opdracht: 'apparaat', apparaat: 'boiler', periode: 'maand' });
+  toets('apparaat maand: blok van 6 uur over middernacht telt tot middernacht, vandaag niet dubbel', u.ok && u.rijen.length === 2 && u.rijen[0][1] === 0.3 && u.rijen[0][2] === 0.126 && u.kwh === 2.1 && u.hele_dagen === 0 && /benadering/.test(u.uitleg), u);
+  for (const [d, re] of [[{ apparaat: 'droger' }, /geen meetstekker/], [{ apparaat: 'boiler en lamp' }, /meer dan/], [{ apparaat: 'boiler', periode: 'jaar' }, /periode/]]) {
+    u = await st().actie(Object.assign({ opdracht: 'apparaat' }, d)); toets('apparaat weigert ' + JSON.stringify(d), u.ok === false && re.test(u.fout), u);
+  }
+  u = await st({ stekkerDraai: async function () { return { ok: false, reden: 'bezig' }; } }).actie({ opdracht: 'apparaat', apparaat: 'boiler' });
+  toets('apparaat: Homey bezig → fout met reden, geen getal', u.ok === false && /bezig/.test(u.fout) && u.kwh === undefined, u);
+  u = await st({ stekkerDraai: async function () { return { ok: true, tijd: new Date(NU).toISOString(), stand: { aan: true, w: null }, reeksen: { today: [[T, null]] } }; } }).actie({ opdracht: 'apparaat', apparaat: 'boiler' });
+  toets('apparaat zonder meting: null, nooit 0', u.ok && u.kwh === null && u.kosten_eur === null && u.nu.vermogen_w === null && /geen meting/.test(u.uitleg), u);
   u = await io().actie({ opdracht: 'schakel' });
   toets('onbekende opdracht geweigerd', u.ok === false && /opdracht/.test(u.fout), u);
   u = await io().actie(null);
