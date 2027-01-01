@@ -357,6 +357,7 @@ function maak(o) {
     const r = await o.startAgent(opdracht({ grondwet: gw, dag: dag, sinds: sinds, instel: instel, eerder: eerder, fout: oud.fout, nieuws: sel ? o.nieuws.puntenVoor(sel) : [] }), ref);
     const s2 = lees();
     if (!s2.ronde || s2.ronde.ref !== ref) return;
+    if (r && !r.ok && r.status >= 400 && r.status < 500 && r.status !== 429) { mislukt('de agent startte niet: de pod weigerde het verzoek (HTTP ' + r.status + ')'); return; }   // wv5469: een weigering gaat niet vanzelf over
     if (!r || !r.ok) { s2.ronde.status = 'wacht'; s2.ronde.pogingen--; s2.ronde.ref = null; bewaar(s2); o.log('vakpodcast start later (HTTP ' + (r && r.status) + ')'); return; }   // geen plek of uitrol: volgende tik opnieuw
     s2.ronde.job = r.job_id; bewaar(s2); o.log('vakpodcast agent ' + r.job_id + ' poging ' + s2.ronde.pogingen);
   }

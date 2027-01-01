@@ -17,6 +17,7 @@ const vakpodcastHaken = (function () {
   const DIR = serverPad('vakpodcast', process.env.VAKPODCAST_DIR, '/opt/data/vakpodcast', serverProefDeel('vakpodcast'));
   const FFMPEG = process.env.ML_FFMPEG || '/opt/data/tools/ffmpeg/ffmpeg';
   const TIK_MS = 2 * 60000, TTL_MS = 3 * 3600000, ELKE_MS = 30000;
+  const AGENT_MODEL = process.env.VAKPODCAST_MODEL || 'claude-opus-5-6';   // wv5469: een volledig model-id; 'opus' is geen alias in modelaliassen.js en gaf op 1-1-2027 alleen HTTP 400
 
   function draai(args, ms) {
     return new Promise(function (klaar, mis) {
@@ -38,7 +39,7 @@ const vakpodcastHaken = (function () {
     return new Promise(function (klaar) {
       if (!SECRET) return klaar({ ok: false, status: 0 });
       try { if (uitrolWacht().wacht) return klaar({ ok: false, status: 503 }); } catch (e) { return klaar({ ok: false, status: 503 }); }
-      const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: 'socev: Vakpodcast', model: 'opus', effort: 'medium', max_minuten: 90, intern_stil: 'vakpodcast', intern_ref: ref });
+      const body = JSON.stringify({ secret: SECRET, prompt: prompt, label: 'socev: Vakpodcast', model: AGENT_MODEL, effort: 'medium', max_minuten: 90, intern_stil: 'vakpodcast', intern_ref: ref });
       const r = http.request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/agent', timeout: 15000, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, function (res) {
         let t = '';
         res.on('data', function (x) { if (t.length < 4096) t += x; });

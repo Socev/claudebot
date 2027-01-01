@@ -9,7 +9,7 @@ function opzet(o) {
   const s = Object.assign({ nu: VRIJDAG, starts: [], vault: {}, berichten: [], stem: 0, box: [], stand: 'loopt', stemFout: 0, ok: true }, o);
   s.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-'));
   s.maak = function () { s.v = V.maak({ dir: s.dir, klok: function () { return s.nu; }, fout: function (n, e) { s.laatsteFout = e; }, log: function () {}, grondwet: function () { return 'GRONDWET-KERN v1'; }, leesVault: function () { return 'bronnen'; },
-    schrijfVault: function (r, i) { s.vault[r] = i; }, startAgent: async function (p, ref) { s.starts.push({ p: p, ref: ref }); return s.ok ? { ok: true, job_id: 'job' + s.starts.length } : { ok: false, status: 429 }; },
+    schrijfVault: function (r, i) { s.vault[r] = i; }, startAgent: async function (p, ref) { s.starts.push({ p: p, ref: ref }); return s.ok ? { ok: true, job_id: 'job' + s.starts.length } : { ok: false, status: s.code === undefined ? 429 : s.code }; },
     agentStand: function () { return s.stand; }, stem: async function () { s.stem++; if (s.stemFout && s.stem >= s.stemFout) { s.stemFout = 0; throw new Error('Gemini 500'); } return Buffer.from('wav'); },
     ffmpeg: async function (a) { fs.writeFileSync(a[a.length - 1], 'mp3'); }, duur: async function () { return 100; }, bericht: async function (b) { s.berichten.push(b); return { ok: true }; }, hartslag: async function () {}, box: function (t) { s.box.push(t); return true; }, nieuws: s.nb || null }); };
   s.maak(); s.staat = function () { return JSON.parse(fs.readFileSync(path.join(s.dir, 'staat.json'), 'utf8')); };
@@ -58,6 +58,25 @@ test('afgekeurd: één nieuwe poging met de reden, dan één box-rij en geen ber
 test('geen plek telt niet als poging; een weggevallen agent wel', async function () {
   const s = opzet({ ok: false }); await s.v.tik(); await s.v.tik(); await s.v.tik(); assert.equal(s.staat().ronde.pogingen, 0);
   s.ok = true; await s.v.tik(); assert.equal(s.staat().ronde.pogingen, 1); s.stand = null; s.nu += 16 * 60000; assert.equal(await s.v.tik(), 'weg'); assert.equal(await s.v.tik(), 'gestart'); assert.equal(s.staat().ronde.pogingen, 2);
+});
+test('wv5469: een geweigerd startverzoek (HTTP 400) telt als poging en geeft een box-rij; vol of uitrol niet', async function () {
+  const s = opzet({ ok: false, code: 400 }); await s.v.tik(); assert.equal(s.staat().ronde.status, 'opnieuw'); await s.v.tik(); assert.equal(s.staat().ronde.status, 'mislukt');
+  assert.equal(await s.v.tik(), 'box'); assert.match(s.box[0], /HTTP 400/); assert.equal(await s.v.tik(), 'niets'); assert.equal(s.starts.length, 2);
+  for (const code of [429, 503, 0]) { const w = opzet({ ok: false, code: code }); await w.v.tik(); await w.v.tik(); await w.v.tik(); assert.equal(w.staat().ronde.status, 'wacht'); assert.equal(w.staat().ronde.pogingen, 0); assert.equal(w.box.length, 0); }
+});
+test('wv5469: het echte startverzoek draagt een model dat /agent kent', async function (t) {
+  t.mock.timers.enable({ apis: ['Date'], now: VRIJDAG });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpm-')), oud = process.env.VAKPODCAST_DIR, lijven = [], leeg = function () { return null; };
+  process.env.VAKPODCAST_DIR = dir;
+  const http = { request: function (o, cb) { const r = new (require('events'))(); r.end = function (b) { lijven.push({ pad: o.path, b: JSON.parse(b) }); const a = new (require('events'))(); a.statusCode = 200; cb(a); a.emit('data', '{"ok":true,"job_id":"j1"}'); a.emit('end'); }; return r; } };
+  try {
+    const D = require('../server-delen/vakpodcast.js')({ podMap: path.join(__dirname, '..'), require: require, PORT: 1, SECRET: 'proef', SERVER_ECHT: false, VAULT: dir, VV: function () { return { lees: function () { return ''; } }; }, autoGrondwet: function () { return 'GRONDWET-KERN v1'; },
+      uitrolWacht: function () { return { wacht: false }; }, http: http, fs: fs, path: path, crypto: require('crypto'), logError: function (n, e) { throw e; }, schrijfLog: leeg, serverPad: function (n, env) { return env; }, serverProefDeel: leeg, spawn: leeg, ovisBoxRij: leeg, appSbRpc: leeg, berichtIntern: leeg });
+    assert.equal(await D.vakpodcast.tik(), 'gestart');
+  } finally { if (oud === undefined) delete process.env.VAKPODCAST_DIR; else process.env.VAKPODCAST_DIR = oud; }
+  const { ontleedModel } = require('../server-delen/modelaliassen.js')({ podMap: path.join(__dirname, '..'), require: require });
+  assert.equal(lijven.length, 1); assert.equal(lijven[0].pad, '/agent'); const m = ontleedModel(lijven[0].b.model);
+  assert.ok(m, 'onbekend model: ' + lijven[0].b.model); assert.equal(m.runtime, 'claude'); assert.equal(ontleedModel('opus'), null, 'de fout van 1-1-2027');
 });
 test('kapotte staat: niets doen en niets overschrijven', async function () {
   const s = opzet(); fs.writeFileSync(path.join(s.dir, 'staat.json'), '{kapot'); assert.equal(await s.v.tik(), 'fout'); assert.equal(s.starts.length, 0); assert.equal(fs.readFileSync(path.join(s.dir, 'staat.json'), 'utf8'), '{kapot');
