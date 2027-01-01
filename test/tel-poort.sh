@@ -1140,6 +1140,13 @@ srv.listen(0, '127.0.0.1', async () => {
     toets('8r locatie: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);
     rm = await tel('POST', '/tel/uit?lijst=locatie', { sleutel: TK3, body: '{"aan":false}', ct: 'application/json' });
     toets('8r locatie van Tasker: 404', rm.status === 404, rm.status);
+    // wv5457: cameramelding via Tasker en Onderweg (de verwerking zelf: test/huis-meldingen.test.js)
+    rm = await tel('POST', '/tel/uit?lijst=meldingen', { sleutel: OW2, body: '{"aan":"ja"}', ct: 'application/json' });
+    toets('8r meldingen: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);
+    rm = await tel('POST', '/tel/uit?lijst=meldingen', { sleutel: TK3, body: '{"aan":true,"meldingen":[]}', ct: 'application/json' });
+    toets('8r meldingen met de Tasker-sleutel: 404', rm.status === 404, rm.status);
+    rm = await tel('POST', '/tel/uit?lijst=meldingen', { sleutel: 'f'.repeat(64), body: '{}', ct: 'application/json' });
+    toets('8r meldingen zonder geldige sleutel: 401', rm.status === 401, rm.status);
     // wv5318: de route van een rit (de verwerking zelf: test/locatie-route.test.js)
     rm = await tel('POST', '/tel/uit?lijst=route', { sleutel: OW2, body: '{"regels":1}', ct: 'application/json' });
     toets('8r route: komt aan bij de verwerking, rommel is 400', rm.status === 400, rm);

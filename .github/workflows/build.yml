@@ -148,6 +148,7 @@ jobs:
           # wv5456: de kindopdracht huis leest alleen (vaste logs en tellers) en heeft geen eigen schrijftool
           if ! grep -qxF "    else if (huisModus) huisToets(rpc.params);   // wv5456: tijden in huis, alleen lezen, alleen in de kindopdracht huis" homey.js || echo "$C" | grep -nE "\b(update_variable|delete_variable|run_flow_card_action|run_flow_card_condition|create_schedule|update_schedule|delete_schedule)\b"; then echo "::error::homey.js: huis buiten huisToets of een schrijftool"; exit 1; fi
           node --test test/homey-huis.test.js
+          node --no-warnings --test test/huis-meldingen.test.js
           node --test test/homey-lamp.test.js
           node --test test/homey.test.js
 

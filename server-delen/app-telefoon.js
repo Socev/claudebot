@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { TEL_CODES_PER_DAG, TEL_CODE_MS, TEL_REGISTER, appSchrijfJson, appSha, appStuur, appSysteem, appSysteemVan, appTelegram, appTeller, appVastVersEis, appVersOk, appWeiger, crypto, logError, ritRondeBestand, telAntwoordPoll, telBezig, telGeldig, telIngericht, telKostenRegel, telLuistert, telOchtendStand, telOpruim, telRegister, telRij, telRijBewaar, telRitNu, telSoort, telStaat, telUit, telWek } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telAanwezig, telPraatInfo, telSnelstemInfo
+  // via S.<naam> (verandert of bestaat pas later in server.js): huisMeldingenInfo, telAanwezig, telPraatInfo, telSnelstemInfo
 // ── in de app: ⚙ → Telefoon (koppelcode alleen op de Pixel met een verse vingerafdruk) ──
 function telAppStand(req, res, a) {
   let t = null, fout = null;
@@ -88,6 +88,7 @@ function telInfo() {
     snelstem: (function () { try { return S.telSnelstemInfo ? S.telSnelstemInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5215: tussenzin, eerste geluid, uitschrijven
     route: (function () { try { return typeof S.locatieRouteInfo === 'function' ? S.locatieRouteInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5318
     locatie: (function () { try { return typeof S.locatieAppInfo === 'function' ? S.locatieAppInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5311: proef naast Tasker
+    meldingen: (function () { try { return typeof S.huisMeldingenInfo === 'function' ? S.huisMeldingenInfo() : null; } catch (e) { return { fout: true }; } })(),   // wv5457: cameramelding; alleen aantallen
     rit_ronde: (function () { try { return ritRondeBestand ? ritRondeBestand.stand() : null; } catch (e) { return { fout: true }; } })() };   // wv4739
 }
 // Bij afsluiten (SIGTERM van uitrol.sh of de supervisor): elke open lange vraag een leeg antwoord, dan pas het standaardgedrag.

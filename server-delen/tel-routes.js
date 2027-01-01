@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_CHATLOG_NIET, APP_KANALEN, DEFAULT_WS, TEL_BEURTEN_PER_DAG, TEL_BEURTEN_PER_UUR, TEL_CODE_POGINGEN, TEL_KOPPEL_PER_UUR, TEL_LOPEND_MAX, TEL_MAX_BYTES, TEL_MAX_S, TEL_REGISTER, TEL_ROUTE_RE, TEL_SLEUTEL_MS, TEL_TEKST_MAX, TEL_TTL_MS, TEL_UIT, TEL_VERZOEKEN_PER_UUR, TEL_WACHT_MAX_S, appAccessOk, appChatLogVoor, appGelijk, appOntmasker, appRolOk, appSchrijfJson, appSha, appStaat, appStartBeurt, appTelegram, appTeller, appWhisper, appYmd, crypto, fs, jobs, logError, reqPath, telAntwoordPoll, telApparaat, telAudit, telBezig, telConfig, telGeluidMislukt, telIngericht, telKaartStem, telOpname, telOpruim, telOudOpzij, telRegister, telRij, telRijBewaar, telSessieOk, telSoort, telStaat, telStuur, telToken, telUit, telUitgifte, telVolgende, telWeiger } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): telGehoord, telTerugRoute, telDagscore, locatieAppRoute, locatieRouteRoute, locatieRouteWarm, routeContext, routeOverPlek, TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute, podcastAanbod, podcastVraag
+  // via S.<naam> (verandert of bestaat pas later in server.js): huisMeldingenRoute, telGehoord, telTerugRoute, telDagscore, locatieAppRoute, locatieRouteRoute, locatieRouteWarm, routeContext, routeOverPlek, TEL_KAARTWOORD_PER_UUR, TEL_SNEL_PER_DAG, TEL_SNEL_PER_UUR, ritRonde, telAgendaLijst, telAgendaStem, telBijVoor, telDagbericht, telDeel, telGespeeld, telGesprekRoute, telGesprekStem, telHerhaalRoute, telKaartWoordRoute, telKaartWoordStem, telKentekens, telKiesSnelMag, telKiesStart, telOchtendAanbod, telRitAuto, telRitRondeLus, telRitStop, telSnelKan, telSnelStart, middenStart, telSnelstemAan, telAutoKort, telSnelstemWarm, autoPartnerWarm, telSpreektekst, telTussenPoll, telTussenStart, telUitschrijf, telVoorstem, telTeLezenGezien, telTeLezenLijst, telTeLezenStem, telTikRoute, telUitdagingRoute, telVingerJa, telVingerPubOk, telVoorJou, telVoorstelRoute, podcastAanbod, podcastVraag
 // ── routes ──
 function telIsPad(req) { const p = reqPath(req); return p === '/tel' || p.indexOf('/tel/') === 0; }
 function handleTel(req, res) {
@@ -40,6 +40,7 @@ function handleTel(req, res) {
       telStaat.soort[t.id] = telSoort(t);   // wv3700
       if (route === 'POST /tel/uit' && /^\/tel\/uit\?lijst=route$/.test(String(req.url || ''))) return telRoute(req, res, t);   // wv5318: eigen teller, zodat een rit nooit de vragen opmaakt
       if (route === 'POST /tel/uit' && /^\/tel\/uit\?lijst=monteur$/.test(String(req.url || ''))) return typeof S.telMonteur === 'function' ? S.telMonteur(req, res, t) : weg(404, 'onbekend', 'monteur');   // wv5350: eigen teller en eigen grens
+      if (route === 'POST /tel/uit' && /^\/tel\/uit\?lijst=meldingen$/.test(String(req.url || ''))) return telMeldingen(req, res, t);   // wv5457: eigen teller
       if (!appTeller('tel-alles', TEL_VERZOEKEN_PER_UUR, 3600000)) return weg(429, 'te veel verzoeken', 'grens alles');
       if (route === 'POST /tel/beurt') return telBeurt(req, res, t);
       if (route === 'POST /tel/uit') return telLocatie(req, res, t);   // wv5311
@@ -295,6 +296,16 @@ function telLocatie(req, res, t) {
     if (fout) return telWeiger(res, 413, 'melding te groot of afgebroken', 'locatie: body ' + fout);
     S.locatieAppRoute(res, t, tekst).catch(function (e) { logError('locatie-app', e); telWeiger(res, 500, 'fout op de pod', 'uitzondering'); });
   }, 24 * 1024);
+}
+
+// wv5457: meldingen van de Google Home-app (via Tasker en Onderweg); zie huis-meldingen.js
+function telMeldingen(req, res, t) {
+  if (telSoort(t) !== 'onderweg' || typeof S.huisMeldingenRoute !== 'function') { req.resume(); return telWeiger(res, 404, 'onbekend', 'meldingen'); }
+  if (!appTeller('tel-meldingen', 240, 3600000)) { req.resume(); return telWeiger(res, 429, 'te veel verzoeken', 'grens meldingen'); }
+  telKlein(req, function (fout, tekst) {
+    if (fout) return telWeiger(res, 413, 'melding te groot of afgebroken', 'meldingen: body ' + fout);
+    try { S.huisMeldingenRoute(res, t, tekst); } catch (e) { logError('huis-meldingen', e); telWeiger(res, 500, 'fout op de pod', 'uitzondering'); }
+  }, 256 * 1024);
 }
 
 // wv5318: de punten van een rit; zie locatie-route.js
