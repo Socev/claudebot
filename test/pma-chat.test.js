@@ -86,8 +86,9 @@ test('ontbreekt: per praktijk per jaar vanaf 2024 de gedekte dagen', () => {
   assert.strictEqual(post(m, 'inlees', { sha: c.body.sha }).status, 200);
   const o = get(m).body.ontbreekt;
   const dit = new Date().getUTCFullYear();
+  const n = dit - 2024 + (new Date().toISOString().slice(5, 10) === '01-01' ? 0 : 1);   // op 1 januari heeft het lopende jaar nog geen gisteren (wv5456: hield op 1-1-2027 elke uitrol tegen)
   const tg = o.filter((r) => r.praktijk === 'TG'), gh = o.filter((r) => r.praktijk === 'GH');
-  assert.strictEqual(tg.length, dit - 2024 + 1); assert.strictEqual(gh.length, dit - 2024 + 1);
+  assert.strictEqual(tg.length, n); assert.strictEqual(gh.length, n);
   assert.deepStrictEqual(tg.find((r) => r.jaar === 2024), { praktijk: 'TG', naam: 'Tolgaarde', jaar: 2024, gedekt: 0, dagen: 366, tot: null, lopend: dit === 2024 });
   assert.strictEqual(tg.find((r) => r.jaar === 2025).dagen, 365);
   const j26 = tg.find((r) => r.jaar === 2026);
