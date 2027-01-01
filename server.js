@@ -8902,7 +8902,7 @@ const HOMEY_POD = homeyMod && typeof homeyMod.pod === 'function' ? homeyMod.pod(
     get homeyBericht() { return berichtIntern; },   // eigen naam: test/bericht-bronnen.sh telt elke aanroep van berichtIntern in server.js
     get Date() { return Date; }
   }) : null;
-if (homeyMod && SERVER_ECHT && HOMEY_POD) { setTimeout(HOMEY_POD.homeyTik, 4 * 60000).unref(); setInterval(HOMEY_POD.homeyTik, 5 * 60000).unref(); }
+if (homeyMod && SERVER_ECHT && HOMEY_POD) { setTimeout(HOMEY_POD.homeyTik, 4 * 60000).unref(); setInterval(HOMEY_POD.homeyTik, 5 * 60000).unref(); setTimeout(function () { HOMEY_POD.homeyHuisTik(); setInterval(HOMEY_POD.homeyHuisTik, 5 * 60000).unref(); }, 6 * 60000).unref(); }   // wv5456: tijden in huis, 2 min na de uurtik
 // ── wv4465 (David 01-12-2026 08:03): AI Report (mcp.aireport.nl), alleen lezen ─────────────────────────────────────────────
 // WAAROM. David wil dat Socev kan zoeken in de artikelen, nieuwsbrieven, podcasts en masterclasses van AI Report en altijd de link geeft.
 // HOE. aireport.js doet alles (openbare OAuth-client met PKCE, kindproces met één fetch achter verzoekToets, leeslijst); hier alleen de

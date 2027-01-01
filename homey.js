@@ -30,7 +30,7 @@
  * OPSLAG. HOMEY_DIR (700): states.json (sha256 van de state, 72 uur, eenmalig), refresh.nood (alleen tussen verversen en kluis),
  * dood.json (sha van een dood token), ronde.lock, tools.json (namen, korte omschrijving, hints, invoerveldnamen; geen tokens),
  * meting/<JJJJ-MM-DD>.json (per minuut [A1,A2,A3,W1,W2,W3,Wtotaal,Wlaadpaal], standen, laadpaal; 600), dongle.json (het vaste
- * dongle-id, wv3482). Per fase per minuut de grootste absolute waarde met teken (wv3482); Wtotaal en laadpaal de hoogste.
+ * dongle-id, wv3482), huis-tijden.sqlite (wv5456: tijden van sensoren, deuren, lampen en persoon buiten). Per fase per minuut de grootste absolute waarde met teken (wv3482); Wtotaal en laadpaal de hoogste.
  */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
@@ -69,6 +69,7 @@ function verzoekToets(methode, url, rpc) {
     const n = rpc.params && rpc.params.name;
     if (flowModus && FLOW_SCHRIJFLIJST.indexOf(n) >= 0) flowToets(rpc.params);   // wv4826: flowtools alleen in een flow-opdracht van het kind
     else if (lampModus && LAMP_TOOLS.indexOf(n) >= 0) lampToets(rpc.params);   // wv4912: lamptools alleen in een lamp-opdracht van het kind
+    else if (huisModus) huisToets(rpc.params);   // wv5456: tijden in huis, alleen lezen, alleen in de kindopdracht huis
     else leesToets(rpc.params);
   }
   return u.href;
@@ -252,7 +253,8 @@ async function ronde(deps, soort, extra) {
     uit.geroteerd = !!(nieuw && nieuw !== refresh);
     uit.verloopt_s = v.j.verloopt_s || null;
     const flowOpdracht = FLOW_OPDRACHTEN.indexOf(soort) >= 0 || LAMP_OPDRACHTEN.indexOf(soort) >= 0;   // wv4912: lamp-lees/lamp-zet ook met invoer
-    const r = await deps.kind(flowOpdracht || soort === 'stekker' ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, (flowOpdracht || soort === 'stekker') && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
+    const metInvoer = flowOpdracht || soort === 'stekker' || soort === 'huis';   // wv5456: huis ook met invoer
+    const r = await deps.kind(metInvoer ? soort : soort === 'lees' ? 'lees' : soort === 'nu' ? 'nu' : 'meet', Object.assign({}, metInvoer && extra && gewoon(extra.invoer) ? extra.invoer : {}, { access: v.j._access }));   // wv3586: nu = momentopname voor de App Energie
     const j = r.j || { ok: false, reden: 'kind', fout: 'meten gaf geen JSON (exit ' + r.code + ')' };   // wv3482: ook een gestopt kind heeft een reden
     return Object.assign(uit, j, { begin: uit.begin, geroteerd: uit.geroteerd, nood_hersteld: uit.nood_hersteld, verloopt_s: uit.verloopt_s });
   } catch (e) {
@@ -1249,6 +1251,113 @@ async function kindLamp(opdracht, invoer, dir) {
   return { ok: true, soort: opdracht, antwoord: antwoord, alle_gelukt: lampen.every(function (l) { return l.gelukt; }), lampen: lampen };
 }
 
+// ── wv5456 (1-1-2027): tijden in huis bewaren ─────────────────────────────────────────────────────────────────────────────
+// WAAROM. David vroeg of de Google-camera's met de sensoren samen leefpatronen kunnen laten zien, om het licht slimmer te sturen. Homey bewaart
+// van elke ja/nee-sensor alleen de laatste 50 wissels (gemeten: eetkamer 1,3 uur, achterdeur 0,8 uur op oudejaarsavond) en van de camera's
+// niets. HOE. Opdracht huis, zonder taalmodel: elke ronde de bewegingssensoren, deuren en het voordeurslot (HUIS_SNEL), om de HUIS_LAMP_MS ook de
+// lampen; nieuwe wissels naar HOMEY_DIR/huis-tijden.sqlite (sleutel bron + tijd, dus nooit dubbel). Camera's: de Socev-flow "Tijden van persoon
+// buiten" telt per seintje één op in een getalvariabele; Insights geeft het verloop (5 s in lastHour, anders 5 min), elke stap = één tijdstip.
+// Zijn alle 50 wissels nieuwer dan wat we hadden, dan staat dat als gat in de tabel: afwezigheid is dan geen meting. Alleen tijd, bron en
+// aan/uit; geen namen (lampen heten lamp:<eerste 8 tekens van het id>), geen beeld, geen Withings.
+const HUIS_SNEL = Object.freeze({
+  beweging_wc: 'homey:device:ce293403-330b-41b3-8587-1b473614f58b:alarm_motion', beweging_berging: 'homey:device:f2708051-8027-4f65-a655-5844e4a4dcc3:alarm_motion',
+  beweging_keuken: 'homey:device:b13440b2-786b-4bff-b05f-14b852b6ed36:alarm_motion', beweging_eetkamer: 'homey:device:3d31ebe0-437c-4e97-b93a-7df716abff50:alarm_motion',
+  deur_voor: 'homey:device:cd31c3ff-4c6c-44ca-8fa7-5ec34ab075b4:alarm_contact', deur_achter: 'homey:device:72620f9b-5d2e-43c5-9249-763976021f9b:alarm_contact',
+  deur_garage: 'homey:device:9cc2e682-5b55-405a-97b3-6cdeaf951a5b:alarm_contact', slot_voor: 'homey:device:24d4eb6b-d27c-43ee-87d2-0a20171b9fcc:onoff',
+});
+const HUIS_TELLERS = Object.freeze({ persoon_voordeur: '9603429c-1da0-47a3-8528-48a80cbcbe8f', aangebeld: 'b27c7c6e-40a1-487a-bf57-33b20d57d210', persoon_oprit: '0455b138-c2c2-44dd-8553-75506c30b945' });
+const HUIS_MAX = 50, HUIS_LAMP_MS = 3 * 3600 * 1000, HUIS_FIJN_MS = 55 * 60 * 1000, HUIS_BLIND_MS = 12 * 60 * 1000;
+let huisModus = false;   // alleen in het kind gezet (kindHuis)
+function huisLampen() { const o = {}; LAMP_APPARATEN.forEach(function (id) { o['lamp:' + id.slice(0, 8)] = 'homey:device:' + id + ':onoff'; }); return o; }
+function huisToets(p) {
+  const nee = function () { throw new HomeyFout('pad', 'MCP-tool niet toegestaan'); };
+  if (!gewoon(p) || Object.keys(p).sort().join(',') !== 'arguments,name' || !gewoon(p.arguments)) nee();
+  const a = p.arguments, k = Object.keys(a).sort().join(',');
+  if (p.name === 'list_variables') { if (k !== '') nee(); return true; }
+  if (p.name === 'get_insights_log_entries_boolean') { if (k !== 'logId' || Object.values(HUIS_SNEL).concat(Object.values(huisLampen())).indexOf(a.logId) < 0) nee(); return true; }
+  if (p.name !== 'get_insights_log_entries_number' || k !== 'logId,resolution' || ['lastHour', 'last24Hours'].indexOf(a.resolution) < 0) nee();
+  if (Object.values(HUIS_TELLERS).map(function (v) { return 'homey:manager:logic:' + v; }).indexOf(a.logId) < 0) nee();
+  return true;
+}
+function huisDb(dir) {
+  const { DatabaseSync } = require('node:sqlite');
+  mapKlaar(dir);
+  const f = path.join(dir, 'huis-tijden.sqlite'), db = new DatabaseSync(f);
+  fs.chmodSync(f, 0o600);
+  db.exec("pragma busy_timeout = 5000; create table if not exists gebeurtenis (bron text not null, t text not null, aan integer not null, aantal integer not null default 1, nauw_s integer not null, primary key (bron, t)) without rowid;"
+    + "create table if not exists gat (bron text not null, van text not null, tot text not null, primary key (bron, van)) without rowid;"
+    + "create table if not exists stand (bron text primary key, t text, v real, gelezen text not null) without rowid;");
+  return db;
+}
+// Ja/nee-reeks [{t, v}] + laatst bekende wissel + laatste geslaagde lezing → { rijen: [[t, aan]], gaten: [[van, tot]] }. Een gat alleen als de
+// reeks vol is (HUIS_MAX) en haar oudste wissel nieuwer is dan die lezing; het begint bij de lezing (tot dan was alles binnen).
+function huisWissels(reeks, vorigeT, gelezen) {
+  const r = (Array.isArray(reeks) ? reeks : []).filter(function (x) { return x && typeof x.v === 'boolean' && Number.isFinite(Date.parse(x.t)); })
+    .map(function (x) { return [new Date(x.t).toISOString(), x.v ? 1 : 0]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+  const gaten = gelezen && r.length >= HUIS_MAX && r[0][0] > gelezen ? [[gelezen, r[0][0]]] : [];
+  return { rijen: vorigeT ? r.filter(function (x) { return x[0] > vorigeT; }) : r, gaten: gaten };
+}
+// Tellerreeks + vorige stand {t, v} → { rijen: [[t, aantal]], t, v }. Blokken zijn gemiddelden: naar boven afgerond hoort de stap bij het blok
+// waarin hij viel. Lager dan voorheen = teller teruggezet: nieuwe stand, geen tijdstip. Zonder vorige stand: alleen de stand vastleggen.
+// Telde hij door in een stuk zonder waarden van meer dan HUIS_BLIND_MS, dan is het tijdstip onbekend: gat in plaats van een verzonnen tijd.
+function huisStappen(reeks, vorig) {
+  let v = vorig ? vorig.v : null, t = vorig ? vorig.t : null; const rijen = [], gaten = [];
+  (Array.isArray(reeks) ? reeks : []).map(function (x) { return [Date.parse(x && x.t), getal(x && x.v)]; }).filter(function (x) { return Number.isFinite(x[0]) && x[1] != null; })
+    .sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) {
+      const iso = new Date(x[0]).toISOString(), w = Math.ceil(x[1] - 0.001);
+      if (t && iso <= t) return;
+      if (v != null && w > v) { if (t && x[0] - Date.parse(t) > HUIS_BLIND_MS) gaten.push([t, iso]); else rijen.push([iso, w - v]); }
+      v = w; t = iso;
+    });
+  return { rijen: rijen, t: t, v: v, gaten: gaten };
+}
+async function kindHuis(invoer, dir) {
+  const token = invoer.access;
+  if (typeof token !== 'string' || !TOKEN_VORM.test(token)) throw new HomeyFout('token', 'geen access token');
+  huisModus = true;
+  const staat = { sessie: null, protocol: PROTOCOL };
+  const init = await rpc(token, staat, 'initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Socev', version: '1.0' } }, 1);
+  if (typeof init.protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) staat.protocol = init.protocolVersion;
+  await rpc(token, staat, 'notifications/initialized', null, null);
+  let n = 2;
+  const nu = new Date().toISOString(), db = huisDb(dir), nieuw = {}, gaten = [], fouten = []; let gelukt = 0;
+  const roepTool = function (naam, a) { return rpc(token, staat, 'tools/call', { name: naam, arguments: a }, n++); };
+  const standLees = db.prepare('select t, v, gelezen from stand where bron = ?'), rijZet = db.prepare('insert or ignore into gebeurtenis (bron, t, aan, aantal, nauw_s) values (?, ?, ?, ?, ?)');
+  const gatZet = db.prepare('insert or ignore into gat (bron, van, tot) values (?, ?, ?)'), standZet = db.prepare('insert or replace into stand (bron, t, v, gelezen) values (?, ?, ?, ?)');
+  const bewaar = function (bron, rijen, gat, t, v) {   // rijen, gaten en stand samen of niet
+    db.exec('begin immediate');
+    try {
+      let c = 0; rijen.forEach(function (r) { c += Number(rijZet.run(bron, r[0], r[1], r[2], r[3]).changes); });
+      gat.forEach(function (g) { gatZet.run(bron, g[0], g[1]); }); if (gat.length) gaten.push(bron);
+      standZet.run(bron, t, v, nu); db.exec('commit'); gelukt++; if (c) nieuw[bron] = c;
+    } catch (e) { db.exec('rollback'); throw e; }
+  };
+  // Eén bron die Athom weigert houdt de rest niet tegen; netwerk, token en databank wel.
+  const een = async function (bron, doe) { try { await doe(); } catch (e) { if (e.reden !== 'mcp') throw e; fouten.push(bron); } };
+  try {
+    const lampLaatst = db.prepare("select max(gelezen) as g from stand where bron like 'lamp:%'").get();
+    const lampen = huisLampen(), metLampen = !lampLaatst.g || Date.now() - Date.parse(lampLaatst.g) >= HUIS_LAMP_MS;   // jongste lezing: één lamp die faalt trekt niet elke ronde alles mee
+    const logs = Object.assign({}, HUIS_SNEL, metLampen ? lampen : {});
+    for (const bron of Object.keys(logs)) await een(bron, async function () {
+      const s = standLees.get(bron), w = huisWissels(gestructureerd(await roepTool('get_insights_log_entries_boolean', { logId: logs[bron] }), 'entries'), s && s.t, s && s.gelezen);
+      bewaar(bron, w.rijen.map(function (r) { return [r[0], r[1], 1, 0]; }), w.gaten, w.rijen.length ? w.rijen[w.rijen.length - 1][0] : s ? s.t : null, null);
+    });
+    await een('tellers', async function () {
+      const vars = gestructureerd(await roepTool('list_variables', {}), 'variables');
+      for (const bron of Object.keys(HUIS_TELLERS)) await een(bron, async function () {
+        const x = vars.find(function (y) { return y && y.id === HUIS_TELLERS[bron]; }), v = x ? getal(x.value) : null, s = standLees.get(bron);
+        if (v == null) throw new HomeyFout('mcp', 'teller ontbreekt');
+        if (!s) return bewaar(bron, [], [], nu, v);   // eerste keer: alleen de beginstand
+        if (v === s.v) return bewaar(bron, [], [], nu, v);   // niets gebeurd: één kleine lijst in plaats van drie reeksen
+        const fijn = Date.now() - Date.parse(s.t) < HUIS_FIJN_MS;
+        const st = huisStappen(gestructureerd(await roepTool('get_insights_log_entries_number', { logId: 'homey:manager:logic:' + HUIS_TELLERS[bron], resolution: fijn ? 'lastHour' : 'last24Hours' }), 'entries'), s);
+        bewaar(bron, st.rijen.map(function (r) { return [r[0], 1, r[1], fijn ? 5 : 300]; }), st.gaten, st.t, st.v);
+      });
+    });
+    if (!gelukt) throw new HomeyFout('mcp', 'geen enkele bron gaf tijden');
+    return { ok: true, soort: 'huis', tijd: nu, nieuw: nieuw, gaten: gaten, fouten: fouten, lampen: metLampen };
+  } finally { db.close(); }
+}
 // ── kind: flow-lees | flow-herstel | flow-schrijf | flow-omzet (wv4826) ──────────────────────────────────────────────────────────
 function flowInhoud(res) {
   if (res && res.isError) throw new HomeyFout('mcp', 'MCP-flowtool gaf een fout');
@@ -1369,9 +1478,10 @@ async function kind(opdracht, invoer, dir) {
   if (opdracht === 'lees') return kindLees(invoer, dir);
   if (opdracht === 'nu') return kindNu(invoer, dir);   // wv3586
   if (opdracht === 'stekker') return kindStekker(invoer);   // wv5444
+  if (opdracht === 'huis') return kindHuis(invoer, dir);   // wv5456
   if (FLOW_OPDRACHTEN.indexOf(opdracht) >= 0) return kindFlow(opdracht, invoer, dir);   // wv4826
   if (LAMP_OPDRACHTEN.indexOf(opdracht) >= 0) return kindLamp(opdracht, invoer, dir);   // wv4912
-  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stekker, stand, ' + FLOW_OPDRACHTEN.concat(LAMP_OPDRACHTEN).join(', '));
+  if (opdracht !== 'wissel' && opdracht !== 'ververs') throw new HomeyFout('opdracht', 'opdracht: wissel, ververs, meet, lees, nu, stekker, huis, stand, ' + FLOW_OPDRACHTEN.concat(LAMP_OPDRACHTEN).join(', '));
   const id = String(invoer.client_id || ''), geheim = String(invoer.client_secret || '');
   if (!id || !geheim) throw new HomeyFout('sleutel', 'client-id of -secret ontbreekt');
   let form;
@@ -1442,7 +1552,7 @@ function pod(S, mod) {
     let gekoppeld = null; try { gekoppeld = JSON.parse(fs.readFileSync(path.join(S.HOMEY_DIR, 'gekoppeld.json'), 'utf8')).tijd || null; } catch (e) {}
     return { module: !!homeyMod, gekoppeld: gekoppeld, laatste: r ? { tijd: r.eind || null, ok: r.ok === true, soort: r.soort || 'meet', reden: r.reden || undefined, tools: r.tools, alleen_lezen: r.alleen_lezen,
       minuten: r.minuten, gaten: r.gaten && r.gaten.length ? r.gaten : undefined } : null,
-      nood: fs.existsSync(path.join(S.HOMEY_DIR, 'refresh.nood')), vault: homeyVaultStaat() };
+      nood: fs.existsSync(path.join(S.HOMEY_DIR, 'refresh.nood')), vault: homeyVaultStaat(), huis: homeyHuisLaatste };
   }
   function homeyBoxRij(reden, tekst) {
     try {
@@ -1505,12 +1615,13 @@ function pod(S, mod) {
       return { status: 200, j: { ok: true, url: l.url, geldig_tot: l.geldig_tot } };
     }
     if (opdracht === 'meet' || opdracht === 'lees') { const u = await homeyRondeDraai('machinekamer', opdracht); return { status: u.reden === 'bezig' ? 409 : 200, j: u }; }
+    if (opdracht === 'huis') { const u = await homeyHuisDraai('machinekamer'); return { status: u.reden === 'bezig' ? 409 : 200, j: u }; }   // wv5456
     if (opdracht === 'vault') { const v = homeyVaultSchrijf(true); return { status: v.ok ? 200 : 409, j: v }; }
     if (opdracht === 'stand') {
       const s = await homeyKind('stand', {});
       return { status: 200, j: Object.assign({ ok: !!(s.j && s.j.ok) }, homeySchoon(s.j), { info: homeyInfo() }) };
     }
-    return { status: 400, j: { ok: false, fout: 'opdracht: link, meet, lees, vault, stand' } };
+    return { status: 400, j: { ok: false, fout: 'opdracht: link, meet, lees, huis, vault, stand' } };
   }
   // wv3462 (20-11-2026): fasemeting. WAAROM. Bij laden + koken klapt thuis de fasezekering (3 × 25 A); de Homey Energy Dongle meet per fase.
   // HOE. homeyTik (elke 5 min) start hooguit één leesronde per 55 min (Insights 'lastHour' = 5-s-waarden van het laatste uur; per minuut
@@ -1546,7 +1657,7 @@ function pod(S, mod) {
     homeyHerpogingen = 0; homeyVolgende = Math.max(t + HOMEY_HERPOGING_MS, homeyLeesPoging + HOMEY_LEES_MS);
   }
   function homeyTik() {
-    if (!homeyMod || homeyBezig || homeyNuBezig || !S.rolPrimair() || Date.now() < homeyVolgende) return;   // wv3586: niet tijdens een momentopname van de App
+    if (!homeyMod || homeyBezig || homeyNuBezig || homeyHuisBezig || !S.rolPrimair() || Date.now() < homeyVolgende) return;   // wv3586: niet tijdens een momentopname van de App
     if (!fs.existsSync(path.join(S.HOMEY_DIR, 'gekoppeld.json'))) return;
     const t = Date.now();
     if (!homeyHerpogingen) homeyLeesPoging = t;   // begin van een uurvenster; herpogingen schuiven het niet op
@@ -1564,7 +1675,7 @@ function pod(S, mod) {
     if (homeyBezig) return Promise.resolve({ ok: false, reden: 'bezig' });
     if (Date.now() - homeyNuLaatst < HOMEY_NU_MS) return Promise.resolve({ ok: true, reden: 'kort' });
     homeyNuLaatst = Date.now();
-    homeyNuBezig = homeyMod.ronde(homeyDeps(), 'nu').then(function (r) {
+    homeyNuBezig = homeyMod.ronde(homeyDeps(), 'nu', { wachtMs: 10000 }).then(function (r) {
       const u = homeySchoon(r);
       S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: 'nu', bron: 'app', ok: u.ok === true, reden: u.reden || undefined, geroteerd: u.geroteerd || undefined, nood: u.nood || undefined }));
       if (u.ok !== true && u.reden === 'grant') homeyBoxRij('grant', u.fout);   // de uurronde ziet daarna alleen nog 'dood'
@@ -1573,6 +1684,31 @@ function pod(S, mod) {
     }).catch(function (e) { S.logError('homey-nu', e); return { ok: false, reden: 'fout' }; })
       .finally(function () { homeyNuBezig = null; });
     return homeyNuBezig;
+  }
+  // wv5456: tijden in huis (sensoren, deuren, lampen, persoon buiten) elke 15 min naar HOMEY_DIR/huis-tijden.sqlite. Nooit tegelijk met een andere
+  // ronde; was hij bezet, dan 5 min later opnieuw. Pas na HUIS_MELD_NA mislukte rondes op rij (± 2 uur) één boxrij; 'bezig' telt niet.
+  const HUIS_MS = 15 * 60 * 1000 - 30000, HUIS_MELD_NA = 8;
+  let homeyHuisBezig = null, homeyHuisVolgende = 0, homeyHuisMis = 0, homeyHuisLaatste = null;
+  function homeyHuisDraai(bron) {
+    if (!homeyMod) return Promise.resolve({ ok: false, reden: 'module' });
+    if (!S.rolPrimair()) return Promise.resolve({ ok: false, reden: 'reserve' });
+    if (!fs.existsSync(path.join(S.HOMEY_DIR, 'gekoppeld.json'))) return Promise.resolve({ ok: false, reden: 'toestemming' });
+    if (homeyHuisBezig) return homeyHuisBezig;
+    homeyHuisBezig = homeyMod.ronde(homeyDeps(), 'huis', { invoer: {}, wachtMs: 5000 }).then(function (r) {
+      const u = homeySchoon(r), nieuw = Object.keys(u.nieuw || {}).reduce(function (m, k) { return m + u.nieuw[k]; }, 0);
+      S.schrijfLog(S.nu() + ' homey ' + S.velden({ opdracht: 'huis', bron: bron, ok: u.ok === true, reden: u.reden || undefined, nieuw: nieuw, gaten: u.gaten && u.gaten.length ? u.gaten.join('+') : undefined, fouten: u.fouten && u.fouten.length ? u.fouten.join('+') : undefined, nood: u.nood || undefined }));
+      if (u.reden !== 'bezig') { homeyHuisMis = u.ok === true ? 0 : homeyHuisMis + 1; homeyHuisLaatste = { tijd: new Date().toISOString(), ok: u.ok === true, reden: u.reden || undefined, nieuw: nieuw }; }
+      if (u.ok !== true && u.reden === 'grant') homeyBoxRij('grant', u.fout);
+      else if (u.nood) homeyBoxRij('kluis', u.fout);
+      else if (u.ok !== true && homeyHuisMis === HUIS_MELD_NA && HOMEY_GEEN_HERPOGING.indexOf(u.reden) < 0) homeyBoxRij('huis', homeyHuisMis + ' rondes op rij mislukt, tijden in huis worden niet bewaard: ' + String(u.fout || u.reden));
+      return u;
+    }).catch(function (e) { S.logError('homey-huis', e); return { ok: false, reden: 'fout' }; }).finally(function () { homeyHuisBezig = null; });
+    return homeyHuisBezig;
+  }
+  function homeyHuisTik() {
+    if (!homeyMod || homeyBezig || homeyNuBezig || homeyHuisBezig || Date.now() < homeyHuisVolgende) return;
+    const t = Date.now();
+    return homeyHuisDraai('tik').then(function (u) { if (u && u.reden !== 'bezig') homeyHuisVolgende = t + HUIS_MS; });
   }
   // wv5444: één meetstekker (stand + Insights-reeksen), alleen lezen; wacht hooguit 10 s op een lopende ronde.
   async function homeyStekkerDraai(id, reeksen) {
@@ -1792,7 +1928,7 @@ function pod(S, mod) {
     return klaar('mislukt', '⚠️ Niets gewijzigd: Homey was niet bereikbaar (' + String(u.reden || 'fout').slice(0, 30) + '). Vraag Socev straks om een nieuw voorstel.');
   }
   function homeyStand() { return { bezig: homeyBezig, nu_bezig: homeyNuBezig, volgende: homeyVolgende, herpogingen: homeyHerpogingen, reeks: homeyMisReeks }; }   // alleen voor toetsen
-  return { homeyStekkerDraai, homeyWachtNeem, homeyFlowSmal, homeyLampSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
+  return { homeyHuisDraai, homeyHuisTik, homeyStekkerDraai, homeyWachtNeem, homeyFlowSmal, homeyLampSmal, homeyFlowKnop, homeyFlowLees, homeyIsPad, homeyKluisLees, homeyKluisZet, homeyKind, homeyDeps, homeySchoon, homeyRondeLees, homeyInfo, homeyBoxRij, homeyRondeDraai, homeySmal, homeyVaultStaat, homeyVaultSchrijf, homeyNaLees, homeyTik, homeyNuDraai, homeyTerug, homeyStand };
 }
 
 if (require.main === module) {
@@ -1808,4 +1944,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { LAMP_APPARATEN, LAMP_MAX, lampRegisterAan, lampStaatToets, lampToets, lampNamen, lampOpdracht, registerRijAan, FLOW_NAMEN, FLOW_TITEL, FLOW_ZONES, FLOW_APPARATEN, flowRender, flowNorm, flowModelUit, flowModelToets, flowModelVast, flowSha, flowKaartToets, flowToepas, flowBericht, flowVerschil, flowSamenvat, flowToets, flowCanoniekLees, flowCanoniekZet, flowVersieLees, flowTxLees, flowTxWis, flowRegLees, flowRegId, flowNamenLees, flowApparaatNamen, flowRegisterAan, uuid5, stabiel, kind, pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };
+module.exports = { HUIS_SNEL, HUIS_TELLERS, huisToets, huisWissels, huisStappen, LAMP_APPARATEN, LAMP_MAX, lampRegisterAan, lampStaatToets, lampToets, lampNamen, lampOpdracht, registerRijAan, FLOW_NAMEN, FLOW_TITEL, FLOW_ZONES, FLOW_APPARATEN, flowRender, flowNorm, flowModelUit, flowModelToets, flowModelVast, flowSha, flowKaartToets, flowToepas, flowBericht, flowVerschil, flowSamenvat, flowToets, flowCanoniekLees, flowCanoniekZet, flowVersieLees, flowTxLees, flowTxWis, flowRegLees, flowRegId, flowNamenLees, flowApparaatNamen, flowRegisterAan, uuid5, stabiel, kind, pod, energieScherm, faseNiveau, dagVerloop, nuLees, REDIRECT, METHODEN, LEESLIJST, leesToets, perMinuut, apparatenKies, grootst, vastLees, dagSamenvat, vaultBlok, blokZet, metingLees, linkMaak, stateOpen, stateNeem, ronde, terug, slotNeem, slotLos, noodLees, noodWis, doodLees, verzoekToets, rpcUit, sha, HomeyFout };

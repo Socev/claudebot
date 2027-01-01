@@ -145,6 +145,9 @@ jobs:
           if git ls-files '*.js' '*.mjs' '*.cjs' '*.py' | grep -vE '^(test/|homey\.js$)' | xargs grep -nE "mcp\.athom\.com|api\.athom\.com" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|#)'; then echo "::error::een ander bestand dan homey.js roept Athom aan"; exit 1; fi
           if [ "$(echo "$C" | grep -c "set_devices_capabilities_values")" != "2" ] || ! grep -qxF "  if (lampModus !== 'zet') nee('schrijven alleen in lamp-zet');" <<< "$C" || ! grep -qxF "    if (LAMP_APPARATEN.indexOf(id) < 0) { fout.push('apparaat niet op de lamplijst'); return; }" <<< "$C" || ! grep -qxF "  const f = lampStaatToets(a.state);" <<< "$C" || ! grep -qxF "const LAMP_MAX = 10;" <<< "$C"; then echo "::error::homey.js: set_devices_capabilities_values buiten lampToets/lamp-zet"; exit 1; fi
           echo "homey.js: alleen lezen, plus de eigen lampflows via flowToets en lampen direct via lampToets."
+          # wv5456: de kindopdracht huis leest alleen (vaste logs en tellers) en heeft geen eigen schrijftool
+          if ! grep -qxF "    else if (huisModus) huisToets(rpc.params);   // wv5456: tijden in huis, alleen lezen, alleen in de kindopdracht huis" homey.js || echo "$C" | grep -nE "\b(update_variable|delete_variable|run_flow_card_action|run_flow_card_condition|create_schedule|update_schedule|delete_schedule)\b"; then echo "::error::homey.js: huis buiten huisToets of een schrijftool"; exit 1; fi
+          node --test test/homey-huis.test.js
           node --test test/homey-lamp.test.js
           node --test test/homey.test.js
 
