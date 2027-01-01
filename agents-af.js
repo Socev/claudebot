@@ -172,7 +172,7 @@ function gevraagd(items, o) {
     const vraag = besluit ? 'Ja op: ' + woorden : wortel.woorden_david || (woorden ? zonderAanhef(woorden) : zonderAanhef(wortel.samenvatting)) || null;
     const klussen = g.map(function (w) {
       const u = w.job_id && w.status === 'klaar' && typeof o.uitkomstVan === 'function' ? o.uitkomstVan(w.job_id) : null;
-      return { wv: Number(w.id), titel: klusNaam(w), zin: schoon(zonderAanhef(w.samenvatting), 200) || null,
+      return { wv: Number(w.id), titel: klusNaam(w), zin: /^\s*Wens van David:/i.test(String(w.samenvatting || '')) ? null : schoon(zonderAanhef(w.samenvatting), 200) || null,   // zijn eigen woorden staan al in vraag
         stand: rijStand(w), nacontrole: w.soort === 'nacontrole', job_id: w.job_id || null,
         rapport: !!(w.job_id && typeof o.rapportVan === 'function' && o.rapportVan(w.job_id)),
         uitkomst: u ? u.zin : null, klaar_op: w.klaar_op || null };
