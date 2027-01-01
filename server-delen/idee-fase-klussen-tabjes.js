@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, appAgentsReg, appBroedWacht, appGeschiedenisRuw, appLabelGewoon, appStaat, appStuur, appWerkvoorraad, fs, logError, path } = S;
+  const { APP_DATA, appAgentsReg, appBroedWacht, appGeschiedenisRuw, appKlusNaam, appStaat, appStuur, appWerkvoorraad, fs, logError, path } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): appKort, appMoetIets, appMoetLog, appVjAfgeleid, appVjDag, appVjPunten, appVjZichtbaar, appYmd
 // ── wv1029: idee 14 fase 2 — klussen als tabjes in de machinekamer (ontwerp "Machinekamer - parallelle draden" § 4.3.2 a) ──
 // Eén draad = één werkvoorraadrij met label machinekamer:. Rapport → draad via (1) het wv-nummer in het registerlabel, (2)
@@ -55,7 +55,7 @@ function appDraadReden(w, poort, byId, reg, nu) {
   if (w.wacht_item_open === true) {
     const v = wo.map(function (d) { const m = /^item:(\d+)$/.exec(String(d)); return m ? byId[m[1]] : null; })
       .filter(function (x) { return x && x.status !== 'klaar'; })[0];
-    return { code: 'na_klus', zin: v && v.samenvatting ? 'start na de klus ' + S.appKort(String(v.samenvatting), 160) : APP_DRAAD_ZIN.na_klus };
+    return { code: 'na_klus', zin: v && v.samenvatting ? 'start na de klus ' + S.appKort(appKlusNaam(v), 160) : APP_DRAAD_ZIN.na_klus };
   }
   if (wo.some(function (d) { return !/^item:/.test(String(d)) && lopend(String(d)); })) return { code: 'na_lopend', zin: APP_DRAAD_ZIN.na_lopend };
   if (w.soort === 'nacontrole') return { code: 'bundel', zin: APP_DRAAD_ZIN.bundel };
@@ -142,7 +142,7 @@ function appDradenUit(inv) {
   };
   const t = function (x) { const v = Date.parse(x || ''); return isFinite(v) ? new Date(v).toISOString() : null; };
   const basis = function (w, stand_, reden) {
-    const d = { wv: Number(w.id), onderwerp: w.samenvatting ? S.appKort(String(w.samenvatting), 200) : appLabelGewoon(w.label), stand: stand_,
+    const d = { wv: Number(w.id), onderwerp: S.appKort(appKlusNaam(w), 200), stand: stand_,
       reden: reden ? reden.code : null, zin: reden ? reden.zin : null, sinds: null, aangemaakt: t(w.aangemaakt),
       vervolg_van: w.ouder_id != null && byId[String(w.ouder_id)] ? Number(w.ouder_id) : null, punt: null, vraag: null,
       berichten: berichten[w.id] || [] };

@@ -106,6 +106,8 @@ const POD = [
     model: 'geen', hartslag: ['bibliothecaris'], uitkomst: 'box-rij bij nieuwe bevindingen (BB1–BB8)', manager: 'bibliothecaris', bron: 'ovis-run.js bibliothecaris' },
   { id: 'ovis-compiler', klokken: ['server.js:ovisTik'], naam: 'OVIS-compiler', soort: 'routine', module: 'intake', trigger: 'pod-tijdklok', rooster: 'elke 5 min (databank), nacht 01:00 (pagina\'s)',
     model: 'geen', hartslag: [], uitkomst: 'secondbrain.knoop + gegenereerd blok in de entiteitpagina\'s', bron: 'ovis-register.js compileer' },
+  { id: 'klus-titels', klokken: ['server-delen/klus-titels.js:klusTitelsTik'], naam: 'Titels van klussen', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 2 min, alleen bij een nieuwe klus',
+    model: 'claude-haiku-5-5', hartslag: [], uitkomst: 'titel per klus in Agents, OVIS Code, Broedstoof en rapportkop (klus-titels.json)', bron: 'klus-titels.js' },   // wv5480
   { id: 'vakpodcast', klokken: ['server-delen/vakpodcast.js:vakpodcastTik'], naam: 'Vakpodcast', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'vrijdag 11:30 (inhalen tot zaterdag 13:30)',
     model: 'claude-opus-5-6 + Gemini-stem', hartslag: ['vakpodcast'], uitkomst: 'aflevering in Mediatheek + Bericht aan David (hoofd); box alleen bij een fout', bron: 'vakpodcast.js' },   // wv5386
   { id: 'sb2-linter', klokken: ['server.js:sb2NachtTik'], naam: 'SB2 frontmatter-linter', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 02:00–02:29',

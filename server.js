@@ -1595,6 +1595,7 @@ function handleRequest(req, res) {
       storingsdienst: typeof storingsdienstInfo === 'function' ? storingsdienstInfo() : null,
       meld_opnieuw: typeof meldOpnieuwInfo === 'function' ? meldOpnieuwInfo() : null,   // wv4202: knop Opnieuw proberen (vandaag, bezig, gelukt, mislukt)   // wv3712: onderzoek per alarm (laatste ronde, wacht, vandaag, verbruik)
       hartslag_alarm: typeof hartslagAlarmInfo === 'object' ? hartslagAlarmInfo : null,   // wv3484: verlopen hartslag → box (laatste ronde, gemeld, overgeslagen)   // wv3194: inhaal gemiste weekrondes (laatste tik, aantallen deze week, bezig)
+      klus_titels: typeof klusTitels !== 'undefined' && klusTitels ? klusTitels.info() : { aan: false },   // wv5480: tellingen, geen titels
       vakpodcast: typeof vakpodcastInfo === 'function' ? vakpodcastInfo() : { aan: false },   // wv5386: laatste aflevering, ronde (geen inhoud)
       nieuwsbrief: nieuwsbriefInfo(),   // wv2190: nieuwsbrief-bloemlezing (laatste ronde, bezig; geen inhoud)
       te_lezen: { aan: typeof teLezenMod !== 'undefined' && !!teLezenMod },   // wv2245: Te lezen in Voor jou (module in de release)
@@ -2217,6 +2218,7 @@ function handleRequest(req, res) {
       }
       // wv275: gestart vanuit een [AUTO]-beurt van de telefoon? Synchroon, vóór het antwoord: het verzoekende proces leeft dan nog.
       if (!internStil) { try { telMerkAgent(req, jobId, label); } catch (e) { logError('tel-merk', e); } }
+      if (typeof klusTitels !== 'undefined' && klusTitels) { try { klusTitels.nieuwJob(jobId, label, prompt); } catch (e) { logError('klus-titels', e); } }   // wv5480: een klus zonder rij krijgt zijn titel uit de opdracht
       saveAgents();
       // Bewust NIET in de chat-wachtrij: agents draaien parallel aan het gesprek.
       processAgent(jobId, terraRij ? terraRij.prompt : prompt, d.session_id, ws, keuze, maxMin * 60 * 1000);
@@ -2576,15 +2578,15 @@ async function appBroedstoof(req, res, a) {
     const bezig = [];
     rijen.forEach(function (w) {
       // 'starten' telt alleen kort: na 15 min zonder job zet de tikker hem terug (Fable-review wv92 #4)
-      if (w.status === 'starten') { if (!w.bijgewerkt || nu - Date.parse(w.bijgewerkt) < 15 * 60000) bezig.push({ label: appLabelKort(w.label), sinds: null, wv: w.id }); }
-      else if (w.status === 'gestart' && loopt(reg[w.job_id])) bezig.push({ label: appLabelKort(w.label), sinds: w.gestart_op || null, wv: w.id });
+      if (w.status === 'starten') { if (!w.bijgewerkt || nu - Date.parse(w.bijgewerkt) < 15 * 60000) bezig.push({ label: appKlusNaam(w), sinds: null, wv: w.id }); }
+      else if (w.status === 'gestart' && loopt(reg[w.job_id])) bezig.push({ label: appKlusNaam(w), sinds: w.gestart_op || null, wv: w.id });
     });
     // agents buiten de werkvoorraad waarvan het label dit idee noemt
     Object.keys(reg).forEach(function (id) {
       const a = reg[id];
       if (!loopt(a) || rijen.some(function (w) { return w.job_id === id; })) return;
       const m = /\bidee[ -]?(\d{1,3})\b/i.exec(String(a.label || ''));
-      if (m && Number(m[1]) === i.nr) bezig.push({ label: appLabelKort(a.label), sinds: a.started ? new Date(a.started).toISOString() : null, wv: null });
+      if (m && Number(m[1]) === i.nr) bezig.push({ label: appKlusNaam(null, { job_id: id, label: a.label }), sinds: a.started ? new Date(a.started).toISOString() : null, wv: null });
     });
     const open = rijen.filter(function (w) { return w.status === 'open'; });
     const v = voorrang[i.nr];
@@ -2598,7 +2600,7 @@ async function appBroedstoof(req, res, a) {
       }).length,
       wacht_op_david: rijen.filter(appWachtOpDavid).length,
       wacht: [].concat.apply([], rijen.filter(appWachtOpDavid).map(function (w) { return appBroedWacht(w, vj, a, vandaagB); })).slice(0, APP_BROED_WACHT_MAX),   // wv891
-      volgende: open.length ? (appKort(appVjGewoon(String(open[0].samenvatting || '')), 140) || appLabelKort(open[0].label)) : null,   // wv3731: de zin voor David
+      volgende: open.length ? (appKort(appVjGewoon(appKlusNaam(open[0])), 140)) : null,   // wv3731: de zin voor David
       ...appBroedStand(i, rijen, stil, gepland, nu) };
   });
   const ru = db && db.ruimte ? { mag: !!db.ruimte.mag, reden: String(db.ruimte.reden || '').slice(0, 160) } : null;
@@ -2630,7 +2632,7 @@ async function appBroedstoofVoorrang(req, res, reg, a, s, d) {
 }
 
 // ── besluiten-2c44-2c92: verhuisd naar server-delen/besluiten-2c44-2c92.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const besluiten2c442c92Deel = laadDeel('besluiten-2c44-2c92', { VAULT, appBusLees, appPlat, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWachtOpDavid, appWeiger, fs, logError, path, get appKort() { return appKort; }, get appVjGewoon() { return appVjGewoon; }, get appYmd() { return appYmd; }, get mkBlokVoor() { return mkBlokVoor; }, require, podMap: __dirname });
+const besluiten2c442c92Deel = laadDeel('besluiten-2c44-2c92', { VAULT, appBusLees, appPlat, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWachtOpDavid, appWeiger, fs, logError, path, get appKort() { return appKort; }, get appVjGewoon() { return appVjGewoon; }, get appYmd() { return appYmd; }, get mkBlokVoor() { return mkBlokVoor; }, get appKlusNaam() { return appKlusNaam; }, require, podMap: __dirname });
 const { appBroedGepland, appBroedStand, appBroedStil, appBroedstoofKnop } = besluiten2c442c92Deel;
 
 // ── ochtendbriefing-overzicht: verhuisd naar server-delen/ochtendbriefing-overzicht.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -2645,8 +2647,8 @@ const nieuwsUitJeAppsDeel = laadDeel('nieuws-uit-je-apps', { APP_DATA, SERVER_EC
 const { AN, appNieuwsGezienRoute, appNieuwsInfo, appNieuwsInstelRoute, appNieuwsLees, appNieuwsRoute, appNieuwsTellersRoute, loketBezoek, loketMeld, loketOchtendEditie, loketOvergang, ochtendBufferZet } = nieuwsUitJeAppsDeel;
 
 // ── tabs-agents-fase5a: verhuisd naar server-delen/tabs-agents-fase5a.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const tabsAgentsFase5aDeel = laadDeel('tabs-agents-fase5a', { CODE_APPS, CODE_IDS, IO, appLeesJson, appSbRpc, appStaat, appStandaard, crypto, fs, logError, path, saveAgents, schrijfLog, get agentsReg() { return agentsReg; }, get teLezenMod() { return teLezenMod; }, require, podMap: __dirname });
-const { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandLinks, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent } = tabsAgentsFase5aDeel;
+const tabsAgentsFase5aDeel = laadDeel('tabs-agents-fase5a', { CODE_APPS, CODE_IDS, IO, appLeesJson, appSbRpc, appStaat, appStandaard, crypto, fs, logError, path, saveAgents, schrijfLog, get agentsReg() { return agentsReg; }, get klusTitels() { return klusTitels; }, get teLezenMod() { return teLezenMod; }, require, podMap: __dirname });
+const { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandLinks, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appKlusNaam, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent } = tabsAgentsFase5aDeel;
 // ── wv3732 (besluitenpagina nr 374 = 3C74 + nr 402 = 3C102): uitkomstzin per klus en "Wat ik vroeg" (zie agents-af.js) ──
 let AGENTS_AF = null;
 try { AGENTS_AF = require(path.join(__dirname, 'agents-af.js')); } catch (e) { AGENTS_AF = null; }
@@ -2681,6 +2683,12 @@ function appBesluitVraag(nr) {
     return c.per[String(nr)] || null;
   } catch (e) { return null; }
 }
+// wv5480: wat de samenvatting meer zegt dan de titel (null = hetzelfde, dan geen tweede keer)
+function appKlusZin(w) {
+  if (!w || !w.samenvatting || !AGENTS_AF) return null;
+  const z = AGENTS_AF.schoon(AGENTS_AF.zonderAanhef(w.samenvatting), 200);
+  return z && AGENTS_AF.vlak(z) !== AGENTS_AF.vlak(appKlusNaam(w)) ? z : null;
+}
 const APP_AGENT_STATUS = { pending: 'wacht', running: 'loopt', 'afgebroken-containerherstart': 'afgebroken' };
 async function appAgents(req, res, a) {
   res._app.stil = true;   // ververst elke 15 s zolang de tab open is: geen auditregel bij 200
@@ -2701,7 +2709,7 @@ async function appAgents(req, res, a) {
     let status = APP_AGENT_STATUS[a.status] || (a.status === 'done' ? (a.ok ? 'klaar' : 'mislukt') : 'onbekend');
     const rap = String(a.rapport || '-');
     return { job_id: a.job_id || id,
-      label: (w && w.samenvatting) ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(a.label),
+      label: appKlusNaam(w, { job_id: a.job_id || id, label: a.label }), zin: appKlusZin(w),   // wv5480: titel; zin = de samenvatting, voor de opengeklapte regel
       label_kort: appLabelGewoon(a.label), wv: w ? w.id : null, route: route, status: status,
       gestart: a.started ? new Date(a.started).toISOString() : null, geeindigd: a.ended ? new Date(a.ended).toISOString() : null,
       herstart: a.herstart ? String(a.herstart).slice(0, 80) : null,
@@ -2739,14 +2747,14 @@ async function appAgents(req, res, a) {
     if (w.wacht_item_open === true) {
       const v = wo.map(function (d) { const m = /^item:(\d+)$/.exec(d); return m ? { n: Number(m[1]), w: wvPerId[m[1]] } : null; })
         .filter(function (x) { return x && !(x.w && x.w.status === 'klaar'); })[0];
-      return { wv: v ? v.n : null, label: v && v.w ? (v.w.samenvatting ? String(v.w.samenvatting).slice(0, 160) : appLabelGewoon(v.w.label)) : 'een andere klus' };
+      return { wv: v ? v.n : null, label: v && v.w ? appKlusNaam(v.w, null, 160) : 'een andere klus' };
     }
     if (wo.some(function (d) { return !/^item:/.test(d) && jobLoopt(d); })) return { wv: null, label: 'een lopende agent' };
     return null;
   };
   const open = wvItems.filter(function (w) { return w.status === 'open'; });
   const rij = open.slice(0, 80).map(function (w) {
-    return { wv: w.id, label: w.samenvatting ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(w.label), label_kort: appLabelGewoon(w.label),
+    return { wv: w.id, label: appKlusNaam(w), zin: appKlusZin(w), label_kort: appLabelGewoon(w.label),
       niet_voor: w.niet_voor && Date.parse(w.niet_voor) > nu ? w.niet_voor : null,
       na: (w.wacht_op || []).map(function (x) { return String(x).replace(/^item:/, 'wv').replace(/^[a-f0-9]{16}$/, 'een lopende agent'); })
         .filter(function (x, i, l) { return l.indexOf(x) === i; }).slice(0, 4),
@@ -2757,10 +2765,10 @@ async function appAgents(req, res, a) {
   // wv3746: wat David in de laatste 3 dagen met "Hoeft niet meer" schrapte (Zet terug). Alleen de knopregel in de notitie telt.
   const geschrapt = wvItems.filter(function (w) { return w.status === 'vervallen' && APP_AGENTS_WEG_RE.test(String(w.notitie || '')); })
     .sort(function (x, y) { return String(y.klaar_op || '').localeCompare(String(x.klaar_op || '')); }).slice(0, 20)
-    .map(function (w) { return { wv: w.id, label: w.samenvatting ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(w.label), op: w.klaar_op || null }; });
+    .map(function (w) { return { wv: w.id, label: appKlusNaam(w), op: w.klaar_op || null }; });
   const wachtOpDavid = wvItems.filter(function (w) { return w.status === 'geblokkeerd' && /^\s*david/i.test(String(w.geblokkeerd_door || '')); })
     .slice(0, 20).map(function (w) {
-      return { wv: w.id, label: w.samenvatting ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(w.label),
+      return { wv: w.id, label: appKlusNaam(w),
         wat: String(w.geblokkeerd_door || '').replace(/^\s*david\s*:?\s*/i, '').slice(0, 200) };
     });
   const ru = wv && wv.ruimte ? { mag: !!wv.ruimte.mag, reden: String(wv.ruimte.reden || '').slice(0, 160) } : null;
@@ -2783,7 +2791,7 @@ async function appAgents(req, res, a) {
   let gevraagd = null;
   if (AGENTS_AF && wv) {
     try {
-      gevraagd = AGENTS_AF.gevraagd(wvItems, { max: 80, besluitVraag: appBesluitVraag,
+      gevraagd = AGENTS_AF.gevraagd(wvItems, { max: 80, besluitVraag: appBesluitVraag, kopVan: function (ids) { return typeof klusTitels !== 'undefined' && klusTitels ? klusTitels.voorVraag(ids) : null; },   // wv5480
         uitkomstVan: function (j) { return appAgentUitkomst(j, bewaard[j]); }, rapportVan: function (j) { return !!(bewaard[j] && bewaard[j].rapport); } });
     } catch (e) { logError('app-agents-gevraagd', e); gevraagd = null; }
   }
@@ -2792,13 +2800,13 @@ async function appAgents(req, res, a) {
     gevraagd: gevraagd, gevraagd_dagen: 3, geschrapt: geschrapt, knoppen: true });
 }
 // ── machinekamer-3c181: verhuisd naar server-delen/machinekamer-3c181.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const machinekamer3c181Deel = laadDeel('machinekamer-3c181', { appLabelGewoon, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
+const machinekamer3c181Deel = laadDeel('machinekamer-3c181', { appKlusNaam, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError, require, podMap: __dirname });
 const { APP_AGENTS_WEG_RE, appAgentsDuurMediaan, appAgentsRij, appAgentsWachters } = machinekamer3c181Deel;
 // ── idee-fase-klussen-tabjes: verhuisd naar server-delen/idee-fase-klussen-tabjes.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const ideeFaseKlussenTabjesDeel = laadDeel('idee-fase-klussen-tabjes', { APP_DATA, appAgentsReg, appBroedWacht, appGeschiedenisRuw, appLabelGewoon, appStaat, appStuur, appWerkvoorraad, fs, logError, path, get appKort() { return appKort; }, get appMoetIets() { return appMoetIets; }, get appMoetLog() { return appMoetLog; }, get appVjAfgeleid() { return appVjAfgeleid; }, get appVjDag() { return appVjDag; }, get appVjPunten() { return appVjPunten; }, get appVjZichtbaar() { return appVjZichtbaar; }, get appYmd() { return appYmd; }, require, podMap: __dirname });
+const ideeFaseKlussenTabjesDeel = laadDeel('idee-fase-klussen-tabjes', { APP_DATA, appAgentsReg, appBroedWacht, appGeschiedenisRuw, appKlusNaam, appStaat, appStuur, appWerkvoorraad, fs, logError, path, get appKort() { return appKort; }, get appMoetIets() { return appMoetIets; }, get appMoetLog() { return appMoetLog; }, get appVjAfgeleid() { return appVjAfgeleid; }, get appVjDag() { return appVjDag; }, get appVjPunten() { return appVjPunten; }, get appVjZichtbaar() { return appVjZichtbaar; }, get appYmd() { return appYmd; }, require, podMap: __dirname });
 const { appDraden, appDradenUit } = ideeFaseKlussenTabjesDeel;
 // ── ovis-code-fase: verhuisd naar server-delen/ovis-code-fase.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const ovisCodeFaseDeel = laadDeel('ovis-code-fase', { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden, get APP_SLEUTEL_VORM_RE() { return APP_SLEUTEL_VORM_RE; }, get BESLUITEN_DIR() { return BESLUITEN_DIR; }, get appMoetIets() { return appMoetIets; }, get appMoetLog() { return appMoetLog; }, get appVjAfgeleid() { return appVjAfgeleid; }, get appVjPunten() { return appVjPunten; }, get bandjes() { return bandjes; }, get chatSessions() { return chatSessions; }, get mkBlokVoor() { return mkBlokVoor; }, get nu() { return nu; }, require, podMap: __dirname });
+const ovisCodeFaseDeel = laadDeel('ovis-code-fase', { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appKlusNaam, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden, get APP_SLEUTEL_VORM_RE() { return APP_SLEUTEL_VORM_RE; }, get BESLUITEN_DIR() { return BESLUITEN_DIR; }, get appMoetIets() { return appMoetIets; }, get appMoetLog() { return appMoetLog; }, get appVjAfgeleid() { return appVjAfgeleid; }, get appVjPunten() { return appVjPunten; }, get bandjes() { return bandjes; }, get chatSessions() { return chatSessions; }, get mkBlokVoor() { return mkBlokVoor; }, get nu() { return nu; }, require, podMap: __dirname });
 const { CODE_POD, appAgentRapport, appBestand, appBestanden, appIsPad } = ovisCodeFaseDeel;
 
 // ── meldingen-fase5c: verhuisd naar server-delen/meldingen-fase5c.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -3388,7 +3396,7 @@ const { appMoetBericht, appMoetCodeKanalen, appMoetCodePer, appMoetIets, appMoet
 const teLezenDeel = laadDeel('te-lezen', { get telGehoord() { return telGehoord; }, APP_DATA, APP_VJ_DOORZET_MS, APP_VJ_REGISTER, appAntwoord, appGeschiedenisRuw, appKort, appLeesEcht, appLeesStreng, appLogLees, appLogPad, appSbRpc, appSchrijfJson, appSha, appSleutelMasker, appStaat, appStuur, appTeller, appVraagLeeg, appWeiger, crypto, fs, logError, path, get APP_GEZIEN_DAVID() { return APP_GEZIEN_DAVID; }, get APP_VJ_KNOP_BEWIJS_RE() { return APP_VJ_KNOP_BEWIJS_RE; }, get agentsReg() { return agentsReg; }, get appGezienDavid() { return appGezienDavid; }, get appVjEigenVerouderd() { return appVjEigenVerouderd; }, get appVjGewoon() { return appVjGewoon; }, require, podMap: __dirname });
 const { APP_TE_LEZEN, APP_VJ_VRAAG_MAX, appGezienLaatst, appMoetGezien, appMoetGezienOpruim, appTeLezen, appTeLezenArchief, appTeLezenStaat, appTeLezenZet, appVjBeantwoordKort, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjInhoudHash, appVjKaartSleutel, appVjOpmaakWeg, appVjRegisterVraag, appVjStap, klusArchief, klusArchiefAan, teLezenMod, vjGroep, vjMoment } = teLezenDeel;
 // ── afgeleide-koppeling-besluitkaart-cha: verhuisd naar server-delen/afgeleide-koppeling-besluitkaart-cha.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const afgeleideKoppelingBesluitkaartChaDeel = laadDeel('afgeleide-koppeling-besluitkaart-cha', { get pcPlan() { return pcPlan; }, get CODE_APPS() { return typeof CODE_APPS !== 'undefined' ? CODE_APPS : undefined; }, APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appLabelGewoon, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor, get appGevStrengst() { return appGevStrengst; }, get appSwSetVoor() { return appSwSetVoor; }, get appVjBriefing() { return appVjBriefing; }, get appVjBriefingVerlopen() { return appVjBriefingVerlopen; }, get appVjRegelsVorm() { return appVjRegelsVorm; }, get appVjVraagRegels() { return appVjVraagRegels; }, get doorbouwKaartKan() { return doorbouwKaartKan; }, get doorbouwStopSleutel() { return doorbouwStopSleutel; }, get herinneringen() { return herinneringen; }, get ideeen() { return ideeen; }, get ovisKaartHerkomst() { return ovisKaartHerkomst; }, get telDoenKaart() { return telDoenKaart; }, get telVoorstelKort() { return telVoorstelKort; }, get wachterKaarten() { return wachterKaarten; }, get appMoetCodePer() { return appMoetCodePer; }, require, podMap: __dirname });
+const afgeleideKoppelingBesluitkaartChaDeel = laadDeel('afgeleide-koppeling-besluitkaart-cha', { get pcPlan() { return pcPlan; }, get CODE_APPS() { return typeof CODE_APPS !== 'undefined' ? CODE_APPS : undefined; }, APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appKlusNaam, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor, get appGevStrengst() { return appGevStrengst; }, get appSwSetVoor() { return appSwSetVoor; }, get appVjBriefing() { return appVjBriefing; }, get appVjBriefingVerlopen() { return appVjBriefingVerlopen; }, get appVjRegelsVorm() { return appVjRegelsVorm; }, get appVjVraagRegels() { return appVjVraagRegels; }, get doorbouwKaartKan() { return doorbouwKaartKan; }, get doorbouwStopSleutel() { return doorbouwStopSleutel; }, get herinneringen() { return herinneringen; }, get ideeen() { return ideeen; }, get ovisKaartHerkomst() { return ovisKaartHerkomst; }, get telDoenKaart() { return telDoenKaart; }, get telVoorstelKort() { return telVoorstelKort; }, get wachterKaarten() { return wachterKaarten; }, get appMoetCodePer() { return appMoetCodePer; }, require, podMap: __dirname });
 const { APP_VJ_KNOP_BEWIJS_RE, VJU, appVjAfgeleid, appVjAfleidWoorden, appVjEigenVerouderd, appVjGewoon, appVjKanaal, appVjKnopStand, appVjKnopVorm, appVjKnopVormDb, appVjSluitGekoppeld, appVjUitgang, appVjUitgangZet, appVoorJouDetail, appVoorJouKeuze } = afgeleideKoppelingBesluitkaartChaDeel;
 
 // ── nachtwachtermelding-kaart-passende-k: verhuisd naar server-delen/nachtwachtermelding-kaart-passende-k.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -5195,7 +5203,7 @@ const seintjesDirectGebundeldDeel = laadDeel('seintjes-direct-gebundeld', { APP_
 const { berichtBundelAf, berichtDavidBezig, berichtGezienDoorDavid, berichtGezienErgens, berichtNaElkaar, berichtPushNu, berichtPushPlan, berichtPushStaat, berichtTot7, berichtUur } = seintjesDirectGebundeldDeel;
 
 // ── agentrapport-rij-app-label: verhuisd naar server-delen/agentrapport-rij-app-label.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
-const agentrapportRijAppLabelDeel = laadDeel('agentrapport-rij-app-label', { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden, get BERICHT_KAART_MS() { return BERICHT_KAART_MS; }, get BERICHT_KAART_TOT_MS() { return BERICHT_KAART_TOT_MS; }, get BERICHT_T0() { return BERICHT_T0; }, get agentsReg() { return agentsReg; }, get appAgendaKnopNieuw() { return appAgendaKnopNieuw; }, get appAgendaKnoppen() { return appAgendaKnoppen; }, get appAgendaKnoppenBewaar() { return appAgendaKnoppenBewaar; }, get appAgendaUitBericht() { return appAgendaUitBericht; }, get appOpenKnip() { return appOpenKnip; }, get berichtKaartZin() { return berichtKaartZin; }, get berichtVraagKaartLees() { return berichtVraagKaartLees; }, get appBriefingDichtVersie() { return appBriefingDichtVersie; }, get appBriefingLaterSchoon() { return appBriefingLaterSchoon; }, get briefingAutovragenZet() { return briefingAutovragenZet; }, get klusArchiefKaart() { return klusArchiefKaart; }, get klusArchiefVangnet() { return klusArchiefVangnet; }, get managers() { return managers; }, get nu() { return nu; }, get smsWachtNeem() { return smsWachtNeem; }, get storingOpvang() { return storingOpvang; }, get homeyWachtNeem() { return HOMEY_POD ? HOMEY_POD.homeyWachtNeem : null; }, get appBestandLinks() { return appBestandLinks; }, require, podMap: __dirname });
+const agentrapportRijAppLabelDeel = laadDeel('agentrapport-rij-app-label', { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden, get BERICHT_KAART_MS() { return BERICHT_KAART_MS; }, get BERICHT_KAART_TOT_MS() { return BERICHT_KAART_TOT_MS; }, get BERICHT_T0() { return BERICHT_T0; }, get agentsReg() { return agentsReg; }, get appAgendaKnopNieuw() { return appAgendaKnopNieuw; }, get appAgendaKnoppen() { return appAgendaKnoppen; }, get appAgendaKnoppenBewaar() { return appAgendaKnoppenBewaar; }, get appAgendaUitBericht() { return appAgendaUitBericht; }, get appOpenKnip() { return appOpenKnip; }, get berichtKaartZin() { return berichtKaartZin; }, get berichtVraagKaartLees() { return berichtVraagKaartLees; }, get appBriefingDichtVersie() { return appBriefingDichtVersie; }, get appBriefingLaterSchoon() { return appBriefingLaterSchoon; }, get briefingAutovragenZet() { return briefingAutovragenZet; }, get klusArchiefKaart() { return klusArchiefKaart; }, get klusArchiefVangnet() { return klusArchiefVangnet; }, get managers() { return managers; }, get nu() { return nu; }, get smsWachtNeem() { return smsWachtNeem; }, get storingOpvang() { return storingOpvang; }, get homeyWachtNeem() { return HOMEY_POD ? HOMEY_POD.homeyWachtNeem : null; }, get appBestandLinks() { return appBestandLinks; }, get klusTitels() { return klusTitels; }, require, podMap: __dirname });
 const { berichtLogTijd, berichtNieuw } = agentrapportRijAppLabelDeel;
 
 // ── vraag-plek: verhuisd naar server-delen/vraag-plek.js (wv4733, C1g; tools/knip-deel.js). Wat het uit server.js gebruikt staat in het object hieronder. ──
@@ -8944,6 +8952,9 @@ const { appPlattegrond, plattegrondSmal } = plattegrondDeel;
 // ── drie-d: verhuisd naar server-delen/drie-d.js (wv5296: nieuw deel, OVIS 3D; patroon zoals een geknipt deel). ──
 const drieDDeel = laadDeel('drie-d', { APP_IO, appStaat, appStuur, appTeller, appUploadLijst, appUploadMap, appWeiger, fs, logError, path, require, podMap: __dirname });
 const { appDrieD, drieDSmal } = drieDDeel;
+// ── klus-titels: verhuisd naar server-delen/klus-titels.js (wv5480: nieuw deel, 1-1-2027; patroon zoals een geknipt deel). Elke klus een zinvolle titel; optioneel deel. ──
+const klusTitelsDeel = laadDeel('klus-titels', { AGENTS_AF, SERVER_ECHT, appAgentUitkomst, appAgentsReg, appBesluitVraag, appBestandenIndex, appSbRpc, appWerkvoorraad, fs, harvesterClaude, logError, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, require, podMap: __dirname });
+const { klusTitels } = klusTitelsDeel;
 // ── vakpodcast: verhuisd naar server-delen/vakpodcast.js (wv5386: nieuw deel, 30-12-2026; patroon zoals een geknipt deel). Elke vrijdag een gesproken vakaflevering in de Mediatheek en in Onderweg; optioneel deel. ──
 const vakpodcastDeel = laadDeel('vakpodcast', { PORT, SECRET, SERVER_ECHT, VAULT, VV, appRolOk, appSbRpc, autoGrondwet, berichtIntern, crypto, fs, http, logError, nieuwsbrief, ovisBoxRij, path, rolPrimair, schrijfLog, serverPad, serverProefDeel, spawn, telAudio, telAudit, telRij, telRijBewaar, telSoort, telStaat, telStuur, telUit, telWek, uitrolWacht, get agentsReg() { return agentsReg; }, get appGeminiStem() { return appGeminiStem; }, require, podMap: __dirname });
 const { podcastAanbod, podcastBegonnen, podcastDelen, podcastGespeeld, podcastMp3, podcastVraag, vakpodcast, vakpodcastAfloop, vakpodcastInfo } = vakpodcastDeel;

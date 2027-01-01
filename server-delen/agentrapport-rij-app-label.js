@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, APP_JOB_RE, APP_KANALEN, BERICHT_BRONNEN, BERICHT_KANALEN, BERICHT_KLASSEN, BERICHT_SLEUTEL_MS, BERICHT_TEKST_MAX, BP, BRIEFING_VROEG_RE, CODE_APPS, MELD_SOORTEN, appBriefingVroegRij, appEenRegel, appLeesJson, appLogSchrijf, appSchrijfJson, appSha, appStaat, appUitvoer, appVraagRij, appVraagVan, appVragen, appVragenSchrijf, appYmd, appYmdPlus, berichtAppActief, berichtBundelAf, berichtIndex, berichtIndexBewaar, berichtPushGewenst, berichtPushNu, berichtPushPlan, berichtStuur, crypto, fs, jobs, klusArchief, klusArchiefAan, logError, loketBezoek, meldSeintje, meldSoort, path, schrijfLog, seintjeOnderwerpBij, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, appBriefingDichtVersie, appBriefingLaterSchoon, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem
+  // via S.<naam> (verandert of bestaat pas later in server.js): appBestandLinks, BERICHT_KAART_MS, BERICHT_KAART_TOT_MS, BERICHT_T0, agentsReg, appAgendaKnopNieuw, appAgendaKnoppen, appAgendaKnoppenBewaar, appAgendaUitBericht, appOpenKnip, berichtKaartZin, berichtVraagKaartLees, appBriefingDichtVersie, appBriefingLaterSchoon, briefingAutovragenZet, klusArchiefKaart, klusArchiefVangnet, managers, nu, smsWachtNeem, storingOpvang, homeyWachtNeem, klusTitels
 // ── wv3316 (OVIS Code fase 3, bouwplan § 5d.4): een agentrapport van een rij met app-label landt in het app-gesprek ──
 // Alleen bron agentrapport in kanaal machinekamer met een agent_job uit het agentregister waarvan het label bij precies één app uit het
 // register past (code-apps.js appVanAgentLabel; geen of twee treffers = machinekamer). Een rapport met een VRAAG AAN DAVID blijft in de
@@ -25,6 +25,12 @@ function berichtAppDoel(kanaal, bron, agentJob, tekst, vraag, reg, register) {
 // nu() is in berichtNieuw geschaduwd door de lokale const nu (Date.now()); dit is dezelfde logtijd
 function berichtLogTijd() { return S.nu(); }
 // De ene regel in de machinekamer bij een mislukte app-klus: de kopregel van het rapport en waar het hele rapport staat.
+// wv5480: in de kop van een agentrapport staat de titel van de klus in plaats van zijn label ("🤖 Agentrapport — wv1234 codenaam"). Alleen wat er in
+// het gesprek komt; ontdubbelen en de app-keuze gaan over de tekst zoals die binnenkwam. Geen titel: de kop blijft zoals hij is.
+function berichtKlusKop(tekst, agentJob) {
+  const T = typeof S.klusTitels !== 'undefined' ? S.klusTitels : null, k = T && agentJob ? T.voorJob(agentJob) : null;
+  return k ? String(tekst).replace(/^(\s*(?:🤖 Agentrapport|⚠️ Agent mislukt) — )[^\n]+/, function (x, a) { return a + k; }) : tekst;
+}
 function berichtAppMisluktRegel(tekst, naam) {
   const kop = String(tekst || '').split('\n').map(function (r) { return r.trim(); }).filter(Boolean)[0] || 'Agent mislukt';
   return appEenRegel(kop, 200) + ' — het hele rapport staat in OVIS Code › ' + appEenRegel(naam, 60) + '.';
@@ -188,7 +194,7 @@ async function berichtNieuw(res, d) {
     if (homeyV) agk[id].homey_flow = homeyV;   // wv4826: de ✅ schrijft dan deze lampflow (homeyFlowKnop in homey.js)
     if (!S.appAgendaKnoppenBewaar()) { delete agk[id]; return berichtStuur(res, 500, { ok: false, fout: 'agendaknop niet op te slaan', terugval: true }); }
   }
-  const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: briefKlein ? briefKlein.antwoord : tekst, ok: true,
+  const regel = { t: t, job_id: id, soort: 'socev', bron: bron, klasse: klasse, tekst: '', antwoord: briefKlein ? briefKlein.antwoord : berichtKlusKop(tekst, agentJob), ok: true,
     vraag_hash: vraag ? vraag.hash : undefined, agent_job: agentJob, bron_job: bronJob, bestanden: [], meld: soort };   // wv804: meld = soort (fase 4 c)
   if (ka && ka.uitkomst === 'archief') regel.archief = true;   // wv4698: geen bericht, wel in het log (bestanden, zoeken, antwoord-op blijven werken)
   // wv4175 (3C75): het merkje van de klus mee in de logregel (30 dagen), want het agentregister houdt maar ± 50 klare klussen vast
@@ -203,7 +209,7 @@ async function berichtNieuw(res, d) {
   }
   if (goed && appDoel && appDoel.mislukt) {   // wv3316: een mislukte app-klus ook als één regel in de machinekamer
     const goed2 = await appLogSchrijf(kanaal, { t: t, job_id: crypto.randomBytes(8).toString('hex'), soort: 'socev', bron: 'ovis-code', klasse: klasse, tekst: '',
-      antwoord: berichtAppMisluktRegel(tekst, appDoel.naam), ok: true, agent_job: agentJob, app: appDoel.id, bestanden: [], meld: 'archief', archief: regel.archief });   // wv4698: mee in het archief
+      antwoord: berichtAppMisluktRegel(berichtKlusKop(tekst, agentJob), appDoel.naam), ok: true, agent_job: agentJob, app: appDoel.id, bestanden: [], meld: 'archief', archief: regel.archief });   // wv4698: mee in het archief
     if (!goed2) logError('bericht-app', new Error('foutregel in de machinekamer niet geschreven (' + appDoel.id + ')'));
   }
   if (goed && ka) {   // wv4698: één logregel per rapport; vangnet = box-rij voor de machinekamer (David hoort het niet: het rapport staat gewoon in beeld)

@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { CODE_APPS, CODE_IDS, IO, appLeesJson, appSbRpc, appStaat, appStandaard, crypto, fs, logError, path, saveAgents, schrijfLog } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, teLezenMod
+  // via S.<naam> (verandert of bestaat pas later in server.js): agentsReg, klusTitels, teLezenMod
 // ── fase 5a: tabs Agents en Bestanden (wv98, 8-10-2026; bouwplan § 4.7 en § 4.9) ──
 // Bestanden: wat Socev in out/ zet bij een beurt in het hoofdkanaal of de machinekamer (Telegram of app) of bij een
 // achtergrondagent, verhuist vóór het wissen van io/<job> naar APP_BESTANDEN_DIR/<datum>/<job>/ (rename, zelfde schijf),
@@ -39,6 +39,15 @@ function appRoute(label) {
 function appLabelGewoon(l) {
   return String(l || '').replace(/^\s*(machinekamer|socev|david)\s*:\s*/i, '').replace(/^wv\d+[\s:-]+/i, '').replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 120) || 'naamloze klus';
+}
+// wv5480 (David 1-1-2027): de naam van een klus op elk scherm = de titel uit klus-titels.js; zonder titel de samenvatting zonder aanhef, anders
+// het label. w = rij van de werkvoorraad (of null), a = {job_id, label} uit het agentregister of een bewaard rapport.
+function appKlusNaam(w, a, max) {
+  const T = typeof S.klusTitels !== 'undefined' ? S.klusTitels : null;
+  const t = (T && ((w && T.voorRij(w.id)) || (a && T.voorJob(a.job_id)))) || null;
+  if (t) return t;
+  const s = w && w.samenvatting ? String(w.samenvatting).replace(/^\s*(?:Wens van|Doorgegeven door) David:\s*/i, '').trim() : '';
+  return s ? s.slice(0, max || 200) : appLabelGewoon((w && w.label) || (a && a.label));
 }
 function appVeiligeNaam(n, gehad) {
   let naam = path.basename(String(n || '')).replace(/[\u0000-\u001f\u007f/\\]/g, '').trim().slice(0, 120) || 'bestand';
@@ -517,9 +526,10 @@ async function appWerkvoorraad() {
   const c = appStaat.wvCache;
   if (c && Date.now() - c.op < 20000) return c.d;
   const d = await appSbRpc('mk_werkvoorraad_stand', {});
+  if (typeof S.klusTitels !== 'undefined' && S.klusTitels) S.klusTitels.versier(d);   // wv5480: w.titel en Davids woorden mee
   appStaat.wvCache = { op: Date.now(), d: d };
   return d;
 }
 const APP_AGENTS_RECENT_MS = 48 * 3600 * 1000, APP_AGENTS_RECENT_MIN = 30, APP_AGENTS_RECENT_MAX = 300;   // wv3607
-  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandLinks, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
+  return { APP_AGENTS_RECENT_MAX, APP_AGENTS_RECENT_MIN, APP_AGENTS_RECENT_MS, APP_BESTANDEN_DIR, APP_BESTANDEN_JOB_BYTES, APP_BESTANDEN_JOB_MAX, APP_BESTANDEN_MS, APP_BESTANDEN_TOTAAL_BYTES, APP_BESTAND_DEEL, APP_BESTAND_GROOT_MAX, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_DAG_RE, APP_JOB_RE, APP_KANAAL_VAN_CHAT, appBestandBron, appBestandLinks, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenOpruim, appBestandenZichtbaar, appBeurtLabel, appBewaar, appBewaarAgent, appBewaarNoot, appBewaardVan, appGesneuveldRonde, appInvoerBewaar, appInvoerRegel, appKlusNaam, appLabelGewoon, appLeesEcht, appRoute, appVeiligeNaam, appWerkvoorraad, appZelfdeBijAgent };
 };

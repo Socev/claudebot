@@ -128,7 +128,7 @@ function maak(o) {
     if (!(w.job_id in rapCache)) rapCache[w.job_id] = o.rapport ? o.rapport(w.job_id) || null : null;
     return rapCache[w.job_id];
   };
-  const titel = function (w) { return gewoon(w.samenvatting || AF.schoon(String(w.label || '').replace(/^\s*machinekamer\s*:\s*/i, '').replace(/[-_]+/g, ' ')), 160); };
+  const titel = function (w) { return w.titel || gewoon(w.samenvatting || AF.schoon(String(w.label || '').replace(/^\s*machinekamer\s*:\s*/i, '').replace(/[-_]+/g, ' ')), 160);   /* wv5480: dezelfde titel als in Agents */ };
   // "…; staat nog uit" is niet meer waar zodra de nieuwe versie draait of een latere klus van hetzelfde verzoek klaar is
   const ingehaald = function (w, r) {
     if (r && r.merk === 'wacht' && /\b(uitrol|live|versie|update)\b/i.test(r.slot || '') && !/\bkaart\b/i.test(r.slot || '') && o.liveMs && Date.parse(w.klaar) < o.liveMs) return true;

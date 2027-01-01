@@ -31,6 +31,19 @@ function schoon(t, max) {
   return z.length > m ? z.slice(0, m - 1).trimEnd() + '…' : z;
 }
 
+// ── wv5480 (David 1-1-2027 "De titels zijn nu nietszeggen eigenlijk"): de naam van een klus. De titel maakt klus-titels.js; zonder titel de
+// samenvatting zonder aanhef ("Wens van David:", "Doorgegeven door David:", "Ja 30-12 09:45:") en klusnummers.
+function zonderAanhef(t) {
+  let s = String(t || '').replace(/^\s*(?:Wens van|Doorgegeven door) David:\s*/i, '').replace(/^Ja \d{1,2}-\d{1,2} \d{1,2}:\d{2}:\s*/, '').replace(/\s*—\s*app-Ja .*$/, '')
+    .replace(/\s*\((?:wv|rij )\s?\d{2,6}\)/gi, '').replace(/\bwv\s?\d{2,6}\b[:,]?\s*/gi, '').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+function klusNaam(w, max) {
+  return schoon((w && w.titel) || zonderAanhef(w && w.samenvatting) || String((w && w.label) || '').replace(/^\s*machinekamer\s*:\s*/i, '').replace(/[-_]+/g, ' ').trim(), max || 200);
+}
+// Zeggen twee teksten hetzelfde? (hoofdletters, leestekens en spaties tellen niet)
+function vlak(t) { return String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+
 const UITKOMST_RE = /^[ \t]*(?:[-*>#]+[ \t]*)?(?:\*\*|__)?Uitkomst(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?[ \t]*(\S.*)$/im;
 
 // { zin, regel } | null. regel = true als de agent zelf een regel "Uitkomst:" schreef.
@@ -40,7 +53,7 @@ function uitkomstUitRapport(tekst) {
   const m = UITKOMST_RE.exec(t.replace(/^[ \t]*```[^\n]*\n[\s\S]*?^[ \t]*```[^\n]*$/gm, ''));
   if (m) {
     const z = schoon(m[1].replace(/\*\*|__/g, ''));
-    if (z.length >= 3) return { zin: z, regel: true };
+    if (z.length >= 3) return { zin: z.charAt(0).toUpperCase() + z.slice(1), regel: true };
   }
   // Terugval: de eerste gewone regel (geen kop, tabel, code, LET OP-tussenstand of agentrapportkop), daarvan de eerste zin.
   let inCode = false;
@@ -90,8 +103,8 @@ function bronWoorden(bron) {
   const k = bronKern(bron);
   const m = BRON_KOP.exec(k);
   let rest = m ? k.slice(m[0].length) : k.replace(DAVID_BRON, '');
-  rest = rest.replace(/^\((.*)\)$/, '$1').trim();
-  if (!rest || /^\(?\d{6,}\)?$/.test(rest) || BESLUIT_RE.test(rest) || /bron niet opgegeven/i.test(rest)) return null;
+  rest = rest.replace(/^\((.*)\)$/, '$1').replace(/^\d{1,2}:\d?x\s+/, '').replace(/\s*\([0-9a-f]{8}\)$/, '').trim();
+  if (!rest || /^\(?\d{6,}\)?$/.test(rest) || BESLUIT_RE.test(rest) || /\bniet opgegeven\b/i.test(rest)) return null;   // wv5480: ook "niet opgegeven door de aanmaker (…)"
   return schoon(rest, 200);
 }
 
@@ -152,10 +165,14 @@ function gevraagd(items, o) {
       if (v) { woorden = schoon(v, 200); besluit = nrs; }
     }
     if (!woorden) woorden = bronWoorden(wortel.bron);
-    const titel = schoon(wortel.samenvatting || String(wortel.label || '').replace(/^\s*machinekamer\s*:\s*/i, '').replace(/[-_]+/g, ' '), 200);
+    const titel = klusNaam(wortel);
+    // wv5480: kop = de titel van de hele opdracht (bij één klus die van de klus); vraag = wat David zei, voor de opengeklapte regel
+    const eerste = vanDavid.filter(function (w) { return w.status !== 'vervallen'; })[0] || levend[0];
+    const kop = (levend.length > 1 && typeof o.kopVan === 'function' ? o.kopVan(g.map(function (w) { return Number(w.id); })) : null) || klusNaam(eerste);
+    const vraag = besluit ? 'Ja op: ' + woorden : wortel.woorden_david || (woorden ? zonderAanhef(woorden) : zonderAanhef(wortel.samenvatting)) || null;
     const klussen = g.map(function (w) {
       const u = w.job_id && w.status === 'klaar' && typeof o.uitkomstVan === 'function' ? o.uitkomstVan(w.job_id) : null;
-      return { wv: Number(w.id), titel: schoon(w.samenvatting || String(w.label || '').replace(/^\s*machinekamer\s*:\s*/i, '').replace(/[-_]+/g, ' '), 200),
+      return { wv: Number(w.id), titel: klusNaam(w), zin: schoon(zonderAanhef(w.samenvatting), 200) || null,
         stand: rijStand(w), nacontrole: w.soort === 'nacontrole', job_id: w.job_id || null,
         rapport: !!(w.job_id && typeof o.rapportVan === 'function' && o.rapportVan(w.job_id)),
         uitkomst: u ? u.zin : null, klaar_op: w.klaar_op || null };
@@ -166,11 +183,11 @@ function gevraagd(items, o) {
     const beste = klaar.filter(function (k) { return !k.nacontrole; })[0] || klaar[0] || null;
     const op = g.map(function (w) { return String(w.aangemaakt || ''); }).filter(Boolean).sort()[0] || null;
     const laatst = g.map(function (w) { return String(w.klaar_op || w.bijgewerkt || w.aangemaakt || ''); }).filter(Boolean).sort().reverse()[0] || null;
-    uit.push({ sleutel: 'wv' + wortel.id, woorden: woorden, titel: titel, besluit: besluit, moment: bronMoment(wortel.bron), op: op, laatst: laatst,
+    uit.push({ sleutel: 'wv' + wortel.id, woorden: woorden, titel: titel, kop: kop, vraag: vraag, besluit: besluit, moment: bronMoment(wortel.bron), op: op, laatst: laatst,
       stand: stand, af: af, totaal: levend.length, uitkomst: beste ? beste.uitkomst : null, klussen: klussen });
   });
   uit.sort(function (a, b) { return String(b.op || '').localeCompare(String(a.op || '')); });
   return uit.slice(0, o.max || 80);
 }
 
-module.exports = { uitkomstUitRapport, gevraagd, bronSleutel, bronWoorden, bronMoment, besluitNrs, rijStand, schoon };
+module.exports = { uitkomstUitRapport, gevraagd, bronSleutel, bronWoorden, bronMoment, besluitNrs, rijStand, schoon, zonderAanhef, klusNaam, vlak };

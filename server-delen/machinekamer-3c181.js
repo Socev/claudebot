@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { appLabelGewoon, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError } = S;
+  const { appKlusNaam, appRolOk, appSbRpc, appStaat, appStuur, appTeller, appWeiger, logError } = S;
 // ── wv3746 (besluitenpagina nr 481 = 3C181 + nr 485 = 3C185, David Ja 21-11-2026 13:14) ──
 // Mediaan looptijd (minuten, afgerond) van de geslaagde klussen in het register, per bovengrens (≥ 10 klussen) en van alle; 1 min onthouden.
 const APP_AGENTS_MED_MIN = 10;
@@ -29,7 +29,7 @@ function appAgentsDuurMediaan(reg, nu) {
 // Open of geblokkeerde rijen die op rij id wachten (item:id in wacht_op): hooguit 5 met titel, en het aantal
 function appAgentsWachters(id, items) {
   const l = (items || []).filter(function (x) { return x && (x.status === 'open' || x.status === 'geblokkeerd') && x.id !== id && Array.isArray(x.wacht_op) && x.wacht_op.indexOf('item:' + id) >= 0; });
-  return { n: l.length, eerste: l.slice(0, 5).map(function (x) { return { wv: x.id, label: x.samenvatting ? String(x.samenvatting).slice(0, 160) : appLabelGewoon(x.label) }; }) };
+  return { n: l.length, eerste: l.slice(0, 5).map(function (x) { return { wv: x.id, label: appKlusNaam(x, null, 160) }; }) };
 }
 const APP_AGENTS_WEG_RE = /app \([^)]{0,80}\): Hoeft niet meer/;
 const APP_AGENTS_STUUR_PER_UUR = 40;

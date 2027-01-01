@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
+  const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appKlusNaam, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_VORM_RE, BESLUITEN_DIR, appMoetIets, appMoetLog, appVjAfgeleid, appVjPunten, bandjes, chatSessions, mkBlokVoor, nu
 // ── wv3227/wv3243: OVIS Code fase 1 en 2 (bouwplan vault 01_Ontwikkeling/OVIS Code - bouwplan (16-11-2026).md) ──
 // wv3883: de functies (werkbestanden, plek van 2 tegelijk, GET /app/code/apps, draden, vaultkopie, uurstappen, Nieuw cijfer) staan in
@@ -78,7 +78,7 @@ async function appAgentRapport(req, res, jobId) {
   catch (e) { logError('app-rapport', e); return appWeiger(res, 404, 'van deze agent is geen rapport bewaard', 'rapport ' + jobId + ' onleesbaar'); }
   res._app.reden = 'rapport ' + jobId;
   const a = appAgentsReg()[jobId];
-  appStuur(res, 200, { ok: true, job_id: jobId, label: m.label || (a ? appLabelGewoon(a.label) : null), gelukt: m.ok, op: m.op, tekst: tekst });
+  appStuur(res, 200, { ok: true, job_id: jobId, label: m.label || a ? appKlusNaam(null, { job_id: jobId, label: m.label || a.label }) : null, gelukt: m.ok, op: m.op, tekst: tekst });
 }
 async function appBestanden(req, res) {
   res._app.stil = true;
@@ -92,7 +92,7 @@ async function appBestanden(req, res) {
   try { await appBestandShasVul(zicht); } catch (e) { logError('app-bestanden-sha', e); }   // wv4892 (idee 2): sha per bestand
   const labelVan = function (m) {
     const w = perJob[m.job_id];
-    return m.soort === 'agent' ? ((w && w.samenvatting) ? String(w.samenvatting).slice(0, 200) : appLabelGewoon(m.label)) : m.soort === 'socev' ? 'bericht · ' + String(m.label || '').slice(0, 40)
+    return m.soort === 'agent' ? appKlusNaam(w, m) : m.soort === 'socev' ? 'bericht · ' + String(m.label || '').slice(0, 40)
       : m.soort === 'studio' ? 'Studio · ' + String(m.label || '').slice(0, 80)
       : (m.soort === 'beurt' && m.label) ? Array.from(String(m.label)).slice(0, APP_BEURT_LABEL_MAX).join('') : null;   // wv707; wv3061: beurt = begin van Davids vraag
   };

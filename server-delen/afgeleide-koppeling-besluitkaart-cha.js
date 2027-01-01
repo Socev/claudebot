@@ -4,7 +4,7 @@
 // de kop (en in het S-object in server.js): node tools/knip-deel.js --toets zegt welke. Patroon en regels: server-delen/LEESMIJ.md.
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
-  const { APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appLabelGewoon, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor } = S;
+  const { APP_DATA, APP_JOB_RE, APP_KNOP_KANALEN, APP_VJ_DETAIL_PER_UUR, APP_VJ_PER_UUR, APP_VJ_TERUG_MS, APP_VJ_VRAAG_MAX, APP_VRAAG_GELDIG_MS, appAntwoord, appGeschiedenisRuw, appGevoelig, appHandelingReden, appKlok, appKort, appKlusNaam, appLeesJson, appMoetLog, appRolOk, appSbRpc, appSchrijfJson, appSleutelMasker, appStaat, appStuur, appTeller, appVjDag, appVjDoorzetLater, appVjFnv, appVjGekoppeld, appVjHerkomstVraag, appVjHeropenKan, appVjIsControle, appVjJaNee, appVjKaartSleutel, appVjKort, appVjNogNietTekst, appVjOpmaakWeg, appVjPunten, appVjRegisterVraag, appVjStap, appVjTerugMs, appVjVoorwaardeMeet, appVjVraagJobs, appVjVrijgeefLater, appVraagUit, appVragen, appWeiger, appWerkvoorraad, appYmd, appYmdPlus, hkNaKeuze, jobs, logError, path, vjKnoplinkVoor } = S;
   // via S.<naam> (verandert of bestaat pas later in server.js): CODE_APPS, appMoetCodePer, appGevStrengst, appSwSetVoor, appVjBriefing, appVjBriefingVerlopen, appVjRegelsVorm, appVjVraagRegels, doorbouwKaartKan, doorbouwStopSleutel, herinneringen, ideeen, ovisKaartHerkomst, pcPlan, telDoenKaart, telVoorstelKort, wachterKaarten
 // ── wv1018: afgeleide koppeling besluitkaart <-> chatvraag (Fable wv1004 #5/#6, ontwerp mk-scripts/wv1018/ontwerp.md) ──
 // David zag dezelfde vraag als kaart én als chatvraag met knoppen; een Ja op de kaart liet de knoppen in het gesprek actief (21-10:
@@ -231,7 +231,7 @@ async function appVoorJouDetail(req, res, a, idTekst) {
     wvIds.forEach(function (n) {
       const w = items && items.find(function (x) { return Number(x.id) === Number(n); });
       const stand = !w ? (items ? 'afgerond' : null) : w.status === 'geblokkeerd' && /^\s*david/i.test(String(w.geblokkeerd_door || '')) ? 'wacht op jou' : w.status === 'gestart' ? 'loopt' : w.status === 'open' ? 'in de rij' : String(w.status || '');
-      const wat = w ? appSleutelMasker(w.samenvatting ? String(w.samenvatting) : appLabelGewoon(w.label)) : '';
+      const wat = w ? appSleutelMasker(appKlusNaam(w)) : '';
       // wv646: geen nummer; David kent de werkvoorraad niet ("Geen idee wat dat laatste betekend", 19-10)
       herkomst.push({ soort: 'werkvoorraad', tekst: 'Klus van Socev' + (wat ? ': ' + appKort(appVjGewoon(wat), 200) : '') + (stand ? ' (' + stand + ')' : ''),
         klus: codeKlusVan(w, n) });   // wv5055: tikbaar, opent die klus in OVIS Code

@@ -70,7 +70,7 @@ function appBroedStand(i, rijen, stil, gepland, nu) {
     const mm = Date.parse(st.meetmoment);
     const rij = rijen.filter(function (w) { return w.status === 'open' && w.niet_voor && Math.abs(Date.parse(w.niet_voor) - mm) < 60000; })[0];
     const gp = (gepland[i.nr] || []).find(function (g) { return g.dag === S.appYmd(mm); });
-    meting = rij ? S.appKort(S.appVjGewoon(String(rij.samenvatting || '')), 100) || null : gp ? gp.wat || null : null;
+    meting = rij ? S.appKort(S.appVjGewoon(S.appKlusNaam(rij)), 100) || null : gp ? gp.wat || null : null;
   }
   return {
     stand: st ? { oordeel: String(st.oordeel || ''), meetmoment: st.meetmoment || null, meting: meting, uren_stil: typeof st.uren_stil === 'number' ? st.uren_stil : null,
