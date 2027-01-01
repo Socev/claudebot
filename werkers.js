@@ -119,6 +119,8 @@ const POD = [
     bron: 'server.js sb2ZoekKlok → socev-scripts feitenlijst.py, zoekindex.py, zoekleer.py, datumcontrole.py' },
   { id: 'socev-run-veeg', klokken: ['server.js:scriptsVeegTik'], naam: 'Opruimronde crash-vangnet', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke nacht 03:50–04:49',
     model: 'geen', hartslag: ['socev-run-veeg'], uitkomst: 'opgeruimde runs', bron: 'sb2-nacht.js → socev-run --veeg' },
+  { id: 'homey-huis', klokken: ['server.js:HOMEY_POD.homeyHuisTik'], naam: 'Tijden in huis (Homey)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke 15 min',
+    model: 'geen', hartslag: [], uitkomst: 'tijden van sensoren, deuren, slot, lampen en persoon buiten in huis-tijden.sqlite (alleen lezen in Homey)', bron: 'homey.js homeyHuisTik → kindopdracht huis' },
   { id: 'ovis-kalender', klokken: ['server.js:ovisKalenderTik'], naam: 'OVIS Calendar (externe kalenders)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 06:35–07:34',
     model: 'geen', hartslag: ['ovis-kalender'], uitkomst: 'kalenderfeeds in de databank', bron: 'sb2-nacht.js → kalender_feed.py' },
   { id: 'ovis-agenda', klokken: ['server.js:ovisAgendaTik'], naam: 'OVIS Calendar (spiegel Google-agenda\'s)', soort: 'routine', trigger: 'pod-tijdklok', rooster: 'elke dag 03:30–03:59',
