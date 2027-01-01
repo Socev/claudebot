@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_DATA, appAgentsReg, appBroedWacht, appGeschiedenisRuw, appKlusNaam, appStaat, appStuur, appWerkvoorraad, fs, logError, path } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): appKort, appMoetIets, appMoetLog, appVjAfgeleid, appVjDag, appVjPunten, appVjZichtbaar, appYmd
+  // via S.<naam> (verandert of bestaat pas later in server.js): appKort, appMoetIets, appMoetLog, appVjAfgeleid, appVjDag, appVjOpJou, appVjPunten, appVjZichtbaar, appYmd
 // ── wv1029: idee 14 fase 2 — klussen als tabjes in de machinekamer (ontwerp "Machinekamer - parallelle draden" § 4.3.2 a) ──
 // Eén draad = één werkvoorraadrij met label machinekamer:. Rapport → draad via (1) het wv-nummer in het registerlabel, (2)
 // werkvoorraad.job_id, (3) de keten ouder_job (een vervolgrij die job X zette, wijst met ouder_id naar de rij van X); lukt geen
@@ -98,6 +98,14 @@ function appDraadKaart(w, vj, a, vandaag, nu) {
   if (g) return { stand: g.gesloten_door === 'david' && /: David tikte Gedaan/.test(String(g.bewijs || '')) && nu - Date.parse(g.gesloten_op || '') < 86400000 ? 'gedaan' : 'ronde' };
   return { stand: 'geen' };
 }
+// wv5489: dezelfde kaart, maar met de regel van appVjOpJou: al beantwoord = gaat zo verder; een andere plek of ook wachtend op een klus = in de wacht
+function appDraadKaartNu(w, inv, vandaag, nu) {
+  const k = appDraadKaart(w, inv.vj, inv.a, vandaag, nu);
+  if (w.wacht_item_open === true) return { stand: 'na_klus' };
+  if (k.stand !== 'open' || !inv.opJou) return k;
+  const r = inv.opJou.rij(w);
+  return !r ? { stand: 'gedaan' } : r.plek ? { stand: 'plek', plek: r.plek } : { stand: 'open', punt: r.punt };
+}
 // Pure indeling (getoetst in de poorttoets). in: {items, stand, reg, log, moet, vj, a, nu}
 function appDradenUit(inv) {
   const nu = inv.nu, reg = inv.reg || {}, items = Array.isArray(inv.items) ? inv.items : [];
@@ -133,7 +141,7 @@ function appDradenUit(inv) {
   const wachtDavid = function (w) { return w.status === 'geblokkeerd' && /^\s*david/i.test(String(w.geblokkeerd_door || '')); };
   const vandaag = S.appYmd(nu);
   const kaartVan = {};   // wv1853: per rij op David één keer de kaartstand
-  mk.forEach(function (w) { if (wachtDavid(w)) kaartVan[w.id] = appDraadKaart(w, inv.vj, inv.a, vandaag, nu); });
+  mk.forEach(function (w) { if (wachtDavid(w)) kaartVan[w.id] = appDraadKaartNu(w, inv, vandaag, nu); });
   // Ontdubbelen (review #1): een klare rij met vraag wordt niet 🟠 als een vervolgrij van deze klus al op jou wacht met een open kaart
   // (wv1853: zonder open kaart is de vervolgrij geen tabje, dan blijft de vraag in het rapport het tabje)
   const vervolgWacht = function (w) {
@@ -156,8 +164,8 @@ function appDradenUit(inv) {
       const k = kaartVan[w.id];
       if (k.stand === 'open') { d = basis(w, 'wacht_op_jou', null); d.sinds = d.aangemaakt; d.punt = k.punt; uit.wacht_op_jou.push(d); return; }
       if (k.stand === 'geen') { d = basis(w, 'vastgelopen', { code: 'geen_kaart', zin: APP_DRAAD_ZIN.geen_kaart }); d.sinds = t(w.bijgewerkt); uit.vastgelopen.push(d); return; }
-      const code = k.stand === 'later' ? 'later' : k.stand === 'gedaan' ? 'vrijgave' : k.stand === 'ronde' ? 'ronde' : 'kaart_onbekend';
-      d = basis(w, 'in_de_wacht', { code: code, zin: code === 'later' ? 'op later gezet tot ' + S.appVjDag(k.tot) : APP_DRAAD_ZIN[code] });
+      const code = k.stand === 'plek' || k.stand === 'na_klus' ? k.stand : k.stand === 'later' ? 'later' : k.stand === 'gedaan' ? 'vrijgave' : k.stand === 'ronde' ? 'ronde' : 'kaart_onbekend';
+      d = basis(w, 'in_de_wacht', { code: code, zin: code === 'later' ? 'op later gezet tot ' + S.appVjDag(k.tot) : code === 'plek' ? k.plek : APP_DRAAD_ZIN[code] });
       d.sinds = code === 'later' ? t(k.tot + 'T07:00:00+01:00') : t(w.bijgewerkt);
       uit.in_de_wacht.push(d); return;
     }
@@ -222,8 +230,9 @@ async function appDraden(req, res, a) {
   const mc = appStaat.dradenMoet;
   if (vj && mc && nu - mc.op < 20000) moet = mc.moet;
   else if (vj) { try { moet = await S.appMoetIets(vj, nu, await S.appVjAfgeleid(vj, nu)); appStaat.dradenMoet = { op: nu, moet: moet }; } catch (e) { logError('app-draden', e); moet = []; } }
-  let uit;
-  try { uit = appDradenUit({ items: wv.items, stand: wv.stand, reg: appAgentsReg(), log: log, moet: moet, vj: vj, a: a, nu: nu }); }
+  let uit, opJou = null;
+  if (vj) { try { opJou = await S.appVjOpJou(nu); } catch (e) { logError('app-draden', e); } }   // wv5489
+  try { uit = appDradenUit({ opJou: opJou, items: wv.items, stand: wv.stand, reg: appAgentsReg(), log: log, moet: moet, vj: vj, a: a, nu: nu }); }
   catch (e) { logError('app-draden', e); return appStuur(res, 200, appDradenLeeg('de klussen zijn nu niet in te delen')); }
   appStuur(res, 200, Object.assign({ ok: true, fout: null }, uit));
 }

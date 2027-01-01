@@ -2099,9 +2099,9 @@ async function bewijs(o) {
       toets('9b broedstoof 200 met alle ideeën van de bus', r.status === 200 && Object.keys(per).length === 10, JSON.stringify(r.j).slice(0, 300));
       toets('9b percentages gelijk aan kolom % van de bus (alle 10), bron kolom', Object.keys(verwacht).every((n) => per[n] && per[n].pct === verwacht[n] && per[n].pct_bron === 'kolom'), JSON.stringify(Object.values(per).map((i) => [i.nr, i.pct, i.pct_bron])));
       toets('9b titel en kort plat (geen ** of [[ ]])', per[9] && /Socev-app/.test(per[9].titel) && per[2] && !/\*\*|\[\[/.test(per[2].titel) && per[9].kort && per[9].kort.length <= 240, JSON.stringify(per[2]) + JSON.stringify(per[9]));
-      toets('9b idee 9: agent bezig (werkvoorraadrij + lopende job), 1 in de rij, 1 wacht op David', per[9].bezig.length === 1 && per[9].bezig[0].label === 'app layout + broedstoof-tab' && per[9].bezig[0].wv === 92 && per[9].in_rij === 1 && per[9].startklaar === 0 && per[9].wacht_op_david === 1, JSON.stringify(per[9]));
+      toets('9b idee 9: agent bezig (werkvoorraadrij + lopende job), 1 in de rij, geen kaart = niets wacht op David', per[9].bezig.length === 1 && per[9].bezig[0].label === 'app layout + broedstoof-tab' && per[9].bezig[0].wv === 92 && per[9].in_rij === 1 && per[9].startklaar === 0 && per[9].wacht_op_david === 0, JSON.stringify(per[9]));   // wv5489: zonder open kaart wacht er niets op David
       // wv891: per wachtende rij de titel in gewone taal en de Voor jou-kaart (tik = die kaart); geen label, prompt of bewijs
-      toets('9b wv891: wacht-lijst zonder kaart: titel uit geblokkeerd_door zonder "David:", stand geen, geen punt', Array.isArray(per[9].wacht) && per[9].wacht.length === 1 && per[9].wacht[0].titel === 'app-toets' && per[9].wacht[0].stand === 'geen' && per[9].wacht[0].punt === null && per[9].wacht[0].wv === 85, JSON.stringify(per[9].wacht));
+      toets('9b wv5489: geen open kaart = geen wacht-lijst (was: "geen kaart")', Array.isArray(per[9].wacht) && per[9].wacht.length === 0, JSON.stringify(per[9].wacht));
       toets('9b wv891: idee zonder wachtende rij heeft een lege wacht-lijst', Array.isArray(per[2].wacht) && per[2].wacht.length === 0, JSON.stringify(per[2].wacht));
       {
         const vjVoor = sbStaat.vj, vandaagB = H.appYmd(Date.now());

@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_ANTWOORD_OP_KANALEN, APP_BESTANDEN_DIR, APP_BESTANDEN_MS, APP_BESTAND_DEEL, APP_BESTAND_MAX, APP_BESTAND_PER_UUR, APP_BEURT_LABEL_MAX, APP_JOB_RE, APP_KANAAL_VAN_CHAT, APP_KANALEN, APP_KNOP_KANALEN, APP_LOG_DIR, APP_RIJ_KANALEN, APP_VRAAG_GELDIG_MS, CODE_APPS, CODE_IDS, CODE_WERK, DEFAULT_WS, LESSEN_DOMEIN, NACHTRESET_SESSIES, OVIS_CODE_DIR, RUNTIMES_LIJST, SERVER_ECHT, VAULT, VV, appAgentsReg, appBestandBron, appBestandPad, appBestandSha, appBestandShasVul, appBestandenIndex, appBestandenZichtbaar, appBewaardVan, appDradenUit, appGeschiedenisRuw, appKlusNaam, appLabelGewoon, appLeesEcht, appLogPad, appSbRpc, appStaat, appStuur, appTeller, appVeiligeNaam, appVragen, appWeiger, appWerkvoorraad, codeIdVanKanaal, fs, jobs, logError, ovisBoxRij, path, reqPath, rolPrimair, saveSessions, schrijfLog, sessieResetOp, sessieSleutel, sessionKey, velden } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_VORM_RE, BESLUITEN_DIR, appMoetIets, appMoetLog, appVjAfgeleid, appVjPunten, bandjes, chatSessions, mkBlokVoor, nu
+  // via S.<naam> (verandert of bestaat pas later in server.js): APP_SLEUTEL_VORM_RE, BESLUITEN_DIR, appMoetIets, appMoetLog, appVjAfgeleid, appVjOpJou, appVjPunten, bandjes, chatSessions, mkBlokVoor, nu
 // ── wv3227/wv3243: OVIS Code fase 1 en 2 (bouwplan vault 01_Ontwikkeling/OVIS Code - bouwplan (16-11-2026).md) ──
 // wv3883: de functies (werkbestanden, plek van 2 tegelijk, GET /app/code/apps, draden, vaultkopie, uurstappen, Nieuw cijfer) staan in
 // code-apps.js pod(S); hier alleen de koppeling. Getters: lui gelezen (geen TDZ), typeof-afscherming zoals voorheen.
@@ -43,6 +43,7 @@ const CODE_POD = typeof CODE_APPS !== 'undefined' && CODE_APPS && typeof CODE_AP
     get appStuur() { return appStuur; },
     get appTeller() { return appTeller; },
     get appVjAfgeleid() { return S.appVjAfgeleid; },
+    get appVjOpJou() { return S.appVjOpJou; },
     get appVjPunten() { return S.appVjPunten; },
     get appVragen() { return appVragen; },
     get appWeiger() { return appWeiger; },

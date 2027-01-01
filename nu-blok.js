@@ -118,6 +118,20 @@ function vergelijk(vandaag) {
   };
 }
 
+// wv5489 (David 1-1-2027: "Ik zie niets wat op mij wacht, bij 'Voor jou'?"): kan hij nu iets met een open kaart, of pas op een andere plek?
+// null = nu (ook: overal, telefoon, of de termijn is morgen of eerder, zoals "Eerst" hierboven); anders de plek in gewone woorden. Eén regel
+// voor de knop in Agents, de stand van een klus, de Broedstoof, OVIS Code en de regel in Voor jou. ctx: { vandaag, blok, praktijkdag, opWerk }
+function plekNodig(p, ctx) {
+  ctx = ctx || {};
+  if (!p || (isYmd(p.deadline) && isYmd(ctx.vandaag) && p.deadline <= plusDag(ctx.vandaag, 1))) return null;
+  const b = ctx.blok;
+  if (p.waar === 'praktijk') return ctx.opWerk || (b === 'werk' && ctx.praktijkdag) ? null : 'als je op de praktijk bent';
+  if (p.waar === 'pc') return ctx.opWerk || b === 'werk' ? null : 'als je achter de pc zit';
+  if (p.waar === 'auto') return b === 'rit' || b === 'weekend' ? null : 'als je bij de auto bent';
+  if (p.waar === 'thuis') return b === 'thuis' || b === 'weekend' ? null : 'als je thuis bent';
+  return null;
+}
+
 // Het blok van nu uit de klok (Nederlandse tijd: { dag 0–6, min }), de praktijkdag (rooster; terugval locatie werk) en de Onderweg-rit.
 // Rit gaat voor alles; za/zo = weekend; ma–vr 06:00 tot 17:30 (praktijkdag) of 17:00 = werk, anders thuis.
 function blokNu(o) {
@@ -218,4 +232,4 @@ function ritPunten(punten, vandaag) {
   return ontdubbel(uit);
 }
 
-module.exports = { indeel, ritPunten, ontdubbel, dubbelSleutel, indeling, uitRegel, blokNu, blokNaam, entiteitSoort, rang, KOPJES, KOPJE_VOLGORDE, KOPJE_BLOK, BLOKKEN };
+module.exports = { plekNodig, indeel, ritPunten, ontdubbel, dubbelSleutel, indeling, uitRegel, blokNu, blokNaam, entiteitSoort, rang, KOPJES, KOPJE_VOLGORDE, KOPJE_BLOK, BLOKKEN };

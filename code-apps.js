@@ -373,7 +373,9 @@ function pod(S) {
     const mc = S.appStaat.dradenMoet;
     if (vj && mc && nu_ - mc.op < 20000) moet = mc.moet;
     else if (vj) { try { moet = await S.appMoetIets(vj, nu_, await S.appVjAfgeleid(vj, nu_)); S.appStaat.dradenMoet = { op: nu_, moet: moet }; } catch (e) { moet = []; } }
-    const uit = S.appDradenUit({ items: wv.items, stand: wv.stand, reg: S.appAgentsReg(), log: log, moet: moet, vj: vj, a: a, nu: nu_ });
+    let opJou = null;   // wv5489: dezelfde regel voor "wacht op jou" als Agents en Voor jou
+    if (vj && typeof S.appVjOpJou === 'function') { try { opJou = await S.appVjOpJou(nu_); } catch (e) { S.logError('app-code-wacht', e); } }
+    const uit = S.appDradenUit({ opJou: opJou, items: wv.items, stand: wv.stand, reg: S.appAgentsReg(), log: log, moet: moet, vj: vj, a: a, nu: nu_ });
     const label = {}, status = {};
     wv.items.forEach(function (w) { if (w && w.id != null) { label[Number(w.id)] = w.label; status[Number(w.id)] = w.status; } });
     const per = {};
@@ -645,15 +647,31 @@ function pod(S) {
   }
   // Open kaarten in Voor jou bij klussen van een app: dezelfde kaart, hier alleen de titel en het nummer
   async function codeKaarten(m) {
-    const punten = await S.appVjPunten(), nu_ = Date.now(), uit = [], per = {};
+    const punten = await S.appVjPunten(), nu_ = Date.now(), uit = [], per = {}, elders = {};
+    // wv5489: alleen wat hij nu kan doen staat bij "Wacht op jou"; een kaart voor een andere plek staat bij Gepland ("als je op de praktijk bent"), een beantwoorde nergens
+    let op = null;
+    if (typeof S.appVjOpJou === 'function') { try { op = await S.appVjOpJou(nu_); } catch (e) { S.logError('app-code-wacht', e); } }
+    const regel = function (p, wv) { uit.push({ kaart: p.id, wv: wv, app: m.appVanWv(wv), zin: codeNuMod().gewoon(String(p.titel || '').replace(/\s*\((?:zo in het )?toestemmingenregister\)/i, ''), 160), soort: p.soort, sinds: p.aangemaakt || null }); };
     punten.forEach(function (p) {
-      if (p.status !== 'open' || Date.parse(p.toon_vanaf || '') > nu_) return;
+      if (op ? !Object.prototype.hasOwnProperty.call(op.kaart, p.id) : p.status !== 'open' || Date.parse(p.toon_vanaf || '') > nu_) return;
       const wvs = p.herkomst && Array.isArray(p.herkomst.wv) ? p.herkomst.wv.map(Number) : [];
-      wvs.forEach(function (w) { per[w] = p.id; });
+      const plek = op ? op.kaart[p.id] : null;
+      wvs.forEach(function (w) { if (plek && per[w] && !elders[w]) return; per[w] = p.id; if (plek) elders[w] = plek; else delete elders[w]; });
       const wv = wvs.find(function (w) { return m.appVanWv(w); });
-      if (wv) uit.push({ kaart: p.id, wv: wv, app: m.appVanWv(wv), zin: codeNuMod().gewoon(String(p.titel || '').replace(/\s*\((?:zo in het )?toestemmingenregister\)/i, ''), 160), soort: p.soort, sinds: p.aangemaakt || null });
+      if (wv && !plek) regel(p, wv);
     });
-    return { lijst: uit, per: per };
+    // een kaart die in een andere opging: de klus wacht op die andere (zoals Agents)
+    if (op) punten.forEach(function (p) {
+      if (p.status !== 'samengevoegd' || !p.herkomst || !Array.isArray(p.herkomst.wv)) return;
+      p.herkomst.wv.map(Number).forEach(function (w) {
+        const r = per[w] ? null : op.rij({ id: w }), doel = r && punten.find(function (x) { return x.id === r.punt; });
+        if (!doel) return;
+        per[w] = r.punt;
+        if (r.plek) elders[w] = r.plek;
+        else if (m.appVanWv(w) && !uit.some(function (x) { return x.kaart === doel.id && x.app === m.appVanWv(w); })) regel(doel, w);
+      });
+    });
+    return { lijst: uit, per: per, elders: elders };
   }
   async function appCodeNu(req, res) {
     res._app.stil = true;   // ververst zolang het scherm open is
@@ -671,7 +689,7 @@ function pod(S) {
     } catch (e) { S.logError('app-code-nu-vraag', e); }
     const ouder = {};
     try { const g = S.CODE_WERK.gewijzigdLees(); Object.keys(g || {}).forEach(function (id) { const x = g[id]; if (x && x.op) ouder[id] = { op: x.op, zin: codeNuMod().gewoon(codeNuMod().eersteZin(x.uitkomst || x.titel || ''), 500) }; }); } catch (e) { /* zonder: geen laatste wijziging */ }
-    S.appStuur(res, 200, { ok: true, op: new Date().toISOString(), wacht: k.lijst, kaart_fout: kaartFout || undefined, bezig: m.bezig(), veranderd: m.veranderd(), nieuw: m.nieuw(kaartFout ? null : k.per), gezien: codeGezienLees(), straks: m.straks(), ouder: ouder,
+    S.appStuur(res, 200, { ok: true, op: new Date().toISOString(), wacht: k.lijst, kaart_fout: kaartFout || undefined, bezig: m.bezig(), veranderd: m.veranderd(), nieuw: m.nieuw(kaartFout ? null : k.per), gezien: codeGezienLees(), straks: m.straks(kaartFout ? null : k), ouder: ouder,
       apps: S.CODE_APPS.APPS.map(function (a) { return { id: a.id, naam: a.naam }; }) });
   }
   // wv5138: "Nieuw" in OVIS Code: tot welk moment hij het nieuws van een app bekeek, op elk apparaat hetzelfde. POST /app/code/gezien
@@ -701,10 +719,10 @@ function pod(S) {
   async function appCodeKlus(req, res, a, idTekst) {
     res._app.stil = true;
     if (!/^[1-9]\d{0,8}$/.test(idTekst)) return S.appWeiger(res, 404, 'onbekend', 'code klus id');
-    let m, per = {};
+    let m, kk = null;
     try { m = await codeNuModel(); } catch (e) { S.logError('app-code-klus', e); return S.appWeiger(res, 503, 'de klus is nu niet te lezen', 'code klus lezen'); }
-    try { per = (await codeKaarten(m)).per; } catch (e) { per = {}; }
-    const k = m.klus(Number(idTekst), { woorden: codeWoorden(), kaarten: per });
+    try { kk = await codeKaarten(m); } catch (e) { kk = null; }
+    const k = m.klus(Number(idTekst), { woorden: codeWoorden(), kaarten: kk ? kk.per : {}, elders: kk ? kk.elders : null });
     if (!k) return S.appWeiger(res, 404, 'deze klus is ouder dan ' + CODE_NU_DAGEN + ' dagen of hoort bij geen app', 'code klus ' + idTekst);
     S.appStuur(res, 200, Object.assign({ ok: true, app_naam: S.CODE_APPS.app(k.app).naam }, k));
   }

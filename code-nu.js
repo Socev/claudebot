@@ -206,14 +206,16 @@ function maak(o) {
     return rijen.filter(function (w) { return w.stand === 'bezig'; }).map(function (w) { return { wv: w.id, app: w.app, zin: titel(w), sinds: w.gestart_op || null }; })
       .sort(function (a, b) { return String(b.sinds || '').localeCompare(String(a.sinds || '')); });
   }
-  const wanneer = function (w) {
-    if (w.stand === 'wacht') return { soort: 'antwoord' };
+  // wv5489: k = { per, elders } van codeKaarten (null = kaarten niet te lezen). Een rij op David zonder open kaart staat gewoon in de rij.
+  const wanneer = function (w, k) {
+    if (w.stand === 'wacht' && k && k.elders && k.elders[w.id]) return { soort: 'plek', tekst: k.elders[w.id] };
+    if (w.stand === 'wacht' && !(k && !k.per[w.id])) return { soort: 'antwoord' };
     const t = w.niet_voor ? Date.parse(w.niet_voor) : NaN;
     if (isFinite(t) && t > (o.nu || Date.now())) return { soort: 'datum', op: new Date(t).toISOString() };
     return { soort: 'rij' };
   };
-  function straks() {
-    return rijen.filter(function (w) { return w.stand === 'straks'; }).map(function (w) { return { wv: w.id, app: w.app, zin: titel(w), wanneer: wanneer(w), v: Number.isFinite(Number(w.volgorde)) && w.volgorde != null ? Number(w.volgorde) : 100 }; })
+  function straks(k) {
+    return rijen.filter(function (w) { return w.stand === 'straks' || (w.stand === 'wacht' && k && ((k.elders || {})[w.id] || !k.per[w.id])); }).map(function (w) { return { wv: w.id, app: w.app, zin: titel(w), wanneer: wanneer(w, k), v: Number.isFinite(Number(w.volgorde)) && w.volgorde != null ? Number(w.volgorde) : 100 }; })
       // wv5138: de volgorde waarin het echt aan de beurt komt: eerst de rij (volgorde van de werkvoorraad), dan wat op een datum wacht
       .sort(function (a, b) { return String(a.wanneer.op || '0').localeCompare(String(b.wanneer.op || '0')) || a.v - b.v || a.wv - b.wv; })
       .map(function (x) { delete x.v; return x; });
@@ -284,7 +286,7 @@ function maak(o) {
         const st = q ? q.stukken.filter(function (y) { return !(op && op.link === stukLink(x, y)); }).slice(0, 6).map(function (y) { return { naam: stukNaam(y), link: stukLink(x, y) }; }) : [];
         if (st.length) s.stukken = st; }
       if (x.stand === 'bezig') s.op = x.gestart_op || null;
-      if (x.stand === 'straks' || x.stand === 'wacht') s.wanneer = wanneer(x);
+      if (x.stand === 'straks' || x.stand === 'wacht') s.wanneer = wanneer(x, k.elders ? { per: k.kaarten, elders: k.elders } : null);
       if (x.stand !== 'klaar' && x.stand !== 'bezig') s.af = true;
       if (k.kaarten[x.id]) s.kaart = k.kaarten[x.id];
       return s;

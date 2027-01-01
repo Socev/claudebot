@@ -5,7 +5,7 @@
 module.exports = function maak(S) {
   const __dirname = S.podMap, require = S.require;   // paden en require zoals in server.js
   const { APP_JOB_RE, APP_VJ_MAX, appGeschiedenisRuw, appKort, appSleutelMasker, appStaat, appStuur, appVjBesloot, appVjControleBijLijst, appVjDoel, appVjGroepVelden, appVjHerinneringLater, appVjHeropenKan, appVjIsSocev, appVjJaNee, appVjKort, appVjModuleKaart, appVjPunten, appVjSamen, appVjSplitsing, appVjTerugMs, appVjVerplaatst, appVjVolgorde, appVjVrij, appVjWacht, appVjZichtbaar, appVragen, appWerkvoorraad, appYmd, jobs, logError, path, vjKnoplinkOpruim, vjKnoplinkVoor } = S;
-  // via S.<naam> (verandert of bestaat pas later in server.js): AGENTS_AF, APP_VJ_KNOP_BEWIJS_RE, VJU, appGezienLaatst, appMoetGezien, appMoetGezienOpruim, appMoetIets, appMoetLog, appSwSetVoor, appTeLezen, appVjAfgeleid, appVjBeantwoordKort, appVjGekoppeld, appVjGewoon, appVjKaartSleutel, appVjKnopStand, appVjKnopVormDb, appVjRegisterVraag, appVjStap, appVjUitgang, appVjVraagRegels, teLezenMod, telVoorstelKort, vjMoment, wachterKaarten
+  // via S.<naam> (verandert of bestaat pas later in server.js): AGENTS_AF, APP_VJ_KNOP_BEWIJS_RE, VJU, appGezienLaatst, appMoetGezien, appMoetGezienOpruim, appMoetIets, appMoetLog, appNuPlek, appSwSetVoor, appTeLezen, appVjAfgeleid, appVjBeantwoordKort, appVjGekoppeld, appVjGewoon, appVjKaartSleutel, appVjKnopStand, appVjKnopVormDb, appVjRegisterVraag, appVjStap, appVjUitgang, appVjVraagRegels, teLezenMod, telVoorstelKort, vjMoment, wachterKaarten
 // ── wv4232 (besluitenpagina nr 948 = L48, David Ja 25-11-2026 22:18): antwoorden zonder openklappen, en de afloop terug op de kaart ──
 // (1) snel: voor de eerste APP_VJ_SNEL_MAX open besluiten in de lijst de knopstand (dezelfde vorm als knop in het detail), zodat de app
 // Ja / Nee / Anders meteen onder de vraag zet. Niet bij een gevoelige vraag (vingerafdruk), Stop (doorbouw-mededeling), knopstap,
@@ -78,6 +78,37 @@ async function appVjAfloopAlle(punten, nu, afMap) {
 function appVjAfloopVorm(x) {
   return x ? { stand: x.stand, tekst: appKort(x.tekst, 160), kanaal: x.kanaal === 'hoofd' || x.kanaal === 'machinekamer' ? x.kanaal : null, job_id: x.kanaal && x.job_id ? x.job_id : null } : undefined;
 }
+// ── wv5489 (David 1-1-2027 23:18: Agents zei "1 ding wacht op jou", Voor jou liet niets zien): één bron voor "wacht op jou" ──
+// Wat in Voor jou open staat en nog geen antwoord heeft (zoals telbaar in de app, ook kaarten van klussen), met per kaart de plek waar het
+// pas kan (null = nu). Agents (knop en stand), klustabjes, Broedstoof en OVIS Code lezen alleen dit.
+// Uit: { n (regels die nu kunnen), punt (de eerste daarvan), kaart: {id: plek|null}, rij(w) → {punt, plek}|null voor een werkvoorraadrij }
+async function appVjOpJou(nu) {
+  const punten = await appVjPunten(), vandaag = appYmd(nu), plekVan = await S.appNuPlek(nu), verplaatst = appVjVerplaatst();
+  const af = await S.appVjAfgeleid(punten, nu);
+  let vr = {};
+  try { vr = appVragen(); } catch (e) { vr = {}; }
+  const lijst = punten.filter(function (p) { return appVjZichtbaar(p, vandaag); }).sort(appVjVolgorde(await appVjVrij(punten)))
+    .map(function (p) { return Object.assign(appVjKort(p, vandaag), { beantwoord: S.appVjBeantwoordKort(p, vr, af.map), plek: plekVan(p) }, appVjGroepVelden(p, verplaatst, vandaag)); })
+    .filter(function (x) { return !x.beantwoord && !x.voorbij; });
+  appVjSamen(lijst);
+  const kaart = {}, open = {};
+  lijst.forEach(function (x) { open[x.id] = x; if (!(x.weekbundel && (x.samen || []).length)) kaart[x.id] = x.plek; });
+  const hier = lijst.filter(function (x) {
+    const ouder = x.samen_in != null ? open[x.samen_in] : null;
+    if (!Object.prototype.hasOwnProperty.call(kaart, x.id)) return false;   // de vragen zelf staan los in de lijst
+    return !x.plek && !(ouder && !ouder.weekbundel && !ouder.plek);
+  });
+  const rij = function (w) {
+    if (!w || w.wacht_item_open === true || w.wacht_op_item === true) return null;   // wacht (ook) op een andere klus
+    const bij = punten.filter(function (p) { return p.herkomst && Array.isArray(p.herkomst.wv) && p.herkomst.wv.some(function (n) { return Number(n) === Number(w.id); }); });
+    const ids = bij.map(function (p) { return p.id; }).concat(bij.filter(function (p) { return p.status === 'samengevoegd' && p.samengevoegd_in; })
+      .map(function (p) { const q = punten.find(function (x) { return x.sleutel === p.samengevoegd_in; }); return q ? q.id : null; }))
+      .filter(function (id) { return id != null && Object.prototype.hasOwnProperty.call(kaart, id); })
+      .sort(function (x, y) { return (kaart[x] ? 1 : 0) - (kaart[y] ? 1 : 0) || y - x; });
+    return ids.length ? { punt: ids[0], plek: kaart[ids[0]] } : null;
+  };
+  return { n: hier.length, punt: hier.length ? hier[0].id : null, kaart: kaart, rij: rij };
+}
 async function appVoorJouRoute(req, res, a, kanaal) {
   res._app.stil = true;   // de app leest bij openen van Vandaag en op Ververs
   let punten;
@@ -110,8 +141,10 @@ async function appVoorJouRoute(req, res, a, kanaal) {
   }
   const split = appVjSplitsing();   // wv4366: Socev-werk apart (socev: true), telt niet mee
   const verplaatst = appVjVerplaatst();   // wv4471: Davids "Verplaats naar …"
+  let plekVan = function () { return null; };   // wv5489: "als je op de praktijk bent" achter de bron; niet vast te stellen = niets erbij
+  if (kanaal) { try { plekVan = await S.appNuPlek(nu); } catch (e) { logError('app-nu', e); } }
   const lijst = zichtbaar.concat(net, viaKaart).map(function (p) { return Object.assign(appVjKort(p, vandaag), appVjDoel(p, a), { bundel: S.vjMoment && S.vjMoment.isMk(p.herkomst) ? 'machinekamer' : undefined, socev: split && appVjIsSocev(p) ? true : undefined, terug_ms: appVjTerugMs(p.id, nu, a.id), beantwoord: S.appVjBeantwoordKort(p, vr, af.map), auto: p.soort === 'besluit' && typeof S.telVoorstelKort === 'function' ? S.telVoorstelKort(p.id) : undefined,   // wv1706: module + doel; wv3771: klaargezet in de auto (alleen weergave)
-    snel: snel[p.id], afloop: appVjAfloopVorm(afl.per[p.id]) }, appVjGroepVelden(p, verplaatst, vandaag)); });   // wv4232; wv4471 groep
+    plek: plekVan(p) || undefined, snel: snel[p.id], afloop: appVjAfloopVorm(afl.per[p.id]) }, appVjGroepVelden(p, verplaatst, vandaag)); });   // wv4232; wv4471 groep
   appVjSamen(lijst);   // wv4471: dezelfde zaak uit twee bronnen = één regel
   // wv3100 (David 14-11 23:28, "inbox zero"): wat David vandaag zelf afhandelde (Gedaan, Niet meer nodig, Ja / Nee / Anders op de kaart) en
   // niet meer in de lijst staat, voor de ingeklapte regel "Afgehandeld vandaag" onderaan Voor jou. De app haalt beantwoorde en net gekozen
@@ -169,5 +202,5 @@ async function appVoorJouRoute(req, res, a, kanaal) {
   S.appMoetGezienOpruim(punten, nu, vandaag);
   appStuur(res, 200, Object.assign(basisAntwoord, { moet_iets: moet, moet_fout: moetFout, gezien: S.appMoetGezien(sleutels), gezien_laatst: S.appGezienLaatst() }, teLezen ? { te_lezen: teLezen } : {}));   // wv4702: gezien_laatst
 }
-  return { appVoorJouRoute };
+  return { appVoorJouRoute, appVjOpJou };
 };

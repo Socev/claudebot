@@ -108,9 +108,16 @@ function bronWoorden(bron) {
   return schoon(rest, 200);
 }
 
-function rijStand(w) {
+// wv5489: kaartVan(w) → {punt, plek}|null = de open kaart in Voor jou bij deze rij (server-delen: appVjOpJou). "Wacht op jou" alleen met een kaart
+// waar hij nu iets mee kan; een kaart voor een andere plek is in_de_rij met plek erbij. Zonder kaartVan (Voor jou niet te lezen) alleen de rij zelf.
+function rijStand(w, kaartVan) {
   const s = String(w.status || '');
-  if (s === 'geblokkeerd') return /^\s*david/i.test(String(w.geblokkeerd_door || '')) ? 'wacht_op_jou' : 'in_de_rij';
+  if (s === 'geblokkeerd') {
+    if (!/^\s*david/i.test(String(w.geblokkeerd_door || '')) || w.wacht_item_open === true) return 'in_de_rij';
+    if (typeof kaartVan !== 'function') return 'wacht_op_jou';
+    const k = kaartVan(w);
+    return k && !k.plek ? 'wacht_op_jou' : 'in_de_rij';
+  }
   if (s === 'gestart' || s === 'starten') return 'loopt';
   if (s === 'open') return 'in_de_rij';
   if (s === 'klaar') return 'af';
@@ -141,6 +148,7 @@ function gevraagd(items, o) {
   });
   const groepen = {};
   rijen.forEach(function (w) { const r = vind(Number(w.id)); (groepen[r] = groepen[r] || []).push(w); });
+  const plekVan = function (w) { const k = w.status === 'geblokkeerd' && /^\s*david/i.test(String(w.geblokkeerd_door || '')) && typeof o.kaartVan === 'function' ? o.kaartVan(w) : null; return (k && k.plek) || undefined; };   // wv5489
   const uit = [];
   Object.keys(groepen).forEach(function (r) {
     const g = groepen[r].slice().sort(function (a, b) { return Number(a.id) - Number(b.id); });
@@ -155,7 +163,7 @@ function gevraagd(items, o) {
     const wortel = vanDavid[0];
     const levend = g.filter(function (w) { return w.status !== 'vervallen'; });
     if (!levend.length) return;
-    const standen = levend.map(rijStand);
+    const standen = levend.map(function (w) { return rijStand(w, o.kaartVan); });
     const stand = STAND_VOLGORDE.filter(function (s) { return standen.indexOf(s) >= 0; })[0] || 'in_de_rij';
     const af = standen.filter(function (s) { return s === 'af'; }).length;
     let woorden = null, besluit = null;
@@ -173,7 +181,7 @@ function gevraagd(items, o) {
     const klussen = g.map(function (w) {
       const u = w.job_id && w.status === 'klaar' && typeof o.uitkomstVan === 'function' ? o.uitkomstVan(w.job_id) : null;
       return { wv: Number(w.id), titel: klusNaam(w), zin: /^\s*Wens van David:/i.test(String(w.samenvatting || '')) ? null : schoon(zonderAanhef(w.samenvatting), 200) || null,   // zijn eigen woorden staan al in vraag
-        stand: rijStand(w), nacontrole: w.soort === 'nacontrole', job_id: w.job_id || null,
+        stand: rijStand(w, o.kaartVan), plek: plekVan(w), nacontrole: w.soort === 'nacontrole', job_id: w.job_id || null,
         rapport: !!(w.job_id && typeof o.rapportVan === 'function' && o.rapportVan(w.job_id)),
         uitkomst: u ? u.zin : null, klaar_op: w.klaar_op || null };
     });
@@ -184,7 +192,7 @@ function gevraagd(items, o) {
     const op = g.map(function (w) { return String(w.aangemaakt || ''); }).filter(Boolean).sort()[0] || null;
     const laatst = g.map(function (w) { return String(w.klaar_op || w.bijgewerkt || w.aangemaakt || ''); }).filter(Boolean).sort().reverse()[0] || null;
     uit.push({ sleutel: 'wv' + wortel.id, woorden: woorden, titel: titel, kop: kop, vraag: vraag, besluit: besluit, moment: bronMoment(wortel.bron), op: op, laatst: laatst,
-      stand: stand, af: af, totaal: levend.length, uitkomst: beste ? beste.uitkomst : null, klussen: klussen });
+      stand: stand, plek: stand === 'in_de_rij' ? klussen.map(function (k) { return k.plek; }).filter(Boolean)[0] : undefined, af: af, totaal: levend.length, uitkomst: beste ? beste.uitkomst : null, klussen: klussen });
   });
   uit.sort(function (a, b) { return String(b.op || '').localeCompare(String(a.op || '')); });
   return uit.slice(0, o.max || 80);

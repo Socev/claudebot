@@ -128,6 +128,15 @@ function appNuBlok(v, k, rijdt) {
   return r;
 }
 
+// wv5489: functie die van een kaart zegt op welke plek hij pas kan (null = nu); zelfde moment en blok als de pagina Nu
+async function appNuPlek(nu) {
+  const vandaag = S.appYmd(nu), m = await appNuMoment(vandaag), k = appNuKlok(nu);
+  let rijdt = false;
+  try { rijdt = (S.telRitNu() || {}).rijdt === true; } catch (e) { logError('app-nu', e); }
+  const ctx = { vandaag: vandaag, blok: nuBlok().blokNu({ dag: k.dag, min: k.min, praktijkdag: m.praktijkdag, rijdt: rijdt }), praktijkdag: m.praktijkdag, opWerk: m.opWerk };
+  return function (p) { return nuBlok().plekNodig(p, ctx); };
+}
+
 async function appNuRoute(req, res, a, snel) {
   res._app.stil = true;   // de app leest bij openen en op Ververs
   const nu = Date.now();
@@ -209,5 +218,5 @@ async function appNuSmal(d) {
     briefing: vraag === 'alles' ? (v.briefing || []).map(function (p) { return { sleutel: p.sleutel, titel: p.titel, kopje: p.onder }; }) : undefined,
     fouten: v.fouten, bijgewerkt: new Date(nu).toISOString() } };
 }
-  return { appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId, appNuSmal };
+  return { appNuPlek, appNuMoment, appNuRoute, appNuVerzamel, appNuBlok, appNuRitActies, appNuRitId, appNuSmal };
 };

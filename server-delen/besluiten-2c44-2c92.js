@@ -62,9 +62,10 @@ const appBroedLoopt = function (w) { return w.status === 'open' || w.status === 
 const appBroedAfRij = function (w) { return /:idee-\d+-af-\d{8}$/.test(String(w.label || '')) && appBroedLoopt(w); };
 const appBroedMeetRij = function (w) { return /:idee-\d+-meet-nu-\d{8}$/.test(String(w.label || '')) && appBroedLoopt(w); };
 // Velden per idee voor het scherm (geen wv-nummers of redenen met interne namen: de app maakt er één zin van).
-function appBroedStand(i, rijen, stil, gepland, nu) {
+// opJou (wv5489): de rijen waar nu een open kaart bij hoort; null = Voor jou niet te lezen (dan alle rijen op David)
+function appBroedStand(i, rijen, stil, gepland, nu, opJou) {
   const st = stil ? stil.ideeen.find(function (x) { return x.idee === i.nr; }) : null;
-  const david = rijen.filter(appWachtOpDavid).map(function (w) { return Date.parse(w.bijgewerkt || ''); }).filter(function (x) { return !isNaN(x); });
+  const davidRij = rijen.filter(appWachtOpDavid), david = (opJou || davidRij).map(function (w) { return Date.parse(w.bijgewerkt || ''); }).filter(function (x) { return !isNaN(x); });
   let meting = null;
   if (st && st.meetmoment) {
     const mm = Date.parse(st.meetmoment);
@@ -73,7 +74,7 @@ function appBroedStand(i, rijen, stil, gepland, nu) {
     meting = rij ? S.appKort(S.appVjGewoon(S.appKlusNaam(rij)), 100) || null : gp ? gp.wat || null : null;
   }
   return {
-    stand: st ? { oordeel: String(st.oordeel || ''), meetmoment: st.meetmoment || null, meting: meting, uren_stil: typeof st.uren_stil === 'number' ? st.uren_stil : null,
+    stand: st ? { oordeel: opJou && davidRij.length && !opJou.length && st.oordeel === 'wacht op David' ? 'loopt' : String(st.oordeel || ''), meetmoment: st.meetmoment || null, meting: meting, uren_stil: typeof st.uren_stil === 'number' ? st.uren_stil : null,
       laatste_beweging: st.laatste_beweging || null } : null,
     wacht_sinds: david.length ? new Date(Math.min.apply(null, david)).toISOString() : null,
     af_gemeld: rijen.some(appBroedAfRij),
