@@ -17,6 +17,8 @@ grep -qE "energie: 120\b" "$SERVER_PLAT" && echo "GROEN SMAL_GRENS energie" || {
 grep -q "if (actie === 'energie')" "$SERVER_PLAT" && echo "GROEN smalActie energie" || { echo "ROOD  smalActie energie ontbreekt"; exit 1; }
 if grep -n "const SMAL_ALLEEN_PAS" "$SERVER_PLAT" | grep -q "'energie'"; then echo "ROOD  energie staat in SMAL_ALLEEN_PAS (Socev kan er dan niet bij)"; exit 1; fi
 echo "GROEN energie opent met de Socev-sleutel"
+if grep -nE "fetch\(|require\('(https?|net|tls|dns|child_process)'\)" stroom-pieken.js; then echo "ROOD  stroom-pieken.js gaat het netwerk op"; exit 1; fi
+grep -qw "stroom-pieken.js" uitrol.sh && echo "GROEN stroom-pieken.js in RELEASE_OPTIONEEL" || { echo "ROOD  stroom-pieken.js niet in RELEASE_OPTIONEEL"; exit 1; }
 grep -qw "energie-lezen.js" uitrol.sh && echo "GROEN energie-lezen.js in RELEASE_OPTIONEEL" || { echo "ROOD  energie-lezen.js niet in RELEASE_OPTIONEEL"; exit 1; }
 node - <<'JS'
 'use strict';
@@ -165,6 +167,55 @@ let klok = NU;
   toets('apparaat: Homey bezig → fout met reden, geen getal', u.ok === false && /bezig/.test(u.fout) && u.kwh === undefined, u);
   u = await st({ stekkerDraai: async function () { return { ok: true, tijd: new Date(NU).toISOString(), stand: { aan: true, w: null }, reeksen: { today: [[T, null]] } }; } }).actie({ opdracht: 'apparaat', apparaat: 'boiler' });
   toets('apparaat zonder meting: null, nooit 0', u.ok && u.kwh === null && u.kosten_eur === null && u.nu.vermogen_w === null && /geen meting/.test(u.uitleg), u);
+  // wv5475: pieken. Verzonnen etmaal: basis 400/100/100 W; boiler (fase 2, 1.900 W) elk uur 3 min; pomp (300/350/600) 01:00-05:00 met een
+  // kraanpuls (fase 3, 1.600 W, 1 min) elk half uur erdoorheen; om 03:00 schakelt er iets tegelijk met niets; onbekend: fase 1, 900 W, 10 min om 07, 12 en 18 uur.
+  const hp = path.join(tmp, 'pieken'); fs.mkdirSync(path.join(hp, 'meting'), { recursive: true });
+  const pd = ['2026-06-09', '2026-06-10'], blok = new Map();
+  pd.forEach(function (dag, di) {
+    const mm = {};
+    for (let i = 0; i < (di ? 1350 : 1440); i++) {
+      const u60 = Math.floor(i / 60), mi = i % 60, pomp = i >= 60 && i < 300, wB = mi >= 20 && mi < 23 ? 1900 : 0;
+      const x = [400 + (pomp ? 300 : 0) + ([7, 12, 18].includes(u60) && mi >= 40 && mi < 50 ? 900 : 0), 100 + (pomp ? 350 : 0) + wB, 100 + (pomp ? 600 : 0) + (mi === 5 || mi === 35 ? 1600 : 0)];
+      mm[String(u60).padStart(2, '0') + ':' + String(mi).padStart(2, '0')] = [0, 0, 0, x[0], x[1], x[2], x[0] + x[1] + x[2], 0];
+      if (di) { const t = Date.parse('2026-06-09T22:00:00Z') + Math.floor(i / 5) * 300000; blok.set(t, (blok.get(t) || 0) + wB / 5); }
+    }
+    fs.writeFileSync(path.join(hp, 'meting', dag + '.json'), JSON.stringify({ dag: dag, m: mm, standen: di ? [{ t: '2026-06-10T20:30:00Z', import_kwh: 140 }] : [{ t: '2026-06-08T22:00:00Z', import_kwh: 100 }] }));
+  });
+  fs.writeFileSync(path.join(hp, 'meetstekkers.json'), JSON.stringify([{ naam: 'boiler proef', woorden: ['boiler'], id: 'B' }, { naam: 'koelkast proef', woorden: ['koelkast'], id: 'K' }]));
+  fs.writeFileSync(path.join(hp, 'stroom-patronen.json'), JSON.stringify([{ naam: 'pomp proef', fase_w: [300, 350, 600], marge: 0.2, volg: true }, { naam: 'kraan proef', fase_w: [0, 0, 1600], marge: 0.1, max_minuten: 5, kort_wh: 5 }, { rommel: 1 }]));
+  let draai = 0;
+  const pio = function (extra) { return io(Object.assign({ homeyDir: hp, stekkerDraai: async function (id) { draai++; return { ok: true, reeksen: { yesterday: [], today: Array.from(blok).map(function (b, i) { return id === 'B' ? b : [b[0], i % 12 < 6 ? 60 : 0]; }) } }; } }, extra || {})); };
+  const pk = pio(); u = await pk.actie({ opdracht: 'pieken', dagen: 2 });
+  const vind = function (n) { return (u.bekend || []).find(function (x) { return x.apparaat === n; }) || {}; };
+  toets('pieken: boiler vandaag gemeten, gisteren via het profiel', u.ok && vind('boiler proef').hoe && vind('boiler proef').hoe.gemeten === 23 && vind('boiler proef').hoe['profiel van de stekker'] === 24, u);
+  toets('pieken: pomp twee runs van 4 uur, met de kraanpulsen erdoorheen', vind('pomp proef').keren === 2 && vind('pomp proef').uren === 8 && vind('pomp proef').uren_mogelijk_extra === 0, vind('pomp proef'));
+  toets('pieken: kraan telt 5 Wh per korte puls', vind('kraan proef').keren === 93 && vind('kraan proef').kwh === 0.5, vind('kraan proef'));
+  toets('pieken: koelkast krijgt geen pieken van een ander toegewezen', vind('koelkast proef').keren === undefined, u.bekend);
+  toets('pieken: onbekend = alleen fase 1, 900 W, 10 min', u.onbekend.length === 1 && u.onbekend[0].fase_w[0] === 900 && u.onbekend[0].keren === 6 && u.onbekend[0].duur_mediaan_min === 10, u.onbekend);
+  toets('pieken: altijd aan en meter', u.altijd_aan.watt === 600 && u.meter_afname_kwh === 40 && u.minuten_dekking === 1 && u.rest_kwh === -4, u.altijd_aan);
+  toets('pieken: profiel bewaard, alleen getallen', fs.readFileSync(path.join(hp, 'stroom-profielen.json'), 'utf8').includes('boiler proef') && !fs.readFileSync(path.join(hp, 'stroom-profielen.json'), 'utf8').includes('koelkast'), null);
+  await pk.actie({ opdracht: 'pieken', dagen: 1 }); toets('pieken: stekkers hooguit eens per 5 minuten', draai === 2, draai);
+  u = await pio({ stekkerDraai: async function () { return { ok: false, reden: 'bezig' }; } }).actie({ opdracht: 'pieken', dagen: 2 });
+  toets('pieken: Homey bezig → boiler via het bewaarde profiel, en gezegd welke niet gelezen zijn', u.ok && vind('boiler proef').hoe['profiel van de stekker'] === 47 && u.stekkers_niet_gelezen.length === 2, u);
+  { // twee apparaten in dezelfde minuut aan, los van elkaar uit; en een paar dat nooit klopt (het niveau zakte tussendoor weg)
+    const SP = require('./stroom-pieken.js'), mm = {};
+    for (let i = 0; i < 60; i++) mm['00:' + String(i).padStart(2, '0')] = [0, 0, 0, 100, 100 + (i >= 10 && i < 13 ? 1900 : 0), 100 + (i === 10 ? 1600 : 0) + (i >= 30 && i < 32 ? 320 : 0), 0, 0];
+    const k = SP.keren(SP.reeks([{ dag: '2026-06-10', m: mm }]));
+    toets('pieken: tegelijk aangezet, toch twee apparaten', k.length === 3 && k.some(function (x) { return x.w[1] === 1900 && !x.w[2] && x.duur === 3; }) && k.some(function (x) { return x.w[2] === 1600 && !x.w[1] && x.duur === 1; }), k);
+    toets('pieken: NL-tijd naar ms, zomer en winter', SP.msVan({ dag: '2026-06-10', min: 90 }) === Date.parse('2026-06-09T23:30:00Z') && SP.msVan({ dag: '2026-12-10', min: 90 }) === Date.parse('2026-12-10T00:30:00Z'), null);
+  }
+  { // Codex MOET 2-4: stekker mat niets → profiel geldt niet; boiler tijdens laden telt; past op pomp maar niet door volg geteld → onbekend
+    const SP = require('./stroom-pieken.js'), mm = {}, pompP = { naam: 'pomp', fase_w: [300, 350, 600], marge: 0.2, volg: true };
+    for (let i = 0; i < 120; i++) { const ev = i >= 20 && i < 60; mm[String(Math.floor(i / 60)).padStart(2, '0') + ':' + String(i % 60).padStart(2, '0')] = [0, 0, 0, 100 + (ev ? 3500 : 0) + (i >= 80 && i < 83 ? 410 : 0), 100 + (ev ? 3500 : 0) + ((i >= 40 && i < 43) ? 1900 : 0) + (i >= 80 && i < 83 ? 480 : 0), 100 + (i >= 80 && i < 83 ? 735 : 0), 0, ev ? 7000 : 0]; }
+    const t0 = SP.msVan({ dag: '2026-06-10', min: 0 }), nul = []; for (let t = t0 - 600000; t < t0 + 7200000; t += 300000) nul.push([t, 0]);
+    const basis = { dagen: [{ dag: '2026-06-10', m: mm }], patronen: [pompP], profielen: { boiler: { fase_w: [0, 1900, 0], marge: 0.08 } }, stekkerNamen: ['boiler'], msVan: SP.msVan };
+    const zonder = SP.overzicht(Object.assign({ stekkers: [] }, basis)), met = SP.overzicht(Object.assign({ stekkers: [{ naam: 'boiler', blokken: nul }] }, basis));
+    toets('pieken: boiler tijdens het laden telt, de laadpaal niet', zonder.bekend.some(function (x) { return x.apparaat === 'boiler' && x.keren === 1; }) && !zonder.onbekend.some(function (x) { return x.fase_w[0] > 3000; }), zonder);
+    toets('pieken: stekker mat niets → niet de boiler maar onbekend', !met.bekend.some(function (x) { return x.apparaat === 'boiler'; }) && met.onbekend.some(function (x) { return x.fase_w[1] === 1900; }), met);
+    toets('pieken: lijkt op de pomp maar niet geteld → onbekend', zonder.bekend.find(function (x) { return x.apparaat === 'pomp'; }).keren === 0 && zonder.onbekend.some(function (x) { return x.fase_w[2] === 735; }), zonder);
+  }
+  for (const n of [0, 46, 'x', 1.5]) { u = await pio().actie({ opdracht: 'pieken', dagen: n }); toets('pieken weigert dagen ' + n, u.ok === false && /dagen/.test(u.fout), u); }
+  u = await pio({ homeyDir: tmp }).actie({ opdracht: 'pieken' }); toets('pieken zonder meting: fout, geen getal', u.ok === false && /geen minutenmeting/.test(u.fout), u);
   u = await io().actie({ opdracht: 'schakel' });
   toets('onbekende opdracht geweigerd', u.ok === false && /opdracht/.test(u.fout), u);
   u = await io().actie(null);

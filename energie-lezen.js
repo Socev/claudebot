@@ -15,6 +15,8 @@
 //   opdracht 'apparaat' {apparaat?, periode?} (wv5444): één meetstekker (GRILLPLATS via Homey): nu, en vandaag | gisteren | week | maand in kWh
 //     en euro's (Tibber-uurprijs × verbruik). Homey bewaart de reeks zelf; de pod leest hem per vraag en slaat niets op. De lijst staat in
 //     HOMEY_DIR/meetstekkers.json: [{naam, woorden[], id}] — een nieuwe stekker is één regel. Zonder apparaat: de namen op de lijst.
+//   opdracht 'pieken' {dagen? 1..45, standaard 14} (wv5475): alle keren aan/uit uit het minutenverloop, verdeeld in gemeten (meetstekker), herkend (profiel
+//     van de stekker of vast patroon uit HOMEY_DIR/stroom-patronen.json) en onbekend (gegroepeerd op fase, watt en duur). Rekenwerk in stroom-pieken.js.
 // Niets schakelt en niets schrijft (behalve wat homeyNuDraai/homeyRondeDraai al deden voor de App en de uurronde).
 // io: { homeyDir, tibberDb, stekkerDraai(id, reeksen) -> Promise<{ok, reden, stand, reeksen}>, nuDraai() -> Promise<{ok, reden}>, leesDraai() -> Promise<{ok, reden}>, nuMs?, wachtMs? }
 
@@ -323,6 +325,60 @@ function maak(io) {
     return u;
   }
 
+  // ── wv5475: welke stroompieken zijn bekend en welke niet ──
+  const PIEK_MAX_DAGEN = 45, PIEK_STEKKER_MS = 5 * 60 * 1000;
+  const piekStekkers = new Map();   // id → {t, blokken}: elke stekker hooguit eens per 5 minuten ophalen
+  let piekLoopt = null;
+  // ± 9 s per stekker (gemeten 1-1-2027): hooguit een minuut lezen, stekkers zonder geleerd profiel eerst; de rest volgt uit zijn profiel
+  async function piekStekkersLees(lijst, geleerd) {
+    const begin = Date.now();
+    for (const x of lijst.filter(function (y) { return !geleerd[y.naam]; }).concat(lijst.filter(function (y) { return geleerd[y.naam]; }))) {
+      const oud = piekStekkers.get(x.id);
+      if (oud && nuMs() - oud.t <= PIEK_STEKKER_MS) continue;
+      piekStekkers.set(x.id, null);
+      if (!io.stekkerDraai || Date.now() - begin > 50000) continue;
+      const r = await metWacht(function () { return io.stekkerDraai(x.id, ['yesterday', 'today']); }, 25000);
+      if (r && r.ok === true && r.reeksen) piekStekkers.set(x.id, { t: nuMs(), blokken: [].concat(r.reeksen.yesterday || [], r.reeksen.today || []).filter(function (b) { return Array.isArray(b) && Number.isFinite(b[0]); }) });
+    }
+  }
+  async function pieken(d) {
+    const mod = path.join(__dirname, 'stroom-pieken.js');
+    if (!fs.existsSync(mod)) return { ok: false, fout: 'stroom-pieken.js zit niet in deze release' };
+    const P = require(mod), dagen = d.dagen == null || d.dagen === '' ? 14 : Number(d.dagen);
+    if (!Number.isInteger(dagen) || dagen < 1 || dagen > PIEK_MAX_DAGEN) return { ok: false, fout: 'dagen: 1 t/m ' + PIEK_MAX_DAGEN };
+    const vandaag = nlDag(nuMs()), rij = [], standen = [];
+    for (let i = dagen - 1; i >= 0; i--) {
+      const dag = dagPlus(vandaag, -i), j = leesJson(path.join(io.homeyDir, 'meting', dag + '.json'));
+      rij.push({ dag: dag, m: j && j.m && typeof j.m === 'object' ? j.m : {} });   // een ontbrekende dag blijft een gat
+      (j && Array.isArray(j.standen) ? j.standen : []).forEach(function (s) { if (s && Number.isFinite(Date.parse(s.t)) && getal(s.import_kwh) != null) standen.push([Date.parse(s.t), s.import_kwh]); });
+    }
+    const lijst = stekkers(), profielPad = path.join(io.homeyDir, 'stroom-profielen.json');
+    if (!piekLoopt) piekLoopt = piekStekkersLees(lijst, leesJson(profielPad) || {}).finally(function () { piekLoopt = null; });   // gelijktijdige vragen delen één ronde
+    await piekLoopt;
+    const gelezen = lijst.filter(function (x) { return piekStekkers.get(x.id); }), niet = lijst.filter(function (x) { return !piekStekkers.get(x.id); }).map(function (x) { return x.naam; });
+    standen.sort(function (a, b) { return a[0] - b[0]; });
+    const venster = standen.length > 1 ? [standen[0][0], standen[standen.length - 1][0]] : null;
+    const patronen = leesJson(path.join(io.homeyDir, 'stroom-patronen.json'));
+    const u = P.overzicht({ dagen: rij, venster: venster, stekkers: gelezen.map(function (x) { return { naam: x.naam, blokken: piekStekkers.get(x.id).blokken }; }), stekkerNamen: lijst.map(function (x) { return x.naam; }), patronen: Array.isArray(patronen) ? patronen : [], profielen: leesJson(profielPad) || {}, msVan: P.msVan });
+    if (!u.minuten_gemeten) return { ok: false, opdracht: 'pieken', fout: 'geen minutenmeting in deze dagen' };
+    let opslagFout = null;
+    try { if (Object.keys(u.profielen).length) P.profielBewaar(profielPad, u.profielen); } catch (e) { opslagFout = String(e.code || 'fout'); }
+    const uren = u.minuten_gemeten / 60, basisKwh = u.basis_w ? rond(u.basis_w.reduce(function (a, b) { return a + b; }, 0) * uren / 1000, 1) : null;
+    const meter = standen.length > 1 ? rond(standen[standen.length - 1][1] - standen[0][1], 1) : null;
+    const dekking = venster ? u.minuten_gemeten / ((venster[1] - venster[0]) / 60000) : 0;   // onder 90 % gemeten is een rest niet te noemen
+    const piekKwh = u.bekend.reduce(function (a, b) { return a + b.kwh; }, 0);
+    const weg = { ok: true, opdracht: 'pieken', van: rij[0].dag, tot: vandaag, uren_gemeten: rond(uren, 0), meter_afname_kwh: meter, altijd_aan: u.basis_w ? { watt_per_fase: u.basis_w, watt: u.basis_w.reduce(function (a, b) { return a + b; }, 0), kwh: basisKwh } : null,
+      laadpaal_kwh: u.laadpaal_kwh, bekend: u.bekend, onbekend: u.onbekend.filter(function (x) { return x.keren >= 3; }).slice(0, 15),
+      losse_onbekend: u.onbekend.filter(function (x) { return x.keren < 3; }).length,
+      minuten_dekking: venster ? rond(dekking, 2) : null,
+      rest_kwh: meter == null || basisKwh == null || dekking < 0.9 ? null : rond(meter - basisKwh - u.laadpaal_kwh - piekKwh - u.onbekend.reduce(function (a, b) { return a + b.kwh_hooguit; }, 0), 0),
+      stekkers_gelezen: gelezen.map(function (x) { return x.naam; }),
+      uitleg: 'fase_w = sprong in watt op fase 1, 2, 3. hoe: gemeten = de stekker mat het zelf; profiel van de stekker = zelfde fase en hoogte op een moment zonder stekkermeting; patroon = herkend, niet gemeten. kwh en kwh_hooguit komen uit minuutpieken en zijn een bovengrens, vooral bij korter dan een minuut. Alleen sprongen vanaf ' + P.RAND + ' W; kleiner zit in altijd_aan of rest_kwh. rest_kwh is niet toegewezen (koken, licht, tv, wisselend verbruik). Overdag storen de zonnepanelen.' };
+    if (niet.length) weg.stekkers_niet_gelezen = niet;
+    if (opslagFout) weg.opslag_fout = 'geleerde stekkerprofielen niet bewaard (' + opslagFout + ')';
+    return weg;
+  }
+
   async function actie(d) {
     d = d && typeof d === 'object' ? d : {};
     const o = d.opdracht == null || d.opdracht === '' ? 'nu' : String(d.opdracht);
@@ -331,7 +387,8 @@ function maak(io) {
     if (o === 'uren') return uren(d);
     if (o === 'prijzen') return prijzen(d);
     if (o === 'apparaat') return apparaat(d);
-    return { ok: false, fout: 'opdracht: nu, verloop, uren, prijzen, apparaat' };
+    if (o === 'pieken') return pieken(d);
+    return { ok: false, fout: 'opdracht: nu, verloop, uren, prijzen, apparaat, pieken' };
   }
   return { actie: actie };
 }
