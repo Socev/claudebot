@@ -36,7 +36,7 @@ test('bewaren: ruw volledig, nooit dubbel, voorvallen', () => {
   assert.deepEqual(stuur({ aan: true, leest: true, proef: T, v: 40, meldingen: a })[1].nieuw, 0);
   assert.equal(alles("select tekst from melding where id like '%7'")[0].tekst, lang);
   const v = Object.fromEntries(alles('select id, voorval from melding').map(r => [Number(r.id), Number(r.voorval)]));
-  assert.deepEqual([v[2], v[3], v[4], v[5], v[6]], [1, 1, 4, 5, 6]);   // 3 (Joost) hoort bij de algemene melding van hetzelfde moment; de losse rij houdt zijn naam
+  assert.deepEqual([v[2], v[3], v[4], v[5], v[6]], [1, 3, 4, 5, 6]);   // Joost is een eigen voorval
   const g = alles('select wie, wat, voertuig, ontvangen from melding_voorval where voorval like ' + "'%0001'")[0];
   assert.equal(g.wat, 'aankomst'); assert.equal(g.voertuig, 'grijze suv');
   const i = D.huisMeldingenInfo(); assert.equal(i.aan, true); assert.equal(i.n, 7); assert.equal(i.niet_herkend, 2); assert.ok(!/Sanne|raars/.test(JSON.stringify(i)));

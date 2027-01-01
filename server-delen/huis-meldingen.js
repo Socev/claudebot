@@ -81,6 +81,7 @@ function meldZelfde(a, b) {
   // Alles van één verzending in één transactie; geeft het aantal nieuwe rijen.
   function meldBewaar(db, rijen, stand) {
     const rond = db.prepare('select id, t, titel, tekst, rest, wie, wat, voorval from melding where t >= ? and t <= ? order by t desc'), zet = db.prepare('insert or ignore into melding (id, t, titel, tekst, rest, wie, wat, voertuig, herkend, voorval, ontleder) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const anders = db.prepare("select 1 from melding where voorval = ? and wie <> 'onbekend' and wie <> ?");
     const ken = db.prepare('select 1 from melding where id = ?'), st = db.prepare('insert or replace into melding_stand (naam, waarde) values (?, ?)');
     let n = 0;
     db.exec('begin immediate');
@@ -88,7 +89,9 @@ function meldZelfde(a, b) {
       rijen.slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (r) {
         if (ken.get(r.id)) return;
         const o = Object.assign({}, r, meldOntleed(r.titel, r.tekst, r.rest)), iso = new Date(r.t).toISOString();
-        const oud = rond.all(new Date(r.t - MELD_VOORVAL_MS).toISOString(), iso).find(function (x) { return meldZelfde(Object.assign({}, x, { t: Date.parse(x.t) }), o); });
+        const oud = rond.all(new Date(r.t - MELD_VOORVAL_MS).toISOString(), iso).find(function (x) {   // ook geen tweede naam in hetzelfde voorval via een algemene melding
+          return meldZelfde(Object.assign({}, x, { t: Date.parse(x.t) }), o) && (!o.wie || o.wie === 'onbekend' || !anders.get(x.voorval, o.wie));
+        });
         n += Number(zet.run(r.id, iso, r.titel, r.tekst, r.rest, o.wie, o.wat, o.voertuig, o.herkend, oud ? oud.voorval : r.id, MELD_ONTLEDER).changes);
       });
       Object.keys(stand).forEach(function (k) { st.run(k, String(stand[k])); });
