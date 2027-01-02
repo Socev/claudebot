@@ -1837,6 +1837,7 @@ function kaartGeheugen(reg, nu) {
     (k.regels || []).forEach(function (r) {
       const sl = r.tabel + '#' + r.id, metSha = sl + '#' + (r.sha || '');
       if (k.status === 'open') open.add(sl);
+      else if (r.tabel === 'identifier' && r.actie === 'vervallen' && (k.status === 'nee' || (k.status === 'anders' && !k.eruit))) rust.add(metSha);   // wv5493: "laten staan" blijft staan (zo lang het register de kaart teruggeeft: 120 dagen)
       else if (k.status === 'nee' && Date.parse(k.beslist_op) > nu - NEE_RUST_MS) rust.add(metSha);
       else if ((k.status === 'anders' || k.status === 'ja') && Array.isArray(k.eruit) && k.eruit.indexOf(Number(r.nr)) >= 0) rust.add(metSha);
       else if (k.soort === 'biblio' && (k.status === 'ja' || k.status === 'anders') && Date.parse(k.beslist_op) > nu - NEE_RUST_MS) rust.add(metSha);   // diffreview #9
@@ -1916,6 +1917,14 @@ const FEIT_WOORD = { kenteken: 'kenteken', kvk: 'KvK', agb: 'AGB-code', btw: 'bt
   lifeline: 'Lifeline-adres', email: 'mailadres', telefoon: 'telefoonnummer', website: 'website', domein: 'website', postadres: 'postadres',
   bezoekadres: 'bezoekadres', factuuradres: 'factuuradres', klantnummer: 'klantnummer', contractnummer: 'contractnummer' };
 function feitDatum(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Number(m[3]) + '-' + Number(m[2]) + '-' + m[1] : null; }
+// wv5493: staat de waarde van een "verdwenen" feit toch gewoon op de pagina? Dan miste de feitenlezer hem en is er niets weg te halen.
+function feitOpPagina(f, tekst) {
+  const w = String(f && f.value || '').trim().toLowerCase(), t = String(tekst || '').toLowerCase();
+  if (w.indexOf('@') > 0) return t.split(/[^a-z0-9._%+@-]+/).some(function (x) { return x.replace(/^[._-]+|[._-]+$/g, '') === w; });   // heel adres, geen deel van een ander adres
+  const k = w.replace(/[^a-z0-9]/g, '');
+  if (k.length < 4) return false;
+  return new RegExp('(?<![a-z0-9])' + k.split('').join('[^a-z0-9]{0,3}') + '(?![a-z0-9])').test(t);   // spaties, streepjes en punten maken niet uit
+}
 function kaartFeiten(reg, o) {
   const nu = o.nu, wk = isoWeek(nu);
   if (!Array.isArray(reg.feiten)) return { reden: 'feiten niet gelezen' };
@@ -1923,17 +1932,20 @@ function kaartFeiten(reg, o) {
   const sleutel = 'intake-handvat-feit-' + wk.jaar + '-' + String(wk.week).padStart(2, '0');
   if (geh.sleutels.has(sleutel)) return { reden: 'deze week al een feitkaart' };
   if ((reg.kaarten || []).some(function (k) { return k.status === 'open' && FEIT_SLEUTEL_RE.test(k.sleutel); })) return { reden: 'er staat nog een feitkaart open' };
-  const kand = reg.feiten.filter(function (f) {
+  const alle = reg.feiten.filter(function (f) {
     if (!f || (f.actie !== 'activeer' && f.actie !== 'vervallen') || f.namespace === 'iban' || f.soort === 'persoon' || !/^[0-9a-f]{64}$/.test(String(f.sha || ''))) return false;
     const sl = 'identifier#' + f.id;
     return !geh.open.has(sl) && !geh.rust.has(sl + '#' + f.sha);
   });
+  // wv5493 (David 2-1: "Ambivalente vraag: staat het er niet meer en ga je het er wel weer neerzetten? Of wil je het weghalen juist?"):
+  // bevestigen en weghalen nooit op één kaart, anders betekent Ja twee dingen. Eerst bevestigen; weghalen komt een week later.
+  const vast = alle.filter(function (f) { return f.actie === 'activeer'; }), weg = !vast.length, kand = weg ? alle : vast;
   const stappen = [], regels = []; let prive = false;
   for (const f of kand) {
     if (stappen.length >= KAART_STAPPEN) break;
     const nr = stappen.length + 1, woord = FEIT_WOORD[f.namespace] || f.namespace;
     let tekst = nr + '. ' + kort(f.naam, 50) + ': ' + woord + ' ' + kort(f.value, 80);
-    if (f.actie === 'vervallen') tekst += ' staat niet meer op de pagina — laten vervallen';
+    if (weg) tekst += ' (niet gevonden op de pagina "' + kort(bb7PaginaNaam(f.pagina), 60) + '")';
     else {
       const bij = [];
       if (f.label && kort(f.label, 50) !== kort(f.value, 50)) bij.push(kort(f.label, 50));
@@ -1945,12 +1957,15 @@ function kaartFeiten(reg, o) {
     if (f.code === 'PRIVE' || /^20_Prive\//.test(String(f.pagina || ''))) prive = true;
   }
   if (!stappen.length) return { reden: 'geen feiten te bevestigen' };
-  const n = stappen.length, rest = kand.length - n, alleenWeg = regels.every(function (r) { return r.actie === 'vervallen'; });
-  const titel = n === 1 ? '1 feit uit je aantekeningen — klopt het?' : n + ' feiten uit je aantekeningen — kloppen ze?';
-  const waarom = (alleenWeg ? 'Deze gegevens bevestigde je eerder, maar ze staan niet meer op hun pagina. ' : 'Zoek snel noemt deze gegevens nu "nog niet bevestigd". ')
-    + 'Ja: alles hieronder klopt' + (regels.some(function (r) { return r.actie === 'vervallen'; }) ? ' (bij "laten vervallen": dat gegeven geldt niet meer)' : '') + '. '
-    + 'Nee: niets verandert (komt over vier weken terug). Anders: typ welke nummers niet kloppen, bijvoorbeeld "zonder 3 en 7"; de rest geldt.'
-    + (rest > 0 ? ' Nog ' + rest + (rest === 1 ? ' feit volgt' : ' feiten volgen') + ' in de komende weken.' : '');
+  const n = stappen.length, rest = kand.length - n, een = n === 1;
+  const titel = weg ? (een ? kort((FEIT_WOORD[kand[0].namespace] || kand[0].namespace) + ' van ' + kort(kand[0].naam, 45), 68) + ' niet meer gebruiken?' : n + ' gegevens niet meer gebruiken?')   // niet "weghalen": dat woord vraagt een vingerafdruk (appGevoelig)
+    : een ? '1 feit uit je aantekeningen — klopt het?' : n + ' feiten uit je aantekeningen — kloppen ze?';
+  const waarom = (weg
+    ? (een ? 'Dit gegeven bevestigde je eerder en Socev gebruikt het nog, maar ik vind het niet meer in je aantekeningen. Ja: Socev haalt het weg en gebruikt het niet meer. Nee: het blijft staan.'
+      : 'Deze gegevens bevestigde je eerder en Socev gebruikt ze nog, maar ik vind ze niet meer in je aantekeningen. Ja: Socev haalt ze allemaal weg. Nee: alles blijft staan. Anders: typ wat moet blijven, bijvoorbeeld "zonder 3 en 7"; de rest gaat weg.')
+    : (een ? 'Dit staat in je aantekeningen, maar Socev noemt het nu nog "niet bevestigd". Ja: het klopt, Socev zet het vast. Nee: niet vastzetten; je aantekeningen veranderen niet en ik vraag het over vier weken opnieuw.'
+      : 'Deze gegevens staan in je aantekeningen, maar Socev noemt ze nu nog "niet bevestigd". Ja: alles klopt, Socev zet het vast. Nee: niets vastzetten; je aantekeningen veranderen niet en ik vraag het over vier weken opnieuw. Anders: typ wat niet klopt, bijvoorbeeld "zonder 3 en 7"; de rest zet ik vast.'))
+    + (rest > 0 ? ' Nog ' + rest + (rest === 1 ? ' volgt' : ' volgen') + ' later.' : '');
   return { kaart: { sleutel: sleutel, soort: 'bundel', titel: titel, waarom: kort(waarom, KAART_WAAROM), stappen: stappen, prive: prive, regels: regels } };
 }
 
@@ -2163,6 +2178,8 @@ function bankKaartZin(b) {
 
 // Wat Socev na de druk hoort (staart van de prompt; Fable wv1253 #1): de echte uitkomst van de databank, niet wat er zou gebeuren
 function uitkomstZin(soort, keuze, r, vast) {
+  const weg = soort === 'feitweg'; if (weg) soort = 'feit';   // wv5493: kaart "weghalen?"
+  if (weg && r && r.ok && (r.status === 'nee' || (r.status === 'anders' && !r.eruit))) return '\n(OVIS: niets weggehaald; de gegevens blijven gewoon staan en deze vraag komt voorlopig niet terug. Zeg dat kort. Jij zet niets in de databank.)';
   if (!r) return '\n(OVIS: de pod kreeg nog geen antwoord van de databank. Zeg David alleen dat zijn keuze is ontvangen; zet zelf niets in de databank.)';
   if (r.fout_pod) return '\n(OVIS: NIET vastgelegd, de databank gaf een fout. Zeg David in één zin dat er niets is vastgezet en dat de punten op een volgende kaart terugkomen. Jij zet niets in de databank.)';
   if (r.ok === false && r.al) {
@@ -2178,7 +2195,7 @@ function uitkomstZin(soort, keuze, r, vast) {
   const vf = over.filter(function (x) { return /vingerafdruk/.test(x.reden); }).length;
   const delen = [];
   if (r.actief) delen.push(r.actief + ' ' + (r.actief === 1 ? 'gegeven' : 'gegevens') + ' vastgezet');
-  if (r.vervallen) delen.push(r.vervallen + ' laten vervallen');
+  if (r.vervallen) delen.push(r.vervallen + (weg ? ' weggehaald uit de feitenlijst' : ' laten vervallen'));
   if (r.gezet) delen.push(r.gezet + ' gewijzigd');
   if (!delen.length) delen.push('niets vastgezet');
   return '\n(OVIS: de pod heeft ' + delen.join(', ') + (r.eruit ? ' (zonder nummer(s) ' + r.eruit.join(', ') + ')' : '') + '.' +
@@ -2751,6 +2768,15 @@ function maak(o) {
     if (soorten.indexOf('feit') >= 0) {   // wv1789: voorgestelde feiten uit de vault; fout = geen feitkaart, de rest gaat door
       try { const f = await o.sbRpc('sb_identifier_te_bevestigen', { p_max: 200 }); reg.feiten = Array.isArray(f) ? f : null; }
       catch (e) { reg.feiten = null; uit.fouten.push({ sleutel: 'feit', fout: 'feiten lezen: ' + String(e && e.message || e).slice(0, 120) }); }
+      if (reg.feiten) reg.feiten = reg.feiten.filter(function (f) {   // wv5493: staat het er nog, dan geen vraag aan David maar een fout in het log
+        if (!f || f.actie !== 'vervallen') return true;
+        const fout = function (x) { uit.fouten.push({ sleutel: 'feit', fout: 'feit ' + f.id + ' (' + f.namespace + ') ' + x + '; geen kaart' }); return false; };
+        const pg = String(f.pagina || '');
+        if (!/^(10_Zakelijk|20_Prive)\/[^\0]+\.md$/.test(pg) || pg.split('/').indexOf('..') >= 0) return fout('heeft geen geldige pagina');
+        let t; try { t = o.lees(path.join(vault, pg)); } catch (e) { return e && e.code === 'ENOENT' ? true : fout('pagina niet te lezen'); }   // niet gecontroleerd = niets vragen; pagina weg = wel
+        if (!feitOpPagina(f, t)) return true;
+        return fout('staat nog op de pagina, de feitenlezer mist het');
+      });
     }
     const p = plan(reg, paginas, { nu: t, soorten: soorten, potEerste: opties.potEerste });   // wv1763: eerste-gebruikkaart factuuradres POT
     uit.redenen = p.redenen;
@@ -2818,5 +2844,5 @@ module.exports = { maak: maak, boxRijFout: boxRijFout, leesPagina: leesPagina,
   bankRegelsBlokTekst: bankRegelsBlokTekst, bankKaartZin: bankKaartZin, orgOpNaam: orgOpNaam, BANK_SQL: BANK_SQL, BANK_BEVINDING_RE: BANK_BEVINDING_RE, REST_BEVINDING_RE: REST_BEVINDING_RE, BANKREGELS_PAD: BANKREGELS_PAD,
   finMeting: finMeting, finChecks: finChecks, leesMedewerker: leesMedewerker, leesKern: leesKern, finKernBlokTekst: finKernBlokTekst, finKaartZin: finKaartZin, kaartFin: kaartFin,
   FIN_SQL: FIN_SQL, FIN_BEVINDING_RE: FIN_BEVINDING_RE, finMaand: finMaand,
-  plan: plan, kaartBundel: kaartBundel, kaartFeiten: kaartFeiten, FEIT_SLEUTEL_RE: FEIT_SLEUTEL_RE, kaartenKritiek: kaartenKritiek, kaartBiblio: kaartBiblio, eruitUit: eruitUit, uitkomstZin: uitkomstZin, isoWeek: isoWeek,
+  plan: plan, kaartBundel: kaartBundel, kaartFeiten: kaartFeiten, feitOpPagina: feitOpPagina, FEIT_SLEUTEL_RE: FEIT_SLEUTEL_RE, kaartenKritiek: kaartenKritiek, kaartBiblio: kaartBiblio, eruitUit: eruitUit, uitkomstZin: uitkomstZin, isoWeek: isoWeek,
   KAART_SLEUTEL_RE: /^intake-(handvat|kritiek|biblio)-[a-z0-9]+(-[a-z0-9]+)*$/ };

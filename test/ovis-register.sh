@@ -481,10 +481,10 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
       feit(3, { actie: 'vervallen', sha: sha('b') }), feit(4, { code: 'PRIVE', naam: 'Privé', pagina: '20_Prive/Auto.md', valid_to: '2025-03-01' })] });
     let fk = R.kaartFeiten(fBasis(), { nu: NU });
     toets('7 feitkaart: sleutel per week, binnen de grenzen, geen pad, sleutelvorm', fk.kaart && fk.kaart.sleutel === 'intake-handvat-feit-2026-44' && R.FEIT_SLEUTEL_RE.test(fk.kaart.sleutel) && grenzen(fk.kaart) && fk.kaart.soort === 'bundel', fk);
-    toets('7 feitkaart: één feit per stap, regels (activeer|vervallen, identifier) met sha', fk.kaart.stappen.length === 4 && fk.kaart.regels.length === 4 && fk.kaart.regels.every((r, i) => r.nr === i + 1 && r.tabel === 'identifier' && /^[0-9a-f]{64}$/.test(r.sha)), fk.kaart.regels);
-    toets('7 feitkaart: tekst met soort, label, einddatum en vervallen', /1\. Huisartsenpraktijk Tolgaarde B\.V\.: kenteken ZZ-01-ZZ \(Proefbus\)/.test(fk.kaart.stappen[0]) && /btw-nummer NL000000000B01/.test(fk.kaart.stappen[1])
-      && /staat niet meer op de pagina — laten vervallen/.test(fk.kaart.stappen[2]) && /tot 1-3-2025/.test(fk.kaart.stappen[3]) && fk.kaart.regels[2].actie === 'vervallen', fk.kaart.stappen);
-    toets('7 feitkaart: titel en privé, niet gevoelig', fk.kaart.titel === '4 feiten uit je aantekeningen — kloppen ze?' && fk.kaart.prive === true && gevoelig(fk.kaart.titel) === null && /laten vervallen/.test(fk.kaart.waarom), [fk.kaart.titel, fk.kaart.waarom]);
+    toets('7 feitkaart: één feit per stap, regels (identifier) met sha; weghalen nooit samen met bevestigen (wv5493)', fk.kaart.stappen.length === 3 && fk.kaart.regels.length === 3 && fk.kaart.regels.every((r, i) => r.nr === i + 1 && r.actie === 'activeer' && r.tabel === 'identifier' && /^[0-9a-f]{64}$/.test(r.sha)), fk.kaart.regels);
+    toets('7 feitkaart: tekst met soort, label en einddatum', /1\. Huisartsenpraktijk Tolgaarde B\.V\.: kenteken ZZ-01-ZZ \(Proefbus\)/.test(fk.kaart.stappen[0]) && /btw-nummer NL000000000B01/.test(fk.kaart.stappen[1])
+      && /tot 1-3-2025/.test(fk.kaart.stappen[2]), fk.kaart.stappen);
+    toets('7 feitkaart: titel en privé, niet gevoelig', fk.kaart.titel === '3 feiten uit je aantekeningen — kloppen ze?' && fk.kaart.prive === true && gevoelig(fk.kaart.titel) === null && /Ja: alles klopt/.test(fk.kaart.waarom) && /Nee: niets vastzetten/.test(fk.kaart.waarom) && !/…/.test(fk.kaart.waarom), [fk.kaart.titel, fk.kaart.waarom]);
     reg = fBasis(); reg.feiten.push(feit(5, { namespace: 'iban', value: 'NL00TEST0000000000' }), feit(6, { soort: 'persoon' }), feit(7, { sha: 'kort' }));
     toets('7 feitkaart: nooit IBAN, persoon of feit zonder geldige sha', R.kaartFeiten(reg, { nu: NU }).kaart.regels.every((r) => [5, 6, 7].indexOf(r.id) < 0));
     reg = fBasis(); reg.kaarten = [{ sleutel: 'intake-handvat-feit-2026-43', soort: 'bundel', status: 'open', regels: [{ nr: 1, tabel: 'identifier', id: '1', sha: sha('a') }] }];
@@ -496,12 +496,30 @@ const VERT = [{ bron: 'facturen:entities.key', waarde: 'TOLGAARDE', knoop_ids: [
     toets('7 feitkaart: hooguit één per week', /al een feitkaart/.test(R.kaartFeiten(reg, { nu: NU }).reden));
     reg = fBasis(); reg.kaarten = [{ sleutel: 'intake-handvat-feit-2026-43', soort: 'bundel', status: 'nee', beslist_op: new Date(NU - 5 * 86400000).toISOString(), regels: [{ nr: 1, tabel: 'identifier', id: '1', sha: sha('a') }] }];
     fk = R.kaartFeiten(reg, { nu: NU });
-    toets('7 feitkaart: Nee = vier weken rust; ander feit (andere sha) wel', !fk.kaart.regels.some((r) => r.id === 1) && fk.kaart.regels.length === 3, fk.kaart.regels);
+    toets('7 feitkaart: Nee = vier weken rust; ander feit (andere sha) wel', !fk.kaart.regels.some((r) => r.id === 1) && fk.kaart.regels.length === 2, fk.kaart.regels);
     reg.feiten[0].sha = sha('c');
     toets('7 feitkaart: veranderd feit (nieuwe sha) komt terug', R.kaartFeiten(reg, { nu: NU }).kaart.regels.some((r) => r.id === 1));
     reg = fBasis(); reg.feiten = []; for (let i = 10; i < 30; i++) reg.feiten.push(feit(i));
     fk = R.kaartFeiten(reg, { nu: NU });
-    toets('7 feitkaart: hooguit 12 stappen, de waarom noemt de rest', fk.kaart.stappen.length === 12 && /Nog 8 feiten volgen/.test(fk.kaart.waarom) && grenzen(fk.kaart), [fk.kaart.stappen.length, fk.kaart.waarom]);
+    toets('7 feitkaart: hooguit 12 stappen, de waarom noemt de rest', fk.kaart.stappen.length === 12 && /Nog 8 volgen later/.test(fk.kaart.waarom) && grenzen(fk.kaart), [fk.kaart.stappen.length, fk.kaart.waarom]);
+    // wv5493 (David 2-1): weghalen is een eigen kaart; de titel zegt het, Ja en Nee staan erbij, en laten staan blijft laten staan
+    const wegF = (n) => Object.assign(regBasis(), { feiten: Array.from({ length: n }, (_, i) => feit(i + 1, { actie: 'vervallen', namespace: 'zorgmail', value: 'proef' + i + '@zorgmail.nl' })) });
+    fk = R.kaartFeiten(wegF(1), { nu: NU });
+    toets('7 weghaalkaart: één feit, titel zegt wat Ja doet, geen vingerafdruk, Ja en Nee uitgelegd', fk.kaart.titel === 'ZorgMail-adres van Huisartsenpraktijk Tolgaarde B.V. niet meer gebruiken?' && /Ja: Socev haalt het weg/.test(fk.kaart.waarom) && /Nee: het blijft staan/.test(fk.kaart.waarom) && /niet gevonden op de pagina "Auto"/.test(fk.kaart.stappen[0]) && grenzen(fk.kaart) && gevoelig(fk.kaart.titel) === null, fk.kaart);
+    fk = R.kaartFeiten(wegF(14), { nu: NU });
+    toets('7 weghaalkaart: meer feiten, binnen de grenzen, niets afgekapt', fk.kaart.titel === '12 gegevens niet meer gebruiken?' && gevoelig(fk.kaart.titel) === null && /Nog 2 volgen later\.$/.test(fk.kaart.waarom) && grenzen(fk.kaart), fk.kaart);
+    [['nee', null], ['anders', null]].forEach(([st, er]) => { reg = wegF(1); reg.kaarten = [{ sleutel: 'intake-handvat-feit-2026-36', soort: 'bundel', status: st, eruit: er, beslist_op: new Date(NU - 60 * 86400000).toISOString(), regels: [{ nr: 1, actie: 'vervallen', tabel: 'identifier', id: '1', sha: sha('a') }] }];
+      toets('7 weghaalkaart: ' + st + ' = blijft staan, ook na 60 dagen geen nieuwe vraag', /geen feiten/.test(R.kaartFeiten(reg, { nu: NU }).reden || ''), R.kaartFeiten(reg, { nu: NU })); });
+    toets('7 weghaalkaart: uitkomst zegt dat het blijft staan / weg is', ['nee', 'anders'].every((st) => /blijven gewoon staan/.test(R.uitkomstZin('feitweg', null, { ok: true, status: st, eruit: null }))) && /1 weggehaald uit de feitenlijst/.test(R.uitkomstZin('feitweg', null, { ok: true, status: 'ja', vervallen: 1 })));
+    toets('7 feitOpPagina: link, spaties en hoofdletters maken niet uit; echt weg = false', R.feitOpPagina({ value: 'proef@zorgmail.nl' }, '| [[x\\|ZorgMail]] | iets; Hosted: Proef@zorgmail.nl |') && R.feitOpPagina({ value: 'ZZ-01-ZZ' }, 'auto ZZ 01 ZZ') && !R.feitOpPagina({ value: 'proef@zorgmail.nl' }, 'leeg') && !R.feitOpPagina({ value: '' }, 'leeg')
+      && !R.feitOpPagina({ value: 'jan@proef.nl' }, 'arjan@proef.nl en jan@proef.nl.be') && R.feitOpPagina({ value: 'jan@proef.nl' }, 'mail jan@proef.nl.') && !R.feitOpPagina({ value: '11223344' }, '0112233445'));
+    { const nw = nepDb(), oud = nw.sbRpc, sb = async (n, b) => n === 'sb_identifier_te_bevestigen' ? wegF(1).feiten.map((f) => Object.assign(f, { pagina: '10_Zakelijk/P/Auto.md' })) : oud(n, b);
+      { const k = await R.maak({ vault: wegwerpVault({}), sbRpc: sb, lees: (p) => { if (/Auto\.md$/.test(p)) throw Object.assign(new Error('x'), { code: 'EIO' }); return fs.readFileSync(p, 'utf8'); }, schrijf: () => {}, nu: () => NU }).kaarten({ soorten: ['feit'], droog: true, vraagId: () => 'abcdef12' });
+        toets('7 kaarten: pagina niet te lezen = geen weghaalkaart, wel een fout', !k.gezet.length && /niet te lezen/.test((k.fouten[0] || {}).fout), k); }
+      for (const [inh, kaart] of [['| [[a\\|ZorgMail]] | proef0@zorgmail.nl |', false], ['niets', true]]) {
+        const v = wegwerpVault({}); fs.mkdirSync(require('path').join(v, '10_Zakelijk/P'), { recursive: true }); fs.writeFileSync(require('path').join(v, '10_Zakelijk/P/Auto.md'), inh);
+        const k = await R.maak({ vault: v, sbRpc: sb, lees: (p) => fs.readFileSync(p, 'utf8'), schrijf: () => {}, nu: () => NU }).kaarten({ soorten: ['feit'], droog: true, vraagId: () => 'abcdef12' });
+        toets('7 kaarten: feit ' + (kaart ? 'echt weg = kaart' : 'staat nog op de pagina = geen kaart, wel een fout'), kaart ? k.gezet.length === 1 && !k.fouten.length : !k.gezet.length && /mist het/.test((k.fouten[0] || {}).fout), k); } }
     reg = regBasis();
     toets('7 feitkaart: feiten niet gelezen of leeg = geen kaart', /niet gelezen/.test(R.kaartFeiten(reg, { nu: NU }).reden) && /geen feiten/.test(R.kaartFeiten(Object.assign(regBasis(), { feiten: [] }), { nu: NU }).reden));
     const pl = R.plan(fBasis(), P, { nu: NU });

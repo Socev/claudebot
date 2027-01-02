@@ -51,7 +51,9 @@ function ovisBericht(soort, sleutel, tekst, klasse) {
     .catch(function (e) { logError('ovis-bericht', e); });
 }
 function ovisKnopHaak(p, toelichting) {
-  const o = p.herkomst.ovis, soort = OVIS_MOD.FEIT_SLEUTEL_RE && OVIS_MOD.FEIT_SLEUTEL_RE.test(String(p.sleutel || '')) ? 'feit' : String(o.soort || '');   // wv1789: feitkaart = bundel met eigen woorden
+  const o = p.herkomst.ovis, feit = OVIS_MOD.FEIT_SLEUTEL_RE && OVIS_MOD.FEIT_SLEUTEL_RE.test(String(p.sleutel || ''));   // wv1789: feitkaart = bundel met eigen woorden
+  const weg = feit && Array.isArray(o.regels) && o.regels.length > 0 && o.regels.every(function (x) { return x && x.actie === 'vervallen'; });   // wv5493: kaart "weghalen?"
+  const soort = weg ? 'feitweg' : feit ? 'feit' : String(o.soort || '');
   const n = (Array.isArray(o.regels) ? o.regels : []).reduce(function (m, x) { return Math.max(m, Number(x && x.nr) || 0); }, 0);
   let los, uitslag = null, staartZonderUitslag = false;
   const belofte = new Promise(function (r) { los = r; });
